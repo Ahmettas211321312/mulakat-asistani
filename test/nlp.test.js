@@ -1,0 +1,326 @@
+// Çalıştır:  node test/nlp.test.js
+'use strict';
+const N = require('../renderer/nlp.js');
+
+let pass = 0;
+let fail = 0;
+function check(name, actual, expected) {
+  if (actual === expected) { pass++; return; }
+  fail++;
+  console.log(`✗ ${name}\n   beklenen: ${JSON.stringify(expected)}\n   gelen   : ${JSON.stringify(actual)}`);
+}
+
+/* ---- Soru olmalı (kaçırılmamalı) ---- */
+const QUESTIONS = [
+  'Tell me about yourself.',
+  'Can you walk me through your month-end close process',
+  'What tools did you use for bank reconciliations',
+  'How would you handle a variance of 5% in accruals',
+  'So, um, what does your typical day look like',
+  'Have you ever worked with SAP FI',
+  'Kendinizden bahseder misiniz',
+  'SAP tecrübeni anlatır mısın',
+  'Hangi modülleri kullandın',
+  'Kullandın mı hiç Logo',
+  'Anlatır mısın SAP tecrübeni',
+  'KKEG nedir',
+  'UFRS ile VUK arasındaki temel farklar neler',
+  'Mutabakat sürecini anlat',
+  'SAP tarafındaki tecrübeni merak ediyorum',
+  'Biraz da Excel tecrübenden konuşalım',
+  "I'm curious how you handled the audit adjustments",
+  "I'd love to hear about a time you caught an error",
+  'Bizim şirkette SAP kullanıyoruz, sen hangi modülleri kullandın',
+  'We use Oracle here. How comfortable are you with switching ERPs',
+  'Peki neden ayrıldın',
+  'Bir hata yakaladığın bir durumu örnek verir misin',
+  'Maaş beklentiniz nedir',
+  'Why should we hire you',
+  'Konsolidasyon tecrüben var mı',
+  'SAP biliyorsun, değil mi?',
+  'Okay, next question. What was your biggest challenge at KPMG?',
+  'How many entities did you consolidate',
+  'Sence bu durumda ne yapılmalı',
+  'Describe your experience with VAT returns'
+];
+QUESTIONS.forEach((q) => check(`soru: ${q}`, N.isRealQuestion(q), true));
+
+/* ---- Soru OLMAMALI (yanlış tetikleme yok) ---- */
+const STATEMENTS = [
+  'Merhaba, hoş geldiniz.',
+  'Tamam, teşekkürler.',
+  'Okay great thanks',
+  'Can you hear me?',
+  'Sesim geliyor mu?',
+  'How are you doing today?',
+  'Nasılsınız?',
+  'Ben size kısaca şirketimizden bahsedeyim.',
+  'Let me tell you a bit about our team and the role.',
+  'We are looking for someone who has SAP experience and who can handle month-end close.',
+  'Bizim ekipte on iki kişi var ve aylık kapanışı beş günde tamamlıyoruz.',
+  'Our team handles the consolidation of twelve entities across Europe.',
+  'Ben size biraz pozisyonu anlatayım, olur mu?',
+  "Let me explain our process, okay?",
+  'Şirketimiz 1990 yılında kuruldu ve şu anda 3000 çalışanımız var, Türkiye genelinde 40 şubemiz bulunuyor ve finans ekibimiz merkezde çalışıyor ve raporlamayı biz yapıyoruz ve süreçlerimizi SAP üzerinde yönetiyoruz ve yakında S4 geçişi yapacağız ve bu projede çok yoğun bir dönem olacak.',
+  'That makes sense.',
+  'Harika, çok güzel.',
+  'The reason why we use SAP is integration.'
+];
+STATEMENTS.forEach((s) => check(`ifade: ${s.slice(0, 60)}`, N.isRealQuestion(s), false));
+
+/* ---- Monolog içinden soru çıkarma ---- */
+const ex1 = N.extractCandidateQuestion('Şirketimiz 1990 yılında kuruldu. Finans ekibimiz 20 kişi. Sen hangi ERP sistemlerini kullandın?');
+check('monolog sonu soru', ex1, 'Sen hangi ERP sistemlerini kullandın?');
+check('monolog sonu soru tetikler', N.isRealQuestion(ex1), true);
+
+const ex2 = N.extractCandidateQuestion('Why do we reconcile every week? Because errors pile up and auditors always find them at year end.');
+check('retorik soru tetiklemez', N.isRealQuestion(ex2), false);
+
+const ex3 = N.extractCandidateQuestion('Neden bu kadar önemli bu süreç? Çünkü bizde denetim çok sıkı ve her ay rapor veriyoruz.');
+check('TR retorik soru tetiklemez', N.isRealQuestion(ex3), false);
+
+const ex4 = N.extractCandidateQuestion('Can you tell me about your SAP experience? Especially how you used the FI module during month-end close.');
+check('soru + açıklayıcı kuyruk birlikte', ex4, 'Can you tell me about your SAP experience? Especially how you used the FI module during month-end close.');
+
+const ex5 = N.extractCandidateQuestion('What tools did you use? And why?');
+check('ardışık kısa sorular', ex5, 'What tools did you use? And why?');
+
+const ex6 = N.extractCandidateQuestion('Nasıl çözdün? Kısaca.');
+check('kısa kuyruk', ex6, 'Nasıl çözdün? Kısaca.');
+
+/* ---- P0-2: soru + görüşmecinin kendi şirket anlatımı → soru KAÇMAMALI ---- */
+const p0en = N.extractCandidateQuestion('What tools did you use for consolidation? We use SAP BPC here and we are moving to S4 next year.');
+check('P0-2 EN: soru + "we" anlatımı tetikler', N.isRealQuestion(p0en), true);
+const p0tr = N.extractCandidateQuestion('Hangi ERP sistemlerini kullandın? Biz burada SAP kullanıyoruz ve önümüzdeki yıl S4 geçişini yapacağız.');
+check('P0-2 TR: soru + "biz" anlatımı tetikler', N.isRealQuestion(p0tr), true);
+
+/* ---- P0-1: adayın sözünü tekrar eden görüşmeci sorusu yankı sayılıp ELENMEMELİ ---- */
+{
+  const fs = require('fs');
+  const path = require('path');
+  const src = fs.readFileSync(path.join(__dirname, '..', 'renderer', 'app.js'), 'utf8');
+  const m = src.match(/function interviewerIsLeak\(text\) \{[\s\S]*?\n\}/);
+  const t0 = Date.now();
+  const stub = {
+    echoGuardOn: () => true,
+    lastCandidateVoiceAt: t0,
+    recentFinals: { candidate: [{ tokens: N.contentTokens('I reconciled one hundred twenty accounts every month at KPMG'), ts: t0 - 1500 }] },
+    candidateLiveText: '',
+    liveSource: () => [],
+    NLP: N
+  };
+  // eslint-disable-next-line no-new-func
+  const fn = new Function(...Object.keys(stub), `${m[0]}; return interviewerIsLeak;`)(...Object.values(stub));
+  check('P0-1: tekrar eden görüşmeci sorusu elenmez', fn('So you reconciled one hundred twenty accounts every month at KPMG?'), false);
+}
+
+/* ---- Birleşik / çoklu sorular: ilk soru ATLANMAMALI ---- */
+const c1 = 'What ERP did you use? And how did you handle FX revaluation at month end in that system?';
+check('Birleşik EN: iki soru birlikte', N.extractCandidateQuestion(c1), c1);
+check('Birleşik EN: compound algılandı', N.isCompoundQuestion(c1), true);
+
+const c2 = 'Hangi modülleri kullandın? Ay kapanışında nasıl bir rolün vardı ve kimlerle koordine oldun?';
+check('Birleşik TR: iki soru birlikte', N.extractCandidateQuestion(c2), c2);
+
+const c3 = 'Hangi modülleri kullandın, ay kapanışında nasıl bir rolün vardı?';
+check('Birleşik TR (virgüllü tek cümle): tamamı', N.extractCandidateQuestion(c3), c3);
+check('Birleşik TR (virgüllü): compound algılandı', N.isCompoundQuestion(c3), true);
+
+check('Birleşik EN (aradaki anlatım elenir)',
+  N.extractCandidateQuestion('What ERP did you use at Borusan? We use SAP S4 here and we are migrating all our entities next year. How did you handle intercompany reconciliations?'),
+  'What ERP did you use at Borusan? How did you handle intercompany reconciliations?');
+
+check('Birleşik TR (aradaki anlatım elenir)',
+  N.extractCandidateQuestion('KPMG’de hangi müşterilere baktın? Biz burada daha çok perakende sektöründe çalışıyoruz ve ekibimiz on kişi. Vergi tarafında hangi beyannameleri hazırladın?'),
+  'KPMG’de hangi müşterilere baktın? Vergi tarafında hangi beyannameleri hazırladın?');
+
+check('Birleşik EN (and ile tek cümle): compound algılandı', N.isCompoundQuestion('What ERP did you use and how did you handle FX revaluation?'), true);
+
+check('Birleşik: retorik ilk soru yine elenir',
+  N.extractCandidateQuestion('Why do we reconcile weekly? Because errors pile up and auditors always find them at year end. So which tools did you use for reconciliations?'),
+  'So which tools did you use for reconciliations?');
+
+check('Tek soru compound değil', N.isCompoundQuestion('What ERP did you use at Borusan?'), false);
+check('Tek soru + anlatım compound değil', N.isCompoundQuestion('Şirketimiz 1990 yılında kuruldu. Sen hangi ERP sistemlerini kullandın?'), false);
+
+/* ---- Şirket / motivasyon soruları (companyInfo yalnızca bunlarda eklenir) ---- */
+[
+  'Firmamız hakkında ne biliyorsun?',
+  'Firmamız hakkında ne biliyorsun',
+  'Neden bizimle çalışmak istiyorsun?',
+  'Şirketimizi neden seçtin?',
+  'Bizim hakkımızda neler biliyorsunuz',
+  'Bu pozisyona neden başvurdun?',
+  'What do you know about us?',
+  'Why do you want to join our company?',
+  'Why are you interested in this role?',
+  'What attracts you to this position?'
+].forEach((q) => {
+  check(`şirket sorusu: ${q}`, N.isCompanyQuestion(q), true);
+  check(`şirket sorusu soru sayılır: ${q}`, N.isRealQuestion(q), true);
+});
+[
+  'Hangi ERP sistemlerini kullandın?',
+  'Bizim şirkette SAP kullanıyoruz, sen hangi modülleri kullandın',
+  'What tools did you use at KPMG?',
+  'Why did you leave KPMG?',
+  'Mutabakat sürecini anlat'
+].forEach((q) => check(`şirket sorusu DEĞİL: ${q}`, N.isCompanyQuestion(q), false));
+
+/* ---- 0 ms havuz: İK tanışma varyantları ---- */
+{
+  const fs = require('fs');
+  const vm = require('vm');
+  const path = require('path');
+  const ctx = { window: {} };
+  vm.runInNewContext(fs.readFileSync(path.join(__dirname, '..', 'renderer', 'pool.js'), 'utf8'), ctx);
+  const POOL = ctx.window.POOL;
+  const id = (t) => (N.findPoolItem(POOL, t) || {}).id || null;
+  check('havuz: Tell us about yourself', id('So, tell us about yourself.'), 'intro');
+  check('havuz: a bit about yourself', id('Could you tell me a bit about yourself?'), 'intro');
+  check('havuz: Kendinizi tanıtır mısınız', id('Kendinizi kısaca tanıtır mısınız?'), 'intro');
+  check('havuz: Kendinden bahset (2 kelime)', id('Kendinden bahset'), 'intro');
+  check('havuz: uzun selamlama + soru', id('Merhaba Ahmet, hoş geldin, ben İK’dan Ayşe, bugün kısa bir tanışma yapacağız. Öncelikle biraz kendinden bahseder misin?'), 'intro');
+  check('havuz: maaş beklentisi', id('Maaş beklentiniz nedir?'), 'salary');
+  check('havuz: neden ayrıldın', id("KPMG'den neden ayrıldın?"), 'leave');
+  check('havuz: şirket sorusu havuza düşmez', id('Firmamız hakkında ne biliyorsun?'), null);
+  check('havuz: motivasyon sorusu havuza düşmez', id('Why do you want to join our company?'), null);
+  check('havuz: teknik STAR sorusu havuza düşmez', id('Tell me about a time you caught an error in a reconciliation'), null);
+}
+
+/* ---- Web sayfası metin çıkarma (Bilgileri Çek / İlanı Çek) ---- */
+{
+  const W = require('../webtext.js');
+  const html = '<html><head><title>Setur | Hakkımızda</title><meta name="description" content="Setur, seyahat perakendesi lideri."><script>var x=1;</script><style>.a{}</style></head><body><nav>Menü Ana Sayfa</nav><h1>Biz Kimiz</h1><p>Setur 1964&#39;ten beri faaliyet g&ouml;steriyor.</p><ul><li>Duty Free</li><li>Seyahat</li></ul><footer>© 2026</footer><a href="/hakkimizda">Hakkımızda</a></body></html>';
+  const r = W.htmlToText(html);
+  check('webtext: başlık', r.title, 'Setur | Hakkımızda');
+  check('webtext: meta açıklama', r.description, 'Setur, seyahat perakendesi lideri.');
+  check('webtext: script/nav/footer temiz, entity çözülmüş', /var x|Menü|© 2026/.test(r.text) === false && r.text.includes("1964'ten beri faaliyet gösteriyor") && r.text.includes('• Duty Free'), true);
+  check('webtext: Hakkımızda linki', W.findAboutLink(html, 'https://www.setur.com.tr/'), 'https://www.setur.com.tr/hakkimizda');
+  const ld = W.extractLdJson('<script type="application/ld+json">{"@type":"JobPosting","title":"Muhasebe Uzmanı","description":"<p>SAP FI bilen</p><ul><li>Ay sonu kapanış</li></ul>"}</script>');
+  check('webtext: JSON-LD iş ilanı', ld.job.includes('Muhasebe Uzmanı') && ld.job.includes('SAP FI bilen') && ld.job.includes('Ay sonu kapanış'), true);
+  check('webtext: LinkedIn authwall', W.detectWall(200, '<title>Sign in</title> authwall', 'Join LinkedIn', 'https://www.linkedin.com/authwall?trk=x'), true);
+  check('webtext: Cloudflare/bot', W.detectWall(403, '<title>Just a moment...</title>', '', 'https://www.kariyer.net/is-ilani/x'), true);
+  check('webtext: normal sayfa duvar değil', W.detectWall(200, html, 'x'.repeat(3000), 'https://www.setur.com.tr/'), false);
+  check('webtext: URL normalize', W.normalizeUrl('setur.com.tr'), 'https://setur.com.tr/');
+  check('webtext: geçersiz şema reddedilir', W.normalizeUrl('javascript:alert(1)'), '');
+}
+
+/* ---- Teknik Soru Bankası: yapı (banka kaldırıldıysa atlanır) ---- */
+if (require('fs').existsSync(require('path').join(__dirname, '..', 'renderer', 'techbank.js'))) {
+  const fs = require('fs');
+  const vm = require('vm');
+  const path = require('path');
+  const ctx = { window: {} };
+  vm.runInNewContext(fs.readFileSync(path.join(__dirname, '..', 'renderer', 'techbank.js'), 'utf8'), ctx);
+  const TB = ctx.window.TECH_BANK_DEFAULT;
+  const B = TB.items;
+  const wc = (x) => String(x || '').trim().split(/\s+/).length;
+  check('banka: sürüm numarası', Number.isInteger(TB.version) && TB.version >= 1, true);
+  check('banka: en az 80 kalem', B.length >= 80, true);
+  check('banka: id benzersiz', new Set(B.map((i) => i.id)).size, B.length);
+  check('banka: her kalemde TR+EN cevap ve ≥1 anahtar', B.every((i) => i.tr && i.en && Array.isArray(i.keys) && i.keys.length >= 1), true);
+  check('banka: TR cevaplar 55-95 kelime', B.filter((i) => wc(i.tr) < 55 || wc(i.tr) > 95).map((i) => i.id).join(','), '');
+  check('banka: EN cevaplar 55-95 kelime', B.filter((i) => wc(i.en) < 55 || wc(i.en) > 95).map((i) => i.id).join(','), '');
+  const topics = new Set(B.map((i) => i.topic));
+  check('banka: 5 ana konu grubu', ['VUK & Vergi', 'Kapanış', 'UFRS & Raporlama', 'Kurumsal Finans', 'ERP & SAP'].every((t) => topics.has(t)) && topics.has('Denetim & İç Kontrol') && topics.has('Excel'), true);
+  const need = ['kkeg', 'kdv-hesaplar', 'kdv-tevkifat', 'stopaj-muhtasar', 'gecici-vergi', 'kurumlar-vergisi', 'ba-bs', 'e-defter', 'e-fatura', 'e-irsaliye', 'enflasyon-muhasebesi',
+    'transfer-fiyatlandirmasi', 'ortulu-sermaye', 'banka-mutabakati', 'cari-mutabakat', 'kur-degerleme', 'reeskont', 'amortisman', 'gider-tahakkuku', 'pesin-odenen-gider',
+    'supheli-alacak', 'kidem-karsiligi', 'izin-karsiligi', 'stok-degerleme', 'vuk-ufrs', 'ufrs15', 'ufrs16', 'tms12-ertelenmis-vergi', 'tms2-stoklar', 'konsolidasyon',
+    'grup-ici-eliminasyon', 'mizan-kontrolu', 'uc-tablo', 'amortisman-3-tablo', 'favok', 'fcf', 'nwc', 'likidite-rasyolari', 'kaldirac', 'roe-dupont', 'roa-roic',
+    'butce-fiili', 'basabas', 'wacc', 'npv', 'irr', 'onemlilik', 'ic-kontrol', 'gorevler-ayriligi', 'sap-f02', 'sap-fb60', 'sap-fbl', 'sap-f110', 'sap-miro', 'sap-migo',
+    'logo-tiger', 'luca', 'excel-xlookup', 'excel-pivot', 'power-query'];
+  check('banka: istenen konuların hepsi var', need.filter((id) => !B.some((i) => i.id === id)).join(','), '');
+
+  /* ---- 0 ms anlık (DB Teknik) olmalı ---- */
+  const D = (q) => N.techBankDecision(B, q);
+  [
+    ['KKEG nedir?', 'kkeg'], ['What are non-deductible expenses?', 'kkeg'], ['Kanunen kabul edilmeyen giderler nelerdir', 'kkeg'],
+    ['UFRS 16 nedir?', 'ufrs16'], ['Can you explain IFRS 16?', 'ufrs16'], ["IFRS 16'nın FAVÖK'e etkisi nedir?", 'ufrs16'],
+    ['FAVÖK nedir', 'favok'], ['What is EBITDA?', 'favok'], ['EBITDA marjı nasıl hesaplanır?', 'karlilik-marjlari'],
+    ['Amortisman artarsa üç tabloya etkisi ne olur?', 'amortisman-3-tablo'], ['If depreciation increases by 10, walk me through the three statements', 'amortisman-3-tablo'],
+    ['Kur değerlemesi nasıl yapılır?', 'kur-degerleme'], ['646 ve 656 hesapları ne işe yarar?', 'kur-degerleme'], ["SAP'de kur değerlemesi nasıl yapılır?", 'sap-kur-degerleme'],
+    ['F110 nedir', 'sap-f110'], ['What is the difference between FIFO and weighted average?', 'stok-degerleme'], ['Şüpheli alacak karşılığı nasıl ayrılır?', 'supheli-alacak'],
+    ['What is WACC and how do you calculate it?', 'wacc'], ['Görevler ayrılığı nedir?', 'gorevler-ayriligi'], ['How does the three-way match work?', 'uc-yonlu-eslestirme'],
+    ['XLOOKUP ile VLOOKUP farkı nedir?', 'excel-xlookup'], ['ROE nedir, DuPont ile nasıl ayrıştırılır?', 'roe-dupont'], ['Net borç FAVÖK oranı nedir?', 'kaldirac'],
+    ['Konsolidasyonda grup içi eliminasyon nasıl yapılır?', 'grup-ici-eliminasyon'], ['KDV tevkifatı nasıl işler?', 'kdv-tevkifat'], ['What is the cash conversion cycle?', 'nakit-donusum-dongusu'],
+    ['Explain deferred tax.', 'tms12-ertelenmis-vergi'], ['What is materiality?', 'onemlilik'], ["Logo'da muhasebe fişleri nasıl oluşur?", 'logo-tiger']
+  ].forEach(([q, id]) => {
+    const d = D(q);
+    check(`DB anlık: ${q}`, `${d.mode}:${d.item && d.item.id}`, `instant:${id}`);
+  });
+
+  /* ---- Gemini'ye devir (statik cevap YOK) ---- */
+  [
+    ["KPMG'de UFRS 16'yı nasıl uyguladın?", 'experience'],
+    ['Have you used F110 before?', 'experience'],
+    ['Tell me about a time you found an error in a bank reconciliation', 'experience'],
+    ['Borusan’da ay sonu kapanışı kaç günde bitiriyordunuz?', 'experience'],
+    ['KKEG ile KDV arasındaki fark nedir?', 'ambiguous'],
+    ["MIRO ile MIGO'nun farkı nedir?", 'ambiguous'],
+    ['What is EBITDA and why did you leave your last job?', 'experience'],
+    ['What is WACC and what is your salary expectation?', 'compound'],
+    ['Amortisman', 'not-question']
+  ].forEach(([q, reason]) => {
+    const d = D(q);
+    check(`Gemini devri (${reason}): ${q}`, `${d.mode}:${d.reason}`, `hint:${reason}`);
+  });
+  [
+    'Yaşadığın bir mutabakat krizini anlat', 'Firmamız hakkında ne biliyorsun?', 'Kendinden bahseder misin?',
+    'Logo tasarımı hakkında ne düşünüyorsun?', 'What is the road ahead for the team?', 'Bizim şirkette SAP S4 kullanıyoruz, sen hangi modülleri kullandın'
+  ].forEach((q) => check(`bankada yok → Gemini (ipucusuz): ${q}`, D(q).mode, null));
+
+  /* ---- Ek ve kısaltma duyarlılığı ---- */
+  check("ek: ROE'yi", D("ROE'yi nasıl yorumlarsın?").item && D("ROE'yi nasıl yorumlarsın?").item.id, 'roe-dupont');
+  check('kısaltma yanlış pozitif yok: road/irrelevant', N.matchTechBank(B, 'That is irrelevant for the road map').length, 0);
+  check('KKEG ipucu metni kısa ve TR', (() => { const h = N.techBankHint(B.find((i) => i.id === 'kkeg'), false); return h.length > 50 && h.length <= 260 && /KKEG/.test(h); })(), true);
+  check('ipucu EN dilinde', /non-deductible|Non-deductible/i.test(N.techBankHint(B.find((i) => i.id === 'kkeg'), true)), true);
+  check('deneyim algılama: did you', N.isExperienceQuestion('How did you handle accruals?'), true);
+  check('deneyim algılama: genel soru değil', N.isExperienceQuestion('How do you calculate WACC?'), false);
+} else {
+  console.log('  (teknik banka kaldırıldı — banka testleri atlandı)');
+}
+
+/* ---- Yarım cümle ---- */
+check('yarım: and', N.isIncompleteUtterance('Tell me about your experience with SAP and'), true);
+check('yarım: virgül', N.isIncompleteUtterance('Peki şunu sorayım,'), true);
+check('yarım: my question is', N.isIncompleteUtterance('Okay so my question is'), true);
+check('tam', N.isIncompleteUtterance('Tell me about your experience with SAP'), false);
+
+/* ---- Takip ---- */
+check('takip: why?', N.isShortFollowUp('Why?'), true);
+check('takip: peki neden', N.isShortFollowUp('Peki neden'), true);
+check('takip değil', N.isShortFollowUp('Tell me about your biggest weakness please'), false);
+check('takip değil: ya anladım', N.isShortFollowUp('Ya anladım'), false);
+check('takip değil: peki', N.isShortFollowUp('Peki.'), false);
+check('takip: ya Logo', N.isShortFollowUp('Ya Logo?'), true);
+check('takip: mesela', N.isShortFollowUp('Mesela?'), true);
+check('takip değil: mesela biz...', N.isShortFollowUp('Mesela biz SAP kullanıyoruz'), false);
+
+/* ---- Dil ---- */
+check('dil EN', N.detectLang('What tools did you use for reconciliation?'), 'en');
+check('dil TR (aksansız)', N.detectLang('Hangi programlari kullandin peki'), 'tr');
+check('dil TR', N.detectLang('Mutabakat sürecini anlatır mısın?'), 'tr');
+
+/* ---- Yankı ---- */
+const now = Date.now();
+const recent = [{ tokens: N.contentTokens('Can you tell me about your SAP experience in month end close'), ts: now - 1500 }];
+check('yankı: kopya', N.isEcho('tell me about your SAP experience in month end', recent, now), true);
+check('yankı: farklı', N.isEcho('I worked at KPMG for two years in audit', recent, now), false);
+check('yankı: süresi geçmiş', N.isEcho('tell me about your SAP experience in month end', [{ tokens: recent[0].tokens, ts: now - 20000 }], now), false);
+
+/* ---- Bağlam getirme ---- */
+const docs = [
+  { q: 'Mutabakat sürecini anlat', a: 'Banka mutabakatlarını SAP FI ile haftalık yaptım.' },
+  { q: 'Neden ayrıldın', a: 'Kariyer hedefim nedeniyle.' },
+  { q: 'Excel tecrüben', a: 'Pivot ve XLOOKUP ile raporlama yaptım.' }
+];
+const top = N.rankDocs('Banka mutabakatlarında hangi araçları kullandın', docs, (d) => `${d.q} ${d.a}`, 1);
+check('rankDocs en alakalı', top[0] && top[0].q, 'Mutabakat sürecini anlat');
+check('notlar: pinned + alakalı', N.pickNoteLines('! Hedef maaş 60-70K\nKPMG: 120 mutabakat/ay\nHobiler: koşu', 'KPMG mutabakat sayısı'), 'Hedef maaş 60-70K\nKPMG: 120 mutabakat/ay');
+
+/* ---- Teleprompter ---- */
+check('teleprompter', N.toTeleprompter('İlk cümle. İkinci cümle! Üçüncü?'), 'İlk cümle.\nİkinci cümle!\nÜçüncü?');
+
+console.log(`\n${pass} başarılı, ${fail} başarısız`);
+process.exit(fail ? 1 : 0);

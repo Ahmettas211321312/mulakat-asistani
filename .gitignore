@@ -1,0 +1,17 @@
+# Bağımlılıklar ve kurulum çıktıları
+node_modules/
+dist/
+
+# Yedekler ve geçici dosyalar
+*.bak
+*.bak_*
+*.tmp
+temizlik.ps1
+
+# Canlı kalite testi sonuçları (cevap metinleri içerir)
+test/eval-sonuc-*.json
+
+# Sistem dosyaları
+Thumbs.db
+desktop.ini
+.DS_Store

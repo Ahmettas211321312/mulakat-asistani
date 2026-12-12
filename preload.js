@@ -1,0 +1,36 @@
+'use strict';
+/* ============================================================
+ * Copilot PRO — Preload köprüsü
+ * Renderer artık Node erişimi olmadan (contextIsolation + sandbox) çalışır.
+ * Yalnızca aşağıdaki beyaz listedeki kanallar açıktır.
+ * ============================================================ */
+const { contextBridge, ipcRenderer } = require('electron');
+
+const SEND = new Set([
+  'db-set', 'db-merge', 'set-opacity', 'hide-window', 'quit-app', 'set-protection', 'toggle-cam-mode',
+  'clipboard-write', 'llm-start', 'llm-abort', 'net-warm', 'listening-state'
+]);
+const INVOKE = new Set(['db-path', 'capture-screen', 'export-log', 'app-info', 'web-fetch']);
+const RECEIVE = new Set([
+  'shortcut-conflict', 'cam-mode-changed', 'click-through-changed', 'trigger-screen-solve', 'trigger-ask',
+  'trigger-cancel', 'scroll-answers', 'llm-event', 'window-shown'
+]);
+
+contextBridge.exposeInMainWorld('copilot', {
+  loadDbSync() {
+    try { return ipcRenderer.sendSync('db-load-sync') || {}; } catch { return {}; }
+  },
+  send(channel, ...args) {
+    if (SEND.has(channel)) ipcRenderer.send(channel, ...args);
+  },
+  invoke(channel, ...args) {
+    if (!INVOKE.has(channel)) return Promise.reject(new Error(`İzinsiz kanal: ${channel}`));
+    return ipcRenderer.invoke(channel, ...args);
+  },
+  on(channel, fn) {
+    if (!RECEIVE.has(channel) || typeof fn !== 'function') return () => {};
+    const wrapped = (_e, ...args) => fn(...args); // IPC event nesnesi renderer'a sızmaz
+    ipcRenderer.on(channel, wrapped);
+    return () => ipcRenderer.removeListener(channel, wrapped);
+  }
+});

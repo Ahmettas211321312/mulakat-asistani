@@ -1,0 +1,3558 @@
+/* ============================================================
+ * Copilot PRO — Renderer uygulaması
+ * Katmanlar:
+ *   1. Köprü & kalıcı depo           6. Cevap motoru (iş/spekülasyon)
+ *   2. DOM, toast, ayarlar           7. Yardımcı üreticiler (soru/ekran/özet)
+ *   3. LLM istemcisi (yedek model)   8. Soru tetikleme + yankı koruması
+ *   4. Şirket hafızası & bağlam      9. Ses hattı (AudioWorklet + Deepgram)
+ *   5. Kartlar & teleprompter       10. Kısayollar & başlatma
+ * Saf metin mantığı renderer/nlp.js, hazır cevaplar renderer/pool.js içindedir.
+ * ============================================================ */
+'use strict';
+
+/* ============================================================
+ * 1. Köprü & kalıcı depo
+ * ============================================================ */
+const bridge = window.copilot || {
+  loadDbSync: () => ({}), send() {}, invoke: () => Promise.reject(new Error('Köprü yok')), on: () => () => {}
+};
+const NLP = window.NLP;
+const POOL = Array.isArray(window.POOL) ? window.POOL : [];
+const {
+  normalizeText, countWords, trimAtWordBoundary, cleanResponseText, isNoise, isRealQuestion,
+  isIncompleteUtterance, extractCandidateQuestion, tokenSet, jaccard
+} = NLP;
+
+const store = {
+  data: (() => {
+    const d = bridge.loadDbSync();
+    return d && typeof d === 'object' ? d : {};
+  })(),
+  get(key, defVal = '') {
+    return this.data[key] !== undefined ? this.data[key] : defVal;
+  },
+  set(key, val) {
+    this.data[key] = val;
+    bridge.send('db-set', key, val);
+  },
+  merge(obj) {
+    Object.assign(this.data, obj);
+    bridge.send('db-merge', obj);
+  }
+};
+
+/* ============================================================
+ * 2. DOM, toast, ayarlar
+ * ============================================================ */
+const $ = (id) => document.getElementById(id);
+const popupRoot = $('popupRoot');
+const ghostBanner = $('ghostBanner');
+const toastBar = $('toastBar');
+const dgKeyInput = $('dgKey');
+const gmKeyInput = $('gmKey');
+const gmModelInput = $('gmModel');
+const gmFallbackInput = $('gmFallbackModel');
+const dgKeytermsInput = $('dgKeyterms');
+const specChk = $('specChk');
+const echoChk = $('echoChk');
+const cvInput = $('cvText');
+const jdInput = $('jdText');
+const companyNameInput = $('companyName');
+const profileSelect = $('profileSelect');
+const delProfileBtn = $('delProfileBtn');
+const fontSizeSelect = $('fontSizeSelect');
+const dbPathInfo = $('dbPathInfo');
+const testApiBtn = $('testApiBtn');
+const testResult = $('testResult');
+const quitAppBtn = $('quitAppBtn');
+const settingsDiv = $('settings');
+const notesPanel = $('notesPanel');
+const cheatNotes = $('cheatNotes');
+const noteSaved = $('noteSaved');
+const transcriptLabel = $('transcriptLabel');
+const transcriptBox = $('transcriptBox');
+const connStatus = $('connStatus');
+const memoryStatus = $('memoryStatus');
+const latStatus = $('latStatus');
+const answerBox = $('answerBox');
+const listenBtn = $('listenBtn');
+const askBtn = $('askBtn');
+const screenBtn = $('screenBtn');
+const qGenBtn = $('qGenBtn');
+const notesBtn = $('notesBtn');
+const exportBtn = $('exportBtn');
+const resetBtn = $('resetBtn');
+const summaryBtn = $('summaryBtn');
+const autoBtn = $('autoBtn');
+const tpBtn = $('tpBtn');
+const camBtn = $('camBtn');
+const protectBtn = $('protectBtn');
+const audioSourceSelect = $('audioSource');
+const paceSelect = $('paceSelect');
+const langSelect = $('lang');
+const modeSelect = $('mode');
+const opacitySlider = $('opacitySlider');
+const companyUrlInput = $('companyUrl');
+const companyInfoInput = $('companyInfoText');
+const fetchCompanyBtn = $('fetchCompanyBtn');
+const jdUrlInput = $('jdUrl');
+const fetchJdBtn = $('fetchJdBtn');
+const audioRefreshBtn = $('audioRefreshBtn');
+
+const PLACEHOLDER_TEXT = 'Soru duyulduğunda cevap anında burada akacak...';
+
+let toastTimer = null;
+function showToast(msg, type = 'info') {
+  toastBar.textContent = msg;
+  toastBar.className = type === 'err' ? 'err' : (type === 'ok' ? 'ok' : '');
+  toastBar.style.display = 'block';
+  clearTimeout(toastTimer);
+  toastTimer = setTimeout(() => { toastBar.style.display = 'none'; }, type === 'err' ? 5000 : 3200);
+}
+toastBar.onclick = () => {
+  clearTimeout(toastTimer);
+  toastBar.style.display = 'none';
+};
+
+// İki tıkla onay (yanlışlıkla silme/kapatma önlemi)
+function armConfirm(btn, idleLabel, onConfirm, armedLabel = 'Emin?') {
+  let timer = null;
+  btn.onclick = () => {
+    if (btn.dataset.armed === '1') {
+      clearTimeout(timer);
+      btn.dataset.armed = '';
+      btn.textContent = idleLabel;
+      onConfirm();
+    } else {
+      btn.dataset.armed = '1';
+      btn.textContent = armedLabel;
+      clearTimeout(timer);
+      timer = setTimeout(() => {
+        btn.dataset.armed = '';
+        btn.textContent = idleLabel;
+      }, 3000);
+    }
+  };
+}
+
+function stripIpcPrefix(msg) {
+  return String(msg || '').replace(/^Error invoking remote method '[^']+': (Error: )?/, '');
+}
+
+bridge.invoke('db-path').then((p) => { dbPathInfo.textContent = `DB: ${p}`; }).catch(() => {});
+
+bridge.on('shortcut-conflict', (list) => {
+  if (Array.isArray(list) && list.length) showToast(`Kısayol başka uygulamada kullanılıyor: ${list.join(', ')}`, 'err');
+});
+
+const DEFAULT_MODEL = 'gemini-3-flash-preview';
+const DEFAULT_FALLBACK_MODEL = 'gemini-flash-lite-latest';
+
+let activeCompanyKey = String(store.get('lastCompany', '') || '').trim() || 'Genel';
+
+dgKeyInput.value = store.get('dgKey', '');
+gmKeyInput.value = store.get('gmKey', '');
+gmModelInput.value = store.get('gmModel', DEFAULT_MODEL);
+gmFallbackInput.value = store.get('gmFallbackModel', DEFAULT_FALLBACK_MODEL);
+dgKeytermsInput.value = store.get('dgKeyterms', '');
+specChk.checked = store.get('speculative', true) !== false;
+echoChk.checked = store.get('echoGuard', true) !== false;
+cvInput.value = store.get('cvText', '');
+jdInput.value = store.get('jdText', '');
+companyNameInput.value = activeCompanyKey === 'Genel' ? '' : activeCompanyKey;
+cheatNotes.value = store.get('cheatSheetNotes', '');
+audioSourceSelect.value = store.get('audioSource', 'system');
+paceSelect.value = store.get('speechPace', 'fast');
+langSelect.value = store.get('speechLang', 'multi');
+modeSelect.value = store.get('answerMode', 'auto');
+opacitySlider.value = String(store.get('windowOpacity', '0.94'));
+if (!audioSourceSelect.value) audioSourceSelect.value = 'system';
+if (!paceSelect.value) paceSelect.value = 'fast';
+if (!langSelect.value) langSelect.value = 'multi';
+if (!modeSelect.value) modeSelect.value = 'auto';
+
+fontSizeSelect.value = store.get('ansFontSize', '13px');
+if (!fontSizeSelect.value) fontSizeSelect.value = '13px';
+document.documentElement.style.setProperty('--ans-font', fontSizeSelect.value);
+fontSizeSelect.onchange = () => {
+  document.documentElement.style.setProperty('--ans-font', fontSizeSelect.value);
+  store.set('ansFontSize', fontSizeSelect.value);
+};
+
+specChk.onchange = () => {
+  store.set('speculative', specChk.checked);
+  if (!specChk.checked) cancelSpeculation();
+};
+echoChk.onchange = () => store.set('echoGuard', echoChk.checked);
+
+function bindDebouncedSave(el, key, trim = true) {
+  let t = null;
+  const save = () => { clearTimeout(t); t = null; store.set(key, trim ? el.value.trim() : el.value); };
+  el.oninput = () => { clearTimeout(t); t = setTimeout(save, 250); };
+  el.onblur = save;
+  return () => { if (t) save(); };
+}
+const pendingFieldSaves = [
+  bindDebouncedSave(dgKeyInput, 'dgKey'),
+  bindDebouncedSave(gmKeyInput, 'gmKey'),
+  bindDebouncedSave(gmModelInput, 'gmModel'),
+  bindDebouncedSave(gmFallbackInput, 'gmFallbackModel'),
+  bindDebouncedSave(dgKeytermsInput, 'dgKeyterms'),
+  bindDebouncedSave(cvInput, 'cvText'),
+  bindDebouncedSave(jdInput, 'jdText')
+];
+
+/* ============================================================
+ * Zamanlama sabitleri
+ * endpointing    : Deepgram'ın sessizlikten sonra speech_final vermesi (ms)
+ * fallbackMs     : soru tam görünüyor ama speech_final gelmedi → bekleme
+ * incompleteMs   : soru yarım görünüyor (bağlaç/virgülle bitiyor) → daha uzun bekleme
+ * statementMs    : soru değilse bağlama atmadan önce bekleme
+ * utteranceEndMs : Deepgram UtteranceEnd (min 1000) — speech_final kaçarsa güvenlik ağı
+ * specMs         : ara (interim) metin bu kadar sabit kalırsa cevap spekülatif olarak başlatılır
+ * ============================================================ */
+const PACE_CONFIG = {
+  fast:   { endpointing: 200, fallbackMs: 250, incompleteMs: 520,  statementMs: 1300, utteranceEndMs: 1000, specMs: 110 },
+  normal: { endpointing: 350, fallbackMs: 420, incompleteMs: 750,  statementMs: 1500, utteranceEndMs: 1100, specMs: 180 },
+  slow:   { endpointing: 650, fallbackMs: 750, incompleteMs: 1100, statementMs: 1800, utteranceEndMs: 1400, specMs: 300 }
+};
+function getPace() {
+  return PACE_CONFIG[paceSelect.value] || PACE_CONFIG.fast;
+}
+
+const DEDUP_WINDOW_MS = 8000;
+const FOLLOWUP_WINDOW_MS = 6000;
+const FOLLOWUP_RESCUE_MS = 60000;
+const STATEMENT_CONTEXT_TTL_MS = 15000;
+const COMPOUND_GAP_MS = 1500;      // 1. sorudan sonra 2. soru bu sürede başlarsa birleşik soru sayılır
+const MAX_PENDING_CHARS = 600;
+const MAX_HISTORY = 40;
+// Takip sorusu için son mevzuat konusu (3 dk geçerli) — tr_muhasebe_2026.js
+const ACC_FOLLOWUP_MS = 180000;
+let lastAccIds = [];
+let lastAccAt = 0;
+const MAX_DOM_CARDS = 60;
+const ANSWER_TIMEOUT_MS = 20000;
+const FIRST_TOKEN_TIMEOUT_MS = 6500;
+const SPEC_TTL_MS = 12000;
+const MAX_SPEC_PER_UTTERANCE = 3;
+const PCM_SAMPLE_RATE = 16000;
+const PCM_RING_MAX_BYTES = PCM_SAMPLE_RATE * 2 * 5; // ağ kopmasında ~5 sn ses tamponu
+const RECONNECT_DELAYS = [300, 800, 1500, 3000, 5000];
+const SLOW_RETRY_MS = 6000;
+const USER_SCROLL_HOLD_MS = 4000;
+const ECHO_WINDOW_MS = 7000;
+const CONTEXT_CHAR_BUDGET = 900;
+
+let sessionHistory = [];
+let lastSummaryText = '';
+let isListening = false;
+let isStarting = false;
+let listenGen = 0;
+let activeStreams = [];
+let channelHandles = {};
+let pipelines = {};
+let audioGraphs = [];
+let pendingTranscript = '';
+let latestInterimText = '';
+let recentStatementContext = '';
+let recentStatementAt = 0;
+let candidateLiveText = '';
+let fallbackTimer = null;
+let fallbackFn = null;
+let fallbackDelay = 0;
+let firstAnswer = true;
+let lastPoolId = '';
+let lastPoolTime = 0;
+let lastAnsweredNorm = '';
+let lastAnsweredAt = 0;
+let lastTriggeredQ = '';
+let lastTriggeredAt = 0;
+let dgLangHint = '';
+let lastDetectedLang = langSelect.value === 'en' ? 'en' : 'tr';
+let spokenSaveTimer = null;
+let spokenTarget = null;
+let userScrollAt = 0;
+let lastFrozenNoticeAt = 0;
+let recentFinals = { interviewer: [], candidate: [] };
+let lastCandidateVoiceAt = 0;
+let echoDropped = 0;
+let gateStats = null;
+let keytermsBroken = false;
+let recoverPending = false;
+let recoverAttempts = [];
+let lastAutoJob = null;           // son otomatik Gemini cevabı (birleşik soru için)
+let ivUtteranceStartAt = 0;       // görüşmecinin mevcut konuşmasının başladığı an
+let lastIvWordsAt = 0;            // görüşmecinin son YENİ kelimesinin transkripte düştüğü an (STT bekleme ölçümü)
+let lastIvInterimText = '';
+let slowRetryToastShown = false;
+
+/* ---------- Render zamanlayıcı & tetikleme zamanlayıcısı ---------- */
+function createRenderScheduler(fn) {
+  let pending = false;
+  let rafId = 0;
+  let toId = 0;
+  const run = () => {
+    if (!pending) return;
+    pending = false;
+    cancelAnimationFrame(rafId);
+    clearTimeout(toId);
+    try { fn(); } catch (err) { console.error('Render hatası:', err); }
+  };
+  return {
+    schedule() {
+      if (pending) return;
+      pending = true;
+      rafId = requestAnimationFrame(run);
+      toId = setTimeout(run, 48); // pencere gizliyken rAF durur; timeout güvence verir
+    },
+    now() {
+      pending = true;
+      run();
+    },
+    cancel() {
+      pending = false;
+      cancelAnimationFrame(rafId);
+      clearTimeout(toId);
+    }
+  };
+}
+
+function armFallback(ms, fn) {
+  clearTimeout(fallbackTimer);
+  fallbackFn = fn;
+  fallbackDelay = ms;
+  fallbackTimer = setTimeout(() => {
+    const f = fallbackFn;
+    fallbackTimer = null;
+    fallbackFn = null;
+    if (f) f();
+  }, ms);
+}
+
+function cancelFallback() {
+  clearTimeout(fallbackTimer);
+  fallbackTimer = null;
+  fallbackFn = null;
+}
+
+function postponeFallback() {
+  if (!fallbackTimer || !fallbackFn) return;
+  armFallback(fallbackDelay, fallbackFn);
+}
+
+function fireFallbackNow() {
+  if (!fallbackTimer || !fallbackFn) return false;
+  const f = fallbackFn;
+  cancelFallback();
+  f();
+  return true;
+}
+
+function abortError() {
+  const e = new Error('Aborted');
+  e.name = 'AbortError';
+  return e;
+}
+
+function delay(ms, signal) {
+  return new Promise((resolve, reject) => {
+    const t = setTimeout(resolve, ms);
+    if (signal) signal.addEventListener('abort', () => { clearTimeout(t); reject(abortError()); }, { once: true });
+  });
+}
+
+/* ============================================================
+ * 3. LLM istemcisi
+ * - İstekler ana süreç üzerinden (CORS ön-uçuşu yok, HTTP/2 havuzu sıcak)
+ * - Birincil model 429/5xx/zaman aşımında otomatik yedek modele geçer;
+ *   429 alan model 60 sn soğumaya alınır
+ * - İlk token belirli sürede gelmezse istek yedek modelle yenilenir
+ * - "thinking" ayarı her model için bir kez algılanıp kalıcı saklanır
+ * ============================================================ */
+const GEMINI_API = 'https://generativelanguage.googleapis.com/v1beta/models';
+const THINKING_FLAG_KEY = 'gmThinkingUnsupportedFor'; // eski anahtar (geri uyumluluk)
+const THINKING_MODES_KEY = 'gmThinkingModes';
+const RETRYABLE_STATUS = new Set([408, 429, 500, 502, 503, 504]);
+const modelCooldownUntil = {};
+
+let llmSeq = 0;
+const llmHandlers = new Map();
+bridge.on('llm-event', (id, msg) => {
+  const h = llmHandlers.get(id);
+  if (h) h(msg);
+});
+
+// Ana süreç üzerinden fetch: standart Response nesnesi döndürür (akış dahil)
+function ipcFetch(url, { headers, body, signal }) {
+  return new Promise((resolve, reject) => {
+    if (signal && signal.aborted) { reject(abortError()); return; }
+    const id = ++llmSeq;
+    let controller = null;
+    let settled = false;
+    let closed = false;
+    const cleanup = () => {
+      llmHandlers.delete(id);
+      if (signal) signal.removeEventListener('abort', onAbort);
+    };
+    const fail = (err) => {
+      if (!settled) { settled = true; reject(err); }
+      else if (!closed) { closed = true; try { controller.error(err); } catch {} }
+      cleanup();
+    };
+    const stream = new ReadableStream({
+      start(c) { controller = c; },
+      cancel() { bridge.send('llm-abort', id); cleanup(); }
+    });
+    function onAbort() {
+      bridge.send('llm-abort', id);
+      fail(abortError());
+    }
+    if (signal) signal.addEventListener('abort', onAbort, { once: true });
+    llmHandlers.set(id, (msg) => {
+      if (!msg) return;
+      if (msg.t === 'head') {
+        settled = true;
+        const nullBody = [101, 204, 205, 304].includes(msg.status);
+        resolve(new Response(nullBody ? null : stream, { status: msg.status || 500, statusText: msg.statusText || '' }));
+      } else if (msg.t === 'data') {
+        if (!closed) try { controller.enqueue(msg.d); } catch {}
+      } else if (msg.t === 'end') {
+        if (!closed) { closed = true; try { controller.close(); } catch {} }
+        cleanup();
+      } else if (msg.t === 'error') {
+        const e = msg.name === 'AbortError' ? abortError() : new Error(msg.message || 'Ağ hatası');
+        if (msg.name !== 'AbortError') e.name = 'NetworkError';
+        fail(e);
+      }
+    });
+    bridge.send('llm-start', id, { url, headers, body });
+  });
+}
+
+function cleanModel(m) {
+  return String(m || '').trim().replace(/^models\//, '');
+}
+
+function primaryModel() {
+  return cleanModel(store.get('gmModel', DEFAULT_MODEL)) || DEFAULT_MODEL;
+}
+
+function fallbackModel() {
+  return cleanModel(store.get('gmFallbackModel', DEFAULT_FALLBACK_MODEL));
+}
+
+/*
+ * Thinking ayarı SABİT: { thinkingLevel: 'minimal' } (thinkingBudget:0 bu modelde HTTP 400 veriyor;
+ * hiçbir koşulda gönderilmez). Bir model 'thinkingLevel' alanını da reddederse yalnızca o model
+ * için bu oturumda ayarsız ('none') istek atılır; böylece istek tamamen başarısız olmaz.
+ */
+const THINKING_ORDER = ['level', 'none'];
+const thinkingSession = {};      // model → bu oturumda doğrulanmış mod
+const thinkingObserved = {};     // model → son yanıttaki thoughtsTokenCount
+
+function getThinkingMode(model) {
+  return thinkingSession[model] || 'level';
+}
+
+function setThinkingMode(model, mode) {
+  thinkingSession[model] = mode;
+  if (mode !== 'level') return;
+  const modes = store.get(THINKING_MODES_KEY, {});
+  const next = modes && typeof modes === 'object' && !Array.isArray(modes) ? { ...modes } : {};
+  if (next[model] === 'level') return;
+  next[model] = 'level';
+  store.set(THINKING_MODES_KEY, next);
+}
+
+function withThinking(body, mode) {
+  if (mode !== 'level') return body;
+  return { ...body, generationConfig: { ...(body.generationConfig || {}), thinkingConfig: { thinkingLevel: 'minimal' } } };
+}
+
+async function geminiRequest({ body, model = primaryModel(), stream = false, signal, fastThinking = false, key = null }) {
+  const gmKey = key !== null ? key : String(store.get('gmKey', '') || '');
+  const url = `${GEMINI_API}/${encodeURIComponent(model)}:${stream ? 'streamGenerateContent?alt=sse' : 'generateContent'}`;
+  const send = (mode) => ipcFetch(url, {
+    headers: { 'Content-Type': 'application/json', 'x-goog-api-key': gmKey },
+    signal,
+    body: JSON.stringify(withThinking(body, mode))
+  });
+  let mode = fastThinking ? getThinkingMode(model) : 'none';
+  let res = await send(mode);
+  // Model thinkingLevel alanını reddederse: o model için bu oturumda ayarsız gönder
+  while (mode !== 'none' && res.status === 400) {
+    const txt = await res.clone().text().catch(() => '');
+    if (!/thinking/i.test(txt)) break;
+    mode = THINKING_ORDER[THINKING_ORDER.indexOf(mode) + 1] || 'none';
+    setThinkingMode(model, mode);
+    if (mode === 'none') console.warn(`[Gemini] ${model} thinking kapatılamıyor; varsayılan thinking ile çalışacak (gecikme artabilir).`);
+    res = await send(mode);
+  }
+  if (fastThinking && res.ok && !thinkingSession[model]) setThinkingMode(model, mode);
+  return res;
+}
+
+async function readApiError(res) {
+  const txt = await res.text().catch(() => '');
+  let msg = '';
+  try { msg = JSON.parse(txt)?.error?.message || ''; } catch {}
+  const detail = (msg || txt || '').replace(/\s+/g, ' ').trim().slice(0, 140);
+  return `HTTP ${res.status}${detail ? ' — ' + detail : ''}`;
+}
+
+function extractPartsText(json) {
+  const parts = json?.candidates?.[0]?.content?.parts;
+  if (!Array.isArray(parts)) return '';
+  return parts.filter((p) => p && !p.thought && typeof p.text === 'string').map((p) => p.text).join('');
+}
+
+function readPayloadMeta(json) {
+  return {
+    finishReason: json?.candidates?.[0]?.finishReason || '',
+    blockReason: json?.promptFeedback?.blockReason || '',
+    error: json?.error?.message || '',
+    thoughts: Number(json?.usageMetadata?.thoughtsTokenCount) || 0
+  };
+}
+
+function emptyReplyMessage(meta) {
+  meta = meta || {};
+  if (meta.error) return `Gemini hatası: ${meta.error}`;
+  if (meta.blockReason) return `Yanıt engellendi (${meta.blockReason}).`;
+  if (meta.finishReason && meta.finishReason !== 'STOP') return `Boş yanıt (${meta.finishReason}).`;
+  return 'Boş yanıt geldi.';
+}
+
+// SSE akışı: onChunk(text) true dönerse akış erken kesilir (SKIP vb.)
+async function streamGeminiSSE(res, onChunk, signal) {
+  const meta = { stopped: false, finishReason: '', blockReason: '', error: '', parseErrors: 0, thoughts: 0 };
+  let dataLines = [];
+
+  const dispatch = () => {
+    if (!dataLines.length) return false;
+    const payload = dataLines.join('\n').trim();
+    dataLines = [];
+    if (!payload || payload === '[DONE]') return false;
+    let objs;
+    try {
+      objs = [JSON.parse(payload)];
+    } catch {
+      objs = [];
+      for (const piece of payload.split('\n')) {
+        try { objs.push(JSON.parse(piece)); } catch { meta.parseErrors++; }
+      }
+    }
+    for (const json of objs) {
+      if (!json || typeof json !== 'object') continue;
+      const m = readPayloadMeta(json);
+      if (m.finishReason) meta.finishReason = m.finishReason;
+      if (m.blockReason) meta.blockReason = m.blockReason;
+      if (m.error) meta.error = m.error;
+      if (m.thoughts > meta.thoughts) meta.thoughts = m.thoughts;
+      const chunk = extractPartsText(json);
+      if (chunk && onChunk(chunk) === true) return true;
+    }
+    return false;
+  };
+
+  const handleLine = (rawLine) => {
+    const line = rawLine.endsWith('\r') ? rawLine.slice(0, -1) : rawLine;
+    if (line === '') return dispatch();
+    if (line.startsWith(':')) return false;
+    if (line.startsWith('data:')) dataLines.push(line.slice(5).replace(/^ /, ''));
+    return false;
+  };
+
+  if (!res.body || typeof res.body.getReader !== 'function') {
+    const txt = await res.text();
+    for (const line of txt.split('\n')) {
+      if (handleLine(line)) { meta.stopped = true; return meta; }
+    }
+    if (dispatch()) meta.stopped = true;
+    return meta;
+  }
+
+  const reader = res.body.getReader();
+  const decoder = new TextDecoder();
+  let buffer = '';
+  try {
+    while (true) {
+      if (signal && signal.aborted) throw abortError();
+      const { done, value } = await reader.read();
+      if (done) break;
+      buffer += decoder.decode(value, { stream: true });
+      let nl;
+      while ((nl = buffer.indexOf('\n')) !== -1) {
+        const line = buffer.slice(0, nl);
+        buffer = buffer.slice(nl + 1);
+        if (handleLine(line)) { meta.stopped = true; return meta; }
+      }
+    }
+    buffer += decoder.decode();
+    if (buffer) {
+      for (const line of buffer.split('\n')) {
+        if (handleLine(line)) { meta.stopped = true; return meta; }
+      }
+    }
+    if (dispatch()) meta.stopped = true;
+    return meta;
+  } finally {
+    if (meta.stopped || (signal && signal.aborted)) {
+      try { reader.cancel().catch(() => {}); } catch {}
+    }
+    try { reader.releaseLock(); } catch {}
+  }
+}
+
+function modelChain() {
+  const p = primaryModel();
+  const f = fallbackModel();
+  if (!f || f === p) return [p, p]; // yedek yoksa aynı modeli bir kez daha dene
+  return (modelCooldownUntil[p] || 0) > Date.now() ? [f, p] : [p, f];
+}
+
+/*
+ * Yedekli akış: ilk denemede başarısız olursa (429/5xx/ağ/ilk token gecikmesi)
+ * zincirdeki sonraki modelle yeniden dener. İlk token geldikten sonra
+ * oluşan hata yukarı fırlatılır (kısmi metin korunur).
+ */
+async function streamWithFallback({ body, signal, onChunk, firstTokenMs = FIRST_TOKEN_TIMEOUT_MS, fastThinking = true }) {
+  const chain = modelChain();
+  let lastErr = null;
+  for (let i = 0; i < chain.length; i++) {
+    const model = chain[i];
+    const isLast = i === chain.length - 1;
+    if (signal.aborted) throw abortError();
+    if (i > 0 && model === chain[i - 1]) await delay(350, signal);
+    const att = new AbortController();
+    const onOuter = () => att.abort();
+    signal.addEventListener('abort', onOuter, { once: true });
+    let gotFirst = false;
+    let stalled = false;
+    const ft = setTimeout(() => {
+      if (!gotFirst) { stalled = true; att.abort(); }
+    }, firstTokenMs);
+    try {
+      const res = await geminiRequest({ model, body, stream: true, signal: att.signal, fastThinking });
+      if (!res.ok) {
+        const msg = await readApiError(res);
+        if (res.status === 429) modelCooldownUntil[model] = Date.now() + 60000;
+        if (!isLast && (RETRYABLE_STATUS.has(res.status) || res.status === 404)) {
+          lastErr = Object.assign(new Error(`${model}: ${msg}`), { status: res.status });
+          continue;
+        }
+        throw Object.assign(new Error(msg), { status: res.status });
+      }
+      const meta = await streamGeminiSSE(res, (chunk) => {
+        if (!gotFirst) { gotFirst = true; clearTimeout(ft); }
+        return onChunk(chunk, model);
+      }, att.signal);
+      meta.model = model;
+      thinkingObserved[model] = meta.thoughts;
+      return meta;
+    } catch (err) {
+      if (signal.aborted) throw abortError();
+      if (stalled && !gotFirst) {
+        lastErr = new Error(`İlk yanıt ${Math.round(firstTokenMs / 1000)} sn içinde gelmedi (${model}).`);
+        if (!isLast) continue;
+        throw lastErr;
+      }
+      if (!gotFirst && !isLast && !err.status && err.name !== 'AbortError') { lastErr = err; continue; }
+      throw err;
+    } finally {
+      clearTimeout(ft);
+      signal.removeEventListener('abort', onOuter);
+    }
+  }
+  throw lastErr || new Error('Model yanıt vermedi.');
+}
+
+// Akışsız kullanım (iyileştirme, soru önerisi, özet): aynı yedekleme mantığı
+async function geminiGenerateText({ body, fastThinking = true, signal = null, timeoutMs = 20000, firstTokenMs = 0, raw = false }) {
+  const ctrl = new AbortController();
+  let timedOut = false;
+  const onExternalAbort = () => ctrl.abort();
+  if (signal) {
+    if (signal.aborted) ctrl.abort();
+    else signal.addEventListener('abort', onExternalAbort, { once: true });
+  }
+  const tId = setTimeout(() => { timedOut = true; ctrl.abort(); }, timeoutMs);
+  let text = '';
+  try {
+    const meta = await streamWithFallback({
+      body, fastThinking, signal: ctrl.signal, firstTokenMs: firstTokenMs > 0 ? firstTokenMs : Math.min(9000, timeoutMs),
+      onChunk: (c) => { text += c; return false; }
+    });
+    const clean = cleanResponseText(text);
+    if (!clean) throw new Error(emptyReplyMessage(meta));
+    return { text: raw ? String(text).trim() : clean, finishReason: meta.finishReason };
+  } catch (err) {
+    if (err && err.name === 'AbortError' && timedOut) throw new Error(`Zaman aşımı (${Math.round(timeoutMs / 1000)} sn).`);
+    throw err;
+  } finally {
+    clearTimeout(tId);
+    if (signal) signal.removeEventListener('abort', onExternalAbort);
+  }
+}
+
+/*
+ * Thinking sondası: oturum başında (uygulama açılışı / Dinle) birincil ve yedek modele
+ * 8 token'lık tek bir istek atar → hem thinking modunu mülakat ÖNCESİNDE doğrular
+ * (ilk canlı soruda 400+tekrar gecikmesi olmaz) hem de POST yolunu ısıtır.
+ */
+const thinkingProbeDone = {};
+async function probeThinking(model, key = null) {
+  const t0 = performance.now();
+  const ctrl = new AbortController();
+  const tId = setTimeout(() => ctrl.abort(), 9000);
+  try {
+    const res = await geminiRequest({
+      model, key, fastThinking: true, signal: ctrl.signal,
+      body: { contents: [{ parts: [{ text: 'OK' }] }], generationConfig: { maxOutputTokens: 8, temperature: 0 } }
+    });
+    const ms = Math.round(performance.now() - t0);
+    if (!res.ok) return { ok: false, ms, error: await readApiError(res) };
+    let thoughts = 0;
+    try { thoughts = Number((await res.json())?.usageMetadata?.thoughtsTokenCount) || 0; } catch {}
+    thinkingObserved[model] = thoughts;
+    return { ok: true, ms, mode: getThinkingMode(model), thoughts };
+  } catch (err) {
+    return { ok: false, ms: Math.round(performance.now() - t0), error: err.name === 'AbortError' ? 'Zaman aşımı' : err.message };
+  } finally {
+    clearTimeout(tId);
+  }
+}
+
+function thinkingLabel(r) {
+  if (!r || !r.ok) return '';
+  if (r.thoughts > 0) return `⚠ thinking AÇIK (${r.thoughts} tok, mod: ${r.mode})`;
+  return r.mode === 'level' ? 'thinking minimal' : '⚠ thinking ayarı yok';
+}
+
+function probeThinkingOnce() {
+  if (!store.get('gmKey', '')) return;
+  [primaryModel(), fallbackModel()].filter(Boolean).forEach((m) => {
+    if (thinkingProbeDone[m]) return;
+    thinkingProbeDone[m] = true;
+    probeThinking(m).then((r) => {
+      if (!r.ok) { thinkingProbeDone[m] = false; return; }
+      if (r.thoughts > 0 || r.mode === 'none') showToast(`${m}: ${thinkingLabel(r)} — gecikme artabilir.`, 'err');
+    });
+  });
+}
+
+let lastWarmAt = 0;
+function warmGeminiConnection(force = false) {
+  const now = Date.now();
+  if (!force && now - lastWarmAt < 30000) return;
+  lastWarmAt = now;
+  bridge.send('net-warm', !!force);
+}
+
+/* ============================================================
+ * 4. Şirket hafızası & bağlam
+ * ============================================================ */
+function getAllHistories() {
+  const raw = store.get('companyHistories', {});
+  return raw && typeof raw === 'object' && !Array.isArray(raw) ? { ...raw } : {};
+}
+
+function updateMemoryBadge() {
+  const qCount = sessionHistory.filter((x) => x.q).length;
+  memoryStatus.textContent = `${activeCompanyKey} · ${qCount} soru kayıtlı`;
+}
+
+function saveCompanyHistory() {
+  clearTimeout(spokenSaveTimer);
+  spokenSaveTimer = null;
+  const all = getAllHistories();
+  all[activeCompanyKey] = sessionHistory.slice(-MAX_HISTORY);
+  store.set('companyHistories', all);
+  updateMemoryBadge();
+}
+
+function pushHistory(entry) {
+  sessionHistory.push(entry);
+  if (sessionHistory.length > MAX_HISTORY) sessionHistory.splice(0, sessionHistory.length - MAX_HISTORY);
+  saveCompanyHistory();
+}
+
+function scheduleSpokenSave() {
+  if (spokenSaveTimer) return;
+  spokenSaveTimer = setTimeout(() => {
+    spokenSaveTimer = null;
+    saveCompanyHistory();
+  }, 600);
+}
+
+function flushSpokenSave() {
+  if (spokenSaveTimer) saveCompanyHistory();
+}
+
+function cancelSpokenSave() {
+  clearTimeout(spokenSaveTimer);
+  spokenSaveTimer = null;
+}
+
+// Şirket değişince / hafıza silinince geçici konuşma durumunu sıfırla
+function resetConversationState() {
+  abortVisibleJob();
+  cancelSpeculation();
+  cancelFallback();
+  pendingTranscript = '';
+  latestInterimText = '';
+  recentStatementContext = '';
+  recentStatementAt = 0;
+  candidateLiveText = '';
+  dgLangHint = '';
+  lastSummaryText = '';
+  lastPoolId = '';
+  lastPoolTime = 0;
+  lastAnsweredNorm = '';
+  lastAnsweredAt = 0;
+  lastTriggeredQ = '';
+  lastTriggeredAt = 0;
+  lastAccIds = [];
+  lastAccAt = 0;
+  lastAutoJob = null;
+  ivUtteranceStartAt = 0;
+  spokenTarget = null;
+  recentFinals = { interviewer: [], candidate: [] };
+}
+
+function ensurePlaceholder(text = PLACEHOLDER_TEXT) {
+  if (!answerBox.querySelector('.qa-card')) {
+    firstAnswer = true;
+    answerBox.textContent = text;
+  }
+}
+
+function loadCompanyHistory(targetKey = null) {
+  flushSpokenSave();
+  if (targetKey) activeCompanyKey = targetKey.trim() || 'Genel';
+  resetConversationState();
+  const all = getAllHistories();
+  const saved = Array.isArray(all[activeCompanyKey]) ? all[activeCompanyKey] : [];
+  sessionHistory = saved.filter((x) => x && typeof x === 'object').map((x) => ({ ...x })).slice(-MAX_HISTORY);
+  answerBox.innerHTML = '';
+  const qaItems = sessionHistory.filter((x) => x.q);
+  if (qaItems.length === 0) {
+    firstAnswer = true;
+    answerBox.textContent = PLACEHOLDER_TEXT;
+  } else {
+    firstAnswer = false;
+    const frag = document.createDocumentFragment();
+    qaItems.forEach((item) => {
+      const { card, ansEl } = createCardDOM(item.q, item.a || '', item.cardType || 'personal', item.badge || 'KAYITLI');
+      attachActions(card, item.q, ansEl, false, item);
+      frag.appendChild(card);
+    });
+    answerBox.appendChild(frag);
+    answerBox.scrollTop = answerBox.scrollHeight;
+  }
+  updateMemoryBadge();
+  renderTranscript();
+}
+
+function historyDocText(h) {
+  return `${h.q || ''} ${h.spoken || ''} ${h.a || ''}`;
+}
+
+/*
+ * Bağlam: son 2 kayıt + aynı şirketteki en alakalı 2 eski cevap
+ * (+ bu şirkette yoksa diğer görüşmelerden en alakalı 1 hikâye, tutarlılık için)
+ * + son açıklama bağlamı. Toplam karakter bütçesiyle sınırlı (token tasarrufu).
+ */
+function buildRecentContext(currentQ = '') {
+  const recent = sessionHistory.slice(-2);
+  const older = sessionHistory.slice(0, -2).filter((h) => h.q);
+  const related = currentQ && older.length ? NLP.rankDocs(currentQ, older, historyDocText, 2) : [];
+
+  let crossLine = '';
+  if (currentQ && related.length === 0) {
+    const others = [];
+    const all = getAllHistories();
+    Object.keys(all).forEach((k) => {
+      if (k === activeCompanyKey || !Array.isArray(all[k])) return;
+      all[k].slice(-MAX_HISTORY).forEach((h) => { if (h && h.q && (h.spoken || h.a)) others.push(h); });
+    });
+    const best = others.length ? NLP.rankDocs(currentQ, others, historyDocText, 1, 2.2) : [];
+    if (best.length) {
+      const h = best[0];
+      crossLine = `Earlier interview (same candidate, keep story consistent):\nQ: ${String(h.q).slice(0, 120)}\nA: ${String(h.spoken || h.a).slice(0, 220)}`;
+    }
+  }
+
+  const fmt = (h) => {
+    if (h.type === 'candidate') return `Candidate said: ${String(h.spoken || '').slice(0, 200)}`;
+    const said = h.spoken ? `\nCandidate actually said: ${String(h.spoken).slice(0, 200)}` : '';
+    return `Prev Q: ${String(h.q || '').slice(0, 120)}\nPrev A: ${String(h.a || '').slice(0, 200)}${said}`;
+  };
+
+  const blocks = [];
+  related.filter((h) => !recent.includes(h)).forEach((h) => blocks.push(fmt(h)));
+  if (crossLine) blocks.push(crossLine);
+  recent.forEach((h) => blocks.push(fmt(h)));
+  if (recentStatementContext && Date.now() - recentStatementAt < STATEMENT_CONTEXT_TTL_MS) {
+    blocks.push(`Interviewer context: ${recentStatementContext}`);
+  }
+  // Bütçe aşılırsa en eskiden kırp (en yeni bağlam her zaman kalır)
+  let out = blocks.join('\n');
+  while (out.length > CONTEXT_CHAR_BUDGET && blocks.length > 1) {
+    blocks.shift();
+    out = blocks.join('\n');
+  }
+  return out.slice(-CONTEXT_CHAR_BUDGET);
+}
+
+/* ---------- Ayar / profil / not panelleri ---------- */
+audioSourceSelect.onchange = () => {
+  store.set('audioSource', audioSourceSelect.value);
+  if (isListening || isStarting) {
+    stopListening();
+    startListening();
+  }
+};
+
+paceSelect.onchange = () => {
+  store.set('speechPace', paceSelect.value);
+  if (isListening) restartSocketsOnly();
+};
+
+langSelect.onchange = () => {
+  store.set('speechLang', langSelect.value);
+  if (langSelect.value === 'en' || langSelect.value === 'tr') lastDetectedLang = langSelect.value;
+  if (isListening) restartSocketsOnly();
+};
+
+modeSelect.onchange = () => {
+  store.set('answerMode', modeSelect.value);
+  cancelSpeculation(); // spekülatif cevap eski modla üretilmiş olabilir
+};
+
+function closeProvaPanel() {
+  const pp = $('provaPanel');
+  const pb = $('provaBtn');
+  if (pp) pp.style.display = 'none';
+  if (pb) pb.classList.remove('auto-on');
+}
+
+function closePanels() {
+  settingsDiv.style.display = 'none';
+  notesPanel.style.display = 'none';
+  notesBtn.classList.remove('auto-on');
+  closeProvaPanel();
+}
+
+notesBtn.onclick = () => {
+  const open = notesPanel.style.display === 'flex';
+  if (!open) { settingsDiv.style.display = 'none'; closeProvaPanel(); }
+  notesPanel.style.display = open ? 'none' : 'flex';
+  notesBtn.classList.toggle('auto-on', !open);
+  if (!open) cheatNotes.focus();
+};
+
+let noteTimer = null;
+let noteWriteTimer = null;
+cheatNotes.oninput = () => {
+  clearTimeout(noteWriteTimer);
+  noteSaved.textContent = 'Kaydediliyor...';
+  noteWriteTimer = setTimeout(() => {
+    noteWriteTimer = null;
+    store.set('cheatSheetNotes', cheatNotes.value);
+    noteSaved.textContent = 'Kaydedildi';
+    clearTimeout(noteTimer);
+    noteTimer = setTimeout(() => { noteSaved.textContent = 'Hazır'; }, 1200);
+  }, 200);
+};
+cheatNotes.onblur = () => {
+  clearTimeout(noteWriteTimer);
+  noteWriteTimer = null;
+  store.set('cheatSheetNotes', cheatNotes.value);
+};
+
+function getProfilesObj() {
+  const raw = store.get('jdProfiles', {});
+  if (typeof raw === 'string') {
+    try { return JSON.parse(raw || '{}') || {}; } catch { return {}; }
+  }
+  return raw && typeof raw === 'object' && !Array.isArray(raw) ? { ...raw } : {};
+}
+
+function loadProfiles() {
+  const profiles = getProfilesObj();
+  profileSelect.innerHTML = '<option value="">-- Kayıtlı Şirket Seç --</option>';
+  Object.keys(profiles).sort((a, b) => a.localeCompare(b, 'tr')).forEach((name) => {
+    const opt = document.createElement('option');
+    opt.value = name;
+    opt.textContent = name;
+    profileSelect.appendChild(opt);
+  });
+  profileSelect.value = activeCompanyKey !== 'Genel' && profiles[activeCompanyKey] ? activeCompanyKey : '';
+}
+loadProfiles();
+
+profileSelect.onchange = () => {
+  const profiles = getProfilesObj();
+  const name = profileSelect.value;
+  if (name && profiles[name]) {
+    companyNameInput.value = name;
+    jdInput.value = profiles[name];
+    store.merge({ jdText: profiles[name], lastCompany: name });
+    loadCompanyHistory(name);
+    fillCompanyFields(name);
+    const cnt = sessionHistory.filter((x) => x.q).length;
+    showToast(`${name} yüklendi (${cnt} kayıtlı soru).`, 'ok');
+  } else {
+    // "-- Kayıtlı Şirket Seç --": şirket adı, ilan, ilan linki ve kalıcı jdText/lastCompany temizlenir
+    companyNameInput.value = '';
+    jdInput.value = '';
+    jdUrlInput.value = '';
+    store.merge({ jdText: '', lastCompany: '' });
+    loadCompanyHistory('Genel');
+    fillCompanyFields('');
+  }
+};
+
+$('saveProfileBtn').onclick = () => {
+  const name = companyNameInput.value.trim();
+  const jd = jdInput.value.trim();
+  if (!name || !jd) return showToast('Şirket adı ve iş ilanı (JD) gir.', 'err');
+  flushSpokenSave();
+  const profiles = getProfilesObj();
+  profiles[name] = jd;
+  store.merge({ jdProfiles: profiles, jdText: jd, lastCompany: name });
+  const all = getAllHistories();
+  if (name === activeCompanyKey) {
+    saveCompanyHistory();
+  } else if (!all[name] && sessionHistory.length > 0) {
+    activeCompanyKey = name; // mevcut oturum yeni profile taşınır (bilinçli davranış)
+    saveCompanyHistory();
+  } else {
+    loadCompanyHistory(name);
+  }
+  loadProfiles();
+  updateMemoryBadge();
+  showToast(`Profil kaydedildi: ${name}`, 'ok');
+};
+
+armConfirm(delProfileBtn, 'Sil', () => {
+  const name = profileSelect.value;
+  if (!name) return showToast('Silmek için önce listeden bir profil seç.', 'err');
+  const isActive = name === activeCompanyKey;
+  if (isActive) cancelSpokenSave();
+  else flushSpokenSave();
+  const profiles = getProfilesObj();
+  delete profiles[name];
+  const all = getAllHistories();
+  delete all[name];
+  const cps = getCompanyProfiles();
+  delete cps[name];
+  const patch = { jdProfiles: profiles, companyHistories: all, companyProfiles: cps };
+  if (isActive) {
+    patch.lastCompany = '';
+    patch.jdText = '';
+  }
+  store.merge(patch);
+  if (isActive) {
+    companyNameInput.value = '';
+    jdInput.value = '';
+    activeCompanyKey = 'Genel';
+    loadProfiles();
+    loadCompanyHistory('Genel');
+    fillCompanyFields('');
+  } else {
+    loadProfiles();
+  }
+  showToast(`Profil ve hafızası silindi: ${name}`, 'info');
+});
+
+/* ============================================================
+ * Şirket profili ek bilgileri — `companyProfiles` (YENİ ek anahtar)
+ * { [şirketAdı]: { companyInfo, companyUrl, jdUrl, updatedAt } }
+ * Mevcut jdProfiles / companyHistories şeması değişmez.
+ * ============================================================ */
+function getCompanyProfiles() {
+  const raw = store.get('companyProfiles', {});
+  return raw && typeof raw === 'object' && !Array.isArray(raw) ? { ...raw } : {};
+}
+
+function getCompanyProfile(name) {
+  const p = name ? getCompanyProfiles()[name] : null;
+  return p && typeof p === 'object' ? p : {};
+}
+
+function saveCompanyProfile(name, patch) {
+  if (!name) return;
+  const all = getCompanyProfiles();
+  all[name] = { ...(all[name] || {}), ...patch, updatedAt: Date.now() };
+  store.set('companyProfiles', all);
+}
+
+function fillCompanyFields(name) {
+  const cp = getCompanyProfile(name);
+  companyUrlInput.value = cp.companyUrl || '';
+  jdUrlInput.value = cp.jdUrl || '';
+  companyInfoInput.value = cp.companyInfo || '';
+}
+
+function profileTargetName() {
+  return companyNameInput.value.trim() || (activeCompanyKey !== 'Genel' ? activeCompanyKey : '');
+}
+
+companyInfoInput.onblur = () => {
+  const n = profileTargetName();
+  if (n) saveCompanyProfile(n, { companyInfo: companyInfoInput.value.trim() });
+};
+
+async function withBusyButton(btn, busyLabel, fn) {
+  if (btn.disabled) return;
+  const idle = btn.textContent;
+  btn.disabled = true;
+  btn.textContent = busyLabel;
+  try { await fn(); } catch (err) {
+    showToast(stripIpcPrefix(err && err.message ? err.message : err), 'err');
+  } finally {
+    btn.disabled = false;
+    btn.textContent = idle;
+  }
+}
+
+function fetchFailMessage(r) {
+  if (r && r.blocked) return r.message || 'Site giriş/bot korumalı; metni ilgili kutuya yapıştırabilirsin.';
+  return (r && r.message) || 'Sayfa alınamadı.';
+}
+
+// Şirket web sitesi → Gemini ile ≤120 kelimelik özet → companyProfiles[ad].companyInfo
+fetchCompanyBtn.onclick = () => withBusyButton(fetchCompanyBtn, 'Çekiliyor...', async () => {
+  const name = profileTargetName();
+  const url = companyUrlInput.value.trim();
+  if (!name) return showToast('Önce Şirket Adı alanını doldur.', 'err');
+  if (!url) return showToast('Şirket web sitesi URL’sini gir.', 'err');
+  if (!store.get('gmKey', '')) return showToast('Önce Gemini API anahtarını gir.', 'err');
+  const r = await bridge.invoke('web-fetch', { url, kind: 'company' });
+  if (!r || !r.ok) return showToast(fetchFailMessage(r), 'err');
+  fetchCompanyBtn.textContent = 'Özetleniyor...';
+  const { text } = await geminiGenerateText({
+    timeoutMs: 25000,
+    body: {
+      contents: [{ parts: [{ text: `Aşağıda "${name}" şirketinin web sitesinden alınmış metin var. Mülakatta kullanılmak üzere EN FAZLA 120 kelimelik Türkçe özet yaz. Markdown/yıldız yok. Biçim:\nSektör: ...\nÜrün/Hizmetler: ...\nÖne çıkanlar: (değerler, projeler, ölçek/rakamlar)\nSadece metinde geçen bilgileri kullan, uydurma.\n\nMETİN:\n${String(r.text).slice(0, 12000)}` }] }],
+      generationConfig: { maxOutputTokens: 400, temperature: 0.2 }
+    }
+  });
+  companyInfoInput.value = text;
+  saveCompanyProfile(name, { companyInfo: text, companyUrl: r.url || url });
+  showToast(`Şirket bilgisi kaydedildi (${name}${r.hasAbout ? ', Hakkımızda sayfası dahil' : ''}).`, 'ok');
+});
+
+// İlan linki → Gemini ile Aranan Nitelikler / Sorumluluklar / Araçlar özeti → JD kutusu + profil
+fetchJdBtn.onclick = () => withBusyButton(fetchJdBtn, 'Çekiliyor...', async () => {
+  const url = jdUrlInput.value.trim();
+  if (!url) return showToast('İlan linkini (URL) gir.', 'err');
+  if (!store.get('gmKey', '')) return showToast('Önce Gemini API anahtarını gir.', 'err');
+  const r = await bridge.invoke('web-fetch', { url, kind: 'jd' });
+  if (!r || !r.ok) return showToast(fetchFailMessage(r), 'err');
+  fetchJdBtn.textContent = 'Özetleniyor...';
+  const { text } = await geminiGenerateText({
+    timeoutMs: 25000,
+    body: {
+      contents: [{ parts: [{ text: `Aşağıdaki iş ilanı metninden yalnızca kritik bilgileri çıkar. İlanın dilinde yaz, markdown/yıldız yok, en fazla 150 kelime. Biçim:\nAranan Nitelikler:\n- ...\nSorumluluklar:\n- ...\nAraçlar (ERP/Excel vb.):\n- ...\nSadece metinde geçenleri yaz. Metin bir iş ilanı değilse SADECE "ILAN_YOK" yaz.\n\nMETİN:\n${String(r.text).slice(0, 12000)}` }] }],
+      generationConfig: { maxOutputTokens: 450, temperature: 0.1 }
+    }
+  });
+  if (/^ILAN_YOK/i.test(text.trim())) return showToast('Sayfada iş ilanı metni bulunamadı. İlanı JD kutusuna yapıştırabilirsin.', 'err');
+  jdInput.value = text;
+  store.set('jdText', text);
+  const name = profileTargetName();
+  if (name) {
+    saveCompanyProfile(name, { jdUrl: r.url || url });
+    $('saveProfileBtn').onclick(); // mevcut profil kaydetme akışı (jdProfiles + hafıza)
+  } else {
+    showToast('İlan özeti JD kutusuna yazıldı. Kalıcı profil için Şirket Adı yazıp "Profili Kaydet"e bas.', 'ok');
+  }
+});
+
+audioRefreshBtn.onclick = async () => {
+  if (!isListening) return showToast('Önce Dinle’ye bas.', 'info');
+  audioRefreshBtn.disabled = true;
+  try {
+    const ok = await refreshAudioOnly('manual');
+    if (ok) showToast('Ses akışı yenilendi (Deepgram bağlantısı korundu).', 'ok');
+    else autoRecover(audioSourceSelect.value === 'mic' ? 'Mikrofon' : 'Sistem sesi');
+  } finally {
+    audioRefreshBtn.disabled = false;
+  }
+};
+
+fillCompanyFields(activeCompanyKey !== 'Genel' ? activeCompanyKey : '');
+
+let opacitySaveTimer = null;
+opacitySlider.oninput = (e) => {
+  bridge.send('set-opacity', e.target.value);
+  clearTimeout(opacitySaveTimer);
+  opacitySaveTimer = setTimeout(() => store.set('windowOpacity', e.target.value), 300);
+};
+$('hideBtn').onclick = () => bridge.send('hide-window');
+
+function flushAllPendingSaves() {
+  pendingFieldSaves.forEach((fn) => fn());
+  if (noteWriteTimer) {
+    clearTimeout(noteWriteTimer);
+    noteWriteTimer = null;
+    store.set('cheatSheetNotes', cheatNotes.value);
+  }
+  if (opacitySaveTimer) {
+    clearTimeout(opacitySaveTimer);
+    opacitySaveTimer = null;
+    store.set('windowOpacity', opacitySlider.value);
+  }
+  flushSpokenSave();
+}
+
+armConfirm(quitAppBtn, 'Uygulamadan Çık', () => {
+  flushAllPendingSaves();
+  stopListening();
+  bridge.send('quit-app');
+}, 'Çıkılsın mı?');
+
+camBtn.onclick = () => bridge.send('toggle-cam-mode');
+
+bridge.on('cam-mode-changed', (active) => {
+  camBtn.classList.toggle('auto-on', active);
+  camBtn.textContent = active ? 'Kamera: ON' : 'Kamera';
+  transcriptBox.style.display = active ? 'none' : 'block';
+  transcriptLabel.style.display = active ? 'none' : 'flex';
+  if (active) {
+    const lastCard = answerBox.lastElementChild;
+    if (lastCard && lastCard.classList && lastCard.classList.contains('qa-card')) scrollCardIntoView(lastCard, true);
+  }
+});
+
+bridge.on('click-through-changed', (active) => {
+  popupRoot.classList.toggle('ghost', active);
+  ghostBanner.style.display = active ? 'block' : 'none';
+});
+
+let isProt = true;
+protectBtn.onclick = () => {
+  isProt = !isProt;
+  bridge.send('set-protection', isProt);
+  protectBtn.textContent = isProt ? 'Gizli: AÇIK' : 'Gizli: KAPALI!';
+  protectBtn.classList.toggle('auto-on', isProt);
+  protectBtn.classList.toggle('warn', !isProt);
+  if (!isProt) showToast('Dikkat: Ekran paylaşımında görünür durumdasın!', 'err');
+};
+
+let autoMode = true;
+autoBtn.onclick = () => {
+  autoMode = !autoMode;
+  autoBtn.textContent = autoMode ? 'Oto: AÇIK' : 'Oto: KAPALI';
+  autoBtn.classList.toggle('auto-on', autoMode);
+  if (!autoMode) {
+    cancelFallback();
+    cancelSpeculation();
+  }
+};
+
+$('settingsBtn').onclick = () => {
+  const open = settingsDiv.style.display === 'flex';
+  if (!open) {
+    notesPanel.style.display = 'none';
+    notesBtn.classList.remove('auto-on');
+    closeProvaPanel();
+    try { if (typeof onSettingsOpen === 'function') onSettingsOpen(); } catch (err) { console.warn('[Ayarlar]', err); }
+  }
+  settingsDiv.style.display = open ? 'none' : 'flex';
+};
+
+$('saveSettings').onclick = () => {
+  const newComp = companyNameInput.value.trim();
+  const targetKey = newComp || 'Genel';
+  const changed = targetKey !== activeCompanyKey;
+  const prevTerms = store.get('dgKeyterms', '');
+  store.merge({
+    dgKey: dgKeyInput.value.trim(),
+    gmKey: gmKeyInput.value.trim(),
+    gmModel: cleanModel(gmModelInput.value) || DEFAULT_MODEL,
+    gmFallbackModel: cleanModel(gmFallbackInput.value),
+    dgKeyterms: dgKeytermsInput.value.trim(),
+    speculative: specChk.checked,
+    echoGuard: echoChk.checked,
+    cvText: cvInput.value.trim(),
+    jdText: jdInput.value.trim(),
+    lastCompany: newComp,
+    ...($('starStories') ? { starStories: $('starStories').value.trim() } : {})
+  });
+  gmModelInput.value = store.get('gmModel', DEFAULT_MODEL);
+  if (changed) {
+    flushSpokenSave();
+    const all = getAllHistories();
+    if (Array.isArray(all[targetKey]) && all[targetKey].length > 0) {
+      loadCompanyHistory(targetKey);
+    } else {
+      activeCompanyKey = targetKey;
+      saveCompanyHistory();
+    }
+    loadProfiles();
+  }
+  if (isListening && (changed || prevTerms !== store.get('dgKeyterms', ''))) restartSocketsOnly(); // anahtar terimler güncellensin
+  settingsDiv.style.display = 'none';
+  showToast('Ayarlar kalıcı veritabanına kaydedildi.', 'ok');
+};
+
+testApiBtn.onclick = async () => {
+  const dgKey = dgKeyInput.value.trim();
+  const gmKey = gmKeyInput.value.trim();
+  const pModel = cleanModel(gmModelInput.value) || DEFAULT_MODEL;
+  const fModel = cleanModel(gmFallbackInput.value);
+  testApiBtn.disabled = true;
+  testResult.style.display = 'block';
+  testResult.style.color = '#fbbf24';
+  testResult.textContent = 'Test ediliyor (DB + Gemini + Yedek + Deepgram)...';
+
+  const geminiTest = async (model, label) => {
+    if (!gmKey) return `${label} ✗ (Anahtar boş)`;
+    delete thinkingSession[model]; // test her zaman yeniden doğrular
+    const r = await probeThinking(model, gmKey);
+    if (r.ok) thinkingProbeDone[model] = true;
+    return r.ok ? `${label} ✓ ${model} (${r.ms}ms, ${thinkingLabel(r)})` : `${label} ✗ ${model} (${r.error})`;
+  };
+
+  const deepgramTest = (async () => {
+    if (!dgKey) return 'Deepgram ✗ (Anahtar boş)';
+    return await new Promise((resolve) => {
+      const t0 = performance.now();
+      let settled = false;
+      let ws;
+      const finish = (msg) => {
+        if (settled) return;
+        settled = true;
+        clearTimeout(timer);
+        if (ws) {
+          ws.onopen = ws.onerror = ws.onclose = null;
+          try { ws.close(); } catch {}
+        }
+        resolve(msg);
+      };
+      const timer = setTimeout(() => finish('Deepgram ✗ (Zaman aşımı)'), 4000);
+      try {
+        ws = new WebSocket('wss://api.deepgram.com/v1/listen?model=nova-3&language=multi', ['token', dgKey]);
+      } catch {
+        finish('Deepgram ✗ (Geçersiz anahtar biçimi)');
+        return;
+      }
+      ws.onopen = () => finish(`Deepgram ✓ (${Math.round(performance.now() - t0)}ms)`);
+      ws.onerror = () => finish('Deepgram ✗ (Anahtar/Bağlantı hatası)');
+      ws.onclose = () => finish('Deepgram ✗ (Bağlantı reddedildi)');
+    });
+  })();
+
+  const tests = [geminiTest(pModel, 'Gemini')];
+  if (fModel && fModel !== pModel) tests.push(geminiTest(fModel, 'Yedek'));
+  tests.push(deepgramTest);
+  const results = await Promise.all(tests);
+  const parts = ['DB ✓', ...results];
+  const allOk = parts.every((p) => p.includes('✓'));
+  testResult.style.color = allOk ? '#4ade80' : '#f87171';
+  testResult.textContent = parts.join('  |  ');
+  testApiBtn.disabled = false;
+};
+
+/* ============================================================
+ * Kaydırma — kullanıcı yukarı kaydırıp okuyorsa akış onu aşağı çekmez
+ * ============================================================ */
+answerBox.addEventListener('wheel', () => { userScrollAt = Date.now(); }, { passive: true });
+answerBox.addEventListener('mousedown', () => { userScrollAt = Date.now(); }, { passive: true });
+
+function hasFrozenCard() {
+  return !!answerBox.querySelector('.qa-card.pinned');
+}
+
+function isNearBottom() {
+  return answerBox.scrollHeight - answerBox.scrollTop - answerBox.clientHeight < 48;
+}
+
+function scrollCardIntoView(card, force = false) {
+  if (!card || !card.isConnected) return;
+  if (!force) {
+    if (hasFrozenCard()) return;
+    if (Date.now() - userScrollAt < USER_SCROLL_HOLD_MS && !isNearBottom()) return;
+  }
+  // Uzun cevapta kartın BAŞI görünür kalır (teleprompter: ilk cümleden okumaya başla)
+  if (card.offsetHeight >= answerBox.clientHeight - 16) answerBox.scrollTop = Math.max(0, card.offsetTop - 6);
+  else answerBox.scrollTop = answerBox.scrollHeight;
+}
+
+function scrollAnswers(dir) {
+  userScrollAt = Date.now();
+  answerBox.scrollBy({ top: dir * Math.max(60, answerBox.clientHeight * 0.7), behavior: 'auto' });
+}
+
+function notifyIfFrozen() {
+  if (!hasFrozenCard()) return;
+  const now = Date.now();
+  if (now - lastFrozenNoticeAt < 4000) return;
+  lastFrozenNoticeAt = now;
+  showToast('Yeni cevap aşağıda (dondurulmuş kart görünümde tutuluyor).', 'info');
+}
+
+/* Transkript render'ı kare başına bir kez */
+let transcriptArgs = [null, ''];
+const transcriptRenderer = createRenderScheduler(() => {
+  const [liveInterviewer, ignoredNote] = transcriptArgs;
+  const parts = [];
+  const ivText = (liveInterviewer !== null ? liveInterviewer : pendingTranscript).trim();
+  if (ivText) parts.push(`Görüşmeci: ${ivText}`);
+  else if (ignoredNote) parts.push(`[Soru bekleniyor] ${ignoredNote}`);
+  if (candidateLiveText.trim()) parts.push(`Sen: ${candidateLiveText.trim()}`);
+  const next = parts.length ? parts.join('\n') : (isListening ? 'Dinleniyor (soru bekleniyor)...' : "Dinlemek için 'Dinle' butonuna bas...");
+  // Kullanıcı kutuya soru yazarken (odak kutudayken) transkript yazılmaz; aksi halde yazılan metin silinir
+  // ya da yer tutucunun arkasına eklenip Enter yok sayılırdı. Odak çıkınca canlı görüntü geri gelir.
+  if (document.activeElement === transcriptBox && (document.hasFocus() || String(window.__manualTypedQ || '').trim())) return;
+  if (transcriptBox.textContent !== next) {
+    transcriptBox.textContent = next;
+    transcriptBox.scrollTop = transcriptBox.scrollHeight;
+  }
+});
+
+function renderTranscript(liveInterviewer = null, ignoredNote = '') {
+  transcriptArgs = [liveInterviewer, ignoredNote];
+  transcriptRenderer.schedule();
+}
+
+// LLM süresi (tetikleme → ilk token) renk eşiği; STT bekleme ayrıca gösterilir
+function setLatencyStatus(ms, note = '', sttMs = null) {
+  const stt = Number.isFinite(sttMs) ? `STT ${sttMs} + LLM ${ms} = ${sttMs + ms}ms` : `${ms}ms`;
+  latStatus.textContent = `⚡ ${stt}${note ? ' · ' + note : ''}`;
+  latStatus.title = 'STT: son kelime transkripte düştükten tetiklemeye kadar bekleme · LLM: tetiklemeden ilk Gemini token’ına kadar';
+  latStatus.style.color = ms < 600 ? '#4ade80' : (ms < 1100 ? '#fbbf24' : '#f87171');
+}
+
+function clearHistory() {
+  cancelSpokenSave();
+  resetConversationState();
+  sessionHistory = [];
+  firstAnswer = true;
+  const all = getAllHistories();
+  delete all[activeCompanyKey];
+  store.set('companyHistories', all);
+  answerBox.textContent = 'Cevap geçmişi temizlendi. Yeni soru bekleniyor...';
+  updateMemoryBadge();
+  renderTranscript();
+  showToast(`${activeCompanyKey} hafızası sıfırlandı.`, 'info');
+}
+
+armConfirm(resetBtn, 'Sil', clearHistory);
+
+exportBtn.onclick = async () => {
+  if (sessionHistory.length === 0 && !lastSummaryText && !cheatNotes.value.trim()) {
+    return showToast('Henüz kaydedilecek görüşme verisi yok.', 'err');
+  }
+  const lines = [
+    'Copilot PRO — Mülakat Kaydı',
+    `Tarih: ${new Date().toLocaleString('tr-TR')}`,
+    `Şirket: ${activeCompanyKey}`,
+    '==================================================\n'
+  ];
+  let qNum = 0;
+  sessionHistory.forEach((item) => {
+    if (item.type === 'candidate') {
+      lines.push(`[Senin Ek Yanıtın]: ${item.spoken || ''}\n`);
+    } else if (item.q) {
+      qNum++;
+      lines.push(`${qNum}. SORU: ${item.q}`);
+      lines.push(`ÖNERİLEN CEVAP: ${item.a || ''}`);
+      if (item.spoken) lines.push(`SENİN SÖYLEDİĞİN: ${item.spoken}`);
+      lines.push('');
+    }
+  });
+  if (lastSummaryText) {
+    lines.push('==================================================');
+    lines.push(`MÜLAKAT ÖZETİ:\n${lastSummaryText}\n`);
+  }
+  if (cheatNotes.value.trim()) {
+    lines.push('==================================================');
+    lines.push(`HIZLI NOTLAR:\n${cheatNotes.value.trim()}\n`);
+  }
+  exportBtn.disabled = true;
+  try {
+    const fileName = await bridge.invoke('export-log', lines.join('\n'));
+    exportBtn.textContent = 'Kaydedildi';
+    exportBtn.classList.add('auto-on');
+    setTimeout(() => {
+      exportBtn.textContent = 'Kaydet';
+      exportBtn.classList.remove('auto-on');
+    }, 2000);
+    showToast(`Masaüstüne kaydedildi: ${fileName}`, 'ok');
+  } catch (err) {
+    showToast('Kaydetme hatası: ' + stripIpcPrefix(err.message || err), 'err');
+  } finally {
+    exportBtn.disabled = false;
+  }
+};
+
+/* ---------- Havuz, mükerrer, dil ---------- */
+function matchPool(text, hint = '', dryRun = false) {
+  // Teknik/mevzuat sorusu → Gemini + mevzuat referansı; havuzun eski statik teknik cevapları basılmaz
+  if (MUH && MUH.selectAccountingContext(text).length) return null;
+  const item = NLP.findPoolItem(POOL, text);
+  if (!item) return null;
+  if (TECH_POOL_IDS.has(item.id)) return null;
+  const now = Date.now();
+  if (item.id === lastPoolId && now - lastPoolTime < 12000) return 'COOLDOWN';
+  if (dryRun) return item.tr;
+  lastPoolId = item.id;
+  lastPoolTime = now;
+  return isEnglishText(text, hint) ? item.en : item.tr;
+}
+
+function isDuplicateQuestion(norm, now) {
+  if (!norm || !lastAnsweredNorm) return false;
+  if (now - lastAnsweredAt > DEDUP_WINDOW_MS) return false;
+  if (norm === lastAnsweredNorm) return true;
+  if (lastAnsweredNorm.includes(norm) && norm.length >= 8) return true;
+  const sim = jaccard(tokenSet(norm), tokenSet(lastAnsweredNorm));
+  return sim >= 0.85 && norm.length <= lastAnsweredNorm.length + 12;
+}
+
+function markAnswered(text) {
+  lastAnsweredNorm = normalizeText(text);
+  lastAnsweredAt = Date.now();
+}
+
+function isEnglishText(text, hint = '', remember = true) {
+  if (langSelect.value === 'en') return true;
+  if (langSelect.value === 'tr') return false;
+  const lang = NLP.detectLang(text, hint || dgLangHint, lastDetectedLang);
+  if (remember && String(text || '').trim()) lastDetectedLang = lang;
+  return lang === 'en';
+}
+
+/* ============================================================
+ * 5. Kartlar & teleprompter
+ * ============================================================ */
+let teleprompter = store.get('teleprompter', true) !== false;
+
+function syncTpBtn() {
+  tpBtn.classList.toggle('auto-on', teleprompter);
+  tpBtn.textContent = teleprompter ? 'TP: AÇIK' : 'TP';
+}
+syncTpBtn();
+
+function getRaw(el) {
+  return el.dataset.raw !== undefined ? el.dataset.raw : el.textContent;
+}
+
+// Teleprompter: her cümle ayrı satır, ilk satır (doğrudan cevap) vurgulu
+function setAnswerText(el, raw) {
+  const text = String(raw || '');
+  el.dataset.raw = text;
+  el.classList.toggle('tp', teleprompter);
+  el.textContent = teleprompter ? NLP.toTeleprompter(text) : text;
+}
+
+tpBtn.onclick = () => {
+  teleprompter = !teleprompter;
+  store.set('teleprompter', teleprompter);
+  syncTpBtn();
+  answerBox.querySelectorAll('.qa-a').forEach((el) => setAnswerText(el, getRaw(el)));
+};
+
+async function refineAnswer(q, action, ansEl, card, historyEntry, actionBtns) {
+  if (!store.get('gmKey', '')) return showToast('Önce Ayarlar (⚙) kısmından Gemini API anahtarını gir.', 'err');
+  if (card.classList.contains('busy')) return;
+  const currentAns = getRaw(ansEl).trim();
+  if (!currentAns) return;
+
+  const forced = langSelect.value === 'en' || langSelect.value === 'tr' ? langSelect.value : '';
+  const ansLang = NLP.detectLang(currentAns, '', NLP.detectLang(q, '', lastDetectedLang));
+  const isEn = (forced || ansLang) === 'en';
+
+  let task = '';
+  if (action === 'translate') {
+    task = ansLang === 'en'
+      ? 'Translate into natural, concise Turkish in first person. No markdown. ONLY Turkish.'
+      : 'Translate into natural, professional English in first person. No markdown. ONLY English.';
+  } else if (action === 'example') {
+    task = isEn
+      ? 'Rewrite in 3 crisp STAR sentences: SAP FI/MM or Excel action, named stakeholders (Treasury/AP/auditors), and 1 measurable result (days saved, error prevented, or %). Keep any facts/numbers already in the answer. No markdown. STRICTLY ENGLISH.'
+      : '3 kısa STAR cümlesiyle yeniden yaz: SAP FI/MM veya Excel adımı, paydaş adı (Hazine/AP/denetçiler) ve 1 ölçülebilir sonuç (kazanılan gün, önlenen hata veya %). Cevaptaki mevcut olgu/rakamları koru. Markdown yok. SADECE Türkçe.';
+  } else {
+    task = isEn
+      ? 'Shorten to 1 punchy natural sentence (max 20 words) keeping tool/impact. No markdown. STRICTLY ENGLISH.'
+      : 'Araç/etki vurgusunu koruyarak tek net cümleye (maks 20 kelime) kısalt. Markdown yok. SADECE Türkçe.';
+  }
+
+  card.classList.add('busy');
+  actionBtns.forEach((b) => { b.disabled = true; });
+  ansEl.textContent = 'Güncelleniyor...';
+  try {
+    const { text } = await geminiGenerateText({
+      timeoutMs: 12000,
+      body: {
+        contents: [{ parts: [{ text: `Q: ${q}\nAns: ${currentAns}\nTask: ${task}` }] }],
+        generationConfig: { maxOutputTokens: 320, temperature: 0.15 }
+      }
+    });
+    setAnswerText(ansEl, text);
+    if (historyEntry && sessionHistory.includes(historyEntry)) {
+      historyEntry.a = text;
+      saveCompanyHistory();
+    }
+  } catch (err) {
+    setAnswerText(ansEl, currentAns);
+    showToast(`Güncelleme başarısız: ${err.message}`, 'err');
+  } finally {
+    card.classList.remove('busy');
+    actionBtns.forEach((b) => { b.disabled = false; });
+  }
+}
+
+function attachActions(card, questionText, ansEl, simpleCopyOnly = false, historyEntry = null) {
+  const old = card.querySelector('.card-actions');
+  if (old) old.remove();
+  const actions = document.createElement('div');
+  actions.className = 'card-actions';
+
+  const copyBtn = document.createElement('button');
+  copyBtn.textContent = 'Kopyala';
+  let copyTimer = null;
+  copyBtn.onclick = () => {
+    const txt = getRaw(ansEl).trim();
+    if (!txt) return;
+    bridge.send('clipboard-write', txt);
+    copyBtn.textContent = 'Kopyalandı';
+    clearTimeout(copyTimer);
+    copyTimer = setTimeout(() => { copyBtn.textContent = 'Kopyala'; }, 1200);
+  };
+  actions.appendChild(copyBtn);
+
+  const freezeBtn = document.createElement('button');
+  const syncFreeze = () => {
+    const pinned = card.classList.contains('pinned');
+    freezeBtn.classList.toggle('frozen-btn', pinned);
+    freezeBtn.textContent = pinned ? 'Donduruldu' : 'Dondur';
+    freezeBtn.title = pinned ? 'Dondurmayı kaldır' : 'Bu kartı görünümde tut (kamera modunda silinmez)';
+  };
+  freezeBtn.onclick = () => {
+    const pinned = card.classList.toggle('pinned');
+    syncFreeze();
+    if (pinned) scrollCardIntoView(card, true);
+  };
+  syncFreeze();
+  actions.appendChild(freezeBtn);
+
+  const busyGroup = [copyBtn];
+  if (!simpleCopyOnly) {
+    const exBtn = document.createElement('button');
+    exBtn.textContent = '+ STAR/Rakam';
+    exBtn.title = 'STAR yapısı ve ölçülebilir sonuçla yeniden yaz';
+    const shBtn = document.createElement('button');
+    shBtn.textContent = 'Kısalt';
+    shBtn.title = 'Tek cümleye kısalt';
+    const trBtn = document.createElement('button');
+    trBtn.textContent = 'EN/TR';
+    trBtn.title = 'Dili çevir';
+    busyGroup.push(exBtn, shBtn, trBtn);
+    exBtn.onclick = () => refineAnswer(questionText, 'example', ansEl, card, historyEntry, busyGroup);
+    shBtn.onclick = () => refineAnswer(questionText, 'shorten', ansEl, card, historyEntry, busyGroup);
+    trBtn.onclick = () => refineAnswer(questionText, 'translate', ansEl, card, historyEntry, busyGroup);
+    actions.appendChild(exBtn);
+    actions.appendChild(shBtn);
+    actions.appendChild(trBtn);
+  }
+
+  const delBtn = document.createElement('button');
+  delBtn.className = 'del-card';
+  delBtn.textContent = '×';
+  delBtn.title = 'Bu kartı sil';
+  delBtn.onclick = () => {
+    card.remove();
+    if (historyEntry) {
+      const idx = sessionHistory.indexOf(historyEntry);
+      if (idx !== -1) {
+        sessionHistory.splice(idx, 1);
+        if (spokenTarget === historyEntry) spokenTarget = null;
+        saveCompanyHistory();
+      }
+    }
+    ensurePlaceholder();
+  };
+  actions.appendChild(delBtn);
+  card.appendChild(actions);
+}
+
+function createCardDOM(questionText, replyText, type, badgeText) {
+  const card = document.createElement('div');
+  card.className = `qa-card ${type}`;
+  const header = document.createElement('div');
+  header.className = 'qa-q';
+  const qSpan = document.createElement('span');
+  qSpan.textContent = String(questionText || '').trim();
+  const meta = document.createElement('span');
+  meta.className = 'qa-meta';
+  const latEl = document.createElement('span');
+  latEl.className = 'lat';
+  const badge = document.createElement('span');
+  const badgeClass = type === 'instant' ? 'instant-b' : (type === 'screen' ? 'screen-b' : (type === 'star' ? 'star-b' : ''));
+  badge.className = `badge ${badgeClass}`.trim();
+  badge.textContent = badgeText;
+  meta.appendChild(latEl);
+  meta.appendChild(badge);
+  header.appendChild(qSpan);
+  header.appendChild(meta);
+  const ansEl = document.createElement('div');
+  ansEl.className = 'qa-a';
+  setAnswerText(ansEl, replyText);
+  card.appendChild(header);
+  card.appendChild(ansEl);
+  return { card, ansEl, latEl };
+}
+
+function trimDomCards() {
+  const cards = answerBox.querySelectorAll('.qa-card:not(.pinned)');
+  const excess = cards.length - MAX_DOM_CARDS;
+  for (let i = 0; i < excess; i++) cards[i].remove();
+}
+
+function prepareAnswerContainer() {
+  if (firstAnswer || !answerBox.querySelector('.qa-card')) {
+    answerBox.innerHTML = '';
+    firstAnswer = false;
+  }
+  if (camBtn.classList.contains('auto-on')) {
+    answerBox.querySelectorAll('.qa-card:not(.pinned)').forEach((el) => el.remove());
+  }
+  trimDomCards();
+}
+
+function appendCard(card) {
+  prepareAnswerContainer();
+  answerBox.appendChild(card);
+  notifyIfFrozen();
+}
+
+function showCard(questionText, replyText, type = 'instant', badgeText = '0ms ANLIK', actionMode = 'full') {
+  const { card, ansEl } = createCardDOM(questionText, replyText, type, badgeText);
+  let entry = null;
+  if (type !== 'screen') {
+    entry = { q: String(questionText).trim(), a: replyText, spoken: '', cardType: type, badge: badgeText, ts: Date.now() };
+    pushHistory(entry);
+    spokenTarget = entry;
+  }
+  if (actionMode === 'full') attachActions(card, String(questionText).trim(), ansEl, false, entry);
+  else if (actionMode === 'simple') attachActions(card, String(questionText).trim(), ansEl, true, null);
+  appendCard(card);
+  scrollCardIntoView(card);
+  return { card, ansEl };
+}
+
+/* ============================================================
+ * 6. Cevap motoru
+ * Her cevap bir "iş"tir (job). İş DOM'dan bağımsız akar; kart ona
+ * sonradan bağlanır. Bu sayede görüşmeci daha konuşmayı bitirmeden
+ * (ara transkriptte soru netleşince) cevap SPEKÜLATİF başlatılır;
+ * kesinleşen soru aynıysa hazır akış devralınır → TTFT ≈ 0.
+ * ============================================================ */
+function getModeConfig(questionText) {
+  const selected = modeSelect.value;
+  const activeMode = selected === 'auto' ? NLP.detectQuestionType(questionText) : selected;
+  if (activeMode === 'star') {
+    return {
+      cardType: 'star', badge: 'STAR', maxTokens: 340,
+      enRule: '3-4 short STAR sentences (max 65 words): 1) Situation/task, 2) Exact SAP FI/MM or Excel action + named stakeholders/deliverable (Treasury, AP, auditors, workpapers), 3) Measurable outcome (days saved, error prevented, or %). Complete every sentence.',
+      trRule: '3-4 kısa STAR cümlesi (maks 65 kelime): 1) Durum, 2) SAP FI/MM veya Excel adımı + paydaş/çıktı (Hazine, AP, denetçiler, çalışma kağıdı), 3) Ölçülebilir sonuç (kazanılan gün, önlenen hata veya %). Cümleyi asla yarım bırakma.'
+    };
+  }
+  if (activeMode === 'tech') {
+    return {
+      cardType: 'tech', badge: 'TEKNİK', maxTokens: 280,
+      enRule: '2-3 sharp senior finance sentences (max 50 words): exact control/tool (SAP FI/MM, Excel), stakeholder/deliverable, and close/audit impact. Complete every sentence.',
+      trRule: '2-3 net kıdemli finans cümlesi (maks 50 kelime): SAP FI/MM veya Excel kontrolü, paydaş/çıktı ve kapanış/denetim etkisi. Cümleyi asla yarım bırakma.'
+    };
+  }
+  return {
+    cardType: 'personal', badge: 'DOĞAL', maxTokens: 230,
+    enRule: '2 crisp spoken sentences in first person (max 42 words). Concrete and direct.',
+    trRule: '2 akıcı, doğal cümle (maks 42 kelime). Somut ve net.'
+  };
+}
+
+/*
+ * Teknik soru bankası (techbank.js) KALDIRILDI: altın ölçüt testinde mevzuat sorularının yalnızca
+ * 4/15'ini geçti ve 2026 için eski bilgiler içeriyordu. Teknik sorular artık Gemini +
+ * tr_muhasebe_2026.js referansıyla cevaplanır. database.json içindeki "techBank" anahtarına
+ * dokunulmaz (veri silinmez, yalnızca okunmaz).
+ * Havuzdaki eski statik teknik cevaplar da (önceden bankanın gölgesinde kalıyordu) aynı nedenle
+ * 0 ms basılmaz; havuz yalnızca kişisel/İK soruları için kullanılır.
+ */
+const TECH_POOL_IDS = new Set(['ifrs', 'ebitda', 'wc', 'kkeg', 'inf', 'statements', 'accrual']);
+
+const DEFAULT_CV = 'Ahmet Emre Tas, 25, Business Administration (working full-time), KPMG/Crowe/Satguru/Borusan accounting, tax, month-end close, audit; SAP FI/MM, Logo, Luca, advanced Excel.';
+
+/*
+ * Prompt yükü küçük tutulur (TTFT): CV ≤ 700, JD ≤ 350 karakter, hafıza ≤ 900,
+ * notlar ≤ 300. companyInfo (web sitesi özeti) YALNIZCA şirket/motivasyon
+ * sorularında eklenir; teknik sorularda prompt şişmez.
+ */
+const PROMPT_CV_CHARS = 700;
+const PROMPT_JD_CHARS = 350;
+const PROMPT_NOTES_CHARS = 300;
+
+/*
+ * Muhasebe mevzuatı artık sistem promptunda DEĞİL: renderer/tr_muhasebe_2026.js içindeki
+ * 12 izole konudan yalnızca soruyla eşleşen 1-2 tanesi (Şahıs–Limited karşılaştırmasında en çok 3) "MEVZUAT REFERANSI" olarak eklenir.
+ * CV/kişisel sorularda referans boş kalır (0 ek token). Google araması yalnızca
+ * değişebilen güncel had/oran/ceza sorularında açılır (gecikmeyi ve maliyeti düşürür).
+ */
+const MUH = (typeof window !== 'undefined' && window.TR_MUHASEBE_2026) || null;
+// 4 kalite kuralı ve referans başlığı modülde tek kaynakta durur (npm run eval aynı metni kullanır)
+const MUH_RULES = (MUH && MUH.PROMPT_RULES) || { tr: [], en: [], refHeader: { tr: 'MEVZUAT REFERANSI:', en: 'MEVZUAT REFERANSI:' } };
+try { if (MUH && MUH.setCorrections) MUH.setCorrections(store.get('mevzuatDuzeltmeleri', [])); } catch (err) { console.warn('[Mevzuat] düzeltmeler yüklenemedi:', err); }
+
+// Açılışta: süresi dolan/yaklaşan süreli kurallar ve 6 aydan eski doğrulama için uyarı
+function checkMevzuatFreshness(now = Date.now()) {
+  if (!MUH || !MUH.checkFreshness) return null;
+  let f;
+  try { f = MUH.checkFreshness(now); } catch (err) { console.warn('[Mevzuat] tazelik kontrolü:', err); return null; }
+  const fmt = (d) => d.split('-').reverse().join('.');
+  let msg = '';
+  let type = 'info';
+  if (f.expired.length) {
+    type = 'err';
+    msg = `Mevzuat: ${f.expired.map((r) => `${r.label} (${fmt(r.until)})`).join(', ')} süresi doldu — bu konularda cevaplar Google ile doğrulanacak; tr_muhasebe_2026.js güncellenmeli.`;
+  } else if (f.soon.length) {
+    msg = `Mevzuat: ${f.soon.map((r) => `${r.label} ${r.daysLeft} gün sonra (${fmt(r.until)}) bitiyor`).join(', ')}.`;
+  } else if (f.staleDays > 180) {
+    msg = `Mevzuat bilgileri ${f.staleDays} gündür doğrulanmadı (son: ${fmt(f.verifiedAt)}).`;
+  }
+  if (msg) {
+    console.warn('[Mevzuat]', msg);
+    setTimeout(() => showToast(msg, type), 2500);
+  }
+  return { ...f, msg, type };
+}
+
+
+function accountingContextFor(q, remember = true) {
+  if (!MUH) return { blocks: [], ref: '', live: false };
+  try {
+    const prevIds = Date.now() - lastAccAt < ACC_FOLLOWUP_MS ? lastAccIds : [];
+    const blocks = MUH.selectAccountingContext(q, { prevIds });
+    if (remember && blocks.length) { lastAccIds = blocks.map((b) => b.id); lastAccAt = Date.now(); }
+    const expired = blocks.some((b) => b.expired);
+    return { blocks, ref: MUH.formatReference(blocks), live: MUH.needsLiveCheck(q) || expired };
+  } catch (err) {
+    console.warn('[Mevzuat] bağlam seçilemedi:', err);
+    return { blocks: [], ref: '', live: false };
+  }
+}
+
+function buildAnswerBody(job) {
+  const cv = String(store.get('cvText', '') || DEFAULT_CV).slice(0, PROMPT_CV_CHARS);
+  const companyQ = NLP.isCompanyQuestion(job.q);
+  const jd = String(store.get('jdText', '') || '').slice(0, companyQ ? 600 : PROMPT_JD_CHARS);
+  const memory = buildRecentContext(job.q);
+  const notes = NLP.pickNoteLines(store.get('cheatSheetNotes', ''), job.q, 3, PROMPT_NOTES_CHARS);
+  const q = job.q.slice(-MAX_PENDING_CHARS);
+  const compound = NLP.isCompoundQuestion(job.q);
+  const companyName = activeCompanyKey !== 'Genel' ? activeCompanyKey : '';
+  const companyInfo = companyQ ? String(getCompanyProfile(activeCompanyKey).companyInfo || '').slice(0, 900) : '';
+  // Mevzuat bilgisi tr_muhasebe_2026.js'ten gelir (teknik banka kaldırıldı)
+  const techRef = '';
+  const acc = accountingContextFor(job.q, !job.speculative);
+  const useSearch = acc.live;
+  const isStar = job.cfg.cardType === 'star';
+  const isTech = !isStar && (job.cfg.cardType === 'tech' || acc.blocks.length > 0 || acc.live || (!!MUH && MUH.isTechnicalQuestion(job.q)));
+  const shortRef = !!MUH && !!MUH.isShortReference && MUH.isShortReference(acc.blocks);
+  const wideRef = !!MUH && !!MUH.isWideReference && MUH.isWideReference(acc.blocks);
+  job.isTech = isTech;
+  job.mevzuat = acc.blocks.map((b) => b.id);
+  // STAR hikâye bankası (renderer/ozellikler.js): deneyim/STAR sorularında en uygun hikâye
+  let story = '';
+  try { story = typeof pickStarStory === 'function' && (isStar || NLP.isExperienceQuestion(job.q)) ? pickStarStory(job.q) : ''; } catch { story = ''; }
+  // İngilizce mülakatta Türkçe referans terimlerinin standart karşılıkları
+  const glossary = job.isEn && acc.ref && MUH && MUH.glossaryFor ? MUH.glossaryFor(acc.ref) : '';
+  job.grounded = useSearch;
+  let sys;
+  let user;
+  if (job.isEn) {
+    sys = [
+      'Live interview copilot. Write EXACTLY what the candidate says out loud, first person, 100% ENGLISH ONLY.',
+      'No markdown, bullets, preamble or labels; the FIRST sentence answers directly and punchily.',
+      ...MUH_RULES.en,
+      'Stay consistent with CV, notes and earlier answers; reuse the same stories and numbers. Never invent employers/titles.',
+      `CV: ${cv}`,
+      jd ? `Job: ${jd}` : ''
+    ].filter(Boolean).join('\n');
+    const companyBlock = companyQ
+      ? `Company: ${companyName || 'the interviewing company'}\n${companyInfo ? 'Company info (from their website, may be Turkish): ' + companyInfo + '\n' : ''}Use 1-2 concrete facts from the company info naturally and link them to the candidate's experience and motivation.\n`
+      : '';
+    const refBlock = acc.ref ? `${MUH_RULES.refHeader.en}\n${acc.ref}\n${glossary ? glossary + '\n' : ''}` : '';
+    const storyBlock = story ? `Candidate's own story (use the same facts and numbers; add nothing invented): ${story}\n` : '';
+    const liveLine = useSearch ? 'Current threshold/rate/penalty question: verify the 2026 value with Google Search; for fixed rules rely on the reference.\n' : '';
+    const fmt = !isTech ? job.cfg.enRule : (shortRef ? '2-3 punchy sentences, 35-55 words; no padding.' : wideRef ? '85-95 words (never exceed 95), 4 punchy sentences; do not drop any ZORUNLU code.' : '70-80 words (never exceed 85), 4 punchy sentences; complete every sentence.');
+    user = `${memory ? 'Memory:\n' + memory + '\n' : ''}${notes ? 'Notes:\n' + notes + '\n' : ''}${techRef ? 'Technical reference (accurate; use only if relevant, adapt to the candidate\'s own experience, do not copy): ' + techRef + '\n' : ''}${refBlock}${liveLine}${storyBlock}${companyBlock}Interviewer: "${q}"\n${job.isManual ? '' : 'If NOT a question/request to the candidate, reply ONLY: SKIP\n'}Format: ${fmt}${compound ? '\nCompound question: Answer ALL parts of the compound question concisely in order, do not skip the first part. You may use up to ~1.6x the word limit; finish every sentence.' : ''}`;
+  } else {
+    sys = [
+      'Canlı mülakat asistanı. Adayın yüksek sesle söyleyeceği cevabı birinci tekil şahısla, SADECE Türkçe AYNEN yaz.',
+      'Markdown, madde işareti, giriş cümlesi, etiket yok; ilk cümle doğrudan ve vurucu cevaplar.',
+      ...MUH_RULES.tr,
+      'CV, notlar ve önceki cevaplarla tutarlı kal; aynı hikâye ve rakamları kullan. Yeni işveren/unvan uydurma.',
+      `CV: ${cv}`,
+      jd ? `İlan: ${jd}` : ''
+    ].filter(Boolean).join('\n');
+    const companyBlock = companyQ
+      ? `Şirket: ${companyName || 'görüşme yapılan şirket'}\n${companyInfo ? 'Şirket bilgisi (web sitesinden): ' + companyInfo + '\n' : ''}Şirket bilgisinden 1-2 somut bilgiyi doğal biçimde kullan, adayın deneyimi ve motivasyonuyla bağla.\n`
+      : '';
+    const refBlock = acc.ref ? `${MUH_RULES.refHeader.tr}\n${acc.ref}\n` : '';
+    const storyBlock = story ? `Adayın kendi hikâyesi (aynı olgu ve rakamları kullan, uydurma ekleme): ${story}\n` : '';
+    const liveLine = useSearch ? 'Güncel had/oran/ceza sorusu: 2026 değerini Google aramasıyla doğrula; sabit kurallarda referansa dayan.\n' : '';
+    const fmt = !isTech ? job.cfg.trRule : (shortRef ? '2-3 vurucu cümle, 35-55 kelime; dolgu yok.' : wideRef ? '85-95 kelime (95\'i asla aşma), 4 vurucu cümle; hiçbir ZORUNLU kodu atlama.' : '70-80 kelime (85\'i asla aşma), tek ekrana sığan 4 vurucu cümle; cümleyi asla yarım bırakma.');
+    user = `${memory ? 'Hafıza:\n' + memory + '\n' : ''}${notes ? 'Notlar:\n' + notes + '\n' : ''}${techRef ? 'Teknik referans (doğru bilgi; gerekiyorsa kullan, adayın kendi deneyimine uyarla, kopyalama): ' + techRef + '\n' : ''}${refBlock}${liveLine}${storyBlock}${companyBlock}Görüşmeci: "${q}"\n${job.isManual ? '' : 'Adaya yöneltilen soru/istek değilse SADECE SKIP yaz.\n'}Biçim: ${fmt}${compound ? '\nBirleşik soru: Birleşik sorunun TÜM kısımlarını sırasıyla kısa ve net cevapla, ilk kısmı asla atlama. Kelime sınırını ~1,6 katına kadar aşabilirsin; her cümleyi tamamla.' : ''}`;
+  }
+  return {
+    ...(useSearch ? { tools: [{ google_search: {} }] } : {}),
+    systemInstruction: { parts: [{ text: sys }] },
+    contents: [{ role: 'user', parts: [{ text: user }] }],
+    generationConfig: { maxOutputTokens: compound ? 1400 : 1000, temperature: 0.15, thinkingConfig: { thinkingLevel: 'minimal' } }
+  };
+}
+
+let jobSeq = 0;
+let visibleJob = null;
+let specJob = null;
+let specTimer = null;
+let specAttempts = 0;
+
+function createAnswerJob(q, { isManual = false, hint = '', speculative = false } = {}) {
+  const job = {
+    id: ++jobSeq, q, norm: normalizeText(q), isManual, hint, speculative,
+    cfg: getModeConfig(q), isEn: isEnglishText(q, hint, !speculative),
+    text: '', state: 'running', meta: null, error: null, timedOut: false, keepPartial: false,
+    ctrl: new AbortController(), listeners: new Set(), historyRef: sessionHistory, createdAt: Date.now()
+  };
+  job.abort = () => { if (job.state === 'running') job.ctrl.abort(); };
+  job.done = runAnswerJob(job);
+  return job;
+}
+
+function emitJob(job) {
+  Array.from(job.listeners).forEach((fn) => {
+    try { fn(job); } catch (err) { console.error('Cevap dinleyici hatası:', err); }
+  });
+}
+
+// Google araması (grounding) ilk token'ı geciktirir: aramalı isteklerde süre sınırları uzatılır
+const GROUNDED_FIRST_TOKEN_MS = 12000;
+const GROUNDED_ANSWER_TIMEOUT_MS = 32000;
+
+async function runAnswerJob(job) {
+  let body;
+  try { body = buildAnswerBody(job); } catch (err) { job.state = 'error'; job.error = err; emitJob(job); return; }
+  const grounded = Array.isArray(body.tools) && body.tools.length > 0;
+  const timer = setTimeout(() => { job.timedOut = true; job.ctrl.abort(); }, grounded ? GROUNDED_ANSWER_TIMEOUT_MS : ANSWER_TIMEOUT_MS);
+  try {
+    const meta = await streamWithFallback({
+      body,
+      firstTokenMs: grounded ? GROUNDED_FIRST_TOKEN_MS : FIRST_TOKEN_TIMEOUT_MS,
+      signal: job.ctrl.signal,
+      onChunk: (chunk, model) => {
+        job.model = model;
+        job.text += chunk;
+        if (!job.isManual && /^SKIP\b/i.test(cleanResponseText(job.text.slice(0, 16)))) return true;
+        emitJob(job);
+        return false;
+      }
+    });
+    job.meta = meta;
+    const fin = cleanResponseText(job.text);
+    if (!job.isManual && /^SKIP\b/i.test(fin)) job.state = 'skip';
+    else if (!fin) job.state = 'empty';
+    else {
+      job.state = 'done';
+      // Teknik cevaplarda bilgi taşımayan kapanış dolgusu son cümlesi ekrandan ve geçmişten çıkarılır
+      if (job.isTech && MUH && MUH.stripTrailingFiller) {
+        const trimmed = MUH.stripTrailingFiller(fin, job.isEn);
+        if (trimmed && trimmed !== fin) { job.text = trimmed; job.fillerStripped = true; }
+      }
+    }
+  } catch (err) {
+    if (job.ctrl.signal.aborted || (err && err.name === 'AbortError')) job.state = job.timedOut ? 'timeout' : 'aborted';
+    else { job.state = 'error'; job.error = err; }
+  } finally {
+    clearTimeout(timer);
+  }
+  emitJob(job);
+}
+
+function abortVisibleJob(keepPartial = false) {
+  if (!visibleJob) return;
+  visibleJob.keepPartial = keepPartial;
+  visibleJob.abort();
+  visibleJob = null;
+}
+
+function friendlyError(err) {
+  if (err && err.status) return `Gemini API Hatası (${err.message}). Anahtarı, model adını veya kotayı kontrol et.`;
+  return 'Bağlantı hatası: ' + (err && err.message ? err.message : String(err));
+}
+
+// İşi bir karta bağlar (iş o ana kadar ilerlemiş olabilir — spekülatif devralma)
+function presentJob(job, displayQ, triggerAt, sttMs = null) {
+  const badgeLabel = `${job.cfg.badge} · ${job.isEn ? 'EN' : 'TR'}`;
+  const { card, ansEl, latEl } = createCardDOM(displayQ, '...', job.cfg.cardType, badgeLabel);
+  let cardAdded = false;
+  let finished = false;
+  let firstPaint = true;
+  const fromSpec = job.speculative;
+
+  const addCard = () => {
+    if (cardAdded) return;
+    appendCard(card);
+    cardAdded = true;
+  };
+  const removeCard = () => {
+    if (!cardAdded) return;
+    const was = card.isConnected;
+    card.remove();
+    cardAdded = false;
+    if (was) ensurePlaceholder();
+  };
+  const markLatency = () => {
+    if (latEl.textContent) return;
+    const ms = Math.max(0, Math.round(performance.now() - triggerAt));
+    latEl.textContent = Number.isFinite(sttMs) ? `STT ${sttMs} · LLM ${ms}ms` : `${ms}ms`;
+    const thoughts = job.model ? thinkingObserved[job.model] : 0;
+    setLatencyStatus(ms, [fromSpec ? 'ön-hazır' : '', job.model && job.model !== primaryModel() ? 'yedek model' : '',
+      thoughts > 0 ? `⚠ thinking ${thoughts} tok` : ''].filter(Boolean).join(' · '), sttMs);
+  };
+  const renderer = createRenderScheduler(() => {
+    if (!cardAdded) return;
+    setAnswerText(ansEl, cleanResponseText(job.text));
+    scrollCardIntoView(card);
+  });
+  const showError = (msg) => {
+    if (job.historyRef !== sessionHistory) { removeCard(); return; }
+    addCard();
+    const partial = cleanResponseText(job.text);
+    setAnswerText(ansEl, partial ? `${partial}\n[${msg}]` : msg);
+    attachActions(card, displayQ, ansEl, true, null);
+    scrollCardIntoView(card);
+  };
+  const maybeSkip = () => {
+    const head = cleanResponseText(job.text.slice(0, 16)).toUpperCase();
+    return head.length < 4 && 'SKIP'.startsWith(head);
+  };
+
+  const onUpdate = () => {
+    if (finished) return;
+    if (job.historyRef !== sessionHistory) {
+      finished = true;
+      renderer.cancel();
+      removeCard();
+      job.abort();
+    } else if (job.state === 'running') {
+      if (!/\S/.test(job.text)) return;
+      if (!job.isManual && !cardAdded && maybeSkip()) return;
+      addCard();
+      markLatency();
+      if (firstPaint) { firstPaint = false; renderer.now(); } else renderer.schedule();
+      return;
+    } else {
+      finished = true;
+      renderer.cancel();
+      switch (job.state) {
+        case 'done': {
+          const fin = cleanResponseText(job.text);
+          const finalText = job.meta && job.meta.finishReason === 'MAX_TOKENS' && !/[.!?…]$/.test(fin) ? `${fin} …` : fin;
+          addCard();
+          markLatency();
+          setAnswerText(ansEl, finalText);
+          const entry = { q: displayQ, a: finalText, spoken: '', cardType: job.cfg.cardType, badge: badgeLabel, ts: Date.now() };
+          if (Array.isArray(job.mevzuat) && job.mevzuat.length) entry.mevzuat = job.mevzuat.slice();
+          pushHistory(entry);
+          // Spekülatif olarak hazırlanıp sunulan cevaplar da takip sorusu hafızasını günceller
+          if (Array.isArray(job.mevzuat) && job.mevzuat.length) { lastAccIds = job.mevzuat.slice(); lastAccAt = Date.now(); }
+          spokenTarget = entry;
+          job.card = card;
+          job.entry = entry;
+          attachActions(card, displayQ, ansEl, false, entry);
+          scrollCardIntoView(card);
+          break;
+        }
+        case 'aborted':
+          if (job.keepPartial && cardAdded && cleanResponseText(job.text)) showError('iptal edildi');
+          else removeCard();
+          break;
+        case 'timeout':
+          showError(`Zaman aşımı (${ANSWER_TIMEOUT_MS / 1000} sn). Ctrl+Shift+A ile tekrar dene.`);
+          break;
+        case 'error':
+          showError(friendlyError(job.error));
+          break;
+        case 'empty':
+          if (job.isManual || (job.meta && (job.meta.error || job.meta.blockReason))) showError(`${emptyReplyMessage(job.meta)} Ctrl+Shift+A ile tekrar deneyebilirsin.`);
+          else removeCard();
+          break;
+        default: // skip
+          removeCard();
+      }
+    }
+    job.listeners.delete(onUpdate);
+    if (visibleJob === job) visibleJob = null;
+  };
+
+  job.listeners.add(onUpdate);
+  if (job.isManual) {
+    addCard();
+    scrollCardIntoView(card);
+  }
+  onUpdate();
+}
+
+/* ---------- Spekülatif başlatma ---------- */
+function speculationEnabled() {
+  return store.get('speculative', true) !== false && autoMode && !!store.get('gmKey', '');
+}
+
+function sameQuestion(a, b) {
+  if (a === b) return true;
+  const ta = tokenSet(a);
+  const tb = tokenSet(b);
+  return Math.abs(ta.size - tb.size) <= 1 && jaccard(ta, tb) >= 0.85;
+}
+
+function cancelSpeculation() {
+  clearTimeout(specTimer);
+  specTimer = null;
+  if (specJob) {
+    specJob.abort();
+    specJob = null;
+  }
+}
+
+function startSpeculation(q, hint) {
+  if (specJob && sameQuestion(specJob.norm, normalizeText(q))) return;
+  if (specAttempts >= MAX_SPEC_PER_UTTERANCE) return;
+  if (specJob) specJob.abort();
+  specAttempts++;
+  const j = createAnswerJob(q, { hint, speculative: true });
+  specJob = j;
+  j.listeners.add(() => {
+    // Hata/zaman aşımı olan spekülasyon devralınmaz; normal yoldan yeniden denenir
+    if (specJob === j && ['error', 'timeout', 'aborted', 'empty'].includes(j.state)) specJob = null;
+  });
+  setTimeout(() => {
+    if (specJob === j) { j.abort(); specJob = null; }
+  }, SPEC_TTL_MS);
+}
+
+function scheduleSpeculation(text, hint, immediate = false) {
+  if (!speculationEnabled()) return;
+  const q = extractCandidateQuestion(text);
+  if (!q || countWords(q) < 4 || !isRealQuestion(q) || isIncompleteUtterance(q)) {
+    clearTimeout(specTimer);
+    specTimer = null;
+    return;
+  }
+  if (modeSelect.value !== 'star' && matchPool(q, hint, true)) return; // havuz zaten 0ms
+  const merged = compoundWithPrevious(q); // birleşik soruysa spekülasyon da birleşik metinle yapılır
+  const norm = normalizeText(merged);
+  if (merged === q && isDuplicateQuestion(norm, Date.now())) return;
+  if (specJob && sameQuestion(specJob.norm, norm)) {
+    clearTimeout(specTimer);
+    specTimer = null;
+    return;
+  }
+  clearTimeout(specTimer);
+  const fire = () => {
+    specTimer = null;
+    startSpeculation(merged, hint);
+  };
+  if (immediate) fire();
+  else specTimer = setTimeout(fire, getPace().specMs);
+}
+
+function takeSpeculation(q) {
+  clearTimeout(specTimer);
+  specTimer = null;
+  const j = specJob;
+  specJob = null;
+  if (!j) return null;
+  if (j.historyRef === sessionHistory && sameQuestion(j.norm, normalizeText(q)) && ['running', 'done', 'skip'].includes(j.state)) {
+    return j;
+  }
+  j.abort();
+  return null;
+}
+
+/* ---------- Canlı cevap üretimi ---------- */
+async function generateAnswer(textToAnswer, isManual = false, capturedHint = '', compound = false) {
+  const cleanQ = String(textToAnswer || '').trim();
+  if (!cleanQ) return;
+  const triggerAt = performance.now();
+  const sttMs = !isManual && lastIvWordsAt ? Math.max(0, Math.min(15000, Date.now() - lastIvWordsAt)) : null;
+
+  const norm = normalizeText(cleanQ);
+  if (!isManual && !compound && isDuplicateQuestion(norm, Date.now())) {
+    cancelSpeculation();
+    return;
+  }
+  markAnswered(cleanQ);
+
+  if (modeSelect.value !== 'star' && !compound) {
+    const instantReply = matchPool(cleanQ, capturedHint, false);
+    if (instantReply === 'COOLDOWN') return;
+    if (instantReply) {
+      lastAutoJob = null;
+      cancelSpeculation();
+      abortVisibleJob();
+      showCard(cleanQ, instantReply, 'instant', '0ms ANLIK', 'full');
+      setLatencyStatus(0, 'havuz');
+      return;
+    }
+  }
+
+  if (!store.get('gmKey', '')) {
+    cancelSpeculation();
+    showCard(cleanQ, 'Ayarlar (⚙) kısmından Gemini API anahtarını gir.', 'screen', 'HATA', 'simple');
+    return;
+  }
+
+  let job = null;
+  if (isManual) cancelSpeculation();
+  else job = takeSpeculation(cleanQ);
+  if (job) isEnglishText(cleanQ, capturedHint, true); // dil hafızasını güncelle
+  else job = createAnswerJob(cleanQ, { isManual, hint: capturedHint });
+  job.displayQ = cleanQ;
+  lastAutoJob = isManual ? null : job;
+
+  if (visibleJob && visibleJob !== job) visibleJob.abort(); // eski cevap yeni soruyla yarışmasın
+  visibleJob = job;
+  presentJob(job, cleanQ, triggerAt, sttMs);
+}
+
+/* ============================================================
+ * 7. Soru önerisi, ekran analizi, özet
+ * ============================================================ */
+qGenBtn.onclick = async () => {
+  if (!store.get('gmKey', '')) return showToast('Önce Ayarlar (⚙) kısmından Gemini API anahtarını gir.', 'err');
+  if (qGenBtn.disabled) return;
+  qGenBtn.disabled = true;
+  const jd = store.get('jdText', '') || 'Finans/Muhasebe pozisyonu';
+  const context = sessionHistory.filter((x) => x.q).slice(-4).map((x) => x.q).join(' | ');
+  const isEn = langSelect.value === 'en' || (langSelect.value === 'multi' && lastDetectedLang === 'en');
+  const { card, ansEl } = showCard('Görüşmeciye Sorabileceğin Sorular', 'Hazırlanıyor...', 'screen', 'SORU', 'simple');
+  try {
+    const { text } = await geminiGenerateText({
+      body: {
+        contents: [{ parts: [{ text: `İlan: ${jd}\nKonuşulanlar: ${context || '-'}\nGörev: Mülakat sonunda adayın sorabileceği stratejik 3 kısa soru yaz (kapanış takvimi, ekip öncelikleri ve başarı metrikleri odaklı). Markdown/yıldız kullanma. Dil: ${isEn ? 'STRICTLY ENGLISH' : 'Türkçe'}.` }] }],
+        generationConfig: { maxOutputTokens: 450, temperature: 0.3 }
+      }
+    });
+    setAnswerText(ansEl, text);
+    scrollCardIntoView(card);
+  } catch (err) {
+    setAnswerText(ansEl, 'Hata: ' + err.message);
+  } finally {
+    qGenBtn.disabled = false;
+  }
+};
+
+async function solveScreen() {
+  if (!store.get('gmKey', '')) return showToast('Önce Ayarlar (⚙) kısmından Gemini API anahtarını gir.', 'err');
+  if (screenBtn.disabled) return;
+  screenBtn.disabled = true;
+  const { card, ansEl } = showCard('Ekran Görüntüsü Analizi', 'Ekran taranıyor...', 'screen', 'EKRAN', 'simple');
+  const ctrl = new AbortController();
+  let timedOut = false;
+  const tId = setTimeout(() => { timedOut = true; ctrl.abort(); }, 30000);
+  let fullReply = '';
+  let firstPaint = true;
+  const renderer = createRenderScheduler(() => {
+    setAnswerText(ansEl, cleanResponseText(fullReply));
+    scrollCardIntoView(card);
+  });
+  try {
+    const shot = await bridge.invoke('capture-screen');
+    const mime = typeof shot === 'string' ? 'image/png' : (shot && shot.mime) || 'image/jpeg';
+    const base64Data = typeof shot === 'string' ? shot.split(',')[1] : shot && shot.data;
+    if (!base64Data) throw new Error('Ekran görüntüsü boş geldi.');
+    let langInstruction = 'Ekrandaki soru hangi dildeyse (İngilizce ise %100 İngilizce, Türkçe ise %100 Türkçe) o dilde yaz.';
+    if (langSelect.value === 'en') langInstruction = 'STRICTLY IN ENGLISH ONLY.';
+    else if (langSelect.value === 'tr') langInstruction = 'SADECE Türkçe yaz.';
+    ansEl.textContent = 'Analiz ediliyor...';
+
+    const meta = await streamWithFallback({
+      signal: ctrl.signal,
+      firstTokenMs: 14000,
+      fastThinking: false,
+      body: {
+        contents: [{ parts: [
+          { text: `Ekrandaki mülakat sorusunu, finans/muhasebe vakasını, Excel formülünü veya testi tespit et. Başlık, giriş cümlesi veya markdown (** vb.) kullanmadan doğrudan adayın okuyabileceği net, kısa ve eksiksiz çözümü yaz; cevabı asla yarıda bırakma. Dil kuralı: ${langInstruction}` },
+          { inline_data: { mime_type: mime, data: base64Data } }
+        ] }],
+        generationConfig: { maxOutputTokens: 950, temperature: 0.2 }
+      },
+      onChunk: (chunk) => {
+        fullReply += chunk;
+        if (firstPaint) { firstPaint = false; renderer.now(); } else renderer.schedule();
+        return false;
+      }
+    });
+    renderer.cancel();
+    const finalText = cleanResponseText(fullReply);
+    setAnswerText(ansEl, finalText || (meta.error || meta.blockReason ? emptyReplyMessage(meta) : 'Ekranda çözülecek soru bulunamadı.'));
+    scrollCardIntoView(card);
+  } catch (err) {
+    renderer.cancel();
+    const partial = cleanResponseText(fullReply);
+    const reason = err.name === 'AbortError'
+      ? (timedOut ? 'Ekran analizi zaman aşımına uğradı. Tekrar dene.' : 'Ekran analizi iptal edildi.')
+      : 'Ekran analizi hatası: ' + stripIpcPrefix(err.message || err);
+    setAnswerText(ansEl, partial ? `${partial}\n[${reason}]` : reason);
+  } finally {
+    clearTimeout(tId);
+    screenBtn.disabled = false;
+  }
+}
+
+summaryBtn.onclick = async () => {
+  if (!sessionHistory.some((x) => x.q || x.spoken)) return showToast('Henüz cevaplanan soru yok.', 'err');
+  if (!store.get('gmKey', '')) return showToast('Önce Ayarlar (⚙) kısmından Gemini API anahtarını gir.', 'err');
+  if (summaryBtn.disabled) return;
+  summaryBtn.disabled = true;
+  const historyRef = sessionHistory;
+  const { card, ansEl } = showCard('Mülakat Performans Özeti', 'Özet hazırlanıyor...', 'screen', 'RAPOR', 'simple');
+  let qNum = 0;
+  const log = sessionHistory.map((x) => {
+    if (x.type === 'candidate') return `Aday: ${x.spoken || ''}`;
+    qNum++;
+    return `${qNum}. Soru: ${x.q}\nÖnerilen: ${x.a || ''}${x.spoken ? `\nAdayın Söylediği: ${x.spoken}` : ''}`;
+  }).join('\n\n');
+  try {
+    const { text } = await geminiGenerateText({
+      timeoutMs: 30000,
+      body: {
+        contents: [{ parts: [{ text: `Mülakatı 3 kısa maddede özetle (markdown/yıldız kullanma): 1) Öne çıkan konular, 2) Güçlü noktalar, 3) Sonraki görüşme için 1 gelişim önerisi.\n\n${log}` }] }],
+        generationConfig: { maxOutputTokens: 600, temperature: 0.3 }
+      }
+    });
+    let full = text;
+    try { if (typeof summaryTechSection === 'function') full = text + summaryTechSection(historyRef); } catch (err) { console.warn('[Rapor]', err); }
+    if (historyRef === sessionHistory) lastSummaryText = full;
+    setAnswerText(ansEl, full);
+    try { if (typeof decorateSummaryCard === 'function') decorateSummaryCard(card, historyRef); } catch (err) { console.warn('[Rapor]', err); }
+    scrollCardIntoView(card);
+  } catch (err) {
+    setAnswerText(ansEl, 'Hata: ' + err.message);
+  } finally {
+    summaryBtn.disabled = false;
+  }
+};
+
+/* ============================================================
+ * 8. Soru tetikleme + yankı/sızıntı koruması
+ * ============================================================ */
+function echoGuardOn() {
+  return audioSourceSelect.value === 'both' && store.get('echoGuard', true) !== false;
+}
+
+function rememberFinal(role, text) {
+  const arr = recentFinals[role];
+  arr.push({ tokens: NLP.contentTokens(text), ts: Date.now() });
+  while (arr.length > 14) arr.shift();
+}
+
+function liveSource(text) {
+  return text && text.trim() ? [{ tokens: NLP.contentTokens(text), ts: Date.now() }] : [];
+}
+
+// Mikrofona hoparlörden sızan görüşmeci sesi → adayın konuşması sanılmasın
+function candidateIsLeak(text) {
+  if (!echoGuardOn()) return false;
+  const sources = [...recentFinals.interviewer, ...liveSource(pendingTranscript), ...liveSource(latestInterimText)];
+  return NLP.isEcho(text, sources, Date.now(), ECHO_WINDOW_MS);
+}
+
+// Sistem sesine karışan kendi sesin → görüşmecinin sorusu sanılıp cevap üretilmesin
+function interviewerIsLeak(text) {
+  return false;
+  if (!echoGuardOn()) return false;
+  const now = Date.now();
+  if (now - lastCandidateVoiceAt > 2500) return false;
+  if (NLP.contentTokens(text).length < 3) return false;
+  const sources = [...recentFinals.candidate, ...liveSource(candidateLiveText)];
+  return NLP.echoScore(text, sources, now, 4500) >= 0.75;
+}
+
+function noteEchoDropped() {
+  echoDropped++;
+  renderTranscript(null, `[yankı elendi ×${echoDropped}]`);
+}
+
+// Soru olmayan konuşmayı bağlam olarak sakla; ardışık açıklamaları birleştir
+function commitStatementContext(rawOverride = null) {
+  cancelFallback();
+  cancelSpeculation();
+  specAttempts = 0;
+  const raw = String(rawOverride !== null ? rawOverride : pendingTranscript).trim();
+  if (raw && !isNoise(raw)) {
+    const now = Date.now();
+    const fresh = recentStatementContext && now - recentStatementAt < STATEMENT_CONTEXT_TTL_MS;
+    recentStatementContext = trimAtWordBoundary(fresh ? `${recentStatementContext} ${raw}` : raw, 240);
+    recentStatementAt = now;
+  }
+  pendingTranscript = '';
+  dgLangHint = '';
+  renderTranscript(null, raw.slice(-70));
+}
+
+function mergeFollowUp(candidateQ) {
+  if (!lastTriggeredQ || Date.now() - lastTriggeredAt > FOLLOWUP_WINDOW_MS) return candidateQ;
+  if (!NLP.isShortFollowUp(candidateQ)) return candidateQ;
+  const prevNorm = normalizeText(lastTriggeredQ);
+  const curNorm = normalizeText(candidateQ);
+  if (!curNorm || prevNorm.includes(curNorm)) return candidateQ;
+  return `${lastTriggeredQ} ${candidateQ}`.slice(-300);
+}
+
+/*
+ * Birleşik soru: görüşmeci 1. soruyu sorup kısa bir nefesten sonra (≤ COMPOUND_GAP_MS)
+ * 2. soruyu eklerse ya da 1. sorunun cevabı hâlâ akarken 2. soru gelirse, iki soru
+ * tek metinde birleştirilir ve tek cevap üretilir (önceki soru kaybolmaz).
+ */
+function compoundWithPrevious(q) {
+  const prev = lastAutoJob;
+  if (!prev || prev.historyRef !== sessionHistory || !lastTriggeredQ || prev.displayQ !== lastTriggeredQ) return q;
+  const continued = ivUtteranceStartAt > 0 && ivUtteranceStartAt - lastTriggeredAt <= COMPOUND_GAP_MS;
+  if (!(prev.state === 'running' || (prev.state === 'done' && continued))) return q;
+  const prevNorm = normalizeText(lastTriggeredQ);
+  const curNorm = normalizeText(q);
+  if (!curNorm || prevNorm.includes(curNorm) || curNorm.includes(prevNorm)) return q; // tekrar ya da zaten birleşik
+  return `${lastTriggeredQ} ${q}`.slice(-MAX_PENDING_CHARS);
+}
+
+function retirePreviousForCompound() {
+  const prev = lastAutoJob;
+  lastAutoJob = null;
+  if (!prev) return;
+  if (prev.state === 'running') {
+    if (visibleJob === prev) visibleJob = null;
+    prev.abort(); // kartı presentJob kaldırır
+    return;
+  }
+  if (prev.card && prev.card.classList.contains('pinned')) return; // dondurulmuş kart korunur
+  if (prev.card) prev.card.remove();
+  if (prev.entry) {
+    const idx = sessionHistory.indexOf(prev.entry);
+    if (idx !== -1) {
+      sessionHistory.splice(idx, 1);
+      if (spokenTarget === prev.entry) spokenTarget = null;
+      saveCompanyHistory();
+    }
+  }
+  ensurePlaceholder();
+}
+
+function triggerNow(isManual = false) {
+  cancelFallback();
+  const __typed = (window.__manualTypedQ || '').trim();
+  if (isManual && __typed) { window.__manualTypedQ = ''; const __b = document.getElementById('transcriptBox'); if (__b) __b.textContent = ''; }
+  const rawCombined = isManual
+    ? (__typed || `${pendingTranscript} ${latestInterimText}`.trim() || recentStatementContext.trim())
+    : pendingTranscript.trim();
+
+  if (rawCombined.length < 4) {
+    if (isManual) showToast('Henüz cevaplanacak soru metni yok.', 'info');
+    return;
+  }
+
+  let candidateQ = isManual ? rawCombined : extractCandidateQuestion(rawCombined);
+  const capturedHint = dgLangHint;
+
+  if (!isManual && !isRealQuestion(candidateQ) && !matchPool(candidateQ, capturedHint, true)) {
+    // "Peki neden?", "Ya Logo?" gibi kısa takip soruları önceki soruya bağlıysa kaçırma
+    const followUp = NLP.isShortFollowUp(candidateQ) && lastTriggeredQ && Date.now() - lastTriggeredAt < FOLLOWUP_RESCUE_MS;
+    if (!followUp) {
+      commitStatementContext(rawCombined);
+      return;
+    }
+  }
+
+  let compound = false;
+  if (!isManual) {
+    const merged = compoundWithPrevious(candidateQ);
+    if (merged !== candidateQ) {
+      compound = true;
+      retirePreviousForCompound(); // önceki yarım/az önce biten cevap, birleşik cevapla değiştirilir
+      candidateQ = merged;
+    } else {
+      candidateQ = mergeFollowUp(candidateQ);
+    }
+  }
+  lastTriggeredQ = candidateQ;
+  lastTriggeredAt = Date.now();
+
+  pendingTranscript = '';
+  latestInterimText = '';
+  dgLangHint = '';
+  specAttempts = 0;
+  renderTranscript();
+  generateAnswer(candidateQ, isManual, capturedHint, compound);
+}
+
+function handleUtteranceEnd() {
+  if (!autoMode) return;
+  if (fireFallbackNow()) return;
+  if (pendingTranscript.trim()) triggerNow(false);
+}
+
+function majorityWordLang(wordsArr) {
+  if (!Array.isArray(wordsArr) || !wordsArr.length) return '';
+  const counts = {};
+  for (const w of wordsArr) {
+    if (w && w.language) counts[w.language] = (counts[w.language] || 0) + 1;
+  }
+  let best = '';
+  let bestN = 0;
+  for (const [lang, n] of Object.entries(counts)) {
+    if (n > bestN) { best = lang; bestN = n; }
+  }
+  return best;
+}
+
+function handleInterviewerResult(data, alt, text) {
+  if (text.trim() && !pendingTranscript && !latestInterimText) ivUtteranceStartAt = Date.now();
+  // STT bekleme ölçümü: yeni kelime ilk göründüğü an (final, interim ile aynıysa zamanı değiştirmez)
+  if (!data.is_final && text !== lastIvInterimText) { lastIvInterimText = text; lastIvWordsAt = Date.now(); }
+  else if (data.is_final && lastIvWordsAt < ivUtteranceStartAt) lastIvWordsAt = Date.now();
+  if (data.is_final) lastIvInterimText = '';
+  const detected = data.channel?.detected_language
+    || (Array.isArray(alt?.languages) && alt.languages[0])
+    || majorityWordLang(alt?.words)
+    || '';
+
+  if (!data.is_final) {
+    if (interviewerIsLeak(text)) return;
+    if (detected) dgLangHint = detected;
+    latestInterimText = text;
+    if (text.trim()) {
+      warmGeminiConnection();
+      postponeFallback(); // konuşma sürüyor → yarım soruyu tetikleme
+      if (autoMode) scheduleSpeculation(`${pendingTranscript} ${text}`, dgLangHint);
+    }
+    renderTranscript(`${pendingTranscript} ${text}`.trim());
+    return;
+  }
+
+  latestInterimText = '';
+  if (interviewerIsLeak(text)) {
+    noteEchoDropped();
+    if (data.speech_final && autoMode) fireFallbackNow();
+    return;
+  }
+  if (detected) dgLangHint = detected;
+  rememberFinal('interviewer', text);
+  pendingTranscript = trimAtWordBoundary(`${pendingTranscript} ${text}`.replace(/\s+/g, ' ').trim(), MAX_PENDING_CHARS);
+
+  const candidateQ = extractCandidateQuestion(pendingTranscript);
+  const isQ = isRealQuestion(candidateQ);
+  const incomplete = isIncompleteUtterance(candidateQ);
+
+  const poolHit = autoMode && modeSelect.value !== 'star' ? NLP.findPoolItem(POOL, candidateQ) : null;
+  if (poolHit && (!incomplete || data.speech_final || poolHit.directPrompt)) {
+    const instant = matchPool(candidateQ, dgLangHint, false);
+    if (instant === 'COOLDOWN') {
+      cancelFallback();
+      pendingTranscript = '';
+      dgLangHint = '';
+      renderTranscript();
+      return;
+    }
+    if (instant) {
+      cancelFallback();
+      cancelSpeculation();
+      pendingTranscript = '';
+      dgLangHint = '';
+      specAttempts = 0;
+      renderTranscript();
+      markAnswered(candidateQ);
+      lastTriggeredQ = candidateQ;
+      lastTriggeredAt = Date.now();
+      lastAutoJob = null;
+      abortVisibleJob();
+      showCard(candidateQ, instant, 'instant', '0ms ANLIK', 'full');
+      setLatencyStatus(0, 'havuz');
+      return;
+    }
+  }
+
+  renderTranscript();
+  if (!autoMode) return;
+
+  const pace = getPace();
+  const endsWithQ = text.trim().endsWith('?');
+  if (isQ && (endsWithQ || (data.speech_final && !incomplete))) {
+    triggerNow(false);
+  } else if (data.speech_final && !isQ) {
+    // Son ifade tek başına kısa bir takip sorusuysa triggerNow kurtarır; değilse bağlama at
+    if (NLP.isShortFollowUp(candidateQ) && lastTriggeredQ) triggerNow(false);
+    else commitStatementContext();
+  } else if (isQ) {
+    if (!incomplete) scheduleSpeculation(pendingTranscript, dgLangHint, true); // kesin soru → hemen ön-başlat
+    armFallback(incomplete ? pace.incompleteMs : pace.fallbackMs, () => triggerNow(false));
+  } else {
+    armFallback(pace.statementMs, () => {
+      if (!pendingTranscript) return;
+      const qCheck = extractCandidateQuestion(pendingTranscript);
+      if (isRealQuestion(qCheck) || (NLP.isShortFollowUp(qCheck) && lastTriggeredQ)) triggerNow(false);
+      else commitStatementContext();
+    });
+  }
+}
+
+function handleCandidateResult(data, text) {
+  const clean = text.trim();
+  if (candidateIsLeak(clean)) {
+    if (data.is_final) noteEchoDropped();
+    return;
+  }
+  if (clean.length > 1) lastCandidateVoiceAt = Date.now();
+  if (data.is_final) {
+    if (clean.length > 2) {
+      candidateLiveText = clean;
+      rememberFinal('candidate', clean);
+      if (spokenTarget && sessionHistory.includes(spokenTarget)) {
+        spokenTarget.spoken = trimAtWordBoundary((spokenTarget.spoken ? spokenTarget.spoken + ' ' : '') + clean, 600);
+      } else {
+        const entry = { type: 'candidate', spoken: clean.slice(0, 600), ts: Date.now() };
+        sessionHistory.push(entry);
+        if (sessionHistory.length > MAX_HISTORY) sessionHistory.splice(0, sessionHistory.length - MAX_HISTORY);
+        spokenTarget = entry;
+      }
+      scheduleSpokenSave();
+    }
+  } else {
+    candidateLiveText = text;
+  }
+  renderTranscript();
+}
+
+/* ============================================================
+ * 9. Ses hattı — AudioWorklet ile 16 kHz mono PCM (linear16)
+ * - AudioContext cihazın KENDİ örnekleme hızında açılır (48 kHz vb.); 16 kHz'e
+ *   indirme worklet içinde yapılır (Chromium'un MediaStream yeniden örnekleyicisine
+ *   bağımlılık ve "16 kHz bağlamda loopback sessiz" riski kalkar)
+ * - Worklet her 100 ms'de kanal başına RMS seviyesi yollar → VU göstergesi + canlılık izleme
+ * - Tüm kanallar TEK AudioContext + TEK worklet içinde işlenir
+ * - Çift kanalda mikrofon için "yankı kapısı" (Sistem modunda HİÇ devreye girmez)
+ * - Hatlar soket yeniden bağlansa da yaşar; bağlantı yokken ~5 sn tamponlanır
+ * - Worklet kullanılamazsa MediaRecorder (webm/opus) yoluna döner
+ * ============================================================ */
+const PCM_WORKLET_SRC = `
+  class PcmTap extends AudioWorkletProcessor {
+    constructor(options) {
+      super();
+      const o = (options && options.processorOptions) || {};
+      this.n = Math.max(1, o.inputs | 0);
+      this.frame = o.frame || 320;                          // 16 kHz'de 20 ms
+      this.step = (o.outRate || 16000) / sampleRate;        // ör. 16000/48000 = 1/3
+      if (!(this.step > 0) || this.step > 1) this.step = 1;
+      this.phase = 0;
+      this.acc = new Float64Array(this.n);
+      this.cnt = 0;
+      this.gateIdx = typeof o.gateIdx === 'number' ? o.gateIdx : -1;
+      this.refIdx = typeof o.refIdx === 'number' ? o.refIdx : -1;
+      this.gate = this.gateIdx >= 0 && this.refIdx >= 0 && this.gateIdx !== this.refIdx;
+      this.bufs = [];
+      this.sq = new Float64Array(this.n);
+      this.lvl = new Float64Array(this.n);
+      this.lvlN = 0;
+      this.lvlFrames = 0;
+      for (let i = 0; i < this.n; i++) this.bufs.push(new Int16Array(this.frame));
+      this.idx = 0;
+      this.refEnv = 0;
+      this.coupling = 0.05;
+      this.hold = 0;
+      this.frames = 0;
+      this.gated = 0;
+    }
+    flush() {
+      if (this.gate) {
+        const r = Math.sqrt(this.sq[this.refIdx] / this.frame);
+        const m = Math.sqrt(this.sq[this.gateIdx] / this.frame);
+        this.refEnv = Math.max(r, this.refEnv * 0.88);
+        const refActive = this.refEnv > 0.004;
+        if (refActive && m > 1e-5) this.coupling = Math.min(this.coupling * 1.0008, Math.max(m / this.refEnv, 0.0005));
+        let open = !refActive || m > this.coupling * 6 * this.refEnv;
+        if (open) this.hold = 10; else if (this.hold > 0) { this.hold--; open = true; }
+        this.frames++;
+        if (!open) { this.bufs[this.gateIdx].fill(0); this.gated++; }
+        if (this.frames >= 250) {
+          this.port.postMessage({ type: 'stats', gatedPct: Math.round(100 * this.gated / this.frames), coupling: this.coupling });
+          this.frames = 0;
+          this.gated = 0;
+        }
+      }
+      for (let i = 0; i < this.n; i++) {
+        const b = this.bufs[i];
+        this.port.postMessage({ i, buf: b.buffer }, [b.buffer]);
+        this.bufs[i] = new Int16Array(this.frame);
+        this.sq[i] = 0;
+      }
+      this.idx = 0;
+      if (++this.lvlFrames >= 5) {                         // 100 ms'de bir seviye raporu
+        const rms = [];
+        for (let i = 0; i < this.n; i++) { rms.push(this.lvlN ? Math.sqrt(this.lvl[i] / this.lvlN) : 0); this.lvl[i] = 0; }
+        this.port.postMessage({ type: 'level', rms });
+        this.lvlN = 0;
+        this.lvlFrames = 0;
+      }
+    }
+    emit() {
+      const c = this.cnt || 1;
+      for (let i = 0; i < this.n; i++) {
+        let s = this.acc[i] / c;                            // kutu filtresi (basit alçak geçiren) + seyreltme
+        this.acc[i] = 0;
+        if (s > 1) s = 1; else if (s < -1) s = -1;
+        this.sq[i] += s * s;
+        this.lvl[i] += s * s;
+        this.bufs[i][this.idx] = s < 0 ? s * 0x8000 : s * 0x7fff;
+      }
+      this.cnt = 0;
+      this.lvlN++;
+      this.idx++;
+      if (this.idx === this.frame) this.flush();
+    }
+    process(inputs) {
+      let len = 128;
+      for (let i = 0; i < this.n; i++) {
+        if (inputs[i] && inputs[i][0]) { len = inputs[i][0].length; break; }
+      }
+      for (let k = 0; k < len; k++) {
+        for (let i = 0; i < this.n; i++) {
+          const inp = inputs[i];
+          let s = 0;
+          if (inp && inp.length) {
+            for (let c = 0; c < inp.length; c++) s += inp[c][k] || 0;
+            s /= inp.length;
+          }
+          this.acc[i] += s;
+        }
+        this.cnt++;
+        this.phase += this.step;
+        if (this.phase >= 1 - 1e-9) { this.phase -= 1; this.emit(); }
+      }
+      return true;
+    }
+  }
+  registerProcessor('pcm-tap', PcmTap);
+`;
+let pcmWorkletUrl = null;
+
+// role → { rms, lastFrameAt, lastSoundAt } — VU göstergesi ve canlılık izleme
+let audioStats = {};
+const SOUND_RMS_MIN = 1e-6;      // bunun altı = dijital sıfır (WASAPI loopback veri vermiyor)
+
+function makeBasePipeline(role, stream) {
+  return { role, stream, kind: 'webm', ring: [], ringBytes: 0, closed: false, graph: null, sourceKind: '' };
+}
+
+async function resumeWithTimeout(ctx, ms = 1500) {
+  if (ctx.state === 'running') return true;
+  try { await Promise.race([ctx.resume(), new Promise((r) => setTimeout(r, ms))]); } catch {}
+  return ctx.state === 'running';
+}
+
+// acquired: [[role, stream], ...] → { role: pipeline }
+async function buildPipelines(acquired) {
+  const result = {};
+  if (typeof AudioWorkletNode === 'undefined') {
+    acquired.forEach(([r, s]) => { result[r] = makeBasePipeline(r, s); });
+    return result;
+  }
+  let ctx = null;
+  try {
+    ctx = new AudioContext({ latencyHint: 'interactive' }); // cihazın kendi hızı
+    if (!pcmWorkletUrl) pcmWorkletUrl = URL.createObjectURL(new Blob([PCM_WORKLET_SRC], { type: 'application/javascript' }));
+    await ctx.audioWorklet.addModule(pcmWorkletUrl);
+    const roles = acquired.map(([r]) => r);
+    const gate = echoGuardOn() && roles.includes('candidate') && roles.includes('interviewer');
+    const node = new AudioWorkletNode(ctx, 'pcm-tap', {
+      numberOfInputs: roles.length,
+      numberOfOutputs: 1,
+      outputChannelCount: [1],
+      processorOptions: {
+        inputs: roles.length,
+        frame: 320,
+        outRate: PCM_SAMPLE_RATE,
+        gateIdx: gate ? roles.indexOf('candidate') : -1,
+        refIdx: gate ? roles.indexOf('interviewer') : -1
+      }
+    });
+    const graph = { ctx, node, srcs: [], closed: false };
+    const now = Date.now();
+    acquired.forEach(([role, stream], i) => {
+      const src = ctx.createMediaStreamSource(stream);
+      src.connect(node, 0, i);
+      graph.srcs.push(src);
+      result[role] = { ...makeBasePipeline(role, stream), kind: 'pcm', graph };
+      audioStats[role] = { rms: 0, lastFrameAt: now, lastSoundAt: now };
+    });
+    node.port.onmessage = (e) => {
+      const m = e.data;
+      if (!m) return;
+      if (m.type === 'level') { onAudioLevels(roles, m.rms, graph); return; }
+      if (m.type === 'stats') { gateStats = m; return; }
+      const p = result[roles[m.i]];
+      if (p) pipelineSend(p, m.buf);
+    };
+    const mute = ctx.createGain();
+    mute.gain.value = 0;
+    node.connect(mute);
+    mute.connect(ctx.destination); // düğümün işlenmesini garanti eder, ses çıkmaz
+    graph.mute = mute;
+    ctx.onstatechange = () => {
+      if (!graph.closed && isListening && ctx.state !== 'running' && ctx.state !== 'closed') ctx.resume().catch(() => {});
+    };
+    await resumeWithTimeout(ctx); // asılı kalmaz; çalışmıyorsa canlılık izleyici yakalar
+    audioGraphs.push(graph);
+    return result;
+  } catch (err) {
+    console.warn('PCM hattı kurulamadı, MediaRecorder yoluna dönülüyor:', err);
+    if (ctx) ctx.close().catch(() => {});
+    acquired.forEach(([r, s]) => { result[r] = makeBasePipeline(r, s); });
+    return result;
+  }
+}
+
+function closeGraph(g) {
+  if (!g || g.closed) return;
+  g.closed = true;
+  try { g.node.port.onmessage = null; g.node.port.close(); g.node.disconnect(); } catch {}
+  g.srcs.forEach((src) => { try { src.disconnect(); } catch {} });
+  try { if (g.mute) g.mute.disconnect(); } catch {}
+  g.ctx.onstatechange = null;
+  g.ctx.close().catch(() => {});
+}
+
+function closePipeline(p) {
+  if (!p || p.closed) return;
+  p.closed = true;
+  p.ring = [];
+  p.ringBytes = 0;
+}
+
+function flushPipelineRing(p, socket) {
+  try {
+    for (const b of p.ring) socket.send(b);
+  } catch {}
+  p.ring = [];
+  p.ringBytes = 0;
+}
+
+function pipelineSend(p, buf) {
+  if (p.closed || pipelines[p.role] !== p) return;
+  const h = channelHandles[p.role];
+  if (h && h.state === 'open' && h.socket.readyState === WebSocket.OPEN) {
+    if (p.ring.length) flushPipelineRing(p, h.socket);
+    try { h.socket.send(buf); } catch {}
+  } else {
+    p.ring.push(buf);
+    p.ringBytes += buf.byteLength;
+    while (p.ringBytes > PCM_RING_MAX_BYTES && p.ring.length) p.ringBytes -= p.ring.shift().byteLength;
+  }
+}
+
+async function getSystemStream() {
+  const stream = await navigator.mediaDevices.getDisplayMedia({ video: true, audio: true });
+  stream.getVideoTracks().forEach((t) => t.stop());
+  const audioTracks = stream.getAudioTracks();
+  if (!audioTracks.length) throw new Error('Sistem ses akışı alınamadı.');
+  return new MediaStream(audioTracks);
+}
+
+async function getMicStream() {
+  return await navigator.mediaDevices.getUserMedia({
+    audio: { echoCancellation: true, noiseSuppression: true, autoGainControl: true, channelCount: 1 },
+    video: false
+  });
+}
+
+function getRecorderMime() {
+  if (MediaRecorder.isTypeSupported('audio/webm;codecs=opus')) return 'audio/webm;codecs=opus';
+  if (MediaRecorder.isTypeSupported('audio/webm')) return 'audio/webm';
+  return '';
+}
+
+function stopStream(stream) {
+  if (!stream) return;
+  stream.getTracks().forEach((t) => {
+    t.onended = null;
+    try { t.stop(); } catch {}
+  });
+}
+
+function teardownChannel(role) {
+  const h = channelHandles[role];
+  if (!h) return;
+  delete channelHandles[role];
+  clearTimeout(h.reconnectTimer);
+  clearInterval(h.keepAliveTimer);
+  h.reconnectTimer = null;
+  h.keepAliveTimer = null;
+  if (h.recorder) {
+    h.recorder.ondataavailable = null;
+    h.recorder.onerror = null;
+    if (h.recorder.state !== 'inactive') {
+      try { h.recorder.stop(); } catch {}
+    }
+    h.recorder = null;
+  }
+  if (h.socket) {
+    h.socket.onopen = null;
+    h.socket.onmessage = null;
+    h.socket.onclose = null;
+    h.socket.onerror = null;
+    try {
+      if (h.socket.readyState === WebSocket.OPEN) h.socket.send(JSON.stringify({ type: 'CloseStream' }));
+    } catch {}
+    try { h.socket.close(); } catch {}
+  }
+}
+
+/* ---------- VU göstergesi ---------- */
+const vuEls = { interviewer: $('vuSys'), candidate: $('vuMic') };
+const vuWrapMic = $('vuMicWrap');
+
+function rmsToPct(rms) {
+  if (!(rms > SOUND_RMS_MIN)) return 0;
+  const db = 20 * Math.log10(rms);
+  return Math.max(2, Math.min(100, ((db + 60) / 60) * 100)); // -60 dBFS … 0 dBFS
+}
+
+function onAudioLevels(roles, rmsArr, graph) {
+  const now = Date.now();
+  roles.forEach((role, i) => {
+    const p = pipelines[role];
+    if (!p || p.graph !== graph) return; // eski grafiğin mesajı
+    const st = audioStats[role] || (audioStats[role] = { rms: 0, lastFrameAt: now, lastSoundAt: now });
+    const rms = rmsArr[i] || 0;
+    st.rms = rms;
+    st.lastFrameAt = now;
+    if (rms > SOUND_RMS_MIN) st.lastSoundAt = now;
+    renderVu(role);
+  });
+}
+
+function renderVu(role) {
+  const el = vuEls[role];
+  if (!el) return;
+  const st = audioStats[role];
+  const now = Date.now();
+  const wrap = el.closest('.vu-wrap') || el.parentElement;
+  if (!isListening || !st) {
+    el.style.width = '0%';
+    wrap.classList.remove('silent', 'stalled');
+    return;
+  }
+  el.style.width = `${rmsToPct(st.rms)}%`;
+  wrap.classList.toggle('stalled', now - st.lastFrameAt > STALL_MS);
+  wrap.classList.toggle('silent', now - st.lastSoundAt > SILENT_WARN_MS);
+}
+
+function resetVu() {
+  Object.keys(vuEls).forEach((r) => {
+    const el = vuEls[r];
+    if (el) { el.style.width = '0%'; (el.closest('.vu-wrap') || el.parentElement).classList.remove('silent', 'stalled'); }
+  });
+  vuWrapMic.style.display = audioSourceSelect.value === 'both' ? 'inline-flex' : 'none';
+}
+
+/* ---------- Canlılık izleme & sadece-ses yenileme ---------- */
+const STALL_MS = 4500;            // worklet bu sürede hiç çerçeve üretmediyse akış DURDU
+const SILENT_WARN_MS = 5000;      // görüşmeci kanalı bu sürede dijital sıfırsa UYAR
+const SILENT_REFRESH_MS = 15000;  // ... bu sürede hâlâ dijital sıfırsa bir kez otomatik yenile
+let audioRefreshing = false;
+let lastSilentToastAt = 0;
+let lastSilentRefreshAt = 0;
+
+function sourceLabel(kind) {
+  return kind === 'system' ? 'Sistem sesi' : 'Mikrofon';
+}
+
+// Cihaz çıkarıldı / loopback kesildi / track sessize alındı → yalnızca ses akışını yenile
+function watchStreamHealth(stream, label, gen) {
+  stream.getAudioTracks().forEach((track) => {
+    track.onended = () => {
+      if (gen !== listenGen || !isListening) return;
+      autoRecover(label);
+    };
+    track.onmute = () => {
+      setTimeout(() => {
+        if (gen === listenGen && isListening && track.muted && track.readyState === 'live') autoRecover(label);
+      }, 3000);
+    };
+  });
+}
+
+/*
+ * Sadece ses akışını yeniler: akışlar + AudioContext/worklet yeniden kurulur,
+ * Deepgram soketleri AÇIK kalır (yeniden bağlanma gecikmesi yok, transkript kopmaz).
+ * Yeni hat devreye girene kadar gelen ses, eski hattın tamponuyla birleştirilir.
+ */
+async function refreshAudioOnly(reason = '') {
+  if (!isListening || isStarting || audioRefreshing) return false;
+  const roles = Object.keys(pipelines);
+  if (!roles.length) return false;
+  if (roles.some((r) => pipelines[r].kind !== 'pcm')) return false; // webm yolu → tam yeniden başlatma
+  audioRefreshing = true;
+  const gen = listenGen;
+  const acquired = [];
+  try {
+    for (const role of roles) {
+      const kind = pipelines[role].sourceKind || (role === 'candidate' ? 'mic' : (audioSourceSelect.value === 'mic' ? 'mic' : 'system'));
+      const stream = kind === 'system' ? await getSystemStream() : await getMicStream();
+      acquired.push([role, stream, kind]);
+    }
+    if (gen !== listenGen || !isListening) { acquired.forEach(([, st]) => stopStream(st)); return false; }
+    const built = await buildPipelines(acquired.map(([r, st]) => [r, st]));
+    if (gen !== listenGen || !isListening || Object.values(built).some((p) => p.kind !== 'pcm')) {
+      Object.values(built).forEach((p) => { if (p.graph) closeGraph(p.graph); });
+      acquired.forEach(([, st]) => stopStream(st));
+      return false;
+    }
+    const oldGraphs = new Set();
+    const oldStreams = [];
+    acquired.forEach(([role, stream, kind]) => {
+      const op = pipelines[role];
+      const np = built[role];
+      np.sourceKind = kind;
+      np.ring = op.ring;            // bekleyen tampon kaybolmaz
+      np.ringBytes = op.ringBytes;
+      op.closed = true;
+      if (op.graph) oldGraphs.add(op.graph);
+      oldStreams.push(op.stream);
+      pipelines[role] = np;
+      activeStreams.push(stream);
+      watchStreamHealth(stream, sourceLabel(kind), gen);
+    });
+    oldGraphs.forEach((g) => { closeGraph(g); audioGraphs = audioGraphs.filter((x) => x !== g); });
+    oldStreams.forEach(stopStream);
+    activeStreams = activeStreams.filter((st) => !oldStreams.includes(st));
+    console.info('[Ses] Akış yenilendi:', reason);
+    return true;
+  } catch (err) {
+    acquired.forEach(([, st]) => stopStream(st));
+    console.warn('[Ses] Yenileme başarısız:', err);
+    return false;
+  } finally {
+    audioRefreshing = false;
+  }
+}
+
+async function autoRecover(label, quiet = false) {
+  if (!isListening || audioRefreshing) return;
+  const now = Date.now();
+  recoverAttempts = recoverAttempts.filter((t) => now - t < 60000);
+  if (recoverAttempts.length >= 3) {
+    stopListening();
+    connStatus.textContent = `● ${label} kesildi`;
+    connStatus.style.color = '#ef4444';
+    showToast(`${label} tekrar tekrar kesiliyor. Cihazı / ses çıkışını kontrol edip Dinle'ye bas.`, 'err');
+    return;
+  }
+  recoverAttempts.push(now);
+  if (!quiet) showToast(`${label} kesildi — yalnızca ses akışı yenileniyor...`, 'info');
+  const ok = await refreshAudioOnly(label);
+  if (ok) {
+    if (!quiet) showToast(`${label} yenilendi.`, 'ok');
+    return;
+  }
+  if (!isListening) return;
+  // Sadece-ses yenileme olmadıysa: tam yeniden başlatma (eski davranış)
+  stopListening();
+  recoverPending = true;
+  setTimeout(() => {
+    if (recoverPending && !isListening && !isStarting) {
+      recoverPending = false;
+      startListening();
+    }
+  }, 700);
+}
+
+// Saniyede bir: akış durdu mu (çerçeve yok) / görüşmeci kanalı dijital sıfır mı?
+setInterval(() => {
+  if (!isListening || isStarting || audioRefreshing) return;
+  const now = Date.now();
+  for (const role of Object.keys(pipelines)) {
+    const p = pipelines[role];
+    const st = audioStats[role];
+    if (!p || p.kind !== 'pcm' || !st) continue;
+    renderVu(role);
+    const label = sourceLabel(p.sourceKind);
+    const stalledFor = now - st.lastFrameAt;
+    if (stalledFor > STALL_MS) {
+      if (p.graph && p.graph.ctx.state !== 'running') p.graph.ctx.resume().catch(() => {});
+      if (stalledFor > STALL_MS + 1500) {
+        showToast(`${label} akışı ${Math.round(stalledFor / 1000)} sn'dir veri üretmiyor — yenileniyor...`, 'err');
+        st.lastFrameAt = now; // tekrar tetiklenmesin
+        autoRecover(label, true);
+        return;
+      }
+      continue;
+    }
+    if (role !== 'interviewer') continue;
+    const silentFor = now - st.lastSoundAt;
+    if (silentFor > SILENT_WARN_MS && now - lastSilentToastAt > 60000) {
+      lastSilentToastAt = now;
+      showToast(`${label} ${Math.round(silentFor / 1000)} sn'dir tamamen sessiz (0 RMS). Meet sesi bu cihazdan mı çıkıyor? ↻ ile yenileyebilirsin.`, 'err');
+    }
+    if (silentFor > SILENT_REFRESH_MS && now - lastSilentRefreshAt > 90000) {
+      lastSilentRefreshAt = now;
+      autoRecover(label, true);
+    }
+  }
+}, 1000);
+
+function refreshConnStatus() {
+  if (!isListening) return;
+  const hs = Object.values(channelHandles);
+  if (!hs.length) return;
+  const labelMap = { system: 'Sistem', mic: 'Mikrofon', both: 'Çift Kanal' };
+  if (hs.some((h) => h.state === 'failed')) {
+    connStatus.textContent = '● Deepgram anahtarı geçersiz';
+    connStatus.style.color = '#ef4444';
+  } else if (hs.every((h) => h.state === 'open')) {
+    connStatus.textContent = `● ${labelMap[audioSourceSelect.value] || 'Ses'} Aktif${navigator.onLine ? '' : ' (çevrimdışı?)'}`;
+    connStatus.style.color = '#4ade80';
+  } else if (hs.some((h) => h.state === 'retrying')) {
+    const n = Math.max(...hs.map((h) => h.retry || 0));
+    connStatus.textContent = n > 0 ? `● Yeniden bağlanıyor (${n})... ses tamponlanıyor` : '● Bağlantı yenileniyor...';
+    connStatus.style.color = '#f59e0b';
+  } else {
+    connStatus.textContent = '● Bağlanıyor...';
+    connStatus.style.color = '#f59e0b';
+  }
+}
+
+const BASE_KEYTERMS = ['SAP', 'SAP FI', 'SAP MM', 'S/4HANA', 'IFRS', 'TFRS', 'UFRS', 'VUK', 'EBITDA', 'FAVÖK', 'KDV', 'KKEG', 'e-Defter',
+  'e-Fatura', 'mutabakat', 'mizan', 'tahakkuk', 'reeskont', 'amortisman', 'konsolidasyon', 'accrual', 'reconciliation', 'month-end close',
+  'accounts payable', 'accounts receivable', 'Logo', 'Luca', 'Excel', 'XLOOKUP', 'VLOOKUP', 'pivot table', 'KPMG', 'Crowe', 'Borusan', 'Satguru'];
+
+function getKeyterms() {
+  const custom = String(store.get('dgKeyterms', '') || '').split(/[,;\n]/).map((s) => s.trim()).filter(Boolean);
+  const company = activeCompanyKey !== 'Genel' ? [activeCompanyKey] : [];
+  const seen = new Set();
+  return [...custom, ...company, ...BASE_KEYTERMS].filter((t) => {
+    const k = t.toLowerCase();
+    if (seen.has(k) || t.length > 40) return false;
+    seen.add(k);
+    return true;
+  }).slice(0, 60);
+}
+
+function buildDeepgramUrl(kind, withTerms) {
+  const lang = langSelect.value;
+  const pace = getPace();
+  const model = lang === 'tr' ? 'nova-2' : 'nova-3';
+  const params = [
+    lang === 'multi' ? 'model=nova-3&language=multi' : (lang === 'en' ? 'model=nova-3&language=en' : 'model=nova-2&language=tr'),
+    'smart_format=true',
+    'no_delay=true',
+    'interim_results=true',
+    `endpointing=${pace.endpointing}`,
+    `utterance_end_ms=${pace.utteranceEndMs}`,
+    'vad_events=true'
+  ];
+  if (kind === 'pcm') params.push(`encoding=linear16&sample_rate=${PCM_SAMPLE_RATE}&channels=1`);
+  if (withTerms) {
+    const terms = getKeyterms();
+    if (model === 'nova-3') terms.forEach((t) => params.push(`keyterm=${encodeURIComponent(t)}`));
+    else terms.filter((t) => !/\s/.test(t)).slice(0, 30).forEach((t) => params.push(`keywords=${encodeURIComponent(t)}:1.5`));
+  }
+  return `wss://api.deepgram.com/v1/listen?${params.join('&')}`;
+}
+
+function handleSocketMessage(role, handle, msg) {
+  if (channelHandles[role] !== handle) return;
+  if (typeof msg.data !== 'string') return;
+  let data;
+  try { data = JSON.parse(msg.data); } catch { return; }
+  if (!data || typeof data !== 'object') return;
+
+  try {
+    if (data.type === 'UtteranceEnd') {
+      if (role === 'interviewer') handleUtteranceEnd();
+      return;
+    }
+    if (data.type === 'SpeechStarted') {
+      if (role === 'interviewer') {
+        warmGeminiConnection();
+        postponeFallback();
+      }
+      return;
+    }
+    if (data.type === 'Error' || data.err_code) {
+      console.warn('Deepgram hata mesajı:', data);
+      return;
+    }
+    if (data.type && data.type !== 'Results') return;
+
+    const alt = data.channel?.alternatives?.[0];
+    const text = typeof alt?.transcript === 'string' ? alt.transcript : '';
+    if (!text) {
+      if (role === 'interviewer' && autoMode && data.is_final && data.speech_final) fireFallbackNow();
+      return;
+    }
+    if (role === 'candidate') handleCandidateResult(data, text);
+    else handleInterviewerResult(data, alt, text);
+  } catch (err) {
+    console.error('Transkript işleme hatası:', err);
+  }
+}
+
+function scheduleReconnect(role, handle, pipeline, dgKey, nextRetry) {
+  handle.state = 'retrying';
+  handle.retry = nextRetry;
+  refreshConnStatus();
+  if (nextRetry === RECONNECT_DELAYS.length + 1 && !slowRetryToastShown) {
+    slowRetryToastShown = true;
+    showToast('Deepgram bağlantısı kurulamıyor; arka planda denemeye devam ediliyor (interneti/anahtarı kontrol et).', 'err');
+  }
+  const wait = nextRetry <= RECONNECT_DELAYS.length ? RECONNECT_DELAYS[nextRetry - 1] : SLOW_RETRY_MS;
+  clearTimeout(handle.reconnectTimer);
+  handle.reconnectTimer = setTimeout(() => {
+    handle.reconnectTimer = null;
+    const cur = pipelines[role]; // sadece-ses yenilemesinden sonra hat nesnesi değişmiş olabilir
+    if (isListening && channelHandles[role] === handle && cur && !cur.closed && cur.stream.active) {
+      connectChannel(role, dgKey, nextRetry);
+    }
+  }, wait);
+}
+
+function connectChannel(role, dgKey, retryCount = 0) {
+  const pipeline = pipelines[role];
+  if (!pipeline || pipeline.closed || !isListening) return;
+  teardownChannel(role);
+
+  const useTerms = !keytermsBroken;
+  const handle = {
+    role, socket: null, recorder: null, reconnectTimer: null, keepAliveTimer: null, openedAt: 0,
+    state: retryCount > 0 ? 'retrying' : 'connecting', retry: retryCount, usedTerms: useTerms
+  };
+  channelHandles[role] = handle;
+
+  let socket;
+  try {
+    socket = new WebSocket(buildDeepgramUrl(pipeline.kind, useTerms), ['token', dgKey]);
+  } catch {
+    handle.state = 'failed';
+    refreshConnStatus();
+    showToast('Deepgram anahtarı geçersiz biçimde (boşluk/özel karakter olabilir).', 'err');
+    return;
+  }
+  socket.binaryType = 'arraybuffer';
+  handle.socket = socket;
+  refreshConnStatus();
+
+  socket.onopen = () => {
+    if (!isListening || channelHandles[role] !== handle) {
+      try { socket.close(); } catch {}
+      return;
+    }
+    handle.openedAt = Date.now();
+    handle.state = 'open';
+    handle.retry = 0;
+    slowRetryToastShown = false;
+    refreshConnStatus();
+
+    const cur = pipelines[role] || pipeline;
+    if (cur.kind === 'pcm') {
+      flushPipelineRing(cur, socket); // bağlantı kurulurken biriken sesi kayıpsız gönder
+    } else {
+      try {
+        const mime = getRecorderMime();
+        const recorder = mime ? new MediaRecorder(cur.stream, { mimeType: mime }) : new MediaRecorder(cur.stream);
+        handle.recorder = recorder;
+        recorder.ondataavailable = (e) => {
+          if (e.data.size > 0 && socket.readyState === WebSocket.OPEN && channelHandles[role] === handle) {
+            try { socket.send(e.data); } catch {}
+          }
+        };
+        recorder.onerror = () => {
+          if (channelHandles[role] === handle) {
+            try { socket.close(); } catch {}
+          }
+        };
+        recorder.start(50);
+      } catch (err) {
+        console.error('MediaRecorder başlatılamadı:', err);
+        try { socket.close(); } catch {}
+        return;
+      }
+    }
+
+    handle.keepAliveTimer = setInterval(() => {
+      if (socket.readyState === WebSocket.OPEN && channelHandles[role] === handle) {
+        try { socket.send(JSON.stringify({ type: 'KeepAlive' })); } catch {}
+      }
+    }, 5000);
+  };
+
+  socket.onmessage = (msg) => handleSocketMessage(role, handle, msg);
+
+  socket.onerror = () => {
+    if (isListening && channelHandles[role] === handle && handle.state !== 'open') {
+      handle.state = 'retrying';
+      refreshConnStatus();
+    }
+  };
+
+  socket.onclose = () => {
+    clearInterval(handle.keepAliveTimer);
+    handle.keepAliveTimer = null;
+    if (handle.recorder) {
+      handle.recorder.ondataavailable = null;
+      if (handle.recorder.state !== 'inactive') {
+        try { handle.recorder.stop(); } catch {}
+      }
+      handle.recorder = null;
+    }
+    if (!isListening || channelHandles[role] !== handle) return;
+    // Anahtar terim parametresi bu model/dilde desteklenmiyorsa bağlantı hiç açılmaz → terimsiz tekrar dene
+    if (handle.openedAt === 0 && handle.usedTerms && navigator.onLine && !keytermsBroken) {
+      keytermsBroken = true;
+      console.warn('Deepgram keyterm/keywords reddedildi; terimsiz devam ediliyor.');
+      handle.reconnectTimer = setTimeout(() => {
+        if (isListening && channelHandles[role] === handle) connectChannel(role, dgKey, retryCount);
+      }, 100);
+      return;
+    }
+    const stableSession = handle.openedAt > 0 && (Date.now() - handle.openedAt > 5000);
+    scheduleReconnect(role, handle, pipeline, dgKey, stableSession ? 1 : retryCount + 1);
+  };
+}
+
+function restartSocketsOnly() {
+  const dgKey = store.get('dgKey', '');
+  if (!dgKey || !isListening) return;
+  cancelFallback();
+  keytermsBroken = false;
+  Object.keys(pipelines).forEach((role) => {
+    const p = pipelines[role];
+    if (p && !p.closed && p.stream.active) connectChannel(role, dgKey, 0);
+  });
+}
+
+function stopListening() {
+  listenGen++;
+  const wasActive = isListening || isStarting;
+  isListening = false;
+  isStarting = false;
+  cancelFallback();
+  cancelSpeculation();
+  latestInterimText = '';
+  Object.keys(channelHandles).forEach(teardownChannel);
+  Object.keys(pipelines).forEach((role) => {
+    closePipeline(pipelines[role]);
+    delete pipelines[role];
+  });
+  audioGraphs.forEach(closeGraph);
+  audioGraphs = [];
+  activeStreams.forEach(stopStream);
+  activeStreams = [];
+  listenBtn.disabled = false;
+  listenBtn.textContent = 'Dinle';
+  listenBtn.classList.remove('active');
+  connStatus.textContent = '';
+  audioStats = {};
+  resetVu();
+  if (wasActive) bridge.send('listening-state', false);
+}
+
+async function startListening() {
+  if (isStarting || isListening) return;
+  const dgKey = String(store.get('dgKey', '') || '');
+  if (!dgKey) return showToast('Önce Ayarlar (⚙) kısmından Deepgram API anahtarını gir.', 'err');
+
+  const myGen = ++listenGen;
+  const stale = () => myGen !== listenGen;
+  isStarting = true;
+  isListening = true;
+  keytermsBroken = false;
+  slowRetryToastShown = false;
+  listenBtn.disabled = true;
+  listenBtn.textContent = 'Başlıyor...';
+  pendingTranscript = '';
+  latestInterimText = '';
+  candidateLiveText = '';
+  dgLangHint = '';
+  echoDropped = 0;
+  recentFinals = { interviewer: [], candidate: [] };
+  warmGeminiConnection(true);
+  audioStats = {};
+  resetVu();
+
+  const acquired = [];
+  try {
+    const src = audioSourceSelect.value;
+    const plan = src === 'both'
+      ? [['interviewer', 'system'], ['candidate', 'mic']]
+      : (src === 'mic' ? [['interviewer', 'mic']] : [['interviewer', 'system']]);
+
+    for (const [role, kind] of plan) {
+      const stream = kind === 'system' ? await getSystemStream() : await getMicStream();
+      if (stale()) {
+        stopStream(stream);
+        acquired.forEach(([, s]) => stopStream(s));
+        return;
+      }
+      acquired.push([role, stream]);
+      activeStreams.push(stream);
+      watchStreamHealth(stream, kind === 'system' ? 'Sistem sesi' : 'Mikrofon', myGen);
+    }
+
+    const built = await buildPipelines(acquired);
+    plan.forEach(([role, kind]) => { if (built[role]) built[role].sourceKind = kind; });
+    if (stale()) {
+      Object.values(built).forEach((p) => { if (p.graph) closeGraph(p.graph); });
+      acquired.forEach(([, s]) => stopStream(s));
+      return;
+    }
+
+    Object.values(built).forEach((p) => { pipelines[p.role] = p; });
+    Object.values(built).forEach((p) => connectChannel(p.role, dgKey, 0));
+
+    listenBtn.textContent = 'Durdur';
+    listenBtn.classList.add('active');
+    bridge.send('listening-state', true);
+    lastSilentToastAt = Date.now(); // başlangıçta ilk 5 sn sessizlik uyarısı verme
+    probeThinkingOnce();
+    renderTranscript();
+  } catch (err) {
+    if (!stale()) {
+      stopListening();
+      const msg = err && err.name === 'NotAllowedError'
+        ? 'Ses izni reddedildi. Sistem/mikrofon iznini kontrol et.'
+        : (err && err.name === 'NotFoundError' ? 'Ses cihazı bulunamadı.' : 'Ses yakalama hatası: ' + (err && err.message ? err.message : String(err)));
+      showToast(msg, 'err');
+      renderTranscript();
+    } else {
+      acquired.forEach(([, s]) => stopStream(s));
+    }
+  } finally {
+    if (!stale()) {
+      isStarting = false;
+      listenBtn.disabled = false;
+    }
+  }
+}
+
+/* ============================================================
+ * 10. Kısayollar, ağ olayları & başlatma
+ * ============================================================ */
+listenBtn.onclick = () => {
+  recoverPending = false;
+  if (isListening && !isStarting) {
+    stopListening();
+    renderTranscript();
+  } else if (!isListening) {
+    recoverAttempts = [];
+    startListening();
+  }
+};
+
+function cancelEverything() {
+  abortVisibleJob(true);
+  cancelSpeculation();
+  cancelFallback();
+  pendingTranscript = '';
+  latestInterimText = '';
+  specAttempts = 0;
+  renderTranscript();
+  showToast('Üretim iptal edildi.', 'info');
+}
+
+askBtn.onclick = () => triggerNow(true);
+screenBtn.onclick = solveScreen;
+bridge.on('trigger-screen-solve', solveScreen);
+bridge.on('trigger-ask', () => triggerNow(true));
+bridge.on('trigger-cancel', cancelEverything);
+bridge.on('scroll-answers', (dir) => scrollAnswers(dir < 0 ? -1 : 1));
+bridge.on('window-shown', () => warmGeminiConnection());
+
+// Pencere odaktayken klavye: Esc panel kapatır; oklar/PageUp/PageDown cevapları kaydırır
+document.addEventListener('keydown', (e) => {
+  const provaOpen = !!$('provaPanel') && $('provaPanel').style.display === 'flex';
+  if (e.key === 'Escape' && (settingsDiv.style.display === 'flex' || notesPanel.style.display === 'flex' || provaOpen)) {
+    closePanels();
+    return;
+  }
+  const tag = (e.target && e.target.tagName) || '';
+  if (tag === 'INPUT' || tag === 'TEXTAREA' || tag === 'SELECT') return;
+  if (e.key === 'ArrowDown' || e.key === 'PageDown') { e.preventDefault(); scrollAnswers(1); }
+  else if (e.key === 'ArrowUp' || e.key === 'PageUp') { e.preventDefault(); scrollAnswers(-1); }
+  else if (e.key === 'End') { e.preventDefault(); answerBox.scrollTop = answerBox.scrollHeight; }
+  else if (e.key === 'Home') { e.preventDefault(); answerBox.scrollTop = 0; }
+});
+
+window.addEventListener('online', () => {
+  showToast('İnternet geri geldi.', 'ok');
+  warmGeminiConnection(true);
+  if (!isListening) return;
+  const dgKey = store.get('dgKey', '');
+  Object.keys(pipelines).forEach((role) => {
+    const h = channelHandles[role];
+    if (!h || h.state !== 'open') connectChannel(role, dgKey, h ? h.retry : 0);
+  });
+});
+window.addEventListener('offline', () => {
+  showToast('İnternet bağlantısı koptu — ses tamponlanıyor, geri gelince devam edecek.', 'err');
+  refreshConnStatus();
+});
+
+// Dinlerken bağlantıyı sıcak tut (HTTP/2 boşta kapanmasın)
+setInterval(() => {
+  if (isListening) warmGeminiConnection(true);
+}, 45000);
+
+window.addEventListener('beforeunload', () => {
+  flushAllPendingSaves();
+  abortVisibleJob();
+  stopListening();
+});
+
+window.addEventListener('error', (e) => console.error('Renderer hatası:', e.error || e.message));
+window.addEventListener('unhandledrejection', (e) => console.error('Yakalanmamış promise:', e.reason));
+
+checkMevzuatFreshness();
+loadCompanyHistory();
+warmGeminiConnection(true);
+setTimeout(probeThinkingOnce, 1500);
+resetVu();
+
+;(() => {
+  const box = document.getElementById('transcriptBox');
+  if (!box) return;
+  const PH = "Dinlemek için 'Dinle' butonuna bas veya soruyu buraya yazıp Enter'a bas...";
+  const isPh = (s) => !s || s.startsWith("Dinlemek için") || s.startsWith("Dinleniyor");
+  box.addEventListener('focus', () => { if (!String(window.__manualTypedQ || '').trim()) box.textContent = ''; });
+  box.addEventListener('input', () => { const t = box.innerText.trim(); window.__manualTypedQ = isPh(t) ? '' : t; });
+  box.addEventListener('keydown', (e) => {
+    if (!(e.ctrlKey && e.shiftKey)) e.stopPropagation();
+    if (e.key === 'Enter' && !e.shiftKey) {
+      e.preventDefault();
+      const q = box.innerText.trim();
+      if (q.length < 2 || isPh(q)) return;
+      window.__manualTypedQ = '';
+      box.textContent = '';
+      generateAnswer(q, true);
+      box.blur(); // canlı transkript görüntüsü hemen geri gelsin
+    }
+  });
+  box.addEventListener('blur', () => { if (!box.innerText.trim()) { window.__manualTypedQ = ''; box.textContent = PH; } if (!String(window.__manualTypedQ || '').trim()) renderTranscript(); });
+})();

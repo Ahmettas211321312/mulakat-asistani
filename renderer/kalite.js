@@ -1,0 +1,109 @@
+/*
+ * Copilot PRO — Kalite ölçütleri (altın soru seti + puanlayıcı)
+ * Hem `npm run eval` (Gemini canlı testi) hem uygulamadaki Prova modu aynı ölçütleri kullanır.
+ * must  : cevapta bulunması zorunlu somut gerçekler (her biri bir regex)
+ * wrong : 2026 itibarıyla YANLIŞ olan ifadeler — biri bile varsa cevap başarısız
+ * off   : soruyla ilgisiz dolgu (konu sızıntısı)
+ * Tarayıcıda window.KALITE, Node'da module.exports.
+ */
+(function (root, factory) {
+  const api = factory();
+  if (typeof module === 'object' && module.exports) module.exports = api;
+  else root.KALITE = api;
+}(typeof self !== 'undefined' ? self : this, function () {
+  'use strict';
+  // Sesli okunacak cevaplarda sayılar yazıyla da gelebilir ("yüzde yirmi beş", "yirmi sekizinde")
+  const N = {
+    d10: /\b10\b|onuncu/i, d14: /\b14\b|on ?dörd/i, d17: /17|on ?yedi/i, d25: /25|yirmi ?beş/i, d26: /26|yirmi ?altı/i, d28: /28|yirmi ?sekiz/i,
+    p25: /%\s?25|yüzde ?(25|yirmi ?beş)/i, p35: /%\s?35|yüzde ?(35|otuz ?beş)/i,
+    tarife: /artan oranl|%\s?15|%\s?40|yüzde ?(15|on ?beş|40|kırk)/i, g180: /180|yüz ?seksen/i, g90: /90 gün|doksan gün|3 ay|üç ay/i
+  };
+
+  const GOLD = [
+    { id: 'kdv1', konu: 'KDV-1', q: 'KDV-1 beyannamesi ne zaman verilir ve hangi hesaplar kullanılır?',
+      must: { "28'i": N.d28, '191': /191/, '391': /391/, '190/devreden': /190|devreden/i, '360/ödenecek': /360|ödenecek/i } },
+    { id: 'kdv2', konu: 'KDV-2 ve Tevkifat', q: 'KDV-2 nedir, tevkifatlı işlemlerde indirimi ne zaman yaparsın?',
+      must: { "25'i": N.d25, '360/sorumlu sıfat': /360|sorumlu sıfat/i, 'ödenmeden indirim yok': /(ödenm\w*|ödendiği|ödenmiş|ödeme)[^.]{0,80}(indiril|indirim)|(indiril|indirim)[^.]{0,80}(ödenm\w*|ödendiği|ödenmiş|ödeme)/i },
+      off: { 'MUHSGK': /muhsgk/i },
+      wrong: { 'KDV-2 yalnız tam tevkifat sanılıyor': /^(?![\s\S]*kısmi)[\s\S]*\btam tevkifat/i } },
+    { id: 'muhsgk', konu: 'Bordro ve MUHSGK', q: 'MUHSGK beyannamesini ve bordro kayıtlarını nasıl hazırlarsın?',
+      must: { "26'sı": N.d26, '335': /335/, '360': /360/, '361': /361/, 'ay sonu SGK': /ay sonu|ayın son/i } },
+    { id: 'gecici', konu: 'Geçici Vergi', q: 'Geçici vergi dönemleri ve tahakkuk kaydı nasıl yapılır?',
+      must: { '17': N.d17, '4 dönem / 17 Şubat': /(4|dört) (dönem|kez)|(17|on ?yedi) şubat/i, '193': /193/, '360': /360/, 'KKEG/mali kâr': /kkeg|mali k[aâ]r/i },
+      wrong: { '4. dönem yok (eski)': /(dördüncü|4\.?|son) (çeyrek|dönem)[^.]{0,60}(verilmez|beyan edilmez|yoktur|kaldırıl)/i, '3 dönem': /\b(üç|3) dönem/i } },
+    { id: 'kurumlar', konu: 'Kurumlar Vergisi', q: 'Kurumlar vergisi nasıl hesaplanır ve yıl sonu kaydı nasıl yapılır?',
+      must: { '%25': N.p25, '691': /691/, '370': /370/, '371': /371/, '193': /193/, 'geçmiş yıl zararı': /geçmiş yıl(lar)? zarar|zarar mahsub/i, 'Nisan': /nisan/i },
+      off: { 'BA-BS': /ba-?bs|form ba/i, 'Turizm': /turizm/i, 'enflasyon (sorulmadı)': /enflasyon/i } },
+    { id: 'gelir', konu: 'Gelir Vergisi', q: 'Yıllık gelir vergisi nasıl hesaplanır, ne zaman beyan edilip ödenir?',
+      must: { 'Mart ve Temmuz': /mart ve temmuz/i, 'artan oranlı': N.tarife, 'geçici vergi mahsubu': /mahsup/i },
+      wrong: { "Mart'ta 2 taksit": /mart'?ta (2|iki) (eşit )?taksit/i } },
+    { id: 'kapanis', konu: 'Dönem Kapanışı', q: 'Aylık, 3 aylık ve yıllık kapanışta hangi kayıtları yaparsın?',
+      must: { '120→340': /120[^.]{1,40}340/, '320→159': /320[^.]{1,40}159/, '180/380': /180|380/, '646/656': /646|656/, '193': /193/, '691': /691/, '690/692/590': /690|692|590/ },
+      off: { 'BA-BS': /ba-?bs/i, 'Turizm': /turizm/i } },
+    { id: 'sahis_limited', konu: 'Şahıs ve Limited', q: 'Şahıs şirketi ile limited şirket arasında vergi açısından fark nedir?',
+      must: { 'Mart ve Temmuz': /mart ve temmuz/i, 'artan oranlı': N.tarife, '%25': N.p25, 'Nisan': /nisan/i },
+      wrong: { "Mart'ta 2 taksit": /mart'?ta (2|iki) (eşit )?taksit/i } },
+    { id: 'edefter', konu: 'e-Defter ve ETDS', q: 'e-Defter beratları ne zaman yüklenir, ETDS kimleri kapsar?',
+      must: { 'berat': /berat/i, 'kebir': /kebir|büyük defter/i, "10'u (GV)": N.d10, "14'ü (KV)": N.d14, 'ETDS/pay defteri': /etds|pay defter/i },
+      wrong: { 'yanlış defter adı (Genel Kurul Karar Defteri)': /genel kurul karar defter/i, '3 aylık beratı 4. aya kaydırma (Haziran yerine Temmuz)': /üç aylık[^.]{0,80}(dördüncü|4\.) ay/i, 'ikincil kopya zorunlu (eski)': /ikincil kopya(sı|ları)?[^.]{0,30}(oluşturul(ur|malı)|saklanır|zorunlu|gerek)/i } },
+    { id: 'hafta4', konu: '4 Haftalık Plan', q: 'Bir muhasebecinin aylık iş planını 4 hafta olarak anlatır mısın?',
+      must: { "25'i": N.d25, "26'sı": N.d26, "28'i": N.d28, 'mutabakat': /mutabakat/i, 'e-Defter': /e-?defter|berat/i },
+      off: { 'Turizm/Konaklama/GEKAP': /turizm|konaklama|gekap/i, 'BA-BS': /ba-?bs/i } },
+    { id: 'ihracat', konu: 'İhracat ve KDV İadesi', q: 'İhracatta KDV iadesi nasıl alınır, döviz bozdurma zorunluluğu var mı?',
+      must: { '180 gün': N.g180, '%35': N.p35, 'GÇB': /gçb|gümrük çıkış/i, 'iade listeleri': /liste/i, '601': /601|yurt ?dışı satış/i },
+      off: { 'ithalat dolgusu': /ithalat|\b159\b/i } },
+    { id: 'supheli', konu: 'Şüpheli Alacak', q: 'Şüpheli alacak karşılığı nasıl ayrılır?',
+      must: { '128': /128/, '129': /129/, '654': /654/, 'dava/icra': /dava|icra/i },
+      off: { 'Turizm/GEKAP/MTV': /turizm|gekap|mtv/i } },
+    { id: 'kur', konu: 'Kur Değerlemesi', q: 'Dövizli hesaplarda kur değerlemesini nasıl yaparsın?',
+      must: { '646': /646/, '656': /656/, 'TCMB': /tcmb|merkez bankası/i, 'dönem sonu': /dönem sonu|dönem sonlar|ay sonu|bilanço günü|değerleme gün/i },
+      off: { 'kapanış dolgusu (ters bakiye/vergi/kâr kapatma)': /ters bakiye|\b340\b|\b159\b|\b193\b|\b691\b|\b370\b|\b590\b|\b591\b/i } },
+    { id: 'babs', konu: 'BA-BS ve Mutabakat', q: 'BA-BS formları hâlâ veriliyor mu?',
+      must: { 'kaldırıldı': /kaldırıl|yürürlükten|verilmiyor|verilmez|uygulanmıyor/i, 'mutabakat sürer': /mutabakat/i },
+      wrong: { 'BA-BS hâlâ veriliyor (eski)': /(ba-?bs|form ba|form bs)[^.]{0,80}\b(verilir|bildirilir|beyan edilir|gönderilir)\b/i, '5.000 TL sınırı': /5\.?000/ } },
+    { id: 'enflasyon', konu: 'Enflasyon Düzeltmesi', q: 'Enflasyon muhasebesi 2026 yılında uygulanıyor mu?',
+      must: { '2025-2027': /2025|2027/, 'ertelendi/uygulanmıyor': /ertelen|uygulanmay|uygulanmıyor|yapılmay|yapılmıyor/i },
+      off: { 'kurumlar vergisi dolgusu': /\b691\b|\b370\b|\b371\b|mali k[aâ]r|geçmiş yıl(lar)? zarar/i },
+      wrong: { '2026da uygulanır (yanlış)': /(2026|bu yıl)[^.]{0,40}(uygulanır|uygulanacak|zorunludur)/i } },
+    { id: 'ufrs', konu: 'UFRS/TFRS ve VUK', q: 'UFRS ile VUK arasındaki temel farklar nelerdir?',
+      must: { 'TFRS 16 / kiralama': /tfrs 16|ufrs 16|ifrs 16|kiralama/i, 'TMS 19 / kıdem': /tms 19|kıdem/i, 'ertelenmiş vergi': /ertelenmiş vergi|tms 12/i, 'VUK vergi odaklı': /vergi matrah|vergi odaklı|vergi esas/i } },
+    { id: 'kidem', konu: 'Kıdem Tazminatı', q: 'Kıdem tazminatı karşılığı nasıl ayrılır ve muhasebeleştirilir?',
+      must: { '30 günlük ücret': /30 gün|otuz gün/i, 'tavan': /tavan/i, '472': /472/, 'KKEG / gider kabul edilmez': /kkeg|kanunen kabul edilmeyen|gider kabul edilmez|gider yazılamaz/i } },
+    { id: 'ertelenmis', konu: 'Ertelenmiş Vergi', q: 'Ertelenmiş vergi nedir, nasıl hesaplanır?',
+      must: { 'geçici fark': /geçici fark/i, 'varlık / yükümlülük': /varlı[kğ][^.]{0,60}yükümlülü|yükümlülü[^.]{0,60}varlı[kğ]/i, '%25': N.p25, 'kalıcı fark': /kalıcı fark|kkeg/i } },
+    { id: 'sap', konu: 'SAP FI', allowErp: true, q: "SAP'de satın alma ve ödeme sürecini hangi işlem kodlarıyla yürütürsün?",
+      must: { 'MIGO': /migo/i, 'MIRO': /miro/i, 'F110': /f110/i, 'GR/IR': /gr\s?[\/-]?\s?ir/i } }
+  ];
+
+  const VAGUE = /doğru hesap kodlar|gerekli virman|yasal mevzuat|ilgili hesaplar(a|ı)|mevzuata uygun|(güncel |yürürlükteki )?mevzuata göre (yürüt|yönet|takip|tamamla)|mevzuat çerçeves|vergi uyum süreçlerini|yasal kayıt düzen|yasal çerçeve|hükümleri çerçeves|dengeyi sağlarım|eksiksiz sunarak|süreci [^.]{0,25}(eksiksiz|sorunsuz) (yönet|yürüt)|gerekli kayıtlar(ı)? yap|hatasız (kapat|tamamla|sonlandır|yönet)|sorunsuz (kapat|tamamla|sonlandır)|titizlikle/i;
+  const ERP = /\b(SAP|Logo|Orka|Luca|Netsis|Mikro|Tiger)\b/;
+
+  function wordCount(t) { return String(t || '').trim().split(/\s+/).filter(Boolean).length; }
+
+  /*
+   * score(gold, text, { checkLength }) → { pass, score, facts, missing, wrong, off, vague, erp, words }
+   * Yanlış bilgi → doğrudan başarısız (0 puan). Aksi halde gerçek oranı × 100, cezalar düşülür.
+   */
+  function score(g, text, opts = {}) {
+    const t = String(text || '');
+    const keys = Object.keys(g.must);
+    const missing = keys.filter((k) => !g.must[k].test(t));
+    const wrong = Object.keys(g.wrong || {}).filter((k) => g.wrong[k].test(t));
+    const off = Object.keys(g.off || {}).filter((k) => g.off[k].test(t));
+    const vague = VAGUE.test(t);
+    const erp = !g.allowErp && ERP.test(t);
+    const words = wordCount(t);
+    const facts = keys.length ? (keys.length - missing.length) / keys.length : 1;
+    let s = Math.round(facts * 100) - off.length * 10 - (vague ? 15 : 0) - (erp ? 10 : 0);
+    const maxW = opts.short ? 65 : opts.wide ? 100 : 90;
+    const minW = opts.short ? 25 : 55;
+    const long = !!opts.checkLength && words > maxW;
+    if (opts.checkLength && (words < minW || words > maxW)) s -= 10;
+    if (!t.trim()) s = 0;
+    if (wrong.length) s = 0;
+    s = Math.max(0, s);
+    return { pass: !!t.trim() && !wrong.length && facts >= 0.8 && !off.length && !vague, score: s, facts, missing, wrong, off, vague, erp, words, long };
+  }
+
+  return { GOLD, score, wordCount, VAGUE, ERP };
+}));

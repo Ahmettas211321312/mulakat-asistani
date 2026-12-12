@@ -1,0 +1,480 @@
+'use strict';
+/* ============================================================
+ * Copilot PRO — Ek özellikler (app.js'ten SONRA yüklenir; aynı global kapsamı kullanır)
+ * 1) Prova modu          — altın sorular, yerel puanlama (API yok), geçmiş
+ * 2) Mevzuat kontrolü    — Google aramalı Gemini kontrolü, onaylı düzeltmeler (DB: mevzuatDuzeltmeleri)
+ * 3) STAR hikâye bankası — CV'den taslak, deneyim sorularında en uygun hikâye (DB: starStories)
+ * 4) Görüşme raporu      — eksik zorunlu kodlar + teşekkür e-postası taslağı
+ * Bu dosya yüklenemezse app.js'teki bağlantılar (typeof kontrolü) sessizce devre dışı kalır;
+ * canlı mülakat akışı etkilenmez.
+ * ============================================================ */
+
+/* ---------------- 3) STAR hikâye bankası ---------------- */
+const STAR_MAX_CHARS = 600;
+
+function getStarStories() {
+  return String(store.get('starStories', '') || '')
+    .split(/\r?\n\s*\r?\n/)
+    .map((x) => x.replace(/\s+/g, ' ').trim())
+    .filter((x) => x.length >= 20);
+}
+
+// Soruyla en alakalı tek hikâye ('' → eşleşme yok, prompt'a hiçbir şey eklenmez)
+function pickStarStory(question) {
+  const stories = getStarStories();
+  if (!stories.length || !question) return '';
+  const ranked = NLP.rankDocs(question, stories, (s) => s, 1, 0.5);
+  return ranked.length ? ranked[0].slice(0, STAR_MAX_CHARS) : '';
+}
+
+(() => {
+  const starInput = $('starStories');
+  const starDraftBtn = $('starDraftBtn');
+  if (starInput) starInput.value = store.get('starStories', '');
+  if (!starDraftBtn || !starInput) return;
+  starDraftBtn.onclick = async () => {
+    const cv = String($('cvText') ? $('cvText').value : store.get('cvText', '')).trim();
+    if (!cv) return showToast('Önce CV özetini yaz.', 'err');
+    if (!store.get('gmKey', '')) return showToast('Önce Gemini API anahtarını gir ve kaydet.', 'err');
+    if (starInput.value.trim() && !starInput.dataset.confirmReplace) {
+      starInput.dataset.confirmReplace = '1';
+      setTimeout(() => { delete starInput.dataset.confirmReplace; }, 4000);
+      return showToast('Kutuda hikâye var. Üzerine yazmak için 4 sn içinde tekrar bas.', 'info');
+    }
+    delete starInput.dataset.confirmReplace;
+    starDraftBtn.disabled = true;
+    const old = starDraftBtn.textContent;
+    starDraftBtn.textContent = 'Hazırlanıyor...';
+    try {
+      const { text } = await geminiGenerateText({
+        timeoutMs: 30000,
+        body: {
+          contents: [{ parts: [{ text: `Aşağıdaki CV'den adayın mülakatta anlatabileceği 5 STAR hikâyesi çıkar. Her hikâye TEK satır olsun ve şu biçimde yazılsın: "Başlık | Durum: ... | Eylem: ... | Sonuç: ...". Hikâyeleri birer BOŞ satırla ayır. Yalnızca CV'de geçen işveren, görev ve rakamları kullan; CV'de rakam yoksa sonuç kısmına "[rakam ekle]" yaz, asla rakam uydurma. Markdown, madde işareti veya giriş cümlesi kullanma.\n\nCV:\n${cv.slice(0, 2500)}` }] }],
+          generationConfig: { maxOutputTokens: 900, temperature: 0.2 }
+        }
+      });
+      starInput.value = text.replace(/^•\s*/gm, '').trim();
+      showToast('Taslak hazır. Gözden geçir, rakamları düzelt ve "Kaydet ve Kapat"a bas.', 'ok');
+    } catch (err) {
+      showToast('STAR taslağı oluşturulamadı: ' + (err && err.message ? err.message : err), 'err');
+    } finally {
+      starDraftBtn.disabled = false;
+      starDraftBtn.textContent = old;
+    }
+  };
+})();
+
+/* ---------------- 4) Görüşme raporu ---------------- */
+function shortQ(q, n = 60) {
+  const t = String(q || '').replace(/\s+/g, ' ').trim();
+  return t.length > n ? t.slice(0, n - 1) + '…' : t;
+}
+
+// Özet metnine eklenecek yerel teknik kontrol ('' → teknik soru yoksa hiçbir şey eklenmez)
+function summaryTechSection(history) {
+  if (!MUH || !MUH.missingCodes || !Array.isArray(history)) return '';
+  const tech = history.filter((x) => x && Array.isArray(x.mevzuat) && x.mevzuat.length && x.a);
+  if (!tech.length) return '';
+  const lines = [];
+  for (const x of tech) {
+    const miss = MUH.missingCodes(x.a, x.mevzuat);
+    if (miss.length) lines.push(`• ${shortQ(x.q)} → eksik kod: ${miss.map((m) => m.missing.join(', ')).join('; ')}`);
+  }
+  return `\n\nTeknik kontrol (${tech.length} mevzuat sorusu):\n${lines.length ? lines.join('\n') : '• Önerilen cevaplarda eksik zorunlu kod yok.'}`;
+}
+
+function decorateSummaryCard(card, history) {
+  if (!card) return;
+  const actions = card.querySelector('.card-actions');
+  if (!actions || actions.querySelector('.mail-btn')) return;
+  const btn = document.createElement('button');
+  btn.className = 'mail-btn';
+  btn.textContent = 'Teşekkür E-postası';
+  btn.title = 'Görüşme sonrası teşekkür e-postası taslağı oluşturur';
+  btn.onclick = () => generateThankYouMail(history, btn);
+  actions.insertBefore(btn, actions.firstChild);
+}
+
+async function generateThankYouMail(history, btn) {
+  if (!store.get('gmKey', '')) return showToast('Önce Gemini API anahtarını gir.', 'err');
+  if (btn) btn.disabled = true;
+  const company = activeCompanyKey !== 'Genel' ? activeCompanyKey : '';
+  const jd = String(store.get('jdText', '') || '').slice(0, 400);
+  const topics = (Array.isArray(history) ? history : []).filter((x) => x && x.q).slice(-5).map((x) => shortQ(x.q, 80)).join(' | ');
+  const isEn = langSelect.value === 'en' || (langSelect.value === 'multi' && lastDetectedLang === 'en');
+  const { card, ansEl } = showCard('Teşekkür E-postası Taslağı', 'Hazırlanıyor...', 'screen', 'E-POSTA', 'simple');
+  try {
+    const { text } = await geminiGenerateText({
+      timeoutMs: 30000,
+      body: {
+        contents: [{ parts: [{ text: `${isEn ? 'Write in ENGLISH ONLY.' : 'Türkçe yaz.'} Mülakat sonrası adayın göndereceği kısa, profesyonel bir teşekkür e-postası yaz: konu satırı, 3 kısa paragraf (teşekkür; görüşmede konuşulan 1-2 konuya somut atıf; pozisyona katkı ve ilgi), kapanış. 120 kelimeyi geçme. Markdown kullanma. Adayın adı yerine [Adınız], görüşmeci adı yerine [Görüşmeci] yaz; olmayan bilgi uydurma.\nŞirket: ${company || '[Şirket]'}\nİlan özeti: ${jd || '-'}\nKonuşulan konular: ${topics || '-'}` }] }],
+        generationConfig: { maxOutputTokens: 500, temperature: 0.4 }
+      }
+    });
+    setAnswerText(ansEl, text);
+    scrollCardIntoView(card);
+  } catch (err) {
+    setAnswerText(ansEl, 'Hata: ' + (err && err.message ? err.message : err));
+  } finally {
+    if (btn) btn.disabled = false;
+  }
+}
+
+/* ---------------- 1) Prova modu ---------------- */
+const KAL = window.KALITE || null;
+const PROVA_HISTORY_KEY = 'provaHistory';
+const PROVA_HISTORY_MAX = 100;
+let provaCurrent = null;
+let provaLastId = '';
+
+function provaHistory() {
+  const h = store.get(PROVA_HISTORY_KEY, []);
+  return Array.isArray(h) ? h.filter((x) => x && typeof x.score === 'number') : [];
+}
+
+function provaUpdateStats() {
+  const el = $('provaStats');
+  if (!el) return;
+  const h = provaHistory();
+  if (!h.length) { el.textContent = ''; return; }
+  const last = h.slice(-10);
+  const avg = Math.round(last.reduce((t, x) => t + x.score, 0) / last.length);
+  el.textContent = `${h.length} prova · son ${last.length} ort. ${avg}`;
+}
+
+function provaPick(topic) {
+  if (!KAL) return null;
+  let pool = KAL.GOLD.filter((g) => !topic || g.konu === topic);
+  if (pool.length > 1) pool = pool.filter((g) => g.id !== provaLastId);
+  if (!pool.length) return null;
+  // Daha az prova edilen ve düşük puanlı sorular önce gelsin (basit ağırlık)
+  const h = provaHistory();
+  const weight = (g) => {
+    const mine = h.filter((x) => x.id === g.id);
+    if (!mine.length) return 3;
+    const avg = mine.reduce((t, x) => t + x.score, 0) / mine.length;
+    return avg < 80 ? 2 : 1;
+  };
+  const bag = [];
+  pool.forEach((g) => { for (let i = 0; i < weight(g); i++) bag.push(g); });
+  return bag[Math.floor(Math.random() * bag.length)];
+}
+
+function provaReference(g) {
+  if (!g || !MUH) return '';
+  try { return MUH.formatReference(MUH.selectAccountingContext(g.q)); } catch { return ''; }
+}
+
+function escapeText(s) {
+  const d = document.createElement('div');
+  d.textContent = String(s == null ? '' : s);
+  return d.innerHTML;
+}
+
+function provaRenderResult(g, text) {
+  const res = $('provaResult');
+  if (!res || !KAL) return null;
+  const r = KAL.score(g, text, { checkLength: true });
+  const filler = MUH && MUH.stripTrailingFiller ? MUH.stripTrailingFiller(text, false) !== String(text).trim() : false;
+  const lines = [];
+  lines.push(`<span class="${r.pass ? 'ok' : 'bad'}">Puan: ${r.score}/100 — ${r.pass ? 'GEÇTİ' : 'KALDI'}</span> · ${r.words} kelime${r.long ? ' (uzun)' : ''}`);
+  const keys = Object.keys(g.must);
+  const got = keys.filter((k) => !r.missing.includes(k));
+  if (got.length) lines.push(`✓ Söylediklerin: ${escapeText(got.join(', '))}`);
+  if (r.missing.length) lines.push(`<span class="bad">✗ Eksik:</span> ${escapeText(r.missing.join(', '))}`);
+  if (r.wrong.length) lines.push(`<span class="bad">⚠ Yanlış/eski bilgi:</span> ${escapeText(r.wrong.join(', '))}`);
+  if (r.off.length) lines.push(`<span class="bad">• Konu dışı:</span> ${escapeText(r.off.join(', '))}`);
+  if (r.vague || filler) lines.push('<span class="bad">• Yuvarlak/dolgu ifade var</span> — son cümlede somut kod, tarih veya risk söyle.');
+  if (r.erp) lines.push('• Sorulmadan ERP/program adı verdin.');
+  if (r.words && r.words < 40) lines.push('• Cevap kısa: 4 cümlede tanım → kod → tarih → risk sırasını dene.');
+  res.innerHTML = lines.join('\n');
+  return r;
+}
+
+(() => {
+  const provaBtn = $('provaBtn');
+  const panel = $('provaPanel');
+  if (!provaBtn || !panel) return;
+  const qEl = $('provaQ');
+  const ans = $('provaAnswer');
+  const res = $('provaResult');
+  const topicSel = $('provaTopic');
+  const speakBtn = $('provaSpeakBtn');
+
+  if (!KAL) {
+    provaBtn.title = 'Prova modu yüklenemedi (renderer/kalite.js eksik).';
+    provaBtn.onclick = () => showToast('Prova modu yüklenemedi (renderer/kalite.js eksik).', 'err');
+    return;
+  }
+  Array.from(new Set(KAL.GOLD.map((g) => g.konu))).forEach((k) => {
+    const o = document.createElement('option');
+    o.value = k;
+    o.textContent = k;
+    topicSel.appendChild(o);
+  });
+
+  provaBtn.onclick = () => {
+    const open = panel.style.display === 'flex';
+    if (!open) {
+      settingsDiv.style.display = 'none';
+      notesPanel.style.display = 'none';
+      notesBtn.classList.remove('auto-on');
+    }
+    panel.style.display = open ? 'none' : 'flex';
+    provaBtn.classList.toggle('auto-on', !open);
+    if (!open) { provaUpdateStats(); if (!provaCurrent) $('provaNextBtn').click(); }
+  };
+
+  $('provaNextBtn').onclick = () => {
+    const g = provaPick(topicSel.value);
+    if (!g) return;
+    provaCurrent = g;
+    provaLastId = g.id;
+    qEl.textContent = `[${g.konu}] ${g.q}`;
+    ans.value = '';
+    res.textContent = '';
+    $('provaRefBtn').textContent = 'Referansı Göster';
+    ans.focus();
+  };
+
+  const synth = window.speechSynthesis;
+  if (!synth || typeof window.SpeechSynthesisUtterance !== 'function') {
+    speakBtn.disabled = true;
+    speakBtn.title = 'Bu sistemde sesli okuma yok';
+  } else {
+    speakBtn.onclick = () => {
+      if (!provaCurrent) return;
+      try {
+        synth.cancel();
+        const u = new SpeechSynthesisUtterance(provaCurrent.q);
+        const voices = synth.getVoices() || [];
+        const tr = voices.find((v) => /^tr/i.test(v.lang));
+        if (tr) u.voice = tr;
+        u.lang = tr ? tr.lang : 'tr-TR';
+        u.rate = 1;
+        synth.speak(u);
+      } catch (err) {
+        showToast('Sesli okuma başlatılamadı.', 'err');
+      }
+    };
+  }
+
+  $('provaScoreBtn').onclick = () => {
+    if (!provaCurrent) return showToast('Önce "Yeni Soru"ya bas.', 'info');
+    const text = ans.value.trim();
+    if (text.split(/\s+/).filter(Boolean).length < 3) return showToast('Puanlamak için cevabını yaz (en az birkaç kelime).', 'info');
+    const r = provaRenderResult(provaCurrent, text);
+    if (!r) return;
+    const h = provaHistory();
+    h.push({ id: provaCurrent.id, score: r.score, pass: r.pass, ts: Date.now() });
+    store.set(PROVA_HISTORY_KEY, h.slice(-PROVA_HISTORY_MAX));
+    provaUpdateStats();
+  };
+
+  $('provaRefBtn').onclick = () => {
+    if (!provaCurrent) return;
+    const btn = $('provaRefBtn');
+    const existing = res.querySelector('.prova-ref');
+    if (existing) {
+      existing.remove();
+      btn.textContent = 'Referansı Göster';
+      return;
+    }
+    const div = document.createElement('div');
+    div.className = 'prova-ref';
+    div.textContent = '— Referans —\n' + (provaReference(provaCurrent) || 'Bu soru için referans bulunamadı.');
+    res.appendChild(div);
+    btn.textContent = 'Referansı Gizle';
+  };
+
+  // Ctrl+Enter ile puanla; yazarken genel kısayollar (oklar vb.) devreye girmesin
+  ans.addEventListener('keydown', (e) => {
+    if (e.key === 'Enter' && (e.ctrlKey || e.metaKey) && !e.shiftKey) { e.preventDefault(); $('provaScoreBtn').click(); }
+  });
+})();
+
+/* ---------------- 2) Mevzuat kontrolü (onaylı düzeltmeler) ---------------- */
+const MZ_KEY = 'mevzuatDuzeltmeleri';
+
+function mzList() {
+  const l = store.get(MZ_KEY, []);
+  return Array.isArray(l) ? l.filter((c) => c && typeof c === 'object' && c.block && typeof c.eski === 'string' && typeof c.yeni === 'string') : [];
+}
+
+function mzSave(list) {
+  store.set(MZ_KEY, list);
+  if (MUH && MUH.setCorrections) MUH.setCorrections(list);
+}
+
+function mzBlockTitle(id) {
+  const b = MUH && MUH.BLOCKS ? MUH.BLOCKS.find((x) => x.id === id) : null;
+  return b ? b.title : id;
+}
+
+// Gemini çıktısından güvenli düzeltme önerileri: "eski" blok metninde BİREBİR geçmeli
+function mzParse(raw, blockId, blockText) {
+  const t = String(raw || '');
+  const a = t.indexOf('[');
+  const b = t.lastIndexOf(']');
+  if (a < 0 || b <= a) return [];
+  let arr;
+  try { arr = JSON.parse(t.slice(a, b + 1)); } catch { return []; }
+  if (!Array.isArray(arr)) return [];
+  const seen = new Set();
+  const out = [];
+  for (const it of arr) {
+    if (!it || typeof it !== 'object') continue;
+    const eski = typeof it.eski === 'string' ? it.eski.trim() : '';
+    const yeni = typeof it.yeni === 'string' ? it.yeni.trim() : '';
+    if (eski.length < 3 || !yeni || eski === yeni || yeni.length > 600) continue;
+    if (!String(blockText).includes(eski)) continue;
+    if (seen.has(eski)) continue;
+    seen.add(eski);
+    const kaynak = typeof it.kaynak === 'string' && /^https?:\/\//i.test(it.kaynak.trim()) ? it.kaynak.trim() : '';
+    const aciklama = typeof it.aciklama === 'string' ? it.aciklama.trim().slice(0, 300) : '';
+    out.push({ block: blockId, eski, yeni, kaynak, aciklama });
+  }
+  return out;
+}
+
+function mzPrompt(title, text) {
+  const today = new Date().toLocaleDateString('tr-TR');
+  return `Aşağıdaki metin bir mülakat asistanının Türkiye muhasebe/vergi referans bloğudur (konu: ${title}). Bugünün tarihi: ${today}.\n` +
+    'Google aramasıyla resmi kaynaklardan (GİB, Resmî Gazete, mevzuat.gov.tr, TCMB, KGK, SGK) kontrol et. YALNIZCA bugün itibarıyla YANLIŞ ya da süresi dolmuş ifadeleri bildir; doğru ifadeleri, üslup ve ekleme önerilerini BİLDİRME.\n' +
+    '"eski" alanına metindeki ifadeyi harfi harfine kopyala; "yeni" alanına onun yerine geçecek düzeltilmiş ifadeyi yaz.\n' +
+    'Yanıtın SADECE bir JSON dizisi olsun, başka hiçbir şey yazma: [{"eski":"...","yeni":"...","kaynak":"https://...","aciklama":"kısa gerekçe"}]. Düzeltme gerekmiyorsa yalnızca [] yaz.\n\nMETİN:\n' + text;
+}
+
+let mzSuggestions = [];
+let mzStatus = '';
+
+function mzRender(container, suggestions = mzSuggestions, status = mzStatus) {
+  if (!container) return;
+  container.innerHTML = '';
+  const add = (el) => container.appendChild(el);
+  const mk = (tag, cls, text) => { const e = document.createElement(tag); if (cls) e.className = cls; if (text != null) e.textContent = text; return e; };
+  if (status) add(mk('div', '', status));
+  suggestions.forEach((sg) => {
+    const item = mk('div', 'mz-item');
+    item.appendChild(mk('div', '', `[${mzBlockTitle(sg.block)}]`));
+    const oldEl = mk('div', 'mz-old', sg.eski);
+    const newEl = mk('div', 'mz-new', sg.yeni);
+    item.appendChild(oldEl);
+    item.appendChild(newEl);
+    if (sg.aciklama) item.appendChild(mk('div', '', sg.aciklama));
+    if (sg.kaynak) item.appendChild(mk('div', 'mz-src', sg.kaynak));
+    const row = mk('div', 'row');
+    const okBtn = mk('button', 'teal', 'Onayla');
+    const noBtn = mk('button', 'warn', 'Reddet');
+    okBtn.onclick = () => {
+      const list = mzList().filter((c) => !(c.block === sg.block && c.eski === sg.eski));
+      list.push({ block: sg.block, eski: sg.eski, yeni: sg.yeni, kaynak: sg.kaynak, aciklama: sg.aciklama, tarih: new Date().toISOString() });
+      mzSave(list);
+      mzSuggestions = mzSuggestions.filter((x) => x !== sg);
+      item.remove();
+      mzRenderActive(container);
+      showToast('Düzeltme uygulandı; cevaplar artık yeni ifadeyi kullanır.', 'ok');
+    };
+    noBtn.onclick = () => { mzSuggestions = mzSuggestions.filter((x) => x !== sg); item.remove(); };
+    row.appendChild(okBtn);
+    row.appendChild(noBtn);
+    item.appendChild(row);
+    add(item);
+  });
+  mzRenderActive(container);
+}
+
+function mzRenderActive(container) {
+  if (!container) return;
+  const old = container.querySelector('.mz-active');
+  if (old) old.remove();
+  const list = mzList();
+  if (!list.length) return;
+  const box = document.createElement('div');
+  box.className = 'mz-active';
+  const head = document.createElement('div');
+  head.textContent = `Aktif düzeltmeler (${list.length}):`;
+  box.appendChild(head);
+  list.forEach((c) => {
+    const item = document.createElement('div');
+    item.className = 'mz-item';
+    const t = document.createElement('div');
+    t.textContent = `[${mzBlockTitle(c.block)}] ${c.eski} → ${c.yeni}`;
+    item.appendChild(t);
+    const row = document.createElement('div');
+    row.className = 'row';
+    const rm = document.createElement('button');
+    rm.className = 'warn';
+    rm.textContent = 'Kaldır';
+    rm.onclick = () => {
+      mzSave(mzList().filter((x) => !(x.block === c.block && x.eski === c.eski)));
+      mzRenderActive(container);
+      showToast('Düzeltme kaldırıldı; özgün ifade geri geldi.', 'ok');
+    };
+    row.appendChild(rm);
+    item.appendChild(row);
+    box.appendChild(item);
+  });
+  container.appendChild(box);
+}
+
+let mzRunning = false;
+
+async function runMevzuatCheck() {
+  const btn = $('mevzuatCheckBtn');
+  const out = $('mevzuatResult');
+  if (mzRunning || !btn || !out) return;
+  if (!MUH || !MUH.BLOCKS || !MUH.blockFullText) return showToast('Mevzuat modülü yüklenemedi.', 'err');
+  if (!store.get('gmKey', '')) return showToast('Önce Gemini API anahtarını gir ve kaydet.', 'err');
+  mzRunning = true;
+  btn.disabled = true;
+  const ids = MUH.BLOCKS.map((b) => b.id);
+  const suggestions = [];
+  const errors = [];
+  mzSuggestions = suggestions;
+  try {
+    for (let i = 0; i < ids.length; i++) {
+      const id = ids[i];
+      const title = mzBlockTitle(id);
+      mzRender(out, suggestions, `Kontrol ediliyor ${i + 1}/${ids.length}: ${title}...`);
+      const text = MUH.blockFullText(id);
+      if (!text) continue;
+      try {
+        const { text: rawOut } = await geminiGenerateText({
+          timeoutMs: 45000,
+          firstTokenMs: 20000,
+          raw: true,
+          body: {
+            tools: [{ google_search: {} }],
+            contents: [{ parts: [{ text: mzPrompt(title, text) }] }],
+            generationConfig: { maxOutputTokens: 900, temperature: 0 }
+          }
+        });
+        suggestions.push(...mzParse(rawOut, id, text));
+      } catch (err) {
+        errors.push(`${title}: ${err && err.message ? err.message : err}`);
+      }
+    }
+    const status = suggestions.length
+      ? `${ids.length} blok kontrol edildi: ${suggestions.length} öneri. Kaynağı inceleyip onayla ya da reddet.`
+      : `${ids.length} blok kontrol edildi: düzeltme önerisi yok.`;
+    mzStatus = status + (errors.length ? `\nKontrol edilemeyen: ${errors.join(' | ')}` : '');
+    mzRender(out, suggestions, mzStatus);
+  } finally {
+    mzRunning = false;
+    btn.disabled = false;
+  }
+}
+
+(() => {
+  const btn = $('mevzuatCheckBtn');
+  if (btn) btn.onclick = () => runMevzuatCheck();
+})();
+
+// Ayarlar açılınca: STAR kutusu ve aktif düzeltmeler güncel gösterilir
+function onSettingsOpen() {
+  const starInput = $('starStories');
+  if (starInput && document.activeElement !== starInput) starInput.value = store.get('starStories', '');
+  const out = $('mevzuatResult');
+  if (out && !mzRunning) mzRender(out, mzSuggestions, mzStatus);
+}

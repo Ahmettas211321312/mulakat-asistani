@@ -1,0 +1,58 @@
+{
+  "name": "mulakat-asistani",
+  "version": "1.2.0",
+  "private": true,
+  "description": "Kişisel mülakat hazırlık ve prova asistanı (Electron)",
+  "main": "index.js",
+  "scripts": {
+    "start": "electron .",
+    "dev": "electron . --enable-logging",
+    "test": "node test/nlp.test.js && node test/muhasebe2026.test.js",
+    "eval": "electron test/eval-electron.js",
+    "eval:node": "node test/eval.js",
+    "pack": "electron-builder --dir",
+    "dist": "electron-builder --win"
+  },
+  "keywords": [],
+  "author": "Ahmet",
+  "license": "ISC",
+  "type": "commonjs",
+  "devDependencies": {
+    "electron": "^45.6.1",
+    "electron-builder": "^26.0.0"
+  },
+  "build": {
+    "appId": "com.ahmet.copilotpro",
+    "productName": "Copilot PRO",
+    "directories": {
+      "output": "dist"
+    },
+    "files": [
+      "index.js",
+      "preload.js",
+      "webtext.js",
+      "index.html",
+      "renderer/**/*.js",
+      "package.json",
+      "!**/*.bak*"
+    ],
+    "win": {
+      "target": [
+        {
+          "target": "nsis",
+          "arch": [
+            "x64"
+          ]
+        }
+      ]
+    },
+    "nsis": {
+      "oneClick": false,
+      "perMachine": false,
+      "allowToChangeInstallationDirectory": true,
+      "createDesktopShortcut": true,
+      "createStartMenuShortcut": true,
+      "shortcutName": "Copilot PRO"
+    }
+  }
+}

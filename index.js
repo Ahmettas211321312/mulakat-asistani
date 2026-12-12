@@ -1,0 +1,975 @@
+'use strict';
+/* ============================================================
+ * Copilot PRO — Ana süreç (Electron main)
+ * Katmanlar: Sabitler → Kalıcı DB → Pencere yardımcıları → IPC
+ *            → LLM ağ köprüsü → Medya izni → Kısayollar → Yaşam döngüsü
+ * ============================================================ */
+const {
+  app, BrowserWindow, globalShortcut, desktopCapturer, session, ipcMain, screen, clipboard, net, powerSaveBlocker, safeStorage
+} = require('electron');
+const fs = require('fs');
+const fsp = fs.promises;
+const path = require('path');
+const webtext = require('./webtext');
+
+// Arka planda / pencere örtülüyken zamanlayıcıların yavaşlamasını engelle (endpointing & fallback doğruluğu için kritik)
+app.commandLine.appendSwitch('disable-renderer-backgrounding');
+app.commandLine.appendSwitch('disable-background-timer-throttling');
+app.commandLine.appendSwitch('disable-backgrounding-occluded-windows');
+
+// userData sabit: geliştirme (npm start), kurulum paketi ve `npm run eval` aynı şifreleme anahtarını kullanır
+// (Windows'ta safeStorage anahtarı userData içindeki "Local State" dosyasında, DPAPI ile korunur)
+try {
+  if (typeof app.setPath === 'function') app.setPath('userData', path.join(app.getPath('appData'), 'mulakat-asistani'));
+} catch (err) {
+  console.warn('[App] userData ayarlanamadı:', err && err.message);
+}
+
+const gotLock = app.requestSingleInstanceLock();
+if (!gotLock) app.quit();
+
+/* ============================================================
+ * Sabitler
+ * ============================================================ */
+const DEFAULT_SIZE = { width: 460, height: 620 };
+const CAM_SIZE = { maxWidth: 840, height: 350 };
+const MIN_OPACITY = 0.35;
+const SCREENSHOT_MAX = { width: 1440, height: 900 };
+const LLM_HOST = 'generativelanguage.googleapis.com';
+const LLM_ORIGIN = `https://${LLM_HOST}`;
+
+/* ============================================================
+ * Kalıcı DB  (şema değişmedi — mevcut database.json %100 uyumlu)
+ * - Bellek önbelleği + birleştirilmiş (coalesced) asenkron yazma
+ * - Atomik yazım: tmp → rename (Windows kilitlerine karşı tekrar dener)
+ * - Yedek: diske son başarıyla yazılmış (doğrulanmış) içerik yazılır
+ * - Kapanışta senkron son yazım; kapanış SONRASI gelen renderer
+ *   yazımları da artık kaybolmaz (anında senkron yazılır)
+ * ============================================================ */
+const dbDir = path.join(app.getPath('appData'), 'CopilotPRO-Data');
+const dbFile = path.join(dbDir, 'database.json');
+const dbBakFile = path.join(dbDir, 'database.bak.json');
+const dbTmpFile = path.join(dbDir, 'database.tmp.json');
+const dbBakTmpFile = path.join(dbDir, 'database.bak.tmp.json');
+const dbSyncTmpFile = path.join(dbDir, 'database.sync.tmp.json');
+
+const WRITE_DEBOUNCE_MS = 150;
+const WRITE_RETRY_MS = 1000;
+const BACKUP_INTERVAL_MS = 5 * 60 * 1000;
+
+let dbCache = null;
+let lastGoodJson = null;
+let writeTimer = null;
+let dirty = false;
+let writing = false;
+let lastBackupAt = 0;
+let shuttingDown = false;
+let asyncWriteInFlight = false;
+
+const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
+
+/*
+ * API anahtarları (gmKey, dgKey) diskte Windows hesabına bağlı şifreli tutulur (safeStorage/DPAPI):
+ * database.json → gmKeyEnc / dgKeyEnc. Renderer her zamanki gibi düz gmKey/dgKey görür (yalnızca bellekte).
+ * Şifreleme kullanılamıyorsa (ör. desteklenmeyen sistem) eski düz metin davranışı aynen sürer.
+ */
+const SECRET_KEYS = ['gmKey', 'dgKey'];
+
+function canEncrypt() {
+  try { return !!safeStorage && typeof safeStorage.isEncryptionAvailable === 'function' && safeStorage.isEncryptionAvailable(); } catch { return false; }
+}
+
+// db içindeki düz metin anahtarları şifreli alana taşır; bir şey değiştiyse true
+function encryptSecrets(db) {
+  if (!isPlainObject(db) || !canEncrypt()) return false;
+  let changed = false;
+  for (const k of SECRET_KEYS) {
+    if (typeof db[k] !== 'string') continue;
+    const val = db[k];
+    try {
+      if (val) db[`${k}Enc`] = safeStorage.encryptString(val).toString('base64');
+      else delete db[`${k}Enc`];
+      delete db[k];
+      changed = true;
+    } catch (err) {
+      console.warn(`[DB] ${k} şifrelenemedi, düz metin kaldı:`, err && err.message);
+    }
+  }
+  return changed;
+}
+
+// Renderer'a gönderilecek kopya: şifreli anahtarlar çözülür, ...Enc alanları gönderilmez
+function decryptedView(db) {
+  const out = { ...(isPlainObject(db) ? db : {}) };
+  for (const k of SECRET_KEYS) {
+    const enc = out[`${k}Enc`];
+    delete out[`${k}Enc`];
+    if (typeof out[k] === 'string' && out[k]) continue;
+    if (typeof enc !== 'string' || !enc) continue;
+    try {
+      out[k] = canEncrypt() ? safeStorage.decryptString(Buffer.from(enc, 'base64')) : '';
+    } catch (err) {
+      out[k] = '';
+      console.warn(`[DB] ${k} çözülemedi (farklı Windows kullanıcısı/bilgisayar?). Ayarlardan yeniden girin.`, err && err.message);
+    }
+  }
+  return out;
+}
+
+function ensureDbDir() {
+  if (!fs.existsSync(dbDir)) fs.mkdirSync(dbDir, { recursive: true });
+}
+
+function isPlainObject(v) {
+  return !!v && typeof v === 'object' && !Array.isArray(v);
+}
+
+function readDB() {
+  if (dbCache) return dbCache;
+  try { ensureDbDir(); } catch (err) { console.error('[DB] Klasör oluşturulamadı:', err.message); }
+  for (const target of [dbFile, dbBakFile]) {
+    try {
+      if (!fs.existsSync(target)) continue;
+      const raw = fs.readFileSync(target, 'utf8').replace(/^﻿/, '').trim();
+      if (!raw) continue;
+      const parsed = JSON.parse(raw);
+      if (!isPlainObject(parsed)) continue;
+      dbCache = parsed;
+      lastGoodJson = raw;
+      if (target === dbBakFile) {
+        console.warn('[DB] Ana dosya okunamadı, yedekten geri yüklendi.');
+        dirty = true;
+      }
+      return dbCache;
+    } catch (err) {
+      console.warn(`[DB] Okunamadı (${path.basename(target)}):`, err.message);
+    }
+  }
+  dbCache = {};
+  return dbCache;
+}
+
+async function renameWithRetry(from, to) {
+  for (let i = 0; i < 4; i++) {
+    try {
+      await fsp.rename(from, to);
+      return;
+    } catch (err) {
+      if (i === 3) throw err;
+      await sleep(40 * (i + 1)); // antivirüs / indeksleyici geçici kilidi
+    }
+  }
+}
+
+async function writeAtomicAsync(file, tmp, content) {
+  await fsp.writeFile(tmp, content, 'utf8');
+  if (shuttingDown) return false; // senkron son yazım devraldı
+  try {
+    await renameWithRetry(tmp, file);
+  } catch (err) {
+    if (shuttingDown) return false;
+    await fsp.copyFile(tmp, file);
+    fsp.unlink(tmp).catch(() => {});
+  }
+  return true;
+}
+
+async function persistAsync(json) {
+  asyncWriteInFlight = true;
+  try {
+    await fsp.mkdir(dbDir, { recursive: true });
+    const now = Date.now();
+    if (lastGoodJson && lastGoodJson !== json && now - lastBackupAt >= BACKUP_INTERVAL_MS) {
+      try {
+        if (await writeAtomicAsync(dbBakFile, dbBakTmpFile, lastGoodJson)) lastBackupAt = now;
+      } catch (err) {
+        console.warn('[DB] Yedek yazılamadı:', err.message);
+      }
+    }
+    if (await writeAtomicAsync(dbFile, dbTmpFile, json)) lastGoodJson = json;
+    return true;
+  } catch (err) {
+    console.error('[DB] Yazma hatası:', err.message);
+    return false;
+  } finally {
+    asyncWriteInFlight = false;
+  }
+}
+
+function scheduleWrite(delay = WRITE_DEBOUNCE_MS) {
+  dirty = true;
+  if (shuttingDown) {
+    flushSync(true); // kapanış sırasında gelen yazım kaybolmasın
+    return;
+  }
+  if (writeTimer) return;
+  writeTimer = setTimeout(() => {
+    writeTimer = null;
+    flushAsync();
+  }, delay);
+}
+
+async function flushAsync() {
+  if (writing) return;
+  writing = true;
+  try {
+    while (dirty && !shuttingDown) {
+      dirty = false;
+      let json;
+      try {
+        json = JSON.stringify(dbCache || {}, null, 2);
+      } catch (err) {
+        console.error('[DB] Serileştirme hatası:', err.message);
+        break;
+      }
+      const ok = await persistAsync(json);
+      if (!ok) {
+        dirty = true;
+        writing = false;
+        scheduleWrite(WRITE_RETRY_MS);
+        return;
+      }
+    }
+  } finally {
+    writing = false;
+  }
+}
+
+function flushSync(force = false) {
+  if (writeTimer) {
+    clearTimeout(writeTimer);
+    writeTimer = null;
+  }
+  if (!force && !dirty && !writing) return;
+  dirty = false;
+  let json;
+  try {
+    json = JSON.stringify(dbCache || {}, null, 2);
+  } catch (err) {
+    console.error('[DB] Kapanışta serileştirme hatası:', err.message);
+    return;
+  }
+  if (json === lastGoodJson && !asyncWriteInFlight) return;
+  try {
+    ensureDbDir();
+    fs.writeFileSync(dbSyncTmpFile, json, 'utf8');
+    try {
+      fs.renameSync(dbSyncTmpFile, dbFile);
+    } catch {
+      fs.copyFileSync(dbSyncTmpFile, dbFile);
+      try { fs.unlinkSync(dbSyncTmpFile); } catch {}
+    }
+    lastGoodJson = json;
+  } catch (err) {
+    console.error('[DB] Kapanışta yazılamadı:', err.message);
+  }
+}
+
+/* ============================================================
+ * Pencere & ekran yardımcıları
+ * ============================================================ */
+let win = null;
+let isCamMode = false;
+let isClickThrough = false;
+let normalBounds = null;
+let boundsSaveTimer = null;
+let failedShortcuts = [];
+let powerBlockerId = -1;
+let rendererCrashTimes = [];          // son 60 sn'deki arayüz çökmeleri (sonsuz yeniden yükleme döngüsünü önler)
+const MAX_RENDERER_RELOADS = 3;
+
+function winAlive() {
+  return !!win && !win.isDestroyed() && !win.webContents.isDestroyed();
+}
+
+function sendToRenderer(channel, ...args) {
+  if (winAlive()) win.webContents.send(channel, ...args);
+}
+
+function isValidBounds(b) {
+  return !!b && ['x', 'y', 'width', 'height'].every((k) => Number.isFinite(b[k])) && b.width > 100 && b.height > 100;
+}
+
+function intersects(a, b) {
+  return a.x < b.x + b.width && a.x + a.width > b.x && a.y < b.y + b.height && a.y + a.height > b.y;
+}
+
+function isVisibleOnSomeDisplay(b) {
+  return screen.getAllDisplays().some((d) => intersects(b, d.workArea));
+}
+
+function clampToWorkArea(b, wa) {
+  const width = Math.min(Math.round(b.width), wa.width);
+  const height = Math.min(Math.round(b.height), wa.height);
+  const x = Math.min(Math.max(Math.round(b.x), wa.x), wa.x + wa.width - width);
+  const y = Math.min(Math.max(Math.round(b.y), wa.y), wa.y + wa.height - height);
+  return { x, y, width, height };
+}
+
+function defaultBounds() {
+  const wa = screen.getPrimaryDisplay().workArea;
+  const width = Math.min(DEFAULT_SIZE.width, wa.width);
+  const height = Math.min(DEFAULT_SIZE.height, wa.height - 20);
+  return { width, height, x: wa.x + Math.max(0, wa.width - width - 20), y: wa.y + 20 };
+}
+
+function normalizeNormalBounds(b) {
+  if (!isValidBounds(b) || !isVisibleOnSomeDisplay(b)) return defaultBounds();
+  return clampToWorkArea(b, screen.getDisplayMatching(b).workArea);
+}
+
+function camBoundsFor(display) {
+  const wa = display.workArea;
+  const width = Math.min(CAM_SIZE.maxWidth, wa.width - 20);
+  const height = Math.min(CAM_SIZE.height, wa.height);
+  return { width, height, x: wa.x + Math.round((wa.width - width) / 2), y: wa.y + 10 };
+}
+
+function rememberNormalBounds() {
+  if (!winAlive() || isCamMode || win.isMinimized()) return;
+  clearTimeout(boundsSaveTimer);
+  boundsSaveTimer = setTimeout(() => {
+    boundsSaveTimer = null;
+    if (!winAlive() || isCamMode) return;
+    normalBounds = win.getBounds();
+    readDB().windowBounds = normalBounds;
+    scheduleWrite();
+  }, 400);
+}
+
+function ensureOnScreen() {
+  if (!winAlive()) return;
+  if (isCamMode) win.setBounds(camBoundsFor(screen.getDisplayMatching(win.getBounds())));
+  else win.setBounds(normalizeNormalBounds(win.getBounds()));
+}
+
+function showWindowInactive() {
+  if (!winAlive()) return;
+  win.showInactive(); // odak çalmadan göster (Teams/Zoom'da yazı yazarken klavye kaybolmaz)
+  win.setAlwaysOnTop(true, 'screen-saver');
+  sendToRenderer('window-shown');
+}
+
+/* ============================================================
+ * IPC — modül seviyesinde bir kez kaydedilir, hepsi try/catch korumalı
+ * ============================================================ */
+function safeOn(channel, fn) {
+  ipcMain.on(channel, (e, ...args) => {
+    try {
+      fn(e, ...args);
+    } catch (err) {
+      console.error(`[IPC:${channel}]`, err);
+      if (channel.endsWith('-sync') && e.returnValue === undefined) e.returnValue = {};
+    }
+  });
+}
+
+function safeHandle(channel, fn) {
+  ipcMain.handle(channel, async (e, ...args) => {
+    try {
+      return await fn(e, ...args);
+    } catch (err) {
+      console.error(`[IPC:${channel}]`, err);
+      throw new Error(err && err.message ? err.message : String(err));
+    }
+  });
+}
+
+safeOn('db-load-sync', (e) => { e.returnValue = decryptedView(readDB()); });
+
+safeOn('db-set', (e, key, value) => {
+  if (typeof key !== 'string' || !key || /Enc$/.test(key)) return;
+  const db = readDB();
+  if (value === undefined) {
+    delete db[key];
+    if (SECRET_KEYS.includes(key)) delete db[`${key}Enc`];
+  } else db[key] = value;
+  if (SECRET_KEYS.includes(key)) encryptSecrets(db);
+  scheduleWrite();
+});
+
+safeOn('db-merge', (e, partial) => {
+  if (!isPlainObject(partial)) return;
+  const clean = {};
+  for (const [k, v] of Object.entries(partial)) if (!/Enc$/.test(k)) clean[k] = v;
+  const db = readDB();
+  Object.assign(db, clean);
+  if (SECRET_KEYS.some((k) => k in clean)) encryptSecrets(db);
+  scheduleWrite();
+});
+
+safeHandle('db-path', () => dbFile);
+safeHandle('app-info', () => ({ electron: process.versions.electron, chrome: process.versions.chrome, version: app.getVersion() }));
+
+safeHandle('capture-screen', async () => {
+  const display = screen.getDisplayNearestPoint(screen.getCursorScreenPoint());
+  const { width, height } = display.size;
+  const scale = Math.min(1, SCREENSHOT_MAX.width / width, SCREENSHOT_MAX.height / height);
+  const sources = await desktopCapturer.getSources({
+    types: ['screen'],
+    thumbnailSize: { width: Math.round(width * scale), height: Math.round(height * scale) }
+  });
+  if (!sources || !sources.length) throw new Error('Ekran kaynağı bulunamadı.');
+  const src = sources.find((s) => String(s.display_id) === String(display.id)) || sources[0];
+  if (!src.thumbnail || src.thumbnail.isEmpty()) {
+    throw new Error('Ekran görüntüsü alınamadı (ekran kaydı izni gerekli olabilir).');
+  }
+  return { mime: 'image/jpeg', data: src.thumbnail.toJPEG(85).toString('base64') };
+});
+
+safeHandle('export-log', async (e, content) => {
+  if (typeof content !== 'string' || !content) throw new Error('Kaydedilecek içerik yok.');
+  const now = new Date();
+  const pad = (n) => String(n).padStart(2, '0');
+  const stamp = `${now.getFullYear()}-${pad(now.getMonth() + 1)}-${pad(now.getDate())}_${pad(now.getHours())}-${pad(now.getMinutes())}-${pad(now.getSeconds())}`;
+  const fileName = `CopilotPRO_Mulakat_${stamp}.txt`;
+  await fsp.writeFile(path.join(app.getPath('desktop'), fileName), content, 'utf8');
+  return fileName;
+});
+
+safeOn('clipboard-write', (e, text) => {
+  if (typeof text === 'string') clipboard.writeText(text);
+});
+
+safeOn('set-opacity', (e, val) => {
+  const num = parseFloat(val);
+  if (winAlive() && Number.isFinite(num)) win.setOpacity(Math.min(1, Math.max(MIN_OPACITY, num)));
+});
+
+safeOn('hide-window', () => { if (winAlive()) win.hide(); });
+safeOn('quit-app', () => { app.quit(); });
+safeOn('set-protection', (e, v) => { if (winAlive()) win.setContentProtection(!!v); });
+
+// Dinleme sürerken Windows'un uygulamayı askıya almasını engelle
+safeOn('listening-state', (e, active) => {
+  if (active && powerBlockerId === -1) {
+    powerBlockerId = powerSaveBlocker.start('prevent-app-suspension');
+  } else if (!active && powerBlockerId !== -1) {
+    if (powerSaveBlocker.isStarted(powerBlockerId)) powerSaveBlocker.stop(powerBlockerId);
+    powerBlockerId = -1;
+  }
+});
+
+safeOn('toggle-cam-mode', () => {
+  if (!winAlive()) return;
+  if (!isCamMode) {
+    clearTimeout(boundsSaveTimer);
+    normalBounds = win.getBounds();
+    isCamMode = true;
+    win.setBounds(camBoundsFor(screen.getDisplayMatching(normalBounds)));
+  } else {
+    isCamMode = false;
+    win.setBounds(normalizeNormalBounds(normalBounds));
+  }
+  win.setAlwaysOnTop(true, 'screen-saver');
+  sendToRenderer('cam-mode-changed', isCamMode);
+});
+
+/* ============================================================
+ * LLM ağ köprüsü
+ * Gemini istekleri ana süreçten (Chromium ağ yığını, HTTP/2) yapılır:
+ * - Renderer'daki CORS ön-uçuş (OPTIONS) isteği tamamen ortadan kalkar → TTFT düşer
+ * - Bağlantı havuzu "net-warm" ile önceden ısıtılır
+ * - Akış parçaları sırayla renderer'a iletilir; iptal anında bağlantı kapanır
+ * ============================================================ */
+const llmJobs = new Map(); // id → { ctrl, reader, aborted }
+let lastWarmAt = 0;
+
+function doFetch(url, init) {
+  if (net && typeof net.fetch === 'function') return net.fetch(url, init);
+  return fetch(url, init);
+}
+
+function isAllowedLlmUrl(url) {
+  try {
+    const u = new URL(url);
+    return u.protocol === 'https:' && u.hostname === LLM_HOST;
+  } catch {
+    return false;
+  }
+}
+
+function sanitizeHeaders(h) {
+  const out = {};
+  if (!isPlainObject(h)) return out;
+  for (const [k, v] of Object.entries(h)) {
+    const key = String(k).toLowerCase();
+    if (key === 'content-type' || key === 'x-goog-api-key') out[key] = String(v);
+  }
+  return out;
+}
+
+async function runLlmJob(sender, id, req) {
+  const send = (msg) => {
+    if (!sender.isDestroyed()) sender.send('llm-event', id, msg);
+  };
+  if (!req || !isAllowedLlmUrl(req.url)) {
+    send({ t: 'error', name: 'TypeError', message: 'İzin verilmeyen LLM adresi.' });
+    return;
+  }
+  const job = { ctrl: new AbortController(), reader: null, aborted: false };
+  llmJobs.set(id, job);
+  try {
+    const res = await doFetch(req.url, {
+      method: 'POST',
+      headers: sanitizeHeaders(req.headers),
+      body: typeof req.body === 'string' ? req.body : JSON.stringify(req.body || {}),
+      signal: job.ctrl.signal
+    });
+    if (job.aborted) throw Object.assign(new Error('Aborted'), { name: 'AbortError' });
+    send({ t: 'head', status: res.status, statusText: res.statusText || '' });
+    if (!res.body || typeof res.body.getReader !== 'function') {
+      const buf = new Uint8Array(await res.arrayBuffer());
+      if (buf.length) send({ t: 'data', d: buf });
+      send({ t: 'end' });
+      return;
+    }
+    const reader = res.body.getReader();
+    job.reader = reader;
+    while (true) {
+      if (job.aborted) throw Object.assign(new Error('Aborted'), { name: 'AbortError' });
+      const { done, value } = await reader.read();
+      if (done) break;
+      if (value && value.length) send({ t: 'data', d: value });
+    }
+    send({ t: 'end' });
+  } catch (err) {
+    const aborted = job.aborted || (err && err.name === 'AbortError');
+    send({ t: 'error', name: aborted ? 'AbortError' : (err && err.name) || 'Error', message: (err && err.message) || String(err) });
+  } finally {
+    llmJobs.delete(id);
+  }
+}
+
+safeOn('llm-start', (e, id, req) => {
+  if (typeof id !== 'number' && typeof id !== 'string') return;
+  runLlmJob(e.sender, id, req);
+});
+
+safeOn('llm-abort', (e, id) => {
+  const job = llmJobs.get(id);
+  if (!job) return;
+  job.aborted = true;
+  try { job.ctrl.abort(); } catch {}
+  if (job.reader) job.reader.cancel().catch(() => {});
+});
+
+// TLS + HTTP/2 bağlantısını hazır tut (ilk token gecikmesi düşer)
+safeOn('net-warm', (e, force) => {
+  const now = Date.now();
+  if (!force && now - lastWarmAt < 40000) return;
+  lastWarmAt = now;
+  try { session.defaultSession.preconnect({ url: LLM_ORIGIN, numSockets: 2 }); } catch {}
+  doFetch(`${LLM_ORIGIN}/`, { method: 'HEAD' })
+    .then((r) => { try { r.body && r.body.cancel && r.body.cancel(); } catch {} })
+    .catch(() => {});
+});
+
+/* ============================================================
+ * Web sayfası çekme (Şirket web sitesi / İş ilanı linki)
+ * - Mülakat ANINDA değil, yalnızca Ayarlar'daki butonla çalışır
+ * - Ayrı, çerezsiz oturum + gerçek tarayıcı User-Agent'ı (CORS yok)
+ * - Metin azsa (JS ile yüklenen sayfa) gizli BrowserWindow yedeği (6 sn)
+ * - Bot/giriş duvarı algılanırsa çökmeden "blocked" döner
+ * - Toplam süre sınırlı; hiçbir durumda istisna fırlatmaz
+ * ============================================================ */
+const FETCH_PARTITION = 'copilot-webfetch';
+const BROWSER_UA = `Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/${process.versions.chrome || '131.0.0.0'} Safari/537.36`;
+const MAX_PAGE_BYTES = 2.5 * 1024 * 1024;
+let fetchSession = null;
+
+function getFetchSession() {
+  if (fetchSession) return fetchSession;
+  fetchSession = session.fromPartition(FETCH_PARTITION); // kalıcı değil → çerez/oturum tutmaz
+  try { fetchSession.setUserAgent(BROWSER_UA, 'tr-TR,tr,en-US,en'); } catch {}
+  try { fetchSession.setPermissionRequestHandler((wc, perm, cb) => cb(false)); } catch {}
+  try { fetchSession.on('will-download', (e) => e.preventDefault()); } catch {}
+  return fetchSession;
+}
+
+async function fetchPage(url, timeoutMs = 8000) {
+  const ctrl = new AbortController();
+  const timer = setTimeout(() => ctrl.abort(), timeoutMs);
+  try {
+    const ses = getFetchSession();
+    const init = {
+      method: 'GET',
+      redirect: 'follow',
+      signal: ctrl.signal,
+      headers: {
+        'User-Agent': BROWSER_UA,
+        Accept: 'text/html,application/xhtml+xml,application/xml;q=0.9,*/*;q=0.8',
+        'Accept-Language': 'tr-TR,tr;q=0.9,en-US;q=0.8,en;q=0.7'
+      }
+    };
+    const res = typeof ses.fetch === 'function' ? await ses.fetch(url, init) : await fetch(url, init);
+    const ct = (res.headers && res.headers.get && res.headers.get('content-type')) || '';
+    let bytes = new Uint8Array(0);
+    if (res.body && typeof res.body.getReader === 'function') {
+      const reader = res.body.getReader();
+      const chunks = [];
+      let total = 0;
+      while (true) {
+        const { done, value } = await reader.read();
+        if (done) break;
+        chunks.push(value);
+        total += value.length;
+        if (total > MAX_PAGE_BYTES) { reader.cancel().catch(() => {}); break; }
+      }
+      bytes = Buffer.concat(chunks.map((c) => Buffer.from(c)));
+    } else {
+      bytes = new Uint8Array(await res.arrayBuffer());
+    }
+    const headText = Buffer.from(bytes.slice(0, 4096)).toString('latin1');
+    let html;
+    try { html = new TextDecoder(webtext.charsetFrom(ct, headText)).decode(bytes); } catch { html = new TextDecoder('utf-8').decode(bytes); }
+    return { status: res.status, url: res.url || url, html, contentType: ct };
+  } finally {
+    clearTimeout(timer);
+  }
+}
+
+// JS ile yüklenen sayfalar için gizli pencere yedeği (en fazla timeoutMs)
+function renderOffscreen(url, timeoutMs = 6000) {
+  return new Promise((resolve) => {
+    let done = false;
+    let w = null;
+    const empty = { text: '', ld: '', url, title: '' };
+    const finish = async (grab) => {
+      if (done) return;
+      done = true;
+      clearTimeout(timer);
+      let out = empty;
+      if (grab && w && !w.isDestroyed()) {
+        const js = `(() => ({ text: document.body ? document.body.innerText : '', ld: Array.from(document.querySelectorAll('script[type="application/ld+json"]')).map((s) => s.textContent).join('\\n'), url: location.href, title: document.title }))()`;
+        try {
+          out = await Promise.race([w.webContents.executeJavaScript(js, true), sleep(1500).then(() => empty)]) || empty;
+        } catch { out = empty; }
+      }
+      try { if (w && !w.isDestroyed()) w.destroy(); } catch {}
+      resolve(out);
+    };
+    const timer = setTimeout(() => finish(true), timeoutMs);
+    try {
+      w = new BrowserWindow({
+        show: false, width: 1280, height: 900, skipTaskbar: true, focusable: false,
+        webPreferences: { partition: FETCH_PARTITION, sandbox: true, contextIsolation: true, nodeIntegration: false, images: false, backgroundThrottling: false, spellcheck: false }
+      });
+      w.webContents.setAudioMuted(true);
+      w.webContents.setWindowOpenHandler(() => ({ action: 'deny' }));
+      w.webContents.on('did-finish-load', () => setTimeout(() => finish(true), 1200));
+      w.webContents.on('did-fail-load', (e, code, desc, u, isMain) => { if (isMain && code !== -3) finish(false); });
+      w.webContents.on('render-process-gone', () => finish(false));
+      w.loadURL(url, { userAgent: BROWSER_UA }).catch(() => {});
+    } catch {
+      finish(false);
+    }
+  });
+}
+
+const WALL_MESSAGE = 'Site giriş/bot korumalı; metin alınamadı. İlan/şirket metnini ilgili kutuya yapıştırabilirsin.';
+
+async function fetchReadable(url) {
+  let page = null;
+  let walled = false;
+  try {
+    page = await fetchPage(url, 8000);
+  } catch (err) {
+    page = null;
+  }
+  let text = '';
+  let ldJob = '';
+  let ldOrg = '';
+  let title = '';
+  let finalUrl = url;
+  let html = '';
+  if (page) {
+    html = page.html;
+    finalUrl = page.url || url;
+    const parsed = webtext.htmlToText(html);
+    const ld = webtext.extractLdJson(html);
+    title = parsed.title;
+    ldJob = ld.job;
+    ldOrg = ld.org;
+    text = [parsed.description, parsed.text].filter(Boolean).join('\n');
+    walled = webtext.detectWall(page.status, html, text, finalUrl);
+    if (!walled && page.status >= 400) walled = page.status !== 404;
+  }
+  // Metin yetersizse (SPA / JS ile yüklenen sayfa) gizli pencereyle dene
+  if (!ldJob && (text.length < 600 || !page)) {
+    const r = await renderOffscreen(url, 6000);
+    const ld = webtext.extractLdJson(r.ld || '');
+    const t = webtext.tidy(r.text || '', 15000);
+    if (t.length > text.length) {
+      text = t;
+      title = r.title || title;
+      finalUrl = r.url || finalUrl;
+      walled = webtext.detectWall(200, '', t, finalUrl);
+    }
+    ldJob = ldJob || ld.job;
+    ldOrg = ldOrg || ld.org;
+  }
+  return { text, ldJob, ldOrg, title, finalUrl, html, walled };
+}
+
+async function webFetch(req) {
+  const url = webtext.normalizeUrl(req && req.url);
+  if (!url) return { ok: false, message: 'Geçersiz URL. Örnek: https://www.sirket.com.tr' };
+  const kind = req && req.kind === 'jd' ? 'jd' : 'company';
+  const main = await fetchReadable(url);
+  if (main.walled && !main.ldJob) return { ok: false, blocked: true, message: WALL_MESSAGE, url: main.finalUrl };
+
+  if (kind === 'jd') {
+    const text = webtext.tidy([main.title, main.ldJob, main.ldJob ? '' : main.text].filter(Boolean).join('\n'), 12000);
+    if (text.length < 200) return { ok: false, blocked: main.walled, message: main.walled ? WALL_MESSAGE : 'Sayfadan yeterli ilan metni alınamadı. Metni kutuya yapıştırabilirsin.' };
+    return { ok: true, url: main.finalUrl, title: main.title, text };
+  }
+
+  // Şirket: "Hakkımızda / About" sayfasını da dene (öncelikli bilgi)
+  let about = '';
+  const candidates = [];
+  const link = webtext.findAboutLink(main.html, main.finalUrl);
+  if (link) candidates.push(link);
+  try {
+    const origin = new URL(main.finalUrl).origin;
+    ['/hakkimizda', '/about', '/about-us', '/kurumsal'].forEach((p) => candidates.push(origin + p));
+  } catch {}
+  for (const c of candidates.slice(0, 3)) {
+    if (c === main.finalUrl) continue;
+    try {
+      const pg = await fetchPage(c, 5000);
+      if (pg.status >= 400) continue;
+      const t = webtext.htmlToText(pg.html).text;
+      if (t.length > 300 && !webtext.detectWall(pg.status, pg.html, t, pg.url)) { about = t; break; }
+    } catch {}
+  }
+  const text = webtext.tidy([main.title, main.ldOrg, about, main.text].filter(Boolean).join('\n'), 12000);
+  if (text.length < 200) return { ok: false, blocked: main.walled, message: main.walled ? WALL_MESSAGE : 'Siteden yeterli metin alınamadı.' };
+  return { ok: true, url: main.finalUrl, title: main.title, text, hasAbout: !!about };
+}
+
+safeHandle('web-fetch', async (e, req) => {
+  try {
+    return await Promise.race([
+      webFetch(req),
+      sleep(25000).then(() => ({ ok: false, message: 'Site 25 sn içinde yanıt vermedi.' }))
+    ]);
+  } catch (err) {
+    return { ok: false, message: `Sayfa alınamadı: ${(err && err.message) || err}` };
+  }
+});
+
+/* ============================================================
+ * Ekran / ses yakalama izni (sistem sesi = loopback)
+ * ============================================================ */
+function setupDisplayMediaHandler() {
+  session.defaultSession.setDisplayMediaRequestHandler((request, callback) => {
+    desktopCapturer.getSources({ types: ['screen'], thumbnailSize: { width: 0, height: 0 } })
+      .then((sources) => {
+        if (sources && sources.length > 0) callback({ video: sources[0], audio: 'loopback' });
+        else callback({});
+      })
+      .catch((err) => {
+        console.error('[DisplayMedia]', err);
+        callback({});
+      });
+  });
+  // Yalnızca mikrofon / ekran izinleri; diğer her şey reddedilir
+  session.defaultSession.setPermissionRequestHandler((wc, permission, cb) => {
+    cb(['media', 'display-capture', 'clipboard-sanitized-write'].includes(permission));
+  });
+}
+
+/* ============================================================
+ * Global kısayollar — çakışanlar kullanıcıya bildirilir
+ * (pencere odak almadığı için tüm navigasyon global kısayolla yapılır)
+ * ============================================================ */
+function registerShortcuts() {
+  failedShortcuts = [];
+  const safeRegister = (accel, fn) => {
+    try {
+      if (globalShortcut.isRegistered(accel)) globalShortcut.unregister(accel);
+      const ok = globalShortcut.register(accel, () => {
+        try { fn(); } catch (err) { console.error(`[Shortcut:${accel}]`, err); }
+      });
+      if (!ok) failedShortcuts.push(accel);
+    } catch {
+      failedShortcuts.push(accel);
+    }
+  };
+
+  safeRegister('CommandOrControl+Shift+H', () => {
+    if (!winAlive()) return;
+    if (win.isVisible()) win.hide();
+    else showWindowInactive();
+  });
+  safeRegister('CommandOrControl+Shift+S', () => sendToRenderer('trigger-screen-solve'));
+  safeRegister('CommandOrControl+Shift+A', () => sendToRenderer('trigger-ask'));
+  safeRegister('CommandOrControl+Shift+X', () => sendToRenderer('trigger-cancel'));
+  safeRegister('CommandOrControl+Shift+Up', () => sendToRenderer('scroll-answers', -1));
+  safeRegister('CommandOrControl+Shift+Down', () => sendToRenderer('scroll-answers', 1));
+  safeRegister('CommandOrControl+Shift+T', () => {
+    if (!winAlive()) return;
+    isClickThrough = !isClickThrough;
+    win.setIgnoreMouseEvents(isClickThrough, { forward: true });
+    sendToRenderer('click-through-changed', isClickThrough);
+  });
+
+  if (failedShortcuts.length) {
+    console.warn('[Shortcut] Başka bir uygulama tarafından kullanılıyor:', failedShortcuts.join(', '));
+    sendToRenderer('shortcut-conflict', failedShortcuts.slice());
+  }
+}
+
+/* ============================================================
+ * Pencere
+ * ============================================================ */
+function createWindow() {
+  const db = readDB();
+  const savedOpacity = parseFloat(db.windowOpacity);
+  const initialOpacity = Number.isFinite(savedOpacity) ? Math.min(1, Math.max(MIN_OPACITY, savedOpacity)) : 0.94;
+  normalBounds = normalizeNormalBounds(db.windowBounds);
+
+  win = new BrowserWindow({
+    ...normalBounds,
+    minWidth: 320,
+    minHeight: 240,
+    alwaysOnTop: true,
+    frame: false,
+    transparent: true,
+    skipTaskbar: true,
+    resizable: true,
+    opacity: initialOpacity,
+    show: false,
+    webPreferences: {
+      preload: path.join(__dirname, 'preload.js'),
+      contextIsolation: true,
+      nodeIntegration: false,
+      sandbox: true,
+      backgroundThrottling: false,
+      spellcheck: false
+    }
+  });
+
+  win.setAlwaysOnTop(true, 'screen-saver');
+  win.setVisibleOnAllWorkspaces(true, { visibleOnFullScreen: true });
+  win.webContents.setBackgroundThrottling(false);
+  win.setContentProtection(true);
+
+  // Harici sayfa açma / yönlendirme kapalı (güvenlik)
+  win.webContents.setWindowOpenHandler(() => ({ action: 'deny' }));
+  win.webContents.on('will-navigate', (e) => e.preventDefault());
+
+  win.once('ready-to-show', () => {
+    if (winAlive()) win.show();
+  });
+
+  win.on('moved', rememberNormalBounds);
+  win.on('resized', rememberNormalBounds);
+  win.on('session-end', () => { shuttingDown = true; flushSync(true); }); // Windows oturum kapanışı
+  win.on('closed', () => {
+    clearTimeout(boundsSaveTimer);
+    win = null;
+  });
+
+  win.webContents.on('render-process-gone', (e, details) => {
+    console.error('[Renderer] Süreç sonlandı:', details && details.reason);
+    if (shuttingDown || !details || details.reason === 'clean-exit') return;
+    const now = Date.now();
+    rendererCrashTimes = rendererCrashTimes.filter((t) => now - t < 60000);
+    rendererCrashTimes.push(now);
+    if (rendererCrashTimes.length > MAX_RENDERER_RELOADS) {
+      console.error('[Renderer] 60 sn içinde art arda çöktü; otomatik yenileme durduruldu (uygulamayı yeniden başlatın).');
+      return;
+    }
+    setTimeout(() => { if (winAlive()) win.webContents.reload(); }, 500 * rendererCrashTimes.length);
+  });
+
+  win.webContents.on('did-finish-load', () => {
+    if (failedShortcuts.length) sendToRenderer('shortcut-conflict', failedShortcuts.slice());
+    if (isCamMode) sendToRenderer('cam-mode-changed', true);
+    if (isClickThrough) sendToRenderer('click-through-changed', true);
+  });
+
+  win.loadFile(path.join(__dirname, 'index.html'));
+}
+
+app.on('second-instance', () => {
+  if (!winAlive()) return;
+  if (!win.isVisible()) showWindowInactive();
+  else win.setAlwaysOnTop(true, 'screen-saver');
+});
+
+// Açılışta tek seferlik geçiş: düz metin anahtarlar şifrelenir; eski yedekte de düz metin kalmaz
+function migrateSecretsSync() {
+  const db = readDB();
+  if (!encryptSecrets(db)) return;
+  try {
+    const json = JSON.stringify(db, null, 2);
+    ensureDbDir();
+    for (const [file, tmp] of [[dbFile, dbSyncTmpFile], [dbBakFile, dbBakTmpFile]]) {
+      fs.writeFileSync(tmp, json, 'utf8');
+      try { fs.renameSync(tmp, file); } catch { fs.copyFileSync(tmp, file); try { fs.unlinkSync(tmp); } catch {} }
+    }
+    lastGoodJson = json;
+    lastBackupAt = Date.now();
+    console.log('[DB] API anahtarları şifreli alana taşındı.');
+  } catch (err) {
+    console.error('[DB] Anahtar şifreleme geçişi yazılamadı:', err.message);
+    dirty = true;
+  }
+}
+
+app.whenReady().then(() => {
+  if (!gotLock) return;
+  readDB();
+  migrateSecretsSync();
+  if (dirty) scheduleWrite();
+  setupDisplayMediaHandler();
+  createWindow();
+  registerShortcuts();
+
+  screen.on('display-removed', ensureOnScreen);
+  screen.on('display-metrics-changed', ensureOnScreen);
+
+  app.on('activate', () => {
+    if (!winAlive()) createWindow();
+  });
+}).catch((err) => {
+  console.error('[App] Başlatma hatası:', err);
+  app.quit();
+});
+
+app.on('before-quit', () => {
+  if (winAlive() && !isCamMode && !win.isMinimized()) {
+    readDB().windowBounds = win.getBounds();
+    dirty = true;
+  }
+  shuttingDown = true;
+  for (const job of llmJobs.values()) {
+    job.aborted = true;
+    try { job.ctrl.abort(); } catch {}
+  }
+  flushSync();
+});
+
+app.on('will-quit', () => {
+  globalShortcut.unregisterAll();
+  if (powerBlockerId !== -1) {
+    try { powerSaveBlocker.stop(powerBlockerId); } catch {}
+    powerBlockerId = -1;
+  }
+  // before-quit sırasında uçuştaki asenkron yazım bitmiş olabilir → son hali kesin yaz
+  flushSync(true);
+});
+
+app.on('window-all-closed', () => {
+  app.quit();
+});
+
+process.on('uncaughtException', (err) => {
+  console.error('[Main] Yakalanmamış hata:', err);
+});
+process.on('unhandledRejection', (err) => {
+  console.error('[Main] Yakalanmamış promise reddi:', err);
+});
