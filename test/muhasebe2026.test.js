@@ -320,6 +320,21 @@ test('Düzeltme yalnızca birebir geçen ifadeyi değiştirir; geçersiz kayıtl
   M.setCorrections([]);
   has(ref('İhracatta döviz bozdurma zorunlu mu?'), ['31.01.2027']);
 });
+test('blockFullText parçaları satır sonuyla ayırır; iki parçaya yayılan ifade uygulanmaz (doğrulama satır bazlı olmalı)', () => {
+  M.setCorrections([]);
+  M.BLOCKS.forEach((b) => {
+    const pieces = M.blockFullText(b.id).split('\n');
+    const expected = [b.codes, ...(b.steps || []), ...(b.parts || []).map((p) => p.text), ...(b.notes || []).map((x) => x.text)].filter(Boolean);
+    assert.strictEqual(pieces.length, expected.length, b.id);
+  });
+  const [p0, p1] = M.blockFullText('kdv1').split('\n');
+  const across = p0.slice(-8) + ' ' + p1.slice(0, 8);
+  M.setCorrections([{ block: 'kdv1', eski: across, yeni: 'DEGISTI' }]);
+  lacks(ref('KDV-1 ne zaman verilir?'), ['DEGISTI']);
+  M.setCorrections([{ block: 'kdv1', eski: p1.slice(0, 12), yeni: 'DEGISTI' }]);
+  has(ref('KDV-1 ne zaman verilir?'), ['DEGISTI']);
+  M.setCorrections([]);
+});
 test('Düzeltilen süreli kural artık "süresi doldu" uyarısı vermez', () => {
   const at = new Date('2027-02-01T12:00:00+03:00');
   assert.strictEqual(M.checkFreshness(at).expired.length, 1);

@@ -443,12 +443,14 @@
     return t;
   }
 
-  // Bloğun (düzeltmeler uygulanmış) tüm metni: kontrol ve doğrulama için
+  // Bloğun (düzeltmeler uygulanmış) tüm metni: kontrol ve doğrulama için.
+  // Parçalar satır sonuyla ayrılır: bir düzeltme yalnızca TEK parça içinde uygulanabildiğinden
+  // doğrulama da satır bazında yapılmalı (iki parçaya yayılan öneri sessizce etkisiz kalmasın).
   function blockFullText(id) {
     const b = BLOCKS.find((y) => y.id === id);
     if (!b) return '';
     const parts = [b.codes, ...(b.steps || []), ...(b.parts || []).map((p) => p.text), ...(b.notes || []).map((x) => x.text)];
-    return parts.filter(Boolean).map((t) => fix(b.id, t)).join(' ');
+    return parts.filter(Boolean).map((t) => fix(b.id, t)).join('\n');
   }
 
   function materialize(id, hitParts, now, hit = {}) {

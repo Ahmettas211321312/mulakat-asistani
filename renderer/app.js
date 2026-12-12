@@ -617,7 +617,7 @@ function modelChain() {
  * zincirdeki sonraki modelle yeniden dener. İlk token geldikten sonra
  * oluşan hata yukarı fırlatılır (kısmi metin korunur).
  */
-async function streamWithFallback({ body, signal, onChunk, firstTokenMs = FIRST_TOKEN_TIMEOUT_MS, fastThinking = true }) {
+async function streamWithFallback({ body, signal, onChunk, firstTokenMs = FIRST_TOKEN_TIMEOUT_MS, fastThinking = true, background = false }) {
   const chain = modelChain();
   let lastErr = null;
   for (let i = 0; i < chain.length; i++) {
@@ -637,7 +637,8 @@ async function streamWithFallback({ body, signal, onChunk, firstTokenMs = FIRST_
       const res = await geminiRequest({ model, body, stream: true, signal: att.signal, fastThinking });
       if (!res.ok) {
         const msg = await readApiError(res);
-        if (res.status === 429) modelCooldownUntil[model] = Date.now() + 60000;
+        // Arka plan işleri (mevzuat kontrolü) canlı cevapların modelini bekleme süresine sokmaz
+        if (res.status === 429 && !background) modelCooldownUntil[model] = Date.now() + 60000;
         if (!isLast && (RETRYABLE_STATUS.has(res.status) || res.status === 404)) {
           lastErr = Object.assign(new Error(`${model}: ${msg}`), { status: res.status });
           continue;
@@ -669,7 +670,7 @@ async function streamWithFallback({ body, signal, onChunk, firstTokenMs = FIRST_
 }
 
 // Akışsız kullanım (iyileştirme, soru önerisi, özet): aynı yedekleme mantığı
-async function geminiGenerateText({ body, fastThinking = true, signal = null, timeoutMs = 20000, firstTokenMs = 0, raw = false }) {
+async function geminiGenerateText({ body, fastThinking = true, signal = null, timeoutMs = 20000, firstTokenMs = 0, raw = false, background = false }) {
   const ctrl = new AbortController();
   let timedOut = false;
   const onExternalAbort = () => ctrl.abort();
@@ -681,7 +682,7 @@ async function geminiGenerateText({ body, fastThinking = true, signal = null, ti
   let text = '';
   try {
     const meta = await streamWithFallback({
-      body, fastThinking, signal: ctrl.signal, firstTokenMs: firstTokenMs > 0 ? firstTokenMs : Math.min(9000, timeoutMs),
+      body, fastThinking, background, signal: ctrl.signal, firstTokenMs: firstTokenMs > 0 ? firstTokenMs : Math.min(9000, timeoutMs),
       onChunk: (c) => { text += c; return false; }
     });
     const clean = cleanResponseText(text);
@@ -1298,7 +1299,10 @@ $('saveSettings').onclick = () => {
   }
   if (isListening && (changed || prevTerms !== store.get('dgKeyterms', ''))) restartSocketsOnly(); // anahtar terimler güncellensin
   settingsDiv.style.display = 'none';
-  showToast('Ayarlar kalıcı veritabanına kaydedildi.', 'ok');
+  let starTodo = 0;
+  try { if (typeof starPlaceholderCount === 'function') starTodo = starPlaceholderCount(); } catch {}
+  if (starTodo) showToast(`Ayarlar kaydedildi. ${starTodo} STAR hikâyesinde "[rakam ekle]" duruyor; rakamları doldurursan cevaplar güçlenir.`, 'info');
+  else showToast('Ayarlar kalıcı veritabanına kaydedildi.', 'ok');
 };
 
 testApiBtn.onclick = async () => {

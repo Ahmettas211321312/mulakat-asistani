@@ -19,12 +19,21 @@ function getStarStories() {
     .filter((x) => x.length >= 20);
 }
 
+// Taslaktaki "[rakam ekle]" yer tutucusu: modele ham haliyle gitmez (ekrana aynen yazılabilir
+// ya da modeli rakam uydurmaya iter); "rakam yok" olarak açıkça işaretlenir.
+const STAR_PLACEHOLDER_RE = /\[\s*rakam\s+ekle\s*\]/gi;
+
+function starPlaceholderCount() {
+  return getStarStories().filter((x) => { STAR_PLACEHOLDER_RE.lastIndex = 0; return STAR_PLACEHOLDER_RE.test(x); }).length;
+}
+
 // Soruyla en alakalı tek hikâye ('' → eşleşme yok, prompt'a hiçbir şey eklenmez)
 function pickStarStory(question) {
   const stories = getStarStories();
   if (!stories.length || !question) return '';
   const ranked = NLP.rankDocs(question, stories, (s) => s, 1, 0.5);
-  return ranked.length ? ranked[0].slice(0, STAR_MAX_CHARS) : '';
+  if (!ranked.length) return '';
+  return ranked[0].replace(STAR_PLACEHOLDER_RE, '(rakam belirtilmemiş; rakam verme)').slice(0, STAR_MAX_CHARS);
 }
 
 (() => {
@@ -70,17 +79,63 @@ function shortQ(q, n = 60) {
   return t.length > n ? t.slice(0, n - 1) + '…' : t;
 }
 
-// Özet metnine eklenecek yerel teknik kontrol ('' → teknik soru yoksa hiçbir şey eklenmez)
+// Konuşma dökümündeki Türkçe sayı sözcüklerini rakama çevirir (yalnızca 3 haneli hesap kodu
+// kontrolü için): "altı yüz doksan bir" → 691, "yüz doksan bir" → 191, muhasebeci kısaltması
+// "üç altmış" → 360, "altı doksan bir" → 691. Rakamla yazılmış kodlara dokunmaz.
+const TR_UNITS = { bir: 1, iki: 2, 'üç': 3, uc: 3, 'dört': 4, dort: 4, 'beş': 5, bes: 5, 'altı': 6, alti: 6, yedi: 7, sekiz: 8, dokuz: 9 };
+const TR_TENS = { on: 10, yirmi: 20, otuz: 30, 'kırk': 40, kirk: 40, elli: 50, 'altmış': 60, altmis: 60, 'yetmiş': 70, yetmis: 70, seksen: 80, doksan: 90 };
+
+function trNumWordsToDigits(text) {
+  const toks = String(text || '').toLocaleLowerCase('tr-TR').split(/(\s+|[.,;:!?()"'’\-])/).filter((t) => t !== '');
+  const wordIdx = [];
+  toks.forEach((t, i) => { if (!/^(\s+|[.,;:!?()"'’\-])$/.test(t)) wordIdx.push(i); });
+  const w = wordIdx.map((i) => toks[i]);
+  const U = (x) => (x in TR_UNITS ? TR_UNITS[x] : 0);
+  const T = (x) => (x in TR_TENS ? TR_TENS[x] : 0);
+  const Y = (x) => x === 'yüz' || x === 'yuz';
+  const repl = new Map(); // ilk kelime token indeksi → { end: son token indeksi, val }
+  for (let p = 0; p < w.length;) {
+    let q = p;
+    let val = 0;
+    if (U(w[q]) > 1 && Y(w[q + 1])) { val = U(w[q]) * 100; q += 2; }      // "altı yüz" (Türkçede "bir yüz" denmez)
+    else if (Y(w[q])) { val = 100; q += 1; }                                 // "yüz"
+    else if (U(w[q]) && T(w[q + 1])) { val = U(w[q]) * 100; q += 1; }      // "üç altmış" (kısaltma)
+    if (T(w[q])) { val += T(w[q]); q += 1; }                                 // onlar
+    if (U(w[q]) && (val && U(w[q]) === 1 || (!Y(w[q + 1]) && !T(w[q + 1])))) { val += U(w[q]); q += 1; } // birler (sonraki sayının başı değilse)
+    if (q === p) { p += 1; continue; }
+    repl.set(wordIdx[p], { end: wordIdx[q - 1], val });
+    p = q;
+  }
+  const out = [];
+  for (let i = 0; i < toks.length; i++) {
+    const r = repl.get(i);
+    if (r) { out.push(String(r.val)); i = r.end; } else out.push(toks[i]);
+  }
+  return out.join('');
+}
+
+// Özet metnine eklenecek yerel teknik kontrol ('' → teknik soru yoksa hiçbir şey eklenmez).
+// Adayın SÖYLEDİĞİ cevap (mikrofon dökümü) varsa o kontrol edilir; yoksa önerilen cevap.
+const SPOKEN_MIN_WORDS = 6;
+
 function summaryTechSection(history) {
   if (!MUH || !MUH.missingCodes || !Array.isArray(history)) return '';
-  const tech = history.filter((x) => x && Array.isArray(x.mevzuat) && x.mevzuat.length && x.a);
+  const tech = history.filter((x) => x && Array.isArray(x.mevzuat) && x.mevzuat.length && (x.a || x.spoken));
   if (!tech.length) return '';
   const lines = [];
+  let spokenCount = 0;
   for (const x of tech) {
-    const miss = MUH.missingCodes(x.a, x.mevzuat);
-    if (miss.length) lines.push(`• ${shortQ(x.q)} → eksik kod: ${miss.map((m) => m.missing.join(', ')).join('; ')}`);
+    const spoken = String(x.spoken || '').trim();
+    const useSpoken = spoken.split(/\s+/).filter(Boolean).length >= SPOKEN_MIN_WORDS;
+    if (useSpoken) spokenCount++;
+    const miss = MUH.missingCodes(useSpoken ? trNumWordsToDigits(spoken) : x.a, x.mevzuat);
+    if (!miss.length) continue;
+    const codes = miss.map((m) => m.missing.join(', ')).join('; ');
+    lines.push(useSpoken ? `• ${shortQ(x.q)} → söylemediğin kod: ${codes}` : `• ${shortQ(x.q)} → önerilen cevapta eksik kod: ${codes}`);
   }
-  return `\n\nTeknik kontrol (${tech.length} mevzuat sorusu):\n${lines.length ? lines.join('\n') : '• Önerilen cevaplarda eksik zorunlu kod yok.'}`;
+  const scope = spokenCount ? `; ${spokenCount} tanesinde senin söylediğin cevap kontrol edildi` : '';
+  const none = spokenCount ? '• Söylediğin ve önerilen cevaplarda eksik zorunlu kod yok.' : '• Önerilen cevaplarda eksik zorunlu kod yok.';
+  return `\n\nTeknik kontrol (${tech.length} mevzuat sorusu${scope}):\n${lines.length ? lines.join('\n') : none}`;
 }
 
 function decorateSummaryCard(card, history) {
@@ -171,13 +226,26 @@ function escapeText(s) {
   return d.innerHTML;
 }
 
+// Sorunun cevap biçimi (canlı cevap ve eval ile aynı kural): kısa not 35-55, geniş 85-95, normal 70-80
+function provaFormat(g) {
+  try {
+    const blocks = MUH && MUH.selectAccountingContext ? MUH.selectAccountingContext(g.q) : [];
+    const short = !!(MUH.isShortReference && MUH.isShortReference(blocks));
+    const wide = !short && !!(MUH.isWideReference && MUH.isWideReference(blocks));
+    return { short, wide, range: short ? '35-55' : wide ? '85-95' : '70-80', minHint: short ? 25 : 40 };
+  } catch {
+    return { short: false, wide: false, range: '70-80', minHint: 40 };
+  }
+}
+
 function provaRenderResult(g, text) {
   const res = $('provaResult');
   if (!res || !KAL) return null;
-  const r = KAL.score(g, text, { checkLength: true });
+  const fmt = provaFormat(g);
+  const r = KAL.score(g, text, { checkLength: true, short: fmt.short, wide: fmt.wide });
   const filler = MUH && MUH.stripTrailingFiller ? MUH.stripTrailingFiller(text, false) !== String(text).trim() : false;
   const lines = [];
-  lines.push(`<span class="${r.pass ? 'ok' : 'bad'}">Puan: ${r.score}/100 — ${r.pass ? 'GEÇTİ' : 'KALDI'}</span> · ${r.words} kelime${r.long ? ' (uzun)' : ''}`);
+  lines.push(`<span class="${r.pass ? 'ok' : 'bad'}">Puan: ${r.score}/100 — ${r.pass ? 'GEÇTİ' : 'KALDI'}</span> · ${r.words} kelime${r.long ? ' (uzun)' : ''} · hedef ${fmt.range}`);
   const keys = Object.keys(g.must);
   const got = keys.filter((k) => !r.missing.includes(k));
   if (got.length) lines.push(`✓ Söylediklerin: ${escapeText(got.join(', '))}`);
@@ -186,7 +254,8 @@ function provaRenderResult(g, text) {
   if (r.off.length) lines.push(`<span class="bad">• Konu dışı:</span> ${escapeText(r.off.join(', '))}`);
   if (r.vague || filler) lines.push('<span class="bad">• Yuvarlak/dolgu ifade var</span> — son cümlede somut kod, tarih veya risk söyle.');
   if (r.erp) lines.push('• Sorulmadan ERP/program adı verdin.');
-  if (r.words && r.words < 40) lines.push('• Cevap kısa: 4 cümlede tanım → kod → tarih → risk sırasını dene.');
+  if (r.words && r.words < fmt.minHint) lines.push(fmt.short ? '• Cevap kısa: 2-3 cümlede kuralı, dönemi ve sonucunu söyle.' : '• Cevap kısa: 4 cümlede tanım → kod → tarih → risk sırasını dene.');
+  else if (r.long) lines.push(`• Cevap uzun: ${fmt.range} kelimede kal; tekrar eden cümleyi at.`);
   res.innerHTML = lines.join('\n');
   return r;
 }
@@ -327,7 +396,8 @@ function mzParse(raw, blockId, blockText) {
     const eski = typeof it.eski === 'string' ? it.eski.trim() : '';
     const yeni = typeof it.yeni === 'string' ? it.yeni.trim() : '';
     if (eski.length < 3 || !yeni || eski === yeni || yeni.length > 600) continue;
-    if (!String(blockText).includes(eski)) continue;
+    // Düzeltme tek bir parça içinde uygulanır → eski ifade tek satırda geçmeli (iki adıma yayılan öneri etkisiz kalırdı)
+    if (/\n/.test(eski) || !String(blockText).split('\n').some((piece) => piece.includes(eski))) continue;
     if (seen.has(eski)) continue;
     seen.add(eski);
     const kaynak = typeof it.kaynak === 'string' && /^https?:\/\//i.test(it.kaynak.trim()) ? it.kaynak.trim() : '';
@@ -367,6 +437,12 @@ function mzRender(container, suggestions = mzSuggestions, status = mzStatus) {
     const okBtn = mk('button', 'teal', 'Onayla');
     const noBtn = mk('button', 'warn', 'Reddet');
     okBtn.onclick = () => {
+      // Aynı bloğa gelen başka bir öneri onaylanınca bu önerinin "eski" ifadesi metinden çıkmış olabilir
+      if (!mzApplies(sg.block, sg.eski)) {
+        mzSuggestions = mzSuggestions.filter((x) => x !== sg);
+        item.remove();
+        return showToast('Bu öneri artık metinle eşleşmiyor (aynı yeri başka bir onay değiştirdi). Gerekirse kontrolü yeniden çalıştır.', 'info');
+      }
       const list = mzList().filter((c) => !(c.block === sg.block && c.eski === sg.eski));
       list.push({ block: sg.block, eski: sg.eski, yeni: sg.yeni, kaynak: sg.kaynak, aciklama: sg.aciklama, tarih: new Date().toISOString() });
       mzSave(list);
@@ -384,22 +460,49 @@ function mzRender(container, suggestions = mzSuggestions, status = mzStatus) {
   mzRenderActive(container);
 }
 
+// "eski" ifade şu anki (düzeltmeler uygulanmış) blok metninde tek bir parça içinde geçiyor mu
+function mzApplies(blockId, eski) {
+  if (!MUH || !MUH.blockFullText) return false;
+  return String(MUH.blockFullText(blockId)).split('\n').some((piece) => piece.includes(eski));
+}
+
+// Artık uygulanmayan düzeltmeler (ör. mevzuat modülü güncellenip metin değiştiyse): sırayla, kendisinden
+// önceki düzeltmeler uygulanmış metinde "eski" ifade aranır. Sonunda tam liste geri yüklenir.
+function mzInactiveSet(list) {
+  const out = new Set();
+  if (!MUH || !MUH.setCorrections || !MUH.blockFullText) return out;
+  try {
+    for (let i = 0; i < list.length; i++) {
+      MUH.setCorrections(list.slice(0, i));
+      if (!mzApplies(list[i].block, list[i].eski)) out.add(i);
+    }
+  } finally {
+    MUH.setCorrections(list);
+  }
+  return out;
+}
+
 function mzRenderActive(container) {
   if (!container) return;
   const old = container.querySelector('.mz-active');
   if (old) old.remove();
   const list = mzList();
   if (!list.length) return;
+  const inactive = mzInactiveSet(list);
   const box = document.createElement('div');
   box.className = 'mz-active';
   const head = document.createElement('div');
-  head.textContent = `Aktif düzeltmeler (${list.length}):`;
+  head.textContent = `Aktif düzeltmeler (${list.length - inactive.size}${inactive.size ? `, uygulanmayan ${inactive.size}` : ''}):`;
   box.appendChild(head);
-  list.forEach((c) => {
+  list.forEach((c, i) => {
     const item = document.createElement('div');
     item.className = 'mz-item';
     const t = document.createElement('div');
     t.textContent = `[${mzBlockTitle(c.block)}] ${c.eski} → ${c.yeni}`;
+    if (inactive.has(i)) {
+      item.classList.add('mz-stale');
+      t.textContent = `⚠ Artık uygulanmıyor (mevzuat metni değişmiş; kaldırabilirsin) — ${t.textContent}`;
+    }
     item.appendChild(t);
     const row = document.createElement('div');
     row.className = 'row';
@@ -420,45 +523,72 @@ function mzRenderActive(container) {
 
 let mzRunning = false;
 
+const MZ_GAP_MS = 1000;        // bloklar arası bekleme (dakikalık istek kotası)
+const MZ_429_WAIT_MS = 15000;  // 429 sonrası tek tekrar öncesi bekleme
+
 async function runMevzuatCheck() {
   const btn = $('mevzuatCheckBtn');
   const out = $('mevzuatResult');
   if (mzRunning || !btn || !out) return;
   if (!MUH || !MUH.BLOCKS || !MUH.blockFullText) return showToast('Mevzuat modülü yüklenemedi.', 'err');
   if (!store.get('gmKey', '')) return showToast('Önce Gemini API anahtarını gir ve kaydet.', 'err');
+  // 16 aramalı istek kotayı zorlar: görüşme sırasında canlı cevaplarla yarışmasın
+  if (isListening) return showToast('Mevzuat kontrolünü görüşme dışında çalıştır (önce Dinlemeyi durdur).', 'info');
   mzRunning = true;
   btn.disabled = true;
   const ids = MUH.BLOCKS.map((b) => b.id);
   const suggestions = [];
   const errors = [];
+  let checked = 0;
+  let stopReason = '';
   mzSuggestions = suggestions;
+  const ask = (title, text) => geminiGenerateText({
+    timeoutMs: 45000,
+    firstTokenMs: 20000,
+    raw: true,
+    background: true,
+    body: {
+      tools: [{ google_search: {} }],
+      contents: [{ parts: [{ text: mzPrompt(title, text) }] }],
+      generationConfig: { maxOutputTokens: 900, temperature: 0 }
+    }
+  });
   try {
     for (let i = 0; i < ids.length; i++) {
+      if (isListening) { stopReason = 'Dinleme başladığı için kontrol durduruldu.'; break; }
       const id = ids[i];
       const title = mzBlockTitle(id);
       mzRender(out, suggestions, `Kontrol ediliyor ${i + 1}/${ids.length}: ${title}...`);
       const text = MUH.blockFullText(id);
       if (!text) continue;
+      if (i > 0) await new Promise((r) => setTimeout(r, MZ_GAP_MS));
       try {
-        const { text: rawOut } = await geminiGenerateText({
-          timeoutMs: 45000,
-          firstTokenMs: 20000,
-          raw: true,
-          body: {
-            tools: [{ google_search: {} }],
-            contents: [{ parts: [{ text: mzPrompt(title, text) }] }],
-            generationConfig: { maxOutputTokens: 900, temperature: 0 }
+        let rawOut;
+        try {
+          ({ text: rawOut } = await ask(title, text));
+        } catch (err) {
+          if (!err || err.status !== 429) throw err;
+          mzRender(out, suggestions, `Gemini kota sınırı: ${Math.round(MZ_429_WAIT_MS / 1000)} sn bekleniyor (${i + 1}/${ids.length})...`);
+          await new Promise((r) => setTimeout(r, MZ_429_WAIT_MS));
+          if (isListening) { stopReason = 'Dinleme başladığı için kontrol durduruldu.'; break; }
+          try {
+            ({ text: rawOut } = await ask(title, text));
+          } catch (err2) {
+            if (err2 && err2.status === 429) { stopReason = 'Gemini kota sınırına ulaşıldı; birkaç dakika sonra tekrar çalıştır.'; break; }
+            throw err2;
           }
-        });
+        }
         suggestions.push(...mzParse(rawOut, id, text));
+        checked++;
       } catch (err) {
         errors.push(`${title}: ${err && err.message ? err.message : err}`);
       }
     }
+    const done = stopReason ? `${checked}/${ids.length} blok kontrol edildi` : `${ids.length} blok kontrol edildi`;
     const status = suggestions.length
-      ? `${ids.length} blok kontrol edildi: ${suggestions.length} öneri. Kaynağı inceleyip onayla ya da reddet.`
-      : `${ids.length} blok kontrol edildi: düzeltme önerisi yok.`;
-    mzStatus = status + (errors.length ? `\nKontrol edilemeyen: ${errors.join(' | ')}` : '');
+      ? `${done}: ${suggestions.length} öneri. Kaynağı inceleyip onayla ya da reddet.`
+      : `${done}: düzeltme önerisi yok.`;
+    mzStatus = (stopReason ? stopReason + '\n' : '') + status + (errors.length ? `\nKontrol edilemeyen: ${errors.join(' | ')}` : '');
     mzRender(out, suggestions, mzStatus);
   } finally {
     mzRunning = false;
@@ -472,9 +602,9 @@ async function runMevzuatCheck() {
 })();
 
 // Ayarlar açılınca: STAR kutusu ve aktif düzeltmeler güncel gösterilir
+// Not: STAR kutusu açılışta bir kez doldurulur; burada sıfırlanmaz (diğer ayar alanları gibi
+// kaydedilmemiş düzenleme Esc ile kapatıp yeniden açınca korunur).
 function onSettingsOpen() {
-  const starInput = $('starStories');
-  if (starInput && document.activeElement !== starInput) starInput.value = store.get('starStories', '');
   const out = $('mevzuatResult');
   if (out && !mzRunning) mzRender(out, mzSuggestions, mzStatus);
 }
