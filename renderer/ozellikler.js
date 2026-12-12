@@ -536,7 +536,7 @@ async function runMevzuatCheck() {
   if (isListening) return showToast('Mevzuat kontrolünü görüşme dışında çalıştır (önce Dinlemeyi durdur).', 'info');
   mzRunning = true;
   btn.disabled = true;
-  const ids = MUH.BLOCKS.map((b) => b.id);
+  const ids = MUH.BLOCKS.filter((b) => !b.noCheck).map((b) => b.id); // Excel gibi mevzuat dışı bloklar atlanır
   const suggestions = [];
   const errors = [];
   let checked = 0;
@@ -605,6 +605,175 @@ async function runMevzuatCheck() {
 // Not: STAR kutusu açılışta bir kez doldurulur; burada sıfırlanmaz (diğer ayar alanları gibi
 // kaydedilmemiş düzenleme Esc ile kapatıp yeniden açınca korunur).
 function onSettingsOpen() {
+  if (typeof refreshUpdateStatus === 'function') refreshUpdateStatus();
   const out = $('mevzuatResult');
   if (out && !mzRunning) mzRender(out, mzSuggestions, mzStatus);
 }
+
+/* ---------------- 5) Gecikme panosu ---------------- */
+// Her canlı cevabın süreleri bellekte tutulur (diske yazılmaz): STT bekleme, ilk kelime, bitiş, model.
+const LAT_MAX = 200;
+const latencyLog = [];
+
+function recordLatency(e) {
+  if (!e || typeof e !== 'object') return;
+  latencyLog.push({ ts: Date.now(), ...e });
+  if (latencyLog.length > LAT_MAX) latencyLog.splice(0, latencyLog.length - LAT_MAX);
+  if (latPanelOpen()) renderLatPanel();
+}
+
+function latPct(values, p) {
+  const v = values.filter(Number.isFinite).sort((a, b) => a - b);
+  if (!v.length) return null;
+  return v[Math.min(v.length - 1, Math.max(0, Math.ceil((p / 100) * v.length) - 1))];
+}
+
+function latencyStats(log = latencyLog) {
+  const ok = log.filter((x) => !x.failed);
+  const pick = (k) => ok.map((x) => x[k]).filter(Number.isFinite);
+  const st = (k) => ({ med: latPct(pick(k), 50), p90: latPct(pick(k), 90), n: pick(k).length });
+  const models = {};
+  ok.forEach((x) => { if (x.model) models[x.model] = (models[x.model] || 0) + 1; });
+  const out = {
+    n: log.length, ok: ok.length,
+    timeouts: log.filter((x) => x.failed === 'timeout').length,
+    errors: log.filter((x) => x.failed === 'error').length,
+    stt: st('stt'), first: st('first'), total: st('total'),
+    fallback: ok.filter((x) => x.fallback).length,
+    spec: ok.filter((x) => x.spec).length,
+    models
+  };
+  out.bottleneck = latBottleneck(out);
+  return out;
+}
+
+// Darboğaz teşhisi: en çok zamanı hangi aşama yiyor
+function latBottleneck(s) {
+  if (!s.n) return '';
+  if ((s.timeouts + s.errors) / s.n >= 0.2) return 'Sık zaman aşımı/hata: internet bağlantısını ve API kotasını kontrol et (Ayarlar → Bağlantıyı Test Et).';
+  if (s.ok && s.fallback / s.ok >= 0.3) return 'Birincil model sık düşüyor (kota/429 veya yoğunluk): cevapların çoğu yedek modelden geliyor.';
+  const stt = s.stt.med;
+  const first = s.first.med;
+  if (Number.isFinite(stt) && stt >= 900 && (!Number.isFinite(first) || stt > first)) return 'En çok bekleme konuşma sonunu algılamada (STT): görüşmeci sustuktan sonra tetikleme geç geliyor.';
+  if (Number.isFinite(first) && first >= 1500) return 'Model ilk kelimeyi geç veriyor: ağ yavaş veya model yoğun; "Bağlantıyı Test Et" ile ms değerine bak.';
+  if (Number.isFinite(s.total.med) && s.total.med >= 7000) return 'İlk kelime hızlı ama cevaplar geç tamamlanıyor (uzun cevap veya yavaş akış).';
+  return 'Dengeli: belirgin bir darboğaz yok.';
+}
+
+function latCls(ms, good, mid) {
+  if (!Number.isFinite(ms)) return '';
+  return ms < good ? 'ok' : ms < mid ? 'mid' : 'bad';
+}
+
+function latFmt(ms) {
+  if (!Number.isFinite(ms)) return '-';
+  return ms >= 1000 ? `${(ms / 1000).toFixed(1)}sn` : `${ms}ms`;
+}
+
+function latPanelOpen() {
+  const p = $('latPanel');
+  return !!p && p.style.display === 'flex';
+}
+
+function renderLatPanel() {
+  const body = $('latBody');
+  if (!body) return;
+  const s = latencyStats();
+  if (!s.n) { body.textContent = 'Henüz ölçüm yok. Canlı cevaplar geldikçe burada STT, ilk kelime ve bitiş süreleri birikir.'; return; }
+  const row = (label, st, good, mid) => `${label.padEnd(12, ' ')} medyan <span class="${latCls(st.med, good, mid)}">${latFmt(st.med)}</span> · p90 <span class="${latCls(st.p90, good, mid)}">${latFmt(st.p90)}</span>`;
+  const models = Object.entries(s.models).sort((a, b) => b[1] - a[1]).map(([m, c]) => `${escapeText(m)} ×${c}`).join(', ') || '-';
+  const last = latencyLog.slice(-5).reverse().map((x) => {
+    const t = new Date(x.ts).toLocaleTimeString('tr-TR', { hour: '2-digit', minute: '2-digit', second: '2-digit' });
+    if (x.failed) return `${t}  <span class="bad">${x.failed === 'timeout' ? 'zaman aşımı' : 'hata'}</span>`;
+    return `${t}  STT ${latFmt(x.stt)} · ilk ${latFmt(x.first)} · bitiş ${latFmt(x.total)}${x.spec ? ' · ön-hazır' : ''}${x.fallback ? ' · yedek' : ''}`;
+  }).join('\n');
+  body.innerHTML = [
+    `${s.n} cevap · ${s.ok} başarılı${s.timeouts ? ` · ${s.timeouts} zaman aşımı` : ''}${s.errors ? ` · ${s.errors} hata` : ''}`,
+    row('STT bekleme', s.stt, 700, 1200),
+    row('İlk kelime', s.first, 800, 1500),
+    row('Bitiş', s.total, 3500, 6500),
+    `Ön-hazır (spekülatif): ${s.spec}/${s.ok} · yedek model: ${s.fallback}/${s.ok}`,
+    `Modeller: ${models}`,
+    `<b>Teşhis:</b> ${escapeText(s.bottleneck)}`,
+    '',
+    'Son cevaplar:',
+    last
+  ].join('\n');
+}
+
+function closeLatPanel() {
+  const p = $('latPanel');
+  if (p) p.style.display = 'none';
+}
+
+(() => {
+  const st = $('latStatus');
+  const panel = $('latPanel');
+  if (!st || !panel) return;
+  if (!st.textContent.trim()) st.textContent = '⚡ –';
+  const toggle = () => {
+    if (latPanelOpen()) { closeLatPanel(); return; }
+    panel.style.display = 'flex';
+    renderLatPanel();
+  };
+  st.onclick = toggle;
+  const closeBtn = $('latCloseBtn');
+  if (closeBtn) closeBtn.onclick = closeLatPanel;
+  const resetBtn = $('latResetBtn');
+  if (resetBtn) resetBtn.onclick = () => { latencyLog.length = 0; renderLatPanel(); showToast('Gecikme ölçümleri sıfırlandı.', 'info'); };
+})();
+
+/* ---------------- 6) Sürüm ve otomatik güncelleme ---------------- */
+let updState = null;
+let updReadyToastShown = false;
+
+function updateStatusText(st) {
+  if (!st) return 'Sürüm: -';
+  const cur = st.current ? `Sürüm ${st.current}` : 'Sürüm';
+  switch (st.status) {
+    case 'checking': return `${cur} · güncelleme denetleniyor...`;
+    case 'latest': return `${cur} · güncel`;
+    case 'downloading': return `${cur} · ${st.version || 'yeni sürüm'} indiriliyor (%${st.percent || 0})`;
+    case 'ready': return `${cur} · ${st.version || 'yeni sürüm'} hazır: uygulamayı kapatınca kurulur`;
+    case 'error': return `${cur} · güncelleme denetlenemedi: ${st.error || 'bilinmeyen hata'}`;
+    case 'idle': return `${cur} · otomatik güncelleme açık`;
+    default: return `${cur} · otomatik güncelleme kapalı${st.reason ? ` (${st.reason})` : ''}`;
+  }
+}
+
+function renderUpdateStatus() {
+  const el = $('updateStatus');
+  const btn = $('updateInstallBtn');
+  if (el) el.textContent = updateStatusText(updState);
+  if (btn) btn.style.display = updState && updState.status === 'ready' ? '' : 'none';
+}
+
+function onUpdateStatus(st) {
+  if (!st || typeof st !== 'object') return;
+  updState = st;
+  renderUpdateStatus();
+  // Görüşme sırasında dikkat dağıtma: bildirim yalnızca dinleme kapalıyken, bir kez
+  if (st.status === 'ready' && !updReadyToastShown && !isListening) {
+    updReadyToastShown = true;
+    showToast(`Yeni sürüm ${st.version || ''} indirildi; uygulamayı kapatınca kurulur (Ayarlar → Şimdi yeniden başlat).`, 'info');
+  }
+}
+
+async function refreshUpdateStatus() {
+  try { onUpdateStatus(await bridge.invoke('update-status')); } catch {}
+}
+
+(() => {
+  try { bridge.on('update-status', onUpdateStatus); } catch {}
+  const btn = $('updateInstallBtn');
+  if (btn) {
+    btn.onclick = async () => {
+      if (isListening) return showToast('Önce Dinlemeyi durdur; güncelleme görüşme sırasında kurulmaz.', 'info');
+      btn.disabled = true;
+      let ok = false;
+      try { ok = await bridge.invoke('update-install'); } catch {}
+      if (!ok) { btn.disabled = false; showToast('Güncelleme şu an kurulamadı; uygulamayı kapatınca otomatik kurulur.', 'info'); }
+    };
+  }
+  refreshUpdateStatus();
+})();

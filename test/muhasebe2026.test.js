@@ -116,7 +116,7 @@ test('Reeskont sorusunda yalnızca reeskont kodları (657/122, 322/647)', () => 
 console.log('\nKişisel/CV soruları → 0 ek token');
 [
   'Neden bu şirkette çalışmak istiyorsun?', 'Maaş beklentin nedir?', 'En büyük zayıf yönün nedir?', 'Beş yıl sonra kendini nerede görüyorsun?',
-  "KPMG'deki deneyimini anlat", 'Bu hafta neler yaptın?', 'Limited şirkette çalıştın mı?', "Excel'de pivot tablo nasıl yapılır?",
+  "KPMG'deki deneyimini anlat", 'Bu hafta neler yaptın?', 'Limited şirkette çalıştın mı?',
   'Tell me about yourself.', 'Why should we hire you?', ''
 ].forEach((q) => test(`"${q}" → []`, () => { assert.deepStrictEqual(ids(q), []); assert.strictEqual(ref(q), ''); }));
 
@@ -281,7 +281,7 @@ test('İngilizce dolgu son cümlesi silinir', () => {
 console.log('\nYeni bloklar: UFRS/TFRS, kıdem/izin, ertelenmiş vergi, SAP FI');
 [
   ['UFRS ile VUK arasındaki farklar nelerdir?', ['ufrs_vuk']],
-  ['Leasing işlemleri TFRS 16ya göre nasıl kaydedilir?', ['ufrs_vuk']],
+  ['Leasing işlemleri TFRS 16ya göre nasıl kaydedilir?', ['tfrs16']], // v11: özel TFRS 16 bloğu
   ['Kıdem tazminatı karşılığı nasıl ayrılır?', ['kidem_izin']],
   ['Kullanılmayan izin karşılığı ayırır mısın?', ['kidem_izin']],
   ['Ertelenmiş vergi nedir, nasıl hesaplanır?', ['ertelenmis_vergi']],
@@ -355,7 +355,7 @@ test('missingCodes: cevapta geçmeyen zorunlu kodlar', () => {
 console.log('\nOrtak kalite ölçütleri (kalite.js)');
 const K = require('../renderer/kalite.js');
 test('19 altın soru, her birinde konu etiketi; eval_gold aynı modülü kullanır', () => {
-  assert.strictEqual(K.GOLD.length, 19);
+  assert.strictEqual(K.GOLD.length, 23);
   assert.ok(K.GOLD.every((g) => g.id && g.konu && g.q && Object.keys(g.must).length));
   assert.strictEqual(require('./eval_gold.js'), K);
 });
@@ -369,10 +369,48 @@ test('SAP sorusunda ERP adı cezası yok, diğerlerinde var', () => {
 });
 
 console.log('\nYapı');
-test('16 izole blok, benzersiz id', () => {
+test('20 izole blok, benzersiz id', () => {
   assert.deepStrictEqual(M.BLOCKS.map((b) => b.id), ['kdv1', 'kdv2_tevkifat', 'bordro_muhsgk', 'gecici_vergi', 'kurumlar_vergisi', 'gelir_vergisi',
     'kapanis_aylik_3aylik_yillik', 'edefter_etds', 'aylik_4_hafta', 'mutabakat_babs', 'dis_ticaret', 'diger_hesap_vergiler',
-    'ufrs_vuk', 'kidem_izin', 'ertelenmis_vergi', 'sap_fi']);
+    'ufrs_vuk', 'kidem_izin', 'ertelenmis_vergi', 'sap_fi', 'tfrs16', 'tfrs15', 'tms36', 'excel']);
+});
+
+console.log('\nYeni bloklar: TFRS 16, TFRS 15, TMS 36, Excel');
+test('TFRS 16 soruları tfrs16 bloğuna gider; genel UFRS-VUK bloğu karışmaz', () => {
+  for (const q of ['TFRS 16 kapsamında kiralama işlemlerini nasıl muhasebeleştirirsin?', 'IFRS 16 nedir?', 'Kullanım hakkı varlığı nasıl hesaplanır?', 'How do you account for a lease under IFRS 16?']) {
+    assert.deepStrictEqual(ids(q), ['tfrs16'], q);
+  }
+  has(ref('TFRS 16 nedir?'), ['Kullanım hakkı varlığı', 'kira yükümlülüğü', '12 ay', 'FAVÖK']);
+});
+test('TFRS 15 soruları tfrs15 bloğuna gider (5 adım, edim yükümlülüğü)', () => {
+  for (const q of ['TFRS 15 hasılat kaydında 5 adımı anlatır mısın?', 'Edim yükümlülüğü nedir?', 'Revenue recognition under IFRS 15?']) {
+    assert.deepStrictEqual(ids(q), ['tfrs15'], q);
+  }
+  has(ref('TFRS 15 nedir?'), ['5 adım', 'edim', '340', '380']);
+});
+test('TMS 36 soruları tms36 bloğuna gider; stok değer düşüklüğü TMS 36 sayılmaz', () => {
+  for (const q of ['TMS 36 değer düşüklüğü testi nasıl yapılır?', 'Şerefiye değer düşüklüğü testi nasıl yapılır?', 'Maddi duran varlıkta değer düşüklüğü nasıl yapılır?', 'What is the recoverable amount under IAS 36?']) {
+    assert.deepStrictEqual(ids(q), ['tms36'], q);
+  }
+  assert.ok(!ids('Stok değer düşüklüğü nasıl yapılır?').includes('tms36'));
+  has(ref('TMS 36 nedir?'), ['Geri kazanılabilir tutar', 'kullanım değeri', 'NÜB', 'şerefiye zararı iptal edilmez']);
+});
+test('Excel soruları excel bloğuna gider; Türkçe fonksiyon adları doğru', () => {
+  for (const q of ["Excel'de hangi formülleri kullanırsın?", 'DÜŞEYARA ile ÇAPRAZARA farkı nedir?', 'XLOOKUP ile VLOOKUP farkı nedir?', 'Pivot table ile ne yaparsın?']) {
+    assert.deepStrictEqual(ids(q), ['excel'], q);
+  }
+  has(ref('XLOOKUP nedir?'), ['ÇAPRAZARA', 'DÜŞEYARA', 'İNDİS/KAÇINCI', 'ÇOKETOPLA', 'EĞERHATA', '#YOK', 'Power Query']);
+});
+test('VUK karşılaştırması sorulursa genel UFRS-VUK bloğu ikinci blok olarak kalır; eski yönlendirmeler değişmedi', () => {
+  assert.deepStrictEqual(ids('TFRS 16 ile VUK arasındaki fark nedir?'), ['tfrs16', 'ufrs_vuk']);
+  assert.deepStrictEqual(ids('UFRS ile VUK arasındaki farklar nelerdir?'), ['ufrs_vuk']);
+  assert.deepStrictEqual(ids('Kıdem tazminatı karşılığı nasıl hesaplanır?'), ['kidem_izin']);
+  assert.deepStrictEqual(ids('Ertelenmiş vergi nasıl hesaplanır?'), ['ertelenmis_vergi']);
+  assert.deepStrictEqual(ids('SAP FI de hangi işlem kodlarını kullanırsın?'), ['sap_fi']);
+});
+test('Excel bloğu mevzuat kontrolüne girmez (noCheck), diğer yeni bloklar girer', () => {
+  assert.strictEqual(M.BLOCKS.find((b) => b.id === 'excel').noCheck, true);
+  assert.ok(['tfrs16', 'tfrs15', 'tms36'].every((id) => !M.BLOCKS.find((b) => b.id === id).noCheck));
 });
 test('Her blokta ZORUNLU kodlar + 4 ZORUNLU ADIM (karma blokta alt maddeler)', () => {
   M.BLOCKS.forEach((b) => {

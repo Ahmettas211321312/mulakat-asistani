@@ -66,7 +66,10 @@
     .status-dot { font-size: 10px; color: #4ade80; }
     .qa-card.busy .qa-a { opacity: 0.6; }
     #memoryStatus { color: #60a5fa; font-weight: 600; }
-    #latStatus { font-weight: 600; margin-right: 6px; }
+    #latStatus { font-weight: 600; margin-right: 6px; cursor: pointer; }
+    #latPanel { display: none; flex-direction: column; gap: 6px; background: #0f172a; padding: 8px 9px; border-radius: 8px; margin-bottom: 6px; border: 1px solid #0ea5e9; flex-shrink: 0; max-height: 45vh; overflow-y: auto; font-size: 11.5px; }
+    .lat-body { white-space: pre-wrap; line-height: 1.5; color: #e2e8f0; font-variant-numeric: tabular-nums; }
+    .lat-body .ok { color: #4ade80; font-weight: 600; } .lat-body .mid { color: #fbbf24; font-weight: 600; } .lat-body .bad { color: #f87171; font-weight: 600; }
     .qa-meta { display: flex; gap: 5px; align-items: center; flex-shrink: 0; }
     .lat { font-size: 9px; color: #64748b; white-space: nowrap; }
     /* Teleprompter: cümle başına satır, ilk satır (doğrudan cevap) vurgulu */
@@ -122,7 +125,7 @@
         <button id="summaryBtn">Özet</button>
         <button id="resetBtn" class="warn" title="Aktif şirketin geçmişini sıfırla (2 tık)">Sil</button>
         <button id="settingsBtn">⚙</button>
-        <button id="hideBtn" title="Gizle (Ctrl+Shift+H)">×</button>
+        <button id="hideBtn" title="Uygulamayı Kapat">×</button>
       </div>
     </div>
 
@@ -195,6 +198,7 @@
         <input id="gmFallbackModel" placeholder="Yedek model (429/hata durumunda)" title="Boş bırakılırsa aynı model bir kez daha denenir">
       </div>
       <input id="dgKeyterms" placeholder="Deepgram özel terimler (virgülle): Setur, IFRS 16, Navision..." title="STT'nin doğru yazması gereken şirket/ürün/terim adları">
+      <div id="jdTermsPreview" class="hint" title="İş ilanından otomatik çıkarılır; senin yazdığın terimlerden sonra, sabit listeden önce gelir"></div>
       <div class="row" style="flex-wrap:wrap; gap:12px;">
         <label class="chk" title="Görüşmeci cümleyi bitirmeden cevap hazırlanmaya başlar (ilk token ~0 ms)"><input id="specChk" type="checkbox" checked> Spekülatif ön-cevap</label>
         <label class="chk" title="Çift kanalda hoparlör sızıntısı / kendi sesinin sistem sesine karışmasını filtreler"><input id="echoChk" type="checkbox" checked> Yankı koruması (Çift)</label>
@@ -237,6 +241,10 @@
         <button id="mevzuatCheckBtn" class="teal" style="flex:1;" title="Mevzuat bloklarını Google aramasıyla kontrol eder (blok başına 1 Gemini isteği). Sen onaylamadan hiçbir şey değişmez.">Mevzuatı Kontrol Et</button>
       </div>
       <div id="mevzuatResult" class="mevzuat-result"></div>
+      <div class="row" style="justify-content: space-between;">
+        <span id="updateStatus" class="hint" title="Otomatik güncelleme: yeni sürüm arka planda iner, görüşme sırasında asla yeniden başlatmaz">Sürüm: -</span>
+        <button id="updateInstallBtn" class="teal" style="display:none;" title="İndirilen sürümü şimdi kurar (dinleme kapalıyken)">Şimdi yeniden başlat</button>
+      </div>
       <div id="testResult"></div>
       <div class="row">
         <button id="testApiBtn" class="teal" style="flex:1;">API &amp; Sistem Testi</button>
@@ -253,7 +261,14 @@
 
     <div class="label">
       <span>Anlık Cevaplar (Kalıcı Şirket Hafızası):</span>
-      <span><span id="latStatus"></span><span id="memoryStatus">Hafıza: 0</span></span>
+      <span><span id="latStatus" title="Tıkla: oturum gecikme panosu"></span><span id="memoryStatus">Hafıza: 0</span></span>
+    </div>
+    <div id="latPanel">
+      <div class="row" style="justify-content: space-between; align-items: center;">
+        <b>Gecikme Panosu (bu oturum)</b>
+        <span><button id="latResetBtn" class="warn" title="Ölçümleri sıfırla">Sıfırla</button> <button id="latCloseBtn" title="Kapat (Esc)">✕</button></span>
+      </div>
+      <div id="latBody" class="lat-body"></div>
     </div>
     <div id="answerBox" class="box">Soru duyulduğunda cevap anında burada akacak...</div>
   </div>

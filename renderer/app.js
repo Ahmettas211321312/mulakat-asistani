@@ -384,7 +384,7 @@ bridge.on('llm-event', (id, msg) => {
 });
 
 // Ana süreç üzerinden fetch: standart Response nesnesi döndürür (akış dahil)
-function ipcFetch(url, { headers, body, signal }) {
+function ipcFetch(url, { headers, body, signal, method = 'POST' }) {
   return new Promise((resolve, reject) => {
     if (signal && signal.aborted) { reject(abortError()); return; }
     const id = ++llmSeq;
@@ -426,7 +426,7 @@ function ipcFetch(url, { headers, body, signal }) {
         fail(e);
       }
     });
-    bridge.send('llm-start', id, { url, headers, body });
+    bridge.send('llm-start', id, method === 'GET' ? { url, headers, method } : { url, headers, body });
   });
 }
 
@@ -725,6 +725,53 @@ async function probeThinking(model, key = null) {
   }
 }
 
+/*
+ * Model erişim kontrolü (API testi): anahtarın generateContent destekleyen modellerini listeler.
+ * null → liste alınamadı (ağ/anahtar); dizi → model adları ("models/" öneki olmadan).
+ */
+async function listGeminiModels(key) {
+  const ctrl = new AbortController();
+  const tId = setTimeout(() => ctrl.abort(), 8000);
+  try {
+    const names = [];
+    let token = '';
+    for (let page = 0; page < 3; page++) {
+      const url = `${GEMINI_API}?pageSize=1000${token ? '&pageToken=' + encodeURIComponent(token) : ''}`;
+      const res = await ipcFetch(url, { method: 'GET', headers: { 'x-goog-api-key': key }, signal: ctrl.signal });
+      if (!res.ok) return null;
+      const j = await res.json();
+      for (const m of Array.isArray(j.models) ? j.models : []) {
+        const methods = Array.isArray(m.supportedGenerationMethods) ? m.supportedGenerationMethods : [];
+        if (m && m.name && methods.includes('generateContent')) names.push(cleanModel(m.name));
+      }
+      token = j.nextPageToken || '';
+      if (!token) break;
+    }
+    return names;
+  } catch {
+    return null;
+  } finally {
+    clearTimeout(tId);
+  }
+}
+
+// Listede olmayan model için metin modelleri arasından en uygun öneri ('' → öneri yok)
+const MODEL_PREFS = {
+  primary: ['gemini-3-flash-preview', 'gemini-flash-latest'],
+  fallback: ['gemini-flash-lite-latest']
+};
+function suggestModel(available, kind = 'primary') {
+  if (!Array.isArray(available) || !available.length) return '';
+  const set = new Set(available);
+  const pref = (MODEL_PREFS[kind] || MODEL_PREFS.primary).find((m) => set.has(m));
+  if (pref) return pref;
+  const textModels = available.filter((m) => /^gemini-/.test(m) && !/(image|tts|live|embed|audio|vision|robotics|computer|native|exp)/i.test(m));
+  const want = textModels.filter((m) => (kind === 'fallback' ? /flash-lite/i : /flash(?!-lite)/i).test(m));
+  const ver = (m) => parseFloat((m.match(/^gemini-(\d+(?:\.\d+)?)/) || [])[1] || '0');
+  const ranked = (want.length ? want : textModels).sort((a, b) => ver(b) - ver(a) || a.length - b.length);
+  return ranked[0] || '';
+}
+
 function thinkingLabel(r) {
   if (!r || !r.ok) return '';
   if (r.thoughts > 0) return `⚠ thinking AÇIK (${r.thoughts} tok, mod: ${r.mode})`;
@@ -944,6 +991,7 @@ function closePanels() {
   notesPanel.style.display = 'none';
   notesBtn.classList.remove('auto-on');
   closeProvaPanel();
+  if (typeof closeLatPanel === 'function') closeLatPanel();
 }
 
 notesBtn.onclick = () => {
@@ -1000,9 +1048,12 @@ profileSelect.onchange = () => {
   if (name && profiles[name]) {
     companyNameInput.value = name;
     jdInput.value = profiles[name];
+    const prevTerms = getKeyterms().join('|');
     store.merge({ jdText: profiles[name], lastCompany: name });
     loadCompanyHistory(name);
     fillCompanyFields(name);
+    renderJdTermsPreview();
+    if (isListening && prevTerms !== getKeyterms().join('|')) restartSocketsOnly();
     const cnt = sessionHistory.filter((x) => x.q).length;
     showToast(`${name} yüklendi (${cnt} kayıtlı soru).`, 'ok');
   } else {
@@ -1013,6 +1064,7 @@ profileSelect.onchange = () => {
     store.merge({ jdText: '', lastCompany: '' });
     loadCompanyHistory('Genel');
     fillCompanyFields('');
+    renderJdTermsPreview();
   }
 };
 
@@ -1165,6 +1217,7 @@ fetchJdBtn.onclick = () => withBusyButton(fetchJdBtn, 'Çekiliyor...', async () 
   if (/^ILAN_YOK/i.test(text.trim())) return showToast('Sayfada iş ilanı metni bulunamadı. İlanı JD kutusuna yapıştırabilirsin.', 'err');
   jdInput.value = text;
   store.set('jdText', text);
+  renderJdTermsPreview();
   const name = profileTargetName();
   if (name) {
     saveCompanyProfile(name, { jdUrl: r.url || url });
@@ -1271,7 +1324,7 @@ $('saveSettings').onclick = () => {
   const newComp = companyNameInput.value.trim();
   const targetKey = newComp || 'Genel';
   const changed = targetKey !== activeCompanyKey;
-  const prevTerms = store.get('dgKeyterms', '');
+  const prevTerms = getKeyterms().join('|');
   store.merge({
     dgKey: dgKeyInput.value.trim(),
     gmKey: gmKeyInput.value.trim(),
@@ -1297,7 +1350,7 @@ $('saveSettings').onclick = () => {
     }
     loadProfiles();
   }
-  if (isListening && (changed || prevTerms !== store.get('dgKeyterms', ''))) restartSocketsOnly(); // anahtar terimler güncellensin
+  if (isListening && (changed || prevTerms !== getKeyterms().join('|'))) restartSocketsOnly(); // anahtar terimler (elle + ilandan) güncellensin
   settingsDiv.style.display = 'none';
   let starTodo = 0;
   try { if (typeof starPlaceholderCount === 'function') starTodo = starPlaceholderCount(); } catch {}
@@ -1315,12 +1368,20 @@ testApiBtn.onclick = async () => {
   testResult.style.color = '#fbbf24';
   testResult.textContent = 'Test ediliyor (DB + Gemini + Yedek + Deepgram)...';
 
-  const geminiTest = async (model, label) => {
+  const modelList = gmKey ? listGeminiModels(gmKey) : Promise.resolve(null);
+  const fixes = []; // { input, model, label } → "Önerilen modeli yaz" düğmeleri
+  const geminiTest = async (model, label, kind, input) => {
     if (!gmKey) return `${label} ✗ (Anahtar boş)`;
     delete thinkingSession[model]; // test her zaman yeniden doğrular
-    const r = await probeThinking(model, gmKey);
+    const [r, avail] = await Promise.all([probeThinking(model, gmKey), modelList]);
     if (r.ok) thinkingProbeDone[model] = true;
-    return r.ok ? `${label} ✓ ${model} (${r.ms}ms, ${thinkingLabel(r)})` : `${label} ✗ ${model} (${r.error})`;
+    if (r.ok) return `${label} ✓ ${model} (${r.ms}ms, ${thinkingLabel(r)})`;
+    if (Array.isArray(avail) && !avail.includes(model)) {
+      const sug = suggestModel(avail, kind);
+      if (sug) fixes.push({ input, model: sug, label });
+      return `${label} ✗ ${model} bu anahtarla kullanılamıyor (model kaldırılmış veya adı yanlış)${sug ? ` → öneri: ${sug}` : ''}`;
+    }
+    return `${label} ✗ ${model} (${r.error})`;
   };
 
   const deepgramTest = (async () => {
@@ -1352,14 +1413,25 @@ testApiBtn.onclick = async () => {
     });
   })();
 
-  const tests = [geminiTest(pModel, 'Gemini')];
-  if (fModel && fModel !== pModel) tests.push(geminiTest(fModel, 'Yedek'));
+  const tests = [geminiTest(pModel, 'Gemini', 'primary', gmModelInput)];
+  if (fModel && fModel !== pModel) tests.push(geminiTest(fModel, 'Yedek', 'fallback', gmFallbackInput));
   tests.push(deepgramTest);
   const results = await Promise.all(tests);
+  const avail = await modelList;
   const parts = ['DB ✓', ...results];
-  const allOk = parts.every((p) => p.includes('✓'));
+  if (Array.isArray(avail)) parts.push(`Anahtar: ${avail.length} metin modeli erişilebilir`);
+  const allOk = parts.filter((p) => !p.startsWith('Anahtar:')).every((p) => p.includes('✓'));
   testResult.style.color = allOk ? '#4ade80' : '#f87171';
   testResult.textContent = parts.join('  |  ');
+  for (const f of fixes) {
+    const b = document.createElement('button');
+    b.className = 'teal';
+    b.style.marginLeft = '6px';
+    b.textContent = `${f.label}: ${f.model} yaz`;
+    b.title = 'Model kutusuna yazar; kalıcı olması için "Kaydet ve Kapat"a bas.';
+    b.onclick = () => { f.input.value = f.model; b.disabled = true; showToast(`${f.model} yazıldı. Kalıcı olması için "Kaydet ve Kapat"a bas.`, 'info'); };
+    testResult.appendChild(b);
+  }
   testApiBtn.disabled = false;
 };
 
@@ -2010,7 +2082,16 @@ function presentJob(job, displayQ, triggerAt, sttMs = null) {
   let cardAdded = false;
   let finished = false;
   let firstPaint = true;
+  let firstMs = null;
   const fromSpec = job.speculative;
+  const logLatency = (extra) => {
+    try {
+      if (typeof recordLatency === 'function') {
+        recordLatency({ stt: Number.isFinite(sttMs) ? sttMs : null, first: firstMs, model: job.model || '', spec: !!fromSpec,
+          fallback: !!(job.model && job.model !== primaryModel()), manual: !!job.isManual, ...extra });
+      }
+    } catch (err) { console.warn('[Gecikme]', err); }
+  };
 
   const addCard = () => {
     if (cardAdded) return;
@@ -2027,6 +2108,7 @@ function presentJob(job, displayQ, triggerAt, sttMs = null) {
   const markLatency = () => {
     if (latEl.textContent) return;
     const ms = Math.max(0, Math.round(performance.now() - triggerAt));
+    firstMs = ms;
     latEl.textContent = Number.isFinite(sttMs) ? `STT ${sttMs} · LLM ${ms}ms` : `${ms}ms`;
     const thoughts = job.model ? thinkingObserved[job.model] : 0;
     setLatencyStatus(ms, [fromSpec ? 'ön-hazır' : '', job.model && job.model !== primaryModel() ? 'yedek model' : '',
@@ -2074,6 +2156,12 @@ function presentJob(job, displayQ, triggerAt, sttMs = null) {
           addCard();
           markLatency();
           setAnswerText(ansEl, finalText);
+          {
+            const totalMs = Math.max(0, Math.round(performance.now() - triggerAt));
+            latEl.textContent += ` · ✓ ${(totalMs / 1000).toFixed(1)}sn`;
+            latEl.title = `İlk kelime ${firstMs}ms · cevap tamamlandı ${totalMs}ms${job.model ? ' · model: ' + job.model : ''}${fromSpec ? ' · ön-hazır' : ''}`;
+            logLatency({ total: totalMs });
+          }
           const entry = { q: displayQ, a: finalText, spoken: '', cardType: job.cfg.cardType, badge: badgeLabel, ts: Date.now() };
           if (Array.isArray(job.mevzuat) && job.mevzuat.length) entry.mevzuat = job.mevzuat.slice();
           pushHistory(entry);
@@ -2092,9 +2180,11 @@ function presentJob(job, displayQ, triggerAt, sttMs = null) {
           break;
         case 'timeout':
           showError(`Zaman aşımı (${ANSWER_TIMEOUT_MS / 1000} sn). Ctrl+Shift+A ile tekrar dene.`);
+          if (job.historyRef === sessionHistory) logLatency({ failed: 'timeout' });
           break;
         case 'error':
           showError(friendlyError(job.error));
+          if (job.historyRef === sessionHistory) logLatency({ failed: 'error' });
           break;
         case 'empty':
           if (job.isManual || (job.meta && (job.meta.error || job.meta.blockReason))) showError(`${emptyReplyMessage(job.meta)} Ctrl+Shift+A ile tekrar deneyebilirsin.`);
@@ -3147,16 +3237,35 @@ const BASE_KEYTERMS = ['SAP', 'SAP FI', 'SAP MM', 'S/4HANA', 'IFRS', 'TFRS', 'UF
   'e-Fatura', 'mutabakat', 'mizan', 'tahakkuk', 'reeskont', 'amortisman', 'konsolidasyon', 'accrual', 'reconciliation', 'month-end close',
   'accounts payable', 'accounts receivable', 'Logo', 'Luca', 'Excel', 'XLOOKUP', 'VLOOKUP', 'pivot table', 'KPMG', 'Crowe', 'Borusan', 'Satguru'];
 
+// İlandan otomatik terimler (Deepgram doğru yazsın): SAP modülü/işlem kodu, ERP, standart, şirket adı
+function getJdKeyterms() {
+  try { return typeof NLP.extractJdTerms === 'function' ? NLP.extractJdTerms(store.get('jdText', ''), 20) : []; } catch { return []; }
+}
+
 function getKeyterms() {
   const custom = String(store.get('dgKeyterms', '') || '').split(/[,;\n]/).map((s) => s.trim()).filter(Boolean);
   const company = activeCompanyKey !== 'Genel' ? [activeCompanyKey] : [];
   const seen = new Set();
-  return [...custom, ...company, ...BASE_KEYTERMS].filter((t) => {
+  return [...custom, ...company, ...getJdKeyterms(), ...BASE_KEYTERMS].filter((t) => {
     const k = t.toLowerCase();
     if (seen.has(k) || t.length > 40) return false;
     seen.add(k);
     return true;
   }).slice(0, 60);
+}
+
+// Ayarlarda ilandan çıkan terimlerin önizlemesi (JD kutusu değiştikçe güncellenir)
+function renderJdTermsPreview() {
+  const el = $('jdTermsPreview');
+  if (!el) return;
+  let terms = [];
+  try { terms = typeof NLP.extractJdTerms === 'function' ? NLP.extractJdTerms(jdInput.value, 20) : []; } catch {}
+  el.textContent = terms.length ? `İlandan otomatik eklenen terimler: ${terms.join(', ')}` : 'İlandan otomatik terim çıkmadı (JD kutusuna ilanı yapıştırınca SAP modülü, standart, şirket adı vb. buraya gelir).';
+}
+{
+  let jdPrevTimer = null;
+  jdInput.addEventListener('input', () => { clearTimeout(jdPrevTimer); jdPrevTimer = setTimeout(renderJdTermsPreview, 400); });
+  renderJdTermsPreview();
 }
 
 function buildDeepgramUrl(kind, withTerms) {
@@ -3492,7 +3601,8 @@ bridge.on('window-shown', () => warmGeminiConnection());
 // Pencere odaktayken klavye: Esc panel kapatır; oklar/PageUp/PageDown cevapları kaydırır
 document.addEventListener('keydown', (e) => {
   const provaOpen = !!$('provaPanel') && $('provaPanel').style.display === 'flex';
-  if (e.key === 'Escape' && (settingsDiv.style.display === 'flex' || notesPanel.style.display === 'flex' || provaOpen)) {
+  const latOpen = !!$('latPanel') && $('latPanel').style.display === 'flex';
+  if (e.key === 'Escape' && (settingsDiv.style.display === 'flex' || notesPanel.style.display === 'flex' || provaOpen || latOpen)) {
     closePanels();
     return;
   }

@@ -1,0 +1,54 @@
+# Copilot PRO — Otomatik güncelleme ve kod imzası
+
+## 1) Bir kez yapılacak kurulum
+
+1. Proje klasöründe `npm install` çalıştır (electron-updater eklenir).
+2. GitHub'da **herkese açık** yeni bir repo aç: `copilot-pro-releases`.
+   İçine kod koyma; bu repo yalnızca kurulum dosyalarını (Releases) taşır.
+3. `package.json` içinde `build.publish` → `owner` alanındaki
+   `GITHUB_KULLANICI_ADIN` yazısını kendi GitHub kullanıcı adınla değiştir.
+   Bu alan doldurulmadan otomatik güncelleme kendini kapalı tutar (hata vermez).
+4. GitHub → Settings → Developer settings → Personal access tokens →
+   **Fine-grained token**: yalnızca `copilot-pro-releases` reposu, izin
+   *Contents: Read and write*. Token'ı hiçbir dosyaya yazma.
+
+## 2) Yeni sürüm yayınlamak
+
+1. `package.json` içindeki `version` değerini artır (ör. 1.3.0 → 1.3.1).
+2. PowerShell'de (token yalnızca bu pencerede geçerli olur):
+
+   ```powershell
+   $env:GH_TOKEN = "github_pat_..."
+   npm test
+   npm run release
+   ```
+
+3. GitHub'daki `copilot-pro-releases` → Releases sayfasında sürüm görünür.
+   Kurulu uygulamalar açılıştan ~20 sn sonra (sonra 6 saatte bir) yeni sürümü
+   arka planda indirir. Görüşme sırasında asla yeniden başlatmaz; uygulama
+   kapanınca ya da Ayarlar → "Şimdi yeniden başlat" ile kurulur.
+
+Yalnızca kendin için kurulum dosyası üretmek istersen `npm run dist` yeterli
+(hiçbir şey yayınlamaz).
+
+## 3) Kod imzası (Windows "bilinmeyen yayıncı" uyarısı)
+
+İmza için bir kod imzalama sertifikası satın alınması gerekir (ör. OV/EV
+Code Signing; yıllık ücretli). Sertifika olmadan uygulama çalışır, yalnızca
+kurulumda SmartScreen uyarısı görünür ("Ek bilgi → Yine de çalıştır").
+
+Sertifika (.pfx) aldığında kodda değişiklik gerekmez; derlemeden önce:
+
+```powershell
+$env:CSC_LINK = "C:\guvenli\yol\sertifika.pfx"
+$env:CSC_KEY_PASSWORD = "sertifika-sifresi"
+npm run release
+```
+
+electron-builder bu iki ortam değişkenini görünce kurulum dosyasını otomatik
+imzalar. Sertifika dosyasını ve şifresini proje klasörüne veya Git'e koyma.
+
+## 4) Simge
+
+`build/icon.ico` (16–256 px) kurulum dosyası, masaüstü kısayolu ve Başlat
+menüsünde kullanılır. Değiştirmek istersen aynı adla yeni bir .ico koyman yeterli.

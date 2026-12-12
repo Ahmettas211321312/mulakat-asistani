@@ -322,5 +322,20 @@ check('notlar: pinned + alakalı', N.pickNoteLines('! Hedef maaş 60-70K\nKPMG: 
 /* ---- Teleprompter ---- */
 check('teleprompter', N.toTeleprompter('İlk cümle. İkinci cümle! Üçüncü?'), 'İlk cümle.\nİkinci cümle!\nÜçüncü?');
 
+/* ---- İlandan anahtar terim (Deepgram) ---- */
+{
+  const jd = 'Arçelik A.Ş. Finans ekibimize SAP FI/CO ve S/4HANA deneyimli, IFRS 16 ve TFRS 15 bilgisine sahip, MUHSGK ve KDV beyannamelerini hazırlayabilen, Power BI ve ileri düzey Excel (XLOOKUP, Pivot) bilen, SMMM ruhsatlı Muhasebe Uzmanı arıyoruz. FB50 ve FBL3N işlemlerine hakim. Koç Holding bünyesinde. Big Four tecrübesi tercih sebebidir. Transfer fiyatlandırması ve konsolidasyon.';
+  const t = N.extractJdTerms(jd);
+  const has = (x) => t.some((y) => y.toLowerCase() === x.toLowerCase());
+  check('JD terim: SAP modülü, standart, işlem kodu, şirket', ['SAP FI/CO', 'S/4HANA', 'IFRS 16', 'TFRS 15', 'FB50', 'FBL3N', 'Arçelik', 'Koç Holding', 'SMMM', 'konsolidasyon'].every(has), true);
+  check('JD terim: kapsanan kısa biçim tekrarlanmaz (SAP, IFRS)', !has('SAP') && !has('IFRS') && !has('TFRS'), true);
+  check('JD terim: sıra ilandaki geçiş sırası', t[0], 'Arçelik');
+  check('JD terim: tekil ve sınırlı', new Set(t.map((x) => x.toLowerCase())).size === t.length && N.extractJdTerms(jd, 5).length === 5, true);
+  const en = N.extractJdTerms('Accountant with Oracle NetSuite and US GAAP, IAS 36 knowledge. CPA preferred. SAP knowledge is a plus.');
+  check('JD terim (EN): NetSuite, US GAAP, IAS 36, CPA, SAP', ['Oracle NetSuite', 'US GAAP', 'IAS 36', 'CPA', 'SAP'].every((x) => en.includes(x)) && !en.includes('Oracle') && !en.includes('GAAP'), true);
+  check('JD terim: boş/terimsiz ilan → boş', N.extractJdTerms('').length + N.extractJdTerms('Muhasebe uzmanı arıyoruz, ekip çalışmasına yatkın.').length, 0);
+  check('JD terim: büyük harfli başlıklar alınmaz, kısaltmalar alınır', N.extractJdTerms('GENEL NİTELİKLER: DENEYİM VE CV İLE BAŞVURU. BDDK, KKEG ve SGK bilgisi.').join('|'), 'BDDK|KKEG|SGK');
+}
+
 console.log(`\n${pass} başarılı, ${fail} başarısız`);
 process.exit(fail ? 1 : 0);

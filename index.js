@@ -401,6 +401,11 @@ safeOn('db-merge', (e, partial) => {
 safeHandle('db-path', () => dbFile);
 safeHandle('app-info', () => ({ electron: process.versions.electron, chrome: process.versions.chrome, version: app.getVersion() }));
 
+/* Otomatik güncelleme (updater.js): kurulu uygulamada, yayın yeri ayarlıysa çalışır */
+let updater = null;
+safeHandle('update-status', () => (updater ? { ...updater.state } : { status: 'off', reason: 'Başlatılmadı.', current: app.getVersion() }));
+safeHandle('update-install', () => !!(updater && updater.install()));
+
 safeHandle('capture-screen', async () => {
   const display = screen.getDisplayNearestPoint(screen.getCursorScreenPoint());
   const { width, height } = display.size;
@@ -436,12 +441,14 @@ safeOn('set-opacity', (e, val) => {
   if (winAlive() && Number.isFinite(num)) win.setOpacity(Math.min(1, Math.max(MIN_OPACITY, num)));
 });
 
-safeOn('hide-window', () => { if (winAlive()) win.hide(); });
+safeOn('hide-window', () => { app.quit(); });
 safeOn('quit-app', () => { app.quit(); });
 safeOn('set-protection', (e, v) => { if (winAlive()) win.setContentProtection(!!v); });
 
 // Dinleme sürerken Windows'un uygulamayı askıya almasını engelle
+let listeningActive = false; // otomatik güncelleme görüşme sırasında yeniden başlatmasın
 safeOn('listening-state', (e, active) => {
+  listeningActive = !!active;
   if (active && powerBlockerId === -1) {
     powerBlockerId = powerSaveBlocker.start('prevent-app-suspension');
   } else if (!active && powerBlockerId !== -1) {
@@ -489,6 +496,16 @@ function isAllowedLlmUrl(url) {
   }
 }
 
+// GET yalnızca model listesi için (API testinde "bu anahtarla hangi modeller var" kontrolü)
+function isModelListUrl(url) {
+  try {
+    const u = new URL(url);
+    return u.protocol === 'https:' && u.hostname === LLM_HOST && u.pathname === '/v1beta/models';
+  } catch {
+    return false;
+  }
+}
+
 function sanitizeHeaders(h) {
   const out = {};
   if (!isPlainObject(h)) return out;
@@ -503,19 +520,22 @@ async function runLlmJob(sender, id, req) {
   const send = (msg) => {
     if (!sender.isDestroyed()) sender.send('llm-event', id, msg);
   };
-  if (!req || !isAllowedLlmUrl(req.url)) {
+  const method = req && req.method === 'GET' ? 'GET' : 'POST';
+  if (!req || !isAllowedLlmUrl(req.url) || (method === 'GET' && !isModelListUrl(req.url))) {
     send({ t: 'error', name: 'TypeError', message: 'İzin verilmeyen LLM adresi.' });
     return;
   }
   const job = { ctrl: new AbortController(), reader: null, aborted: false };
   llmJobs.set(id, job);
   try {
-    const res = await doFetch(req.url, {
-      method: 'POST',
-      headers: sanitizeHeaders(req.headers),
-      body: typeof req.body === 'string' ? req.body : JSON.stringify(req.body || {}),
-      signal: job.ctrl.signal
-    });
+    const res = await doFetch(req.url, method === 'GET'
+      ? { method, headers: sanitizeHeaders(req.headers), signal: job.ctrl.signal }
+      : {
+        method,
+        headers: sanitizeHeaders(req.headers),
+        body: typeof req.body === 'string' ? req.body : JSON.stringify(req.body || {}),
+        signal: job.ctrl.signal
+      });
     if (job.aborted) throw Object.assign(new Error('Aborted'), { name: 'AbortError' });
     send({ t: 'head', status: res.status, statusText: res.statusText || '' });
     if (!res.body || typeof res.body.getReader !== 'function') {
@@ -928,6 +948,11 @@ app.whenReady().then(() => {
   setupDisplayMediaHandler();
   createWindow();
   registerShortcuts();
+  try {
+    updater = require('./updater').setupAutoUpdate({ app, getWin: () => (winAlive() ? win : null), isListening: () => listeningActive });
+  } catch (err) {
+    console.warn('[Güncelleme] başlatılamadı:', err && err.message);
+  }
 
   screen.on('display-removed', ensureOnScreen);
   screen.on('display-metrics-changed', ensureOnScreen);

@@ -700,12 +700,82 @@
       .trim();
   }
 
+  /*
+   * İş ilanından Deepgram'ın doğru yazması gereken terimler (SAP modülü/işlem kodu, ERP ve araç adları,
+   * standart numaraları, sertifikalar, şirket adları). İlk geçiş sırası korunur; büyük/küçük harf
+   * duyarsız tekilleştirilir. Sonuç en fazla `max` terim.
+   */
+  const JD_TOOL_TERMS = [
+    'S/4HANA', 'SAP HANA', 'SAP Ariba', 'SAP Concur', 'SAP BPC', 'SAP BW', 'Oracle NetSuite', 'NetSuite', 'Oracle EBS', 'Oracle Fusion', 'Oracle',
+    'Microsoft Dynamics', 'Dynamics 365', 'Business Central', 'Navision', 'Logo Tiger', 'Logo GO3', 'Logo', 'Netsis', 'Mikro', 'Luca', 'Eta', 'Zirve',
+    'Paraşüt', 'Workday', 'Hyperion', 'OneStream', 'BlackLine', 'Coupa', 'Power BI', 'Tableau', 'Qlik', 'Alteryx', 'Power Query', 'Power Pivot',
+    'VBA', 'SQL', 'Python', 'XLOOKUP', 'VLOOKUP', 'Pivot', 'Excel', 'e-Defter', 'e-Fatura', 'e-Arşiv', 'MUHSGK', 'BA-BS', 'KDV', 'KKEG',
+    'transfer fiyatlandırması', 'transfer pricing', 'konsolidasyon', 'consolidation', 'intercompany', 'FP&A', 'controlling', 'treasury',
+    'US GAAP', 'SOX', 'ICFR', 'BOBİ FRS', 'TTK', 'VUK', 'SPK', 'BDDK', 'KGK',
+    'SMMM', 'YMM', 'CPA', 'ACCA', 'CIA', 'CISA', 'CMA', 'CFA', 'Big Four', 'Big 4'
+  ];
+  const JD_STOP_UPPER = new Set(['VE', 'İLE', 'ILE', 'THE', 'AND', 'FOR', 'CV', 'İK', 'IK', 'HR', 'TR', 'EN', 'VEYA', 'OR', 'BU', 'BİR', 'DE', 'DA',
+    'TL', 'USD', 'EUR', 'MS', 'OFFICE', 'İŞ', 'IS', 'TAM', 'YIL', 'ERP', 'KPI', 'NOT', 'ALL', 'NEW', 'OUR', 'YOU', 'WITH', 'ARE', 'WILL']);
+  function escRe(t) { return t.replace(/[.*+?^${}()|[\]\\\/]/g, '\\$&'); }
+  function extractJdTerms(text, max = 20) {
+    const src = String(text || '').slice(0, 6000);
+    if (!src.trim()) return [];
+    const found = []; // { term, at }
+    const add = (term, at) => { const t = String(term || '').replace(/\s+/g, ' ').trim(); if (t.length >= 2 && t.length <= 40) found.push({ term: t, at }); };
+    let m;
+    // SAP modülleri: "SAP FI", "SAP FI/CO", "SAP FICO", "SAP MM" ...
+    const sapRe = /\bSAP\s*[-–]?\s*(FI\s*\/\s*CO|FICO|FI|CO|MM|SD|PP|PS|PM|QM|HCM|TRM|BW|BPC|S\/4\s?HANA)\b/gi;
+    while ((m = sapRe.exec(src))) add('SAP ' + m[1].replace(/\s+/g, '').toUpperCase().replace('S/4HANA', 'S/4HANA'), m.index);
+    if (/\bSAP\b/.test(src)) add('SAP', src.search(/\bSAP\b/));
+    // SAP işlem kodları: FB50, F-02, FBL3N, MIRO, KSB1 ...
+    const tcodeRe = /\b(F-\d{2}|F[A-Z]{1,3}\d{1,2}[A-Z]?|MIRO|MIGO|ME2[1-9]N?|KSB1|KE30|KP06|OB52|AFAB|S_ALR_\d{8})\b/g;
+    while ((m = tcodeRe.exec(src))) add(m[1], m.index);
+    // Standartlar: IFRS 16, TFRS 15, UFRS 9, IAS 36, TMS 36, TFRS (numarasız)
+    const stdRe = /\b(IFRS|TFRS|UFRS|IAS|TMS|TAS)\s?-?\s?(\d{1,2})\b/gi;
+    while ((m = stdRe.exec(src))) add(`${m[1].toUpperCase()} ${m[2]}`, m.index);
+    const stdBare = /\b(IFRS|TFRS|UFRS)\b/g;
+    while ((m = stdBare.exec(src))) add(m[1], m.index);
+    // Araç / ERP / mevzuat / sertifika sözlüğü (kelime sınırıyla, büyük/küçük harf duyarsız)
+    for (const term of JD_TOOL_TERMS) {
+      const re = new RegExp(`(^|[^\\p{L}\\p{N}])${escRe(term)}(?=$|[^\\p{L}\\p{N}])`, 'iu');
+      const r = re.exec(src);
+      if (r) add(term, r.index + r[1].length);
+    }
+    // Şirket adları: "Arçelik A.Ş." → Arçelik, "Koç Holding", "Anadolu Grubu"
+    const coRe = /((?:[A-ZÇĞİÖŞÜ][\p{L}&'’.-]*\s+){0,2}[A-ZÇĞİÖŞÜ][\p{L}&'’.-]*)\s+(A\.\s?Ş\.?|AŞ|Holding|Grubu|Group|Ltd\.?\s*Şti\.?)(?=$|[^\p{L}])/gu;
+    while ((m = coRe.exec(src))) {
+      const name = m[1].replace(/^(?:Biz|Şirketimiz|Firmamız|Merkezi|Olarak)\s+/i, '').trim();
+      if (!name) continue;
+      add(/^(Holding|Grubu|Group)$/i.test(m[2]) ? `${name} ${m[2]}` : name, m.index);
+    }
+    // İlandaki diğer büyük harf kısaltmaları (3-8 harf/rakam): MUHSGK, KDV2, ...
+    const upRe = /(^|[^\p{L}\p{N}])([A-ZÇĞİÖŞÜ][A-ZÇĞİÖŞÜ0-9&]{2,7})(?=$|[^\p{L}\p{N}])/gu;
+    // Büyük harfli başlık kelimeleri (GENEL, BAŞVURU) kısaltma değildir: kısaltmalarda sesli harf azdır
+    const acronymLike = (w) => /\d|&/.test(w) || (w.match(/[AEIİOÖUÜ]/g) || []).length / w.length <= 0.34;
+    while ((m = upRe.exec(src))) if (!JD_STOP_UPPER.has(m[2]) && acronymLike(m[2])) add(m[2], m.index + m[1].length);
+    found.sort((a, b) => a.at - b.at);
+    // "SAP FI/CO" varken "SAP", "IFRS 16" varken "IFRS", "Oracle NetSuite" varken "Oracle" eklenmez
+    const all = Array.from(new Set(found.map((f) => lower(f.term))));
+    const covered = (k) => all.some((o) => o !== k && o.length > k.length &&
+      new RegExp(`(^|[^\\p{L}\\p{N}])${escRe(k)}($|[^\\p{L}\\p{N}])`, 'u').test(o));
+    const seen = new Set();
+    const out = [];
+    for (const f of found) {
+      const k = lower(f.term);
+      if (seen.has(k) || covered(k)) continue;
+      seen.add(k);
+      out.push(f.term);
+      if (out.length >= max) break;
+    }
+    return out;
+  }
+
   return {
     lower, fold, normalizeText, countWords, trimAtWordBoundary, splitSentences, cleanResponseText,
     isNoise, questionScore, isRealQuestion, Q_THRESHOLD, isIncompleteUtterance, extractCandidateQuestion, isCompoundQuestion,
     isShortFollowUp, FOLLOWUP_START_RE, detectLang, isProbingQuestion, detectQuestionType, keyMatches, findPoolItem,
     tokenSet, jaccard, contentTokens, echoScore, isEcho, isCompanyQuestion, poolNorm,
     matchTechBank, techBankDecision, techBankHint, isExperienceQuestion, searchTerms, rankDocs, pickNoteLines, toTeleprompter,
-    hasSecondPerson, hasFirstPlural
+    hasSecondPerson, hasFirstPlural, extractJdTerms
   };
 });

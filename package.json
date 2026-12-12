@@ -1,6 +1,6 @@
 {
   "name": "mulakat-asistani",
-  "version": "1.2.0",
+  "version": "1.3.0",
   "private": true,
   "description": "Kişisel mülakat hazırlık ve prova asistanı (Electron)",
   "main": "index.js",
@@ -11,12 +11,16 @@
     "eval": "electron test/eval-electron.js",
     "eval:node": "node test/eval.js",
     "pack": "electron-builder --dir",
-    "dist": "electron-builder --win"
+    "dist": "electron-builder --win --publish never",
+    "release": "electron-builder --win --publish always"
   },
   "keywords": [],
   "author": "Ahmet",
   "license": "ISC",
   "type": "commonjs",
+  "dependencies": {
+    "electron-updater": "^6.3.9"
+  },
   "devDependencies": {
     "electron": "^45.6.1",
     "electron-builder": "^26.0.0"
@@ -25,12 +29,14 @@
     "appId": "com.ahmet.copilotpro",
     "productName": "Copilot PRO",
     "directories": {
-      "output": "dist"
+      "output": "dist",
+      "buildResources": "build"
     },
     "files": [
       "index.js",
       "preload.js",
       "webtext.js",
+      "updater.js",
       "index.html",
       "renderer/**/*.js",
       "package.json",
@@ -44,7 +50,8 @@
             "x64"
           ]
         }
-      ]
+      ],
+      "icon": "build/icon.ico"
     },
     "nsis": {
       "oneClick": false,
@@ -52,7 +59,17 @@
       "allowToChangeInstallationDirectory": true,
       "createDesktopShortcut": true,
       "createStartMenuShortcut": true,
-      "shortcutName": "Copilot PRO"
-    }
+      "shortcutName": "Copilot PRO",
+      "installerIcon": "build/icon.ico",
+      "uninstallerIcon": "build/icon.ico"
+    },
+    "publish": [
+      {
+        "provider": "github",
+        "owner": "GITHUB_KULLANICI_ADIN",
+        "repo": "copilot-pro-releases",
+        "releaseType": "release"
+      }
+    ]
   }
 }

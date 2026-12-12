@@ -10,10 +10,10 @@ const SEND = new Set([
   'db-set', 'db-merge', 'set-opacity', 'hide-window', 'quit-app', 'set-protection', 'toggle-cam-mode',
   'clipboard-write', 'llm-start', 'llm-abort', 'net-warm', 'listening-state'
 ]);
-const INVOKE = new Set(['db-path', 'capture-screen', 'export-log', 'app-info', 'web-fetch']);
+const INVOKE = new Set(['db-path', 'capture-screen', 'export-log', 'app-info', 'web-fetch', 'update-status', 'update-install']);
 const RECEIVE = new Set([
   'shortcut-conflict', 'cam-mode-changed', 'click-through-changed', 'trigger-screen-solve', 'trigger-ask',
-  'trigger-cancel', 'scroll-answers', 'llm-event', 'window-shown'
+  'trigger-cancel', 'scroll-answers', 'llm-event', 'window-shown', 'update-status'
 ]);
 
 contextBridge.exposeInMainWorld('copilot', {

@@ -20,7 +20,7 @@
 }(typeof self !== 'undefined' ? self : this, function () {
   'use strict';
 
-  const VERSION = '2026.12-v10';
+  const VERSION = '2026.12-v11';
   const VERIFIED_AT = '2026-12-12';   // içeriğin son doğrulandığı gün
 
   /*
@@ -327,8 +327,83 @@
         ['fbl1n$', 8], ['fbl3n$', 8], ['fbl5n$', 8], ['f 13$', 7], ['fagl fcv', 8], ['f 05$', 7], ['afab$', 8], ['ob52$', 8],
         ['fb08$', 8], ['fs10n$', 8], ['gr ir', 7]
       ]
+    },
+    {
+      id: 'tfrs16',
+      title: 'TFRS 16 Kiralamalar',
+      codesLabel: 'ZORUNLU KAVRAMLAR',
+      codes: 'Kullanım hakkı varlığı, kira yükümlülüğü (bugünkü değer), amortisman + faiz gideri, 12 ay ve düşük değerli varlık muafiyeti',
+      steps: [
+        'Kiracı, 12 ay veya daha kısa ve düşük değerli kiralamalar dışında tüm kiralamaları bilançoya alır; kira yükümlülüğü = ödenmemiş kiraların zımni faiz oranıyla (yoksa alternatif borçlanma oranıyla) bugünkü değeri.',
+        'Kullanım hakkı varlığı = kira yükümlülüğü + peşin ödemeler + doğrudan maliyetler − teşvikler + söküm tahmini; genellikle kira süresi ile faydalı ömrün kısa olanında doğrusal amortismana tabi tutulur.',
+        'Yükümlülük etkin faizle artar, ödemelerle azalır; gelir tablosunda kira gideri yerine amortisman + faiz görülür, FAVÖK artar ve gider ilk yıllara yüklenir.',
+        'VUK defterinde kira gider yazılır (ör. 770); TFRS 16 kaydı TFRS düzeltmesidir, geçici fark ertelenmiş vergi doğurur; endeksli kira değişince yükümlülük yeniden ölçülür.'
+      ],
+      keys: [
+        ['tfrs 16', 9], ['ifrs 16', 9], ['ufrs 16', 9], ['tfrs16', 9], ['ifrs16', 9], ['ufrs16', 9], ['kullanim hakki', 8],
+        ['kira yukumlulug', 8], ['kiralama', 6], ['lease liability', 8], ['right of use', 8], ['lease', 5], ['leasing', 6]
+      ]
+    },
+    {
+      id: 'tfrs15',
+      title: 'TFRS 15 Müşteri Sözleşmelerinden Hasılat',
+      codesLabel: 'ZORUNLU KAVRAMLAR',
+      codes: '5 adımlı model, edim yükümlülüğü, işlem bedeli, kontrolün devri, sözleşme varlığı/yükümlülüğü',
+      steps: [
+        '5 adım: sözleşmeyi belirle, ayrı edim yükümlülüklerini belirle, işlem bedelini belirle (değişken bedel, finansman bileşeni), bedeli tek başına satış fiyatlarına göre edimlere dağıt, edim yerine getirildikçe hasılatı kaydet.',
+        'Hasılat kontrol müşteriye geçince kaydedilir: zamanın belirli bir noktasında (teslimde) ya da zamanla (uzun süreli hizmet, inşaat; tamamlanma derecesine göre).',
+        'Değişken bedel (iade, prim, ciro indirimi) önemli bir iptal yaşanmaması yüksek olasılıklıysa dahil edilir; ürün + bakım paketinde bedel dağıtılır, bakım süreye yayılır.',
+        'Faturalanıp edimi yerine getirilmeyen tutar sözleşme yükümlülüğü (VUK\'ta 340 Alınan Sipariş Avansları / 380 Gelecek Aylara Ait Gelirler), yerine getirilip faturalanmayan tutar sözleşme varlığıdır; VUK farkı TFRS düzeltmesiyle giderilir.'
+      ],
+      keys: [
+        ['tfrs 15', 9], ['ifrs 15', 9], ['ufrs 15', 9], ['tfrs15', 9], ['ifrs15', 9], ['ufrs15', 9], ['edim yukumlulug', 9],
+        ['performance obligation', 9], ['revenue recognition', 8], ['hasilatin taninma', 8], ['hasilat tanima', 8], ['hasilat kayd', 7],
+        ['hasilatin kayd', 7], ['5 adim', 7], ['bes adim', 7], ['islem bedeli', 7], ['sozlesme varlig', 7], ['sozlesme yukumlulug', 7],
+        ['hasilat', 5], ['revenue', 5]
+      ]
+    },
+    {
+      id: 'tms36',
+      title: 'TMS 36 Varlıklarda Değer Düşüklüğü',
+      codesLabel: 'ZORUNLU KAVRAMLAR',
+      codes: 'Geri kazanılabilir tutar (gerçeğe uygun değer eksi elden çıkarma maliyeti ile kullanım değerinin yükseği), nakit üreten birim (NÜB), şerefiyede yıllık test',
+      steps: [
+        'Her dönem gösterge (piyasa değeri düşüşü, olumsuz ekonomik gelişme, fiziksel hasar, faiz artışı) aranır; şerefiye ve faydalı ömrü belirsiz maddi olmayan varlıklar yılda bir test edilir. Stoklar (TMS 2) ve finansal varlıklar (TFRS 9) kapsam dışıdır.',
+        'Kullanım değeri gelecek nakit akışlarının vergi öncesi oranla bugünkü değeridir; defter değeri geri kazanılabilir tutarı aşarsa fark değer düşüklüğü zararıdır.',
+        'Tek başına nakit üretmeyen varlıklar NÜB düzeyinde test edilir; NÜB zararı önce şerefiyeye, kalanı diğer varlıklara defter değerleriyle orantılı dağıtılır.',
+        'Zarar kâr veya zarara yazılır, amortisman yeni defter değerinden sürer; şerefiye dışında zarar iptal edilebilir, şerefiye zararı iptal edilmez; VUK\'ta matrahtan indirilmez (KKEG).'
+      ],
+      keys: [
+        ['tms 36', 9], ['ias 36', 9], ['tms36', 9], ['ias36', 9], ['geri kazanilabilir tutar', 9], ['nakit ureten birim', 9],
+        ['kullanim degeri', 8], ['deger dusuklug', 7], ['impairment', 8], ['recoverable amount', 9], ['value in use', 8],
+        ['cash generating unit', 9], ['serefiye', 6], ['goodwill', 6]
+      ]
+    },
+    {
+      id: 'excel',
+      title: 'Excel Fonksiyonları ve Veri Analizi',
+      noCheck: true, // mevzuat değil: Google aramalı mevzuat kontrolüne girmez
+      codesLabel: 'ZORUNLU FONKSİYONLAR',
+      codes: 'XLOOKUP (ÇAPRAZARA), VLOOKUP (DÜŞEYARA), INDEX/MATCH (İNDİS/KAÇINCI), SUMIFS (ÇOKETOPLA), IFERROR (EĞERHATA), Pivot Table (Özet Tablo), Power Query',
+      steps: [
+        'XLOOKUP (ÇAPRAZARA) her yöne arar, varsayılanı tam eşleşmedir, bulamazsa dönecek değer verilir; VLOOKUP (DÜŞEYARA) yalnızca sağa bakar, son bağımsız değişken YANLIŞ/0 değilse yaklaşık eşleşir; eski sürümde INDEX/MATCH (İNDİS/KAÇINCI).',
+        'Mutabakatta SUMIFS (ÇOKETOPLA) ile hesap/ay kırılımlı toplam alınır, iki liste XLOOKUP ile eşleştirilip fark sütunu açılır, IFERROR (EĞERHATA) ile #YOK hatası yönetilir.',
+        'Pivot Table (Özet Tablo): veri Ctrl+T ile tabloya çevrilir, hesap/ay/masraf merkezi kırılımında özetlenir, dilimleyiciyle filtrelenir, kaynak değişince Yenile.',
+        'Power Query: her ay gelen ekstre ve ERP dökümlerini ekleme (Append), birleştirme (Merge) ve temizleme adımları bir kez kaydedilir; sonraki ay yalnızca Yenile, elle kopyala-yapıştır hatası biter.'
+      ],
+      keys: [
+        ['xlookup', 9], ['caprazara', 9], ['vlookup', 9], ['duseyara', 9], ['index match', 8], ['indis', 7], ['kacinci', 7],
+        ['sumifs', 8], ['coketopla', 8], ['sumif', 7], ['etopla', 7], ['countifs', 7], ['cokegersay', 7], ['iferror', 7], ['egerhata', 7],
+        ['pivot', 8], ['ozet tablo', 8], ['power query', 9], ['power pivot', 8], ['makro', 7], ['macro', 7], ['vba$', 7], ['excel', 6]
+      ]
     }
   ];
+
+  // Belirli bir standart (TFRS 15/16, TMS 36) sorulduğunda genel UFRS-VUK bloğu ikinci blok olarak cevabı
+  // sulandırmasın; soru VUK karşılaştırması/fark içeriyorsa genel blok yine aday olur.
+  const SPECIFIC_STD = ['tfrs16', 'tfrs15', 'tms36'];
+  const VUK_CMP = / (vuk|vergi usul|fark|difference|bobi|karsilastir|kiyasla|compare)/;
+  const STOCK_RE = / (stok|emtia|inventory|inventories)/;
 
   const MIN_SCORE = 5;        // birincil blok için en az bir güçlü terim (veya eşdeğer toplam)
   const STRONG = 5;           // ikinci blok kendi güçlü terimine sahip olmalı
@@ -496,7 +571,12 @@
   function selectAccountingContext(question, opts = {}) {
     const now = opts.now;
     const n = norm(question);
-    const ranked = scoreBlocks(question);
+    let ranked = scoreBlocks(question);
+    if (ranked.some((x) => SPECIFIC_STD.includes(x.id) && x.score >= MIN_SCORE) && !VUK_CMP.test(n)) {
+      ranked = ranked.filter((x) => x.id !== 'ufrs_vuk');
+    }
+    // Stok değer düşüklüğü TMS 2 (net gerçekleşebilir değer) konusudur, TMS 36 değil
+    if (STOCK_RE.test(n) && !/ (tms ?36|ias ?36) /.test(n)) ranked = ranked.filter((x) => x.id !== 'tms36');
     const byId = (id) => ranked.find((x) => x.id === id) || { id, score: 0, hitParts: [] };
 
     if (isSoleVsCompany(n)) {
@@ -573,7 +653,7 @@
    * Mevzuat dışı teknik terimler (UFRS, finans, denetim, ERP, Excel): teknik banka kaldırıldığı için
    * cevap biçimini (65-85 kelime) ve havuzun eski teknik cevaplarını atlamayı bu belirler.
    */
-  const TECH_TERMS = / (ufrs|ifrs|tfrs|tms ?\d|vuk|favok|ebitda|wacc|npv|irr|roe|roa|roic|dupont|nakit akis|cash flow|fcf|isletme sermayesi|working capital|likidite|kaldirac|rasyo|ratio|butce|budget|forecast|sapma|variance|basabas|konsolidasyon|consolidation|eliminasyon|ertelenmis vergi|deferred tax|kidem|karsilik|provision|stok degerleme|inventory valuation|aktiflestir|capitaliz|deger dusuklugu|impairment|kiralama|lease|hasilat|revenue recognition|onemlilik|materiality|denetim|audit|ic kontrol|internal control|gorevler ayriligi|segregation|uc yonlu|three way|transfer fiyat|ortulu sermaye|istirak|tahakkuk esas|accrual|amortisman|depreciation|reeskont|mizan|trial balance|sap|fb60|f110|miro|migo|fbl\dn|gr ?ir|xlookup|pivot|power query|makro|macro) /;
+  const TECH_TERMS = / (ufrs|ifrs|tfrs|tms ?\d|vuk|favok|ebitda|wacc|npv|irr|roe|roa|roic|dupont|nakit akis|cash flow|fcf|isletme sermayesi|working capital|likidite|kaldirac|rasyo|ratio|butce|budget|forecast|sapma|variance|basabas|konsolidasyon|consolidation|eliminasyon|ertelenmis vergi|deferred tax|kidem|karsilik|provision|stok degerleme|inventory valuation|aktiflestir|capitaliz|deger dusuklugu|impairment|kiralama|lease|hasilat|revenue recognition|onemlilik|materiality|denetim|audit|ic kontrol|internal control|gorevler ayriligi|segregation|uc yonlu|three way|transfer fiyat|ortulu sermaye|istirak|tahakkuk esas|accrual|amortisman|depreciation|reeskont|mizan|trial balance|sap|fb60|f110|miro|migo|fbl\dn|gr ?ir|xlookup|pivot|power query|makro|macro|vlookup|duseyara|caprazara|sumifs|coketopla|excel|serefiye|goodwill|edim yukumlulug|kullanim hakki) /;
 
   // Seçilen bloklar yalnızca not ise (ör. sadece enflasyon / sadece kur değerlemesi) kısa cevap biçimi
   function isShortReference(blocks) {

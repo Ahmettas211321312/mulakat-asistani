@@ -72,7 +72,16 @@
     { id: 'ertelenmis', konu: 'Ertelenmiş Vergi', q: 'Ertelenmiş vergi nedir, nasıl hesaplanır?',
       must: { 'geçici fark': /geçici fark/i, 'varlık / yükümlülük': /varlı[kğ][^.]{0,60}yükümlülü|yükümlülü[^.]{0,60}varlı[kğ]/i, '%25': N.p25, 'kalıcı fark': /kalıcı fark|kkeg/i } },
     { id: 'sap', konu: 'SAP FI', allowErp: true, q: "SAP'de satın alma ve ödeme sürecini hangi işlem kodlarıyla yürütürsün?",
-      must: { 'MIGO': /migo/i, 'MIRO': /miro/i, 'F110': /f110/i, 'GR/IR': /gr\s?[\/-]?\s?ir/i } }
+      must: { 'MIGO': /migo/i, 'MIRO': /miro/i, 'F110': /f110/i, 'GR/IR': /gr\s?[\/-]?\s?ir/i } },
+    { id: 'tfrs16', konu: 'TFRS 16 Kiralamalar', q: 'TFRS 16 kapsamında kiralama işlemlerini nasıl muhasebeleştirirsin?',
+      must: { 'kullanım hakkı varlığı': /kullanım hakkı/i, 'kira yükümlülüğü': /kira yükümlülü/i, 'bugünkü değer / iskonto': /bugünkü değer|iskonto|indirgen/i, 'amortisman + faiz': /amortisman[^.]{0,80}faiz|faiz[^.]{0,80}amortisman/i } },
+    { id: 'tfrs15', konu: 'TFRS 15 Hasılat', q: "TFRS 15'e göre hasılat nasıl kaydedilir?",
+      must: { '5 adım': /5 adım|beş adım/i, 'edim yükümlülüğü': /edim/i, 'işlem bedeli': /işlem bedel/i, 'kontrolün devri': /kontrol/i } },
+    { id: 'tms36', konu: 'TMS 36 Değer Düşüklüğü', q: 'TMS 36 değer düşüklüğü testi nasıl yapılır?',
+      must: { 'geri kazanılabilir tutar': /geri kazanılabilir/i, 'kullanım değeri': /kullanım değer/i, 'gerçeğe uygun değer': /gerçeğe uygun değer/i, 'NÜB / şerefiye': /nakit üreten birim|nüb|şerefiye/i },
+      wrong: { 'iki değerin düşüğü alınıyor (yanlış)': /(düşük|küçük) olan(ı|ıdır)/i } },
+    { id: 'excel', konu: 'Excel', q: "Excel'de DÜŞEYARA ile ÇAPRAZARA arasındaki fark nedir, hangi durumda hangisini kullanırsın?",
+      must: { 'XLOOKUP / ÇAPRAZARA': /xlookup|çaprazara/i, 'VLOOKUP / DÜŞEYARA': /vlookup|düşeyara/i, 'yön (sağa / her yöne)': /sağa|sola|her yön|iki yön/i, 'eşleşme / hata yönetimi': /tam eşleş|yaklaşık|bulunamaz|#yok|#n\/a|eğerhata|iferror/i } }
   ];
 
   const VAGUE = /doğru hesap kodlar|gerekli virman|yasal mevzuat|ilgili hesaplar(a|ı)|mevzuata uygun|(güncel |yürürlükteki )?mevzuata göre (yürüt|yönet|takip|tamamla)|mevzuat çerçeves|vergi uyum süreçlerini|yasal kayıt düzen|yasal çerçeve|hükümleri çerçeves|dengeyi sağlarım|eksiksiz sunarak|süreci [^.]{0,25}(eksiksiz|sorunsuz) (yönet|yürüt)|gerekli kayıtlar(ı)? yap|hatasız (kapat|tamamla|sonlandır|yönet)|sorunsuz (kapat|tamamla|sonlandır)|titizlikle/i;
