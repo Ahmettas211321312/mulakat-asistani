@@ -74,14 +74,31 @@ function installedVersion(root, name) {
   return v ? v.raw : '';
 }
 
-function electronBinary(root) {
-  try {
-    const rel = fs.readFileSync(path.join(root, 'node_modules', 'electron', 'path.txt'), 'utf8').trim();
-    const exe = path.join(root, 'node_modules', 'electron', 'dist', rel);
-    return rel && fs.existsSync(exe) ? exe : '';
-  } catch {
-    return '';
-  }
+// Electron yolunu paketin kendisine sordur: alt süreçte require('electron') (tembel ikili indirmesi varsa tetiklenir).
+// node, process.execPath ile kabuksuz çalışır → Windows'ta tırnak/kaçış sorunu olmaz.
+const ELECTRON_PATH_JS = "process.stdout.write(require('electron'))";
+
+function lastLine(s) {
+  const lines = String(s || '').trim().split(/\r?\n/);
+  return (lines[lines.length - 1] || '').trim(); // indirme ilerleme satırları varsa yol en sondadır
+}
+
+function queryElectronPath(run, root) {
+  const r = run(process.execPath, ['-e', ELECTRON_PATH_JS], { cwd: root, capture: 'stdout' });
+  const exe = r.status === 0 ? lastLine(r.stdout) : '';
+  return exe && path.isAbsolute(exe) && fs.existsSync(exe) ? exe : '';
+}
+
+function electronBinary(root, run = defaultRun) {
+  const exe = queryElectronPath(run, root);
+  if (exe) return exe;
+  // Yol döndü ama ikili yoksa: bazı sürümler indirmeyi CLI'nin ilk çalıştırılmasında yapar →
+  // paketin kendi CLI'sini bir kez "--version" ile çalıştır, ardından yolu yeniden sor
+  const pkg = readJson(path.join(root, 'node_modules', 'electron', 'package.json')) || {};
+  const bin = typeof pkg.bin === 'string' ? pkg.bin : (pkg.bin && pkg.bin.electron) || '';
+  if (!bin) return '';
+  run(process.execPath, [path.join(root, 'node_modules', 'electron', bin), '--version'], { cwd: root });
+  return queryElectronPath(run, root);
 }
 
 // npm Windows'ta npm.cmd'dir ve kabuk ister; argümanlar sabit/doğrulanmış (kullanıcı girdisi yok)
@@ -91,7 +108,8 @@ function defaultRun(cmd, args, { cwd, capture = false, env } = {}) {
     cwd,
     env: env ? { ...process.env, ...env } : process.env,
     shell: isNpm && process.platform === 'win32',
-    stdio: capture ? ['ignore', 'pipe', 'pipe'] : 'inherit',
+    // capture: 'stdout' → çıktı yakalanır, hata/indirme ilerlemesi ekranda görünür
+    stdio: capture === 'stdout' ? ['ignore', 'pipe', 'inherit'] : capture ? ['ignore', 'pipe', 'pipe'] : 'inherit',
     encoding: 'utf8',
     maxBuffer: 64 * 1024 * 1024
   });
@@ -165,8 +183,9 @@ function main(argv = process.argv.slice(2), deps = {}) {
     }) &&
     step('npm test', () => run('npm', ['test'], { cwd: root })) &&
     step('Testler yeni Electron\'un Node çalışma ortamında', () => {
-      const exe = electronBinary(root);
-      if (!exe) { log('  Electron çalıştırılabilir dosyası bulunamadı (indirme yarım kalmış olabilir).'); return { status: 1 }; }
+      const exe = electronBinary(root, run);
+      if (!exe) { log('  Electron çalıştırılabilir dosyası alınamadı (require(\'electron\') yolu yok ya da ikili indirilemedi).'); return { status: 1 }; }
+      log(`  Electron: ${exe}`);
       const files = testFilesFromScript((readJson(pkgPath) || {}).scripts?.test);
       for (const f of files) {
         const r = run(exe, [f], { cwd: root, env: { ELECTRON_RUN_AS_NODE: '1' } });
@@ -199,4 +218,4 @@ function main(argv = process.argv.slice(2), deps = {}) {
 
 if (require.main === module) process.exitCode = main();
 
-module.exports = { main, parseSemver, cmpSemver, pickTarget, testFilesFromScript, installedVersion, electronBinary, PAKETLER };
+module.exports = { main, parseSemver, cmpSemver, pickTarget, testFilesFromScript, installedVersion, electronBinary, ELECTRON_PATH_JS, PAKETLER };

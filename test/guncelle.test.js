@@ -51,17 +51,30 @@ function makeEnv(o = {}) {
   const setMods = (v) => {
     for (const [n, ver] of Object.entries(v)) {
       fs.mkdirSync(path.join(root, 'node_modules', n), { recursive: true });
-      fs.writeFileSync(path.join(root, 'node_modules', n, 'package.json'), JSON.stringify({ name: n, version: ver }));
+      // gerçek npm gibi: electron paketinin package.json'ı her kurulumda "bin" alanıyla yazılır
+      fs.writeFileSync(path.join(root, 'node_modules', n, 'package.json'), JSON.stringify({ name: n, version: ver, ...(n === 'electron' ? { bin: { electron: 'cli.js' } } : {}) }));
     }
   };
   setMods(installed);
-  fs.mkdirSync(path.join(root, 'node_modules', 'electron', 'dist'), { recursive: true });
-  fs.writeFileSync(path.join(root, 'node_modules', 'electron', 'path.txt'), 'electron');
-  fs.writeFileSync(path.join(root, 'node_modules', 'electron', 'dist', 'electron'), '');
+  // Sahte Electron: ikili dosya YOK; yalnızca require('electron') (lazy) ya da CLI ilk çalıştırması "indirir"
+  const exePath = path.join(root, 'node_modules', 'electron', 'dist', 'electron');
+  const download = () => { fs.mkdirSync(path.dirname(exePath), { recursive: true }); fs.writeFileSync(exePath, ''); };
   const calls = [];
   const run = (cmd, args, opt = {}) => {
     const line = [path.basename(cmd), ...args].join(' ');
     calls.push(line);
+    if (cmd === process.execPath && args[0] === '-e') {
+      assert.strictEqual(args[1], "process.stdout.write(require('electron'))");
+      assert.strictEqual(opt.cwd, root);
+      assert.strictEqual(opt.capture, 'stdout');
+      if (o.resolve === 'fail') return { status: 1, stdout: '' };
+      if (o.resolve !== 'cli' && o.resolve !== 'never') download(); // require ilk çağrıda indirir
+      return { status: 0, stdout: (o.noisy ? 'Electron indiriliyor... %100\n' : '') + exePath };
+    }
+    if (cmd === process.execPath && /cli\.js$/.test(args[0]) && args[1] === '--version') {
+      if (o.resolve === 'cli') download();
+      return { status: 0 };
+    }
     if (cmd === 'npm' && args[0] === 'view') {
       if (o.offline) return { status: 1, stdout: '' };
       return { status: 0, stdout: JSON.stringify({ 'dist-tags': { latest: latest[args[1]] }, versions: [installed[args[1]], latest[args[1]]] }) };
@@ -81,6 +94,8 @@ function makeEnv(o = {}) {
     if (cmd === 'npm' && args[0] === 'run' && args[1] === 'dist') return { status: o.distStatus || 0 };
     if (cmd === 'npm' && args[0] === 'ci') { setMods(installed); return { status: o.ciStatus || 0 }; }
     if (path.basename(cmd) === 'electron') {
+      assert.strictEqual(cmd, exePath, 'testler require(\'electron\') yolunu kullanmalı');
+      assert.ok(fs.existsSync(exePath), 'ikili indirilmeden çalıştırılmamalı');
       assert.strictEqual(opt.env && opt.env.ELECTRON_RUN_AS_NODE, '1');
       return { status: o.electronStatus || 0 };
     }
@@ -90,7 +105,7 @@ function makeEnv(o = {}) {
   const go = (argv) => G.main(argv, { root, run, log: (m) => logs.push(m) });
   const read = (f) => fs.readFileSync(path.join(root, f), 'utf8');
   const has = (f) => fs.existsSync(path.join(root, f));
-  return { root, calls, logs, go, read, has, pkgOrig, lockOrig };
+  return { root, calls, logs, go, read, has, pkgOrig, lockOrig, exePath };
 }
 
 test('başarı: kurar, npm test + Electron Node testi 0 hata → yeni sürüm korunur, yedek silinir, npm ci YOK', () => {
@@ -122,6 +137,49 @@ test('kurulum hatası / beklenen sürüm kurulmadı / Electron Node testi hatas�
     assert.strictEqual(e.read('package-lock.json'), e.lockOrig, JSON.stringify(o));
     assert.ok(e.calls.includes('npm ci'), JSON.stringify(o));
   }
+});
+
+test('Electron yolu alt süreçte require(\'electron\') ile alınır (lazy indirme tetiklenir), testlerden ÖNCE', () => {
+  const e = makeEnv();
+  assert.ok(!fs.existsSync(e.exePath), 'başlangıçta ikili yok');
+  assert.strictEqual(e.go([]), 0);
+  const q = e.calls.findIndex((c) => c.startsWith(`${path.basename(process.execPath)} -e process.stdout.write(require('electron'))`));
+  const t = e.calls.findIndex((c) => c.startsWith('electron '));
+  assert.ok(q !== -1 && t > q, e.calls.join(' | '));
+  assert.ok(!e.calls.some((c) => c.includes('cli.js')), 'require yeterliyse CLI yedeği çalışmaz');
+  assert.ok(e.logs.some((l) => l.includes(e.exePath)));
+});
+
+test('İndirme ilerleme satırı stdout\'a karışsa da yol son satırdan doğru okunur', () => {
+  const e = makeEnv({ noisy: true });
+  assert.strictEqual(e.go([]), 0);
+});
+
+test('require yol verip ikili yoksa: Electron CLI bir kez --version ile çalıştırılır, yol yeniden sorulur', () => {
+  const e = makeEnv({ resolve: 'cli' });
+  assert.strictEqual(e.go([]), 0);
+  assert.ok(e.calls.some((c) => /cli\.js --version$/.test(c)));
+  assert.strictEqual(e.calls.filter((c) => c.includes("require('electron')")).length, 2);
+});
+
+test('Electron yolu alınamaz / ikili hiç inmezse → geri alınır (package.json + lock birebir, npm ci)', () => {
+  for (const resolve of ['fail', 'never']) {
+    const e = makeEnv({ resolve });
+    assert.strictEqual(e.go([]), 1, resolve);
+    assert.strictEqual(e.read('package.json'), e.pkgOrig, resolve);
+    assert.strictEqual(e.read('package-lock.json'), e.lockOrig, resolve);
+    assert.ok(e.calls.includes('npm ci'), resolve);
+    assert.ok(!e.calls.some((c) => c.startsWith('electron ')), resolve);
+  }
+});
+
+test('Kaynak: path.txt / dist yolu tahmini yok; node kabuksuz (process.execPath) çalışır', () => {
+  const src = fs.readFileSync(path.join(__dirname, '..', 'scripts', 'guncelle.js'), 'utf8');
+  assert.ok(!/path\.txt/.test(src));
+  assert.ok(!/'dist',/.test(src), 'dist/ klasörü elle birleştirilmez');
+  assert.ok(src.includes("run(process.execPath, ['-e', ELECTRON_PATH_JS]"));
+  assert.strictEqual(G.ELECTRON_PATH_JS, "process.stdout.write(require('electron'))");
+  assert.ok(/shell: isNpm && process\.platform === 'win32'/.test(src), 'kabuk yalnızca Windows npm.cmd için');
 });
 
 test('--dist: testler geçince paketler; paketleme hatası da geri alır', () => {
@@ -171,7 +229,9 @@ test('--ayni-major: electron ana sürümü değişmez', () => {
 
 test('betik harici paket kullanmaz (yalnızca Node çekirdek modülleri)', () => {
   const src = fs.readFileSync(path.join(__dirname, '..', 'scripts', 'guncelle.js'), 'utf8');
-  const reqs = [...src.matchAll(/require\('([^']+)'\)/g)].map((m) => m[1]);
+  // Alt sürece metin olarak giden require('electron') betiğin kendi bağımlılığı değildir
+  const own = src.split('\n').filter((l) => !l.includes('const ELECTRON_PATH_JS') && !/^\s*(?:\/\/|\*|\/\*)/.test(l)).join('\n');
+  const reqs = [...own.matchAll(/require\('([^']+)'\)/g)].map((m) => m[1]);
   assert.deepStrictEqual([...new Set(reqs)].sort(), ['child_process', 'fs', 'path']);
 });
 
