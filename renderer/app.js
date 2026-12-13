@@ -681,6 +681,7 @@ function modelChain() {
  */
 async function streamWithFallback({ body, signal, onChunk, firstTokenMs = FIRST_TOKEN_TIMEOUT_MS, fastThinking = true, background = false }) {
   const chain = modelChain();
+  let goneRetried = false;
   let lastErr = null;
   let lastStatus = 0;
   let retryWaitMs = 0;
@@ -709,6 +710,19 @@ async function streamWithFallback({ body, signal, onChunk, firstTokenMs = FIRST_
         const msg = await readApiError(res);
         // Arka plan işleri (mevzuat kontrolü) canlı cevapların modelini bekleme süresine sokmaz
         if (res.status === 429 && !background) modelCooldownUntil[model] = Date.now() + 60000;
+        if (isModelGoneError(res.status, msg)) {
+          lastErr = Object.assign(new Error(`${model}: ${msg}`), { status: res.status });
+          const swap = replaceGoneModel(model);
+          const rest = chain.slice(i + 1).filter((m) => m !== model); // kaldırılan modeli tekrar deneme
+          if (!rest.length && !goneRetried) {
+            goneRetried = true;
+            const next = await swap;
+            if (signal.aborted) throw abortError();
+            if (next && next !== model) rest.push(next);
+          }
+          if (rest.length) { chain.splice(i + 1, chain.length, ...rest); continue; }
+          throw Object.assign(new Error(msg), { status: res.status });
+        }
         if (!isLast && (RETRYABLE_STATUS.has(res.status) || res.status === 404)) {
           lastErr = Object.assign(new Error(`${model}: ${msg}`), { status: res.status });
           continue;
@@ -842,6 +856,209 @@ function suggestModel(available, kind = 'primary') {
   return ranked[0] || '';
 }
 
+/* ============================================================
+ * Model tarayıcı (/v1beta/models): en güncel KARARLI Flash modelini bulur.
+ * - Daha yeni sürüm varsa Ayarlar'da tek tıkla "Güncel Modele Geç" (önce 8 token'lık istekle doğrulanır)
+ * - Aktif model 404/kaldırıldı dönerse listedeki en güncel kararlı modele otomatik geçer
+ * Kararlı = "gemini-<sürüm>-flash[-lite]" ya da sabitlenmiş "-001"; preview/exp ve "-latest"
+ * takma adları aday değildir. Varsayılan model kendiliğinden DEĞİŞMEZ: yalnızca tık ya da 404.
+ * ============================================================ */
+const MODEL_SCAN_KEY = 'gmModelScan';
+const MODEL_SWITCH_KEY = 'gmModelSwitch';
+const MODEL_SCAN_TTL_MS = 6 * 3600 * 1000;
+
+// "gemini-3.7-flash" → { name, major:3, minor:7, lite:false, stable:true, pinned:false }; metin dışı/bilinmeyen → null
+function parseGeminiModel(name) {
+  const n = String(name || '').trim().replace(/^models\//, '').toLowerCase();
+  const m = n.match(/^gemini-(\d+)(?:\.(\d+))?-flash(-lite)?(?:-([a-z0-9-]+))?$/);
+  if (!m) return null;
+  const suffix = m[4] || '';
+  const pinned = /^\d{3}$/.test(suffix);
+  const stable = !suffix || pinned;
+  const preview = /^preview(?:-\d{2}-\d{4})?$/.test(suffix);
+  if (!stable && !preview) return null; // image / tts / live / native-audio / exp vb.
+  return { name: n, major: Number(m[1]), minor: Number(m[2] || 0), lite: !!m[3], stable, pinned };
+}
+
+// > 0 → a daha yeni (sürüm, sonra kararlı > preview, sonra takma adsız > sabitlenmiş)
+function compareGeminiModels(a, b) {
+  return (a.major - b.major) || (a.minor - b.minor) || ((a.stable ? 1 : 0) - (b.stable ? 1 : 0)) || ((b.pinned ? 1 : 0) - (a.pinned ? 1 : 0));
+}
+
+function rankStableFlash(available, lite = false) {
+  if (!Array.isArray(available)) return [];
+  const seen = new Set();
+  return available.map(parseGeminiModel)
+    .filter((x) => x && x.stable && x.lite === !!lite && !seen.has(x.name) && seen.add(x.name))
+    .sort((a, b) => compareGeminiModels(b, a))
+    .map((x) => x.name);
+}
+
+// Mevcut modelden daha yeni kararlı Flash (aynı aile: flash ↔ flash, lite ↔ lite); yoksa ''
+function newerStableFlash(current, available) {
+  const cur = parseGeminiModel(current);
+  if (!cur) return ''; // takma ad ya da özel model: sürüm kıyaslanamaz
+  const best = rankStableFlash(available, cur.lite)[0];
+  if (!best) return '';
+  const b = parseGeminiModel(best);
+  const verDiff = (b.major - cur.major) || (b.minor - cur.minor);
+  return verDiff > 0 || (verDiff === 0 && !cur.stable) ? best : '';
+}
+
+// Model kaldırıldı/bulunamadı (generateContent'te 404 yalnızca model kaynaklıdır)
+function isModelGoneError(status, msg) {
+  if (status === 404 || status === 410) return true;
+  return (status === 400 || status === 403) && /deprecat|no longer (?:available|supported)|retired|shut ?down|discontinued|is not found for api version/i.test(String(msg || ''));
+}
+
+function buildModelScan(available) {
+  return { at: Date.now(), flash: rankStableFlash(available, false).slice(0, 5), lite: rankStableFlash(available, true).slice(0, 5) };
+}
+
+let modelScanBusy = null;
+function scanGeminiModels(force = false) {
+  const key = String(store.get('gmKey', '') || '');
+  if (!key) return Promise.resolve(null);
+  const last = store.get(MODEL_SCAN_KEY, null);
+  if (!force && last && typeof last === 'object' && Date.now() - (Number(last.at) || 0) < MODEL_SCAN_TTL_MS) return Promise.resolve(last);
+  if (modelScanBusy) return modelScanBusy;
+  modelScanBusy = listGeminiModels(key).then((avail) => {
+    if (!Array.isArray(avail)) return null;
+    const scan = buildModelScan(avail);
+    store.set(MODEL_SCAN_KEY, scan);
+    return scan;
+  }).catch(() => null).finally(() => { modelScanBusy = null; });
+  return modelScanBusy;
+}
+
+function modelSwitchLog() {
+  const v = store.get(MODEL_SWITCH_KEY, {});
+  return v && typeof v === 'object' && !Array.isArray(v) ? v : {};
+}
+
+function applyModelSwitch(kind, to, from, how) {
+  const isFb = kind === 'fallback';
+  store.merge({
+    [isFb ? 'gmFallbackModel' : 'gmModel']: to,
+    [MODEL_SWITCH_KEY]: { ...modelSwitchLog(), [kind]: { from, to, how, at: Date.now() } }
+  });
+  (isFb ? gmFallbackInput : gmModelInput).value = to;
+  delete modelCooldownUntil[from];
+  thinkingProbeDone[to] = true;
+  try { renderModelNotice(); } catch {}
+}
+
+// Kaldırılan modelin yerine: listedeki en güncel kararlı Flash (aynı aile), doğrulanarak; oturumda model başına bir kez
+const goneSwaps = {};
+function replaceGoneModel(model) {
+  if (!goneSwaps[model]) goneSwaps[model] = autoReplaceModel(model).catch((err) => { console.warn('[Model]', err); return ''; });
+  return goneSwaps[model];
+}
+
+async function autoReplaceModel(model) {
+  const key = String(store.get('gmKey', '') || '');
+  if (!key) return '';
+  const isPrimary = model === primaryModel();
+  const isFallback = !isPrimary && model === fallbackModel();
+  if (!isPrimary && !isFallback) return '';
+  const p = parseGeminiModel(model);
+  const lite = p ? p.lite : isFallback;
+  const avail = await listGeminiModels(key);
+  if (!Array.isArray(avail)) { delete goneSwaps[model]; return ''; } // ağ yok: sonraki hatada yeniden denenir
+  store.set(MODEL_SCAN_KEY, buildModelScan(avail));
+  const other = isPrimary ? fallbackModel() : primaryModel();
+  const cands = rankStableFlash(avail, lite).filter((m) => m !== model && m !== other).slice(0, 3);
+  for (const c of cands) {
+    delete thinkingSession[c];
+    const r = await probeThinking(c, key);
+    if (!r.ok) continue; // listede görünüp 404 veren modeller atlanır
+    applyModelSwitch(isPrimary ? 'primary' : 'fallback', c, model, 'auto');
+    showToast(`${model} artık kullanılamıyor (kaldırılmış) → ${c} modeline otomatik geçildi.`, 'info');
+    return c;
+  }
+  showToast(`${model} artık kullanılamıyor; çalışan kararlı bir Flash modeli bulunamadı. Ayarlar → API & Sistem Testi.`, 'err');
+  return '';
+}
+
+/* Ayarlar: "Güncel Modele Geç" bildirimi (model satırının altına JS ile eklenir; HTML/CSP değişmez) */
+let modelNoticeEl = null;
+function ensureModelNotice() {
+  if (modelNoticeEl && modelNoticeEl.isConnected) return modelNoticeEl;
+  const row = gmModelInput && gmModelInput.parentElement;
+  if (!row || !row.parentElement) return null;
+  modelNoticeEl = document.createElement('div');
+  modelNoticeEl.id = 'modelNotice';
+  modelNoticeEl.className = 'hint';
+  modelNoticeEl.style.cssText = 'display:none; align-items:center; gap:6px; flex-wrap:wrap;';
+  row.parentElement.insertBefore(modelNoticeEl, row.nextSibling);
+  return modelNoticeEl;
+}
+
+function modelUpgradePlan(scan) {
+  const avail = scan && typeof scan === 'object' ? [...(Array.isArray(scan.flash) ? scan.flash : []), ...(Array.isArray(scan.lite) ? scan.lite : [])] : [];
+  const p = cleanModel(gmModelInput.value) || DEFAULT_MODEL;
+  const f = cleanModel(gmFallbackInput.value);
+  const plan = [];
+  const np = newerStableFlash(p, avail);
+  if (np) plan.push({ kind: 'primary', from: p, to: np, label: 'Birincil' });
+  const nf = f && f !== p ? newerStableFlash(f, avail) : '';
+  if (nf && nf !== np) plan.push({ kind: 'fallback', from: f, to: nf, label: 'Yedek' });
+  return plan;
+}
+
+function renderModelNotice() {
+  const el = ensureModelNotice();
+  if (!el) return;
+  el.textContent = '';
+  const addText = (t) => { const s = document.createElement('span'); s.textContent = t; el.appendChild(s); };
+  const addBtn = (t, title, fn) => {
+    const b = document.createElement('button');
+    b.className = 'teal';
+    b.textContent = t;
+    b.title = title;
+    b.onclick = () => fn(b);
+    el.appendChild(b);
+  };
+  const plan = modelUpgradePlan(store.get(MODEL_SCAN_KEY, null));
+  const log = modelSwitchLog();
+  const cur = { primary: cleanModel(gmModelInput.value) || DEFAULT_MODEL, fallback: cleanModel(gmFallbackInput.value) };
+  if (plan.length) {
+    addText(`🆕 Daha yeni kararlı model: ${plan.map((x) => `${x.label} ${x.to} (şu an ${x.from})`).join(' · ')}`);
+    addBtn('Güncel Modele Geç', 'Önce kısa bir istekle doğrular, sonra kaydeder. Görüşme sırasında da güvenle yapılabilir.', (b) => switchToLatestModel(plan, b));
+  }
+  for (const kind of ['primary', 'fallback']) {
+    const x = log[kind];
+    if (!x || x.to !== cur[kind]) continue;
+    if (x.how === 'auto' && Date.now() - (Number(x.at) || 0) < 7 * 86400000) addText(`ℹ ${x.from} kaldırıldığı için ${x.to} modeline otomatik geçildi.`);
+    if (x.how === 'manual') addBtn(`Önceki modele dön (${x.from})`, 'Son "Güncel Modele Geç" işlemini geri alır.', () => {
+      applyModelSwitch(kind, x.from, x.to, 'revert');
+      showToast(`${x.from} modeline geri dönüldü ve kaydedildi.`, 'ok');
+    });
+  }
+  el.style.display = el.childNodes.length ? 'flex' : 'none';
+}
+
+async function switchToLatestModel(plan, btn) {
+  const key = gmKeyInput.value.trim() || String(store.get('gmKey', '') || '');
+  if (!key) { showToast('Önce Gemini API anahtarını gir.', 'err'); return; }
+  btn.disabled = true;
+  btn.textContent = 'Doğrulanıyor...';
+  const done = [];
+  for (const x of plan) {
+    delete thinkingSession[x.to];
+    const r = await probeThinking(x.to, key);
+    if (r.ok) { applyModelSwitch(x.kind, x.to, x.from, 'manual'); done.push(`${x.to} (${r.ms}ms)`); }
+    else showToast(`${x.to} doğrulanamadı (${r.error}); mevcut model korunuyor.`, 'err');
+  }
+  if (done.length) showToast(`Güncel modele geçildi ve kaydedildi: ${done.join(', ')}`, 'ok');
+  renderModelNotice();
+}
+
+function refreshModelNotice(force = false) {
+  try { renderModelNotice(); } catch {}
+  scanGeminiModels(force).then(() => { try { renderModelNotice(); } catch {} });
+}
+
 function thinkingLabel(r) {
   if (!r || !r.ok) return '';
   if (r.thoughts > 0) return `⚠ thinking AÇIK (${r.thoughts} tok, mod: ${r.mode})`;
@@ -860,11 +1077,19 @@ function probeThinkingOnce() {
     }
     thinkingProbeDone[m] = true;
     probeThinking(m).then((r) => {
-      if (!r.ok) { thinkingProbeDone[m] = false; return; }
+      if (!r.ok) {
+        thinkingProbeDone[m] = false;
+        const st = Number((String(r.error || '').match(/^HTTP (\d{3})/) || [])[1]) || 0;
+        if (isModelGoneError(st, r.error)) replaceGoneModel(m);
+        return;
+      }
       if (r.thoughts > 0 || r.mode === 'none') showToast(`${m}: ${thinkingLabel(r)} — gecikme artabilir.`, 'err');
     });
   });
 }
+
+[gmModelInput, gmFallbackInput].forEach((el) => el.addEventListener('input', () => { try { renderModelNotice(); } catch {} }));
+setTimeout(() => refreshModelNotice(), 20000);
 
 let lastWarmAt = 0;
 function warmGeminiConnection(force = false) {
@@ -1406,6 +1631,7 @@ $('settingsBtn').onclick = () => {
     closeProvaPanel();
     if (typeof closeLatPanel === 'function') closeLatPanel();
     try { if (typeof onSettingsOpen === 'function') onSettingsOpen(); } catch (err) { console.warn('[Ayarlar]', err); }
+    refreshModelNotice();
   }
   settingsDiv.style.display = open ? 'none' : 'flex';
 };
@@ -1429,6 +1655,7 @@ $('saveSettings').onclick = () => {
     ...($('starStories') ? { starStories: $('starStories').value.trim() } : {})
   });
   gmModelInput.value = store.get('gmModel', DEFAULT_MODEL);
+  try { renderModelNotice(); } catch {}
   if (changed) {
     flushSpokenSave();
     const all = getAllHistories();
@@ -1508,6 +1735,7 @@ testApiBtn.onclick = async () => {
   tests.push(deepgramTest);
   const results = await Promise.all(tests);
   const avail = await modelList;
+  if (Array.isArray(avail)) { store.set(MODEL_SCAN_KEY, buildModelScan(avail)); try { renderModelNotice(); } catch {} }
   const parts = ['DB ✓', ...results];
   if (Array.isArray(avail)) parts.push(`Anahtar: ${avail.length} metin modeli erişilebilir`);
   const allOk = parts.filter((p) => !p.startsWith('Anahtar:')).every((p) => p.includes('✓'));

@@ -284,6 +284,194 @@ test('refineAnswer: teknik soruda ERP adı dayatmaz; refineLatestCard en son me�
   assert.ok(!capturedPrompt.includes('SAP FI/MM veya Excel adımı'), 'SAP FI/MM dayatılmamalı');
 });
 
+console.log('\nModel tarayıcı: en güncel kararlı Flash, "Güncel Modele Geç", 404 → otomatik düşüş');
+const MODEL_LIST = ['gemini-3-flash-preview', 'gemini-3.8-flash', 'gemini-3.7-flash', 'gemini-3.7-flash-001', 'gemini-3.6-flash', 'gemini-3.5-flash',
+  'gemini-3.5-flash-lite', 'gemini-3.1-flash-lite', 'gemini-3.1-flash-image', 'gemini-3.1-flash-lite-image', 'gemini-3.1-flash-live-preview', 'gemini-3.1-flash-tts-preview',
+  'gemini-2.5-flash', 'gemini-2.5-flash-preview-09-2025', 'gemini-2.5-flash-native-audio-preview-12-2025', 'gemini-2.5-flash-preview-tts', 'gemini-2.5-flash-lite',
+  'gemini-flash-latest', 'gemini-flash-lite-latest', 'gemini-3.1-pro-preview', 'gemini-omni-flash'];
+const MODEL_FNS = ['parseGeminiModel', 'compareGeminiModels', 'rankStableFlash', 'newerStableFlash', 'isModelGoneError', 'buildModelScan'];
+function modelApi(extra = [], params = {}) {
+  const code = ["const MODEL_SCAN_KEY = 'gmModelScan';", "const MODEL_SWITCH_KEY = 'gmModelSwitch';", "const DEFAULT_MODEL = 'gemini-3-flash-preview';",
+    ...MODEL_FNS.map((f) => extractFn(appSrc, f)), ...extra.map((f) => (f.includes('(') || f.startsWith('const') ? f : extractFn(appSrc, f))),
+    `return { ${[...MODEL_FNS, ...extra.filter((f) => !f.includes('(') && !f.startsWith('const'))].join(', ')} };`].join('\n');
+  // eslint-disable-next-line no-new-func
+  return new Function(...Object.keys(params), code)(...Object.values(params));
+}
+
+test('Model adı ayrıştırma: yalnız metin Flash/Flash-Lite; image/live/tts/native-audio/pro/takma ad aday değil', () => {
+  const A = modelApi();
+  assert.deepStrictEqual(A.parseGeminiModel('models/gemini-3.7-flash'), { name: 'gemini-3.7-flash', major: 3, minor: 7, lite: false, stable: true, pinned: false });
+  assert.strictEqual(A.parseGeminiModel('gemini-3-flash-preview').stable, false);
+  assert.strictEqual(A.parseGeminiModel('gemini-3.5-flash-lite').lite, true);
+  assert.strictEqual(A.parseGeminiModel('gemini-3.7-flash-001').pinned, true);
+  for (const m of ['gemini-3.1-flash-image', 'gemini-3.1-flash-lite-image', 'gemini-3.1-flash-live-preview', 'gemini-3.1-flash-tts-preview', 'gemini-2.5-flash-native-audio-preview-12-2025',
+    'gemini-2.5-flash-preview-tts', 'gemini-flash-latest', 'gemini-3.1-pro-preview', 'gemini-omni-flash', '']) assert.strictEqual(A.parseGeminiModel(m), null, m);
+});
+
+test('En güncel kararlı Flash: 3.8 > 3.7 > 3.7-001 …; Lite ayrı sıralanır; preview listeye girmez', () => {
+  const A = modelApi();
+  assert.deepStrictEqual(A.rankStableFlash(MODEL_LIST, false), ['gemini-3.8-flash', 'gemini-3.7-flash', 'gemini-3.7-flash-001', 'gemini-3.6-flash', 'gemini-3.5-flash', 'gemini-2.5-flash']);
+  assert.deepStrictEqual(A.rankStableFlash(MODEL_LIST, true), ['gemini-3.5-flash-lite', 'gemini-3.1-flash-lite', 'gemini-2.5-flash-lite']);
+  assert.deepStrictEqual(A.rankStableFlash(null), []);
+});
+
+test('Daha yeni sürüm önerisi: preview → kararlı yeni sürüm; eskiye, takma ada ya da aynı sürüme öneri yok', () => {
+  const A = modelApi();
+  assert.strictEqual(A.newerStableFlash('gemini-3-flash-preview', MODEL_LIST), 'gemini-3.8-flash');
+  assert.strictEqual(A.newerStableFlash('gemini-3.8-flash', MODEL_LIST), '');
+  assert.strictEqual(A.newerStableFlash('gemini-3.7-flash-001', MODEL_LIST), 'gemini-3.8-flash');
+  assert.strictEqual(A.newerStableFlash('gemini-3.1-flash-lite', MODEL_LIST), 'gemini-3.5-flash-lite', 'lite → lite');
+  assert.strictEqual(A.newerStableFlash('gemini-flash-latest', MODEL_LIST), '', 'takma ad kıyaslanmaz');
+  assert.strictEqual(A.newerStableFlash('gemini-3-flash-preview', ['gemini-2.5-flash']), '', 'eski kararlı sürüm önerilmez');
+  assert.strictEqual(A.newerStableFlash('gemini-3.8-flash-preview', ['gemini-3.8-flash']), 'gemini-3.8-flash', 'aynı sürümün kararlısı önerilir');
+  assert.strictEqual(A.newerStableFlash('gemini-3.8-flash', ['gemini-3.8-flash-001']), '', 'sabitlenmiş eş sürüm "yeni" sayılmaz');
+});
+
+test('Kaldırılmış model algısı: 404/410 ve "no longer available/deprecated"; 429/503/thinking hatası değil', () => {
+  const A = modelApi();
+  assert.ok(A.isModelGoneError(404, 'models/gemini-3-flash-preview is not found for API version v1beta'));
+  assert.ok(A.isModelGoneError(410, ''));
+  assert.ok(A.isModelGoneError(400, 'This model models/gemini-2.0-flash is no longer available. Please update your code'));
+  assert.ok(A.isModelGoneError(403, 'Model has been deprecated'));
+  assert.ok(!A.isModelGoneError(429, 'quota'));
+  assert.ok(!A.isModelGoneError(503, 'overloaded'));
+  assert.ok(!A.isModelGoneError(400, 'thinking_level is not supported for this model'));
+});
+
+// extractFn ilk "{...}" bloğunda durur; parametreleri nesne olarak alan fonksiyonlarda gövde ") {" sonrasından başlar
+function extractFnObjParams(source, fnName) {
+  const start = source.indexOf(`async function ${fnName}(`);
+  assert.ok(start !== -1, `Fonksiyon bulunamadı: ${fnName}`);
+  const body = source.indexOf(') {\n', start) + 2;
+  let depth = 0;
+  for (let i = body; i < source.length; i++) {
+    if (source[i] === '{') depth++;
+    else if (source[i] === '}' && --depth === 0) return source.slice(start, i + 1);
+  }
+  throw new Error(`Fonksiyon gövdesi kapanmadı: ${fnName}`);
+}
+
+function fallbackHarness(responses, swapTo) {
+  const reqs = [];
+  const swaps = [];
+  const res = (status, msg = '') => ({ ok: status === 200, status, msg, headers: { get: () => null } });
+  const code = ['const FIRST_TOKEN_TIMEOUT_MS = 5000;', 'const RETRYABLE_STATUS = new Set([408, 429, 500, 502, 503, 504]);', 'const modelCooldownUntil = {};', 'const thinkingObserved = {};',
+    extractFn(appSrc, 'isModelGoneError'), extractFnObjParams(appSrc, 'streamWithFallback'), 'return { streamWithFallback, modelCooldownUntil };'].join('\n');
+  // eslint-disable-next-line no-new-func
+  const api = new Function('modelChain', 'geminiRequest', 'readApiError', 'streamGeminiSSE', 'delay', 'abortError', 'replaceGoneModel', code)(
+    () => responses.chain.slice(),
+    async ({ model }) => { reqs.push(model); const r = responses[model]; return res(r ? r[0] : 404, r ? r[1] : 'not found'); },
+    async (r) => `HTTP ${r.status}${r.msg ? ' — ' + r.msg : ''}`,
+    async (r, onChunk) => { onChunk('cevap'); return { finishReason: 'STOP' }; },
+    async () => {},
+    () => Object.assign(new Error('abort'), { name: 'AbortError' }),
+    async (m) => { swaps.push(m); return swapTo; }
+  );
+  const run = () => api.streamWithFallback({ body: {}, signal: new AbortController().signal, onChunk: () => false });
+  return { run, reqs, swaps, api };
+}
+
+test('404 (birincil kaldırıldı) + yedek var → aynı cevap yedekten gelir, değişim arka planda başlar', async () => {
+  const h = fallbackHarness({ chain: ['gemini-3-flash-preview', 'gemini-flash-lite-latest'], 'gemini-3-flash-preview': [404, 'not found'], 'gemini-flash-lite-latest': [200] }, 'gemini-3.8-flash');
+  const meta = await h.run();
+  assert.strictEqual(meta.model, 'gemini-flash-lite-latest');
+  assert.deepStrictEqual(h.reqs, ['gemini-3-flash-preview', 'gemini-flash-lite-latest']);
+  assert.deepStrictEqual(h.swaps, ['gemini-3-flash-preview']);
+});
+
+test('404 + yedek yok → kaldırılan model TEKRAR denenmez; listedeki en güncel kararlı modelle aynı istek tamamlanır', async () => {
+  const h = fallbackHarness({ chain: ['gemini-3-flash-preview', 'gemini-3-flash-preview'], 'gemini-3-flash-preview': [404, 'not found'], 'gemini-3.8-flash': [200] }, 'gemini-3.8-flash');
+  const meta = await h.run();
+  assert.strictEqual(meta.model, 'gemini-3.8-flash');
+  assert.deepStrictEqual(h.reqs, ['gemini-3-flash-preview', 'gemini-3.8-flash']);
+});
+
+test('Birincil ve yedek ikisi de kaldırılmış → yeni modele düşer; aday bulunamazsa 404 hatası yukarı iletilir', async () => {
+  const h = fallbackHarness({ chain: ['gemini-3-flash-preview', 'gemini-2.0-flash-lite'], 'gemini-3-flash-preview': [404], 'gemini-2.0-flash-lite': [400, 'This model is no longer available.'], 'gemini-3.8-flash': [200] }, 'gemini-3.8-flash');
+  assert.strictEqual((await h.run()).model, 'gemini-3.8-flash');
+  const none = fallbackHarness({ chain: ['gemini-3-flash-preview', 'gemini-3-flash-preview'], 'gemini-3-flash-preview': [404] }, '');
+  await assert.rejects(none.run(), (err) => err.status === 404);
+  assert.deepStrictEqual(none.reqs, ['gemini-3-flash-preview']);
+});
+
+test('429 kaldırılma sayılmaz: eski yedekleme yolu ve 60 sn soğuma aynen çalışır', async () => {
+  const h = fallbackHarness({ chain: ['gemini-3-flash-preview', 'gemini-flash-lite-latest'], 'gemini-3-flash-preview': [429, 'quota'], 'gemini-flash-lite-latest': [200] }, 'X');
+  assert.strictEqual((await h.run()).model, 'gemini-flash-lite-latest');
+  assert.deepStrictEqual(h.swaps, []);
+  assert.ok(h.api.modelCooldownUntil['gemini-3-flash-preview'] > Date.now());
+});
+
+function replaceHarness(initial, listResult, probeOk) {
+  const mem = { gmKey: 'k', cvText: 'CV', ...initial };
+  const toasts = [];
+  const probes = [];
+  const storeStub = { get: (k, d) => (mem[k] !== undefined ? mem[k] : d), set: (k, v) => { mem[k] = v; }, merge: (o) => Object.assign(mem, o) };
+  const inputs = { gmModelInput: { value: mem.gmModel || '' }, gmFallbackInput: { value: mem.gmFallbackModel || '' } };
+  const A = modelApi(['const modelCooldownUntil = {}; const thinkingProbeDone = {}; const thinkingSession = {}; const goneSwaps = {};',
+    'cleanModel', 'primaryModel', 'fallbackModel', 'modelSwitchLog', 'applyModelSwitch', 'replaceGoneModel', 'autoReplaceModel', 'modelUpgradePlan'], {
+    store: storeStub, DEFAULT_FALLBACK_MODEL: 'gemini-flash-lite-latest', ...inputs,
+    listGeminiModels: async () => listResult, probeThinking: async (m) => { probes.push(m); return probeOk(m) ? { ok: true, ms: 300 } : { ok: false, error: 'HTTP 404' }; },
+    showToast: (m, t) => toasts.push([t, m]), renderModelNotice: () => {}
+  });
+  return { A, mem, toasts, probes, inputs };
+}
+
+test('Otomatik düşüş: listede görünüp 404 veren aday atlanır, doğrulanan en güncel kararlı model KALICI kaydedilir', async () => {
+  const h = replaceHarness({ gmModel: 'gemini-3-flash-preview', gmFallbackModel: 'gemini-flash-lite-latest' }, MODEL_LIST, (m) => m !== 'gemini-3.8-flash');
+  assert.strictEqual(await h.A.replaceGoneModel('gemini-3-flash-preview'), 'gemini-3.7-flash');
+  assert.deepStrictEqual(h.probes, ['gemini-3.8-flash', 'gemini-3.7-flash']);
+  assert.strictEqual(h.mem.gmModel, 'gemini-3.7-flash');
+  assert.strictEqual(h.inputs.gmModelInput.value, 'gemini-3.7-flash');
+  assert.strictEqual(h.mem.gmFallbackModel, 'gemini-flash-lite-latest', 'yedek model değişmez');
+  assert.strictEqual(h.mem.cvText, 'CV', 'mevcut veritabanı anahtarları korunur');
+  assert.deepStrictEqual({ ...h.mem.gmModelSwitch.primary, at: 0 }, { from: 'gemini-3-flash-preview', to: 'gemini-3.7-flash', how: 'auto', at: 0 });
+  assert.ok(Array.isArray(h.mem.gmModelScan.flash) && h.mem.gmModelScan.flash[0] === 'gemini-3.8-flash');
+  assert.strictEqual(h.toasts[0][0], 'info');
+  // aynı oturumda ikinci 404 yeni liste/sonda istemez (tek değişim)
+  await h.A.replaceGoneModel('gemini-3-flash-preview');
+  assert.strictEqual(h.probes.length, 2);
+});
+
+test('Otomatik düşüş (yedek): Lite takma adı kaldırılırsa en güncel kararlı Flash-Lite seçilir', async () => {
+  const h = replaceHarness({ gmModel: 'gemini-3.8-flash', gmFallbackModel: 'gemini-flash-lite-latest' }, MODEL_LIST, () => true);
+  assert.strictEqual(await h.A.replaceGoneModel('gemini-flash-lite-latest'), 'gemini-3.5-flash-lite');
+  assert.strictEqual(h.mem.gmFallbackModel, 'gemini-3.5-flash-lite');
+  assert.strictEqual(h.mem.gmModel, 'gemini-3.8-flash');
+});
+
+test('Otomatik düşüş: ağ yoksa hiçbir şey değişmez ve sonraki hatada yeniden denenir; aday yoksa uyarı', async () => {
+  const h = replaceHarness({ gmModel: 'gemini-3-flash-preview' }, null, () => true);
+  assert.strictEqual(await h.A.replaceGoneModel('gemini-3-flash-preview'), '');
+  assert.strictEqual(h.mem.gmModel, 'gemini-3-flash-preview');
+  assert.strictEqual(h.mem.gmModelSwitch, undefined);
+  const h2 = replaceHarness({ gmModel: 'gemini-3-flash-preview' }, ['gemini-3.1-flash-image'], () => true);
+  assert.strictEqual(await h2.A.replaceGoneModel('gemini-3-flash-preview'), '');
+  assert.strictEqual(h2.mem.gmModel, 'gemini-3-flash-preview');
+  assert.strictEqual(h2.toasts[0][0], 'err');
+});
+
+test('"Güncel Modele Geç" planı: kutudaki modele göre (boşsa varsayılan); takma ad yedeğe öneri yok', () => {
+  const h = replaceHarness({}, MODEL_LIST, () => true);
+  const scan = h.A.buildModelScan(MODEL_LIST);
+  assert.deepStrictEqual(h.A.modelUpgradePlan(scan).map((x) => [x.kind, x.from, x.to]), [['primary', 'gemini-3-flash-preview', 'gemini-3.8-flash']]);
+  h.inputs.gmFallbackInput.value = 'gemini-3.1-flash-lite';
+  assert.deepStrictEqual(h.A.modelUpgradePlan(scan).map((x) => x.to), ['gemini-3.8-flash', 'gemini-3.5-flash-lite']);
+  h.inputs.gmModelInput.value = 'gemini-3.8-flash';
+  h.inputs.gmFallbackInput.value = '';
+  assert.deepStrictEqual(h.A.modelUpgradePlan(scan), []);
+  assert.deepStrictEqual(h.A.modelUpgradePlan(null), []);
+});
+
+test('Kırmızı çizgiler: varsayılan model/thinking aynı, model kendiliğinden değişmez, bildirim innerHTML kullanmaz', () => {
+  assert.ok(appSrc.includes("const DEFAULT_MODEL = 'gemini-3-flash-preview';"));
+  assert.ok(appSrc.includes("thinkingConfig = { thinkingLevel: 'minimal' }"));
+  const calls = appSrc.split('\n').filter((l) => /applyModelSwitch\(/.test(l) && !/^function /.test(l.trim()));
+  assert.strictEqual(calls.length, 3, 'yalnızca: 404 otomatik düşüşü, "Güncel Modele Geç" tıkı, "Önceki modele dön" tıkı');
+  for (const f of ['renderModelNotice', 'ensureModelNotice', 'switchToLatestModel']) assert.ok(!/innerHTML/.test(extractFn(appSrc, f)), f);
+  const html = fs.readFileSync(path.join(__dirname, '..', 'index.html'), 'utf8');
+  assert.ok(html.includes("connect-src https://generativelanguage.googleapis.com https://api.deepgram.com wss://api.deepgram.com;"), 'CSP değişmedi');
+});
+
 (async () => {
   for (const t of queue) {
     try {

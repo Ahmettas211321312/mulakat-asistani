@@ -57,3 +57,31 @@ menüsünde kullanılır. Değiştirmek istersen aynı adla yeni bir .ico koyman
 
 * **Yedekleme / Taşıma:** Kalıcı veriler `%APPDATA%\CopilotPRO-Data\database.json` içinde, API anahtarlarını çözen Windows DPAPI anahtarı ise `%APPDATA%\mulakat-asistani\Local State` içindedir. Başka bir bilgisayara geçerken yalnızca `CopilotPRO-Data` kopyalanırsa API anahtarlarının Ayarlar'dan bir kez yeniden girilmesi gerekir.
 * **İmzasız Otomatik Güncelleme:** Kod imzalama sertifikası (`CSC_LINK`) olmadan GitHub üzerinden otomatik güncelleme açılırsa Windows SmartScreen sessiz kurulumu engelleyebilir; sertifika yoksa yeni sürümü kurulum `.exe` dosyasıyla güncellemek daha güvenlidir.
+
+## 6) Electron / electron-builder güvenli güncelleme
+
+Uygulamayı kapat, proje klasöründe PowerShell aç:
+
+```powershell
+npm run guncelle -- --kontrol     # yalnızca rapor: hangi sürüm var, hiçbir şey değişmez
+npm run guncelle                  # uygula + npm test + testler yeni Electron'un Node'unda
+npm run guncelle -- --dist        # testler geçerse kurulum dosyasını da üret
+npm run guncelle -- --ayni-major  # ana sürümü değiştirmeden (ör. electron 45.x içinde) güncelle
+```
+
+Herhangi bir adım hata verirse `package.json` ve `package-lock.json` otomatik
+olarak eski hâline yazılır ve `npm ci` ile `node_modules` geri kurulur.
+`npm ci` de tamamlanamazsa yedekler `package.json.bak` / `package-lock.json.bak`
+olarak kalır; uygulamayı kapatıp `npm ci` komutunu elle çalıştırman yeterli.
+Ana sürüm atlamalarında (ör. Electron 45 → 46) testler geçse bile uygulamayı
+bir kez açıp Dinle / Ayarlar ekranlarını kontrol etmen önerilir.
+
+## 7) Gemini model güncellemesi (uygulama içinde)
+
+Ayarlar açıldığında (en çok 6 saatte bir) anahtarının erişebildiği modeller
+listelenir. Daha yeni **kararlı** bir Flash sürümü varsa model kutusunun altında
+"Güncel Modele Geç" çıkar: tıklayınca model kısa bir istekle doğrulanır, sonra
+kaydedilir; "Önceki modele dön" ile geri alınabilir. Aktif model Google
+tarafından kaldırılırsa (404 / "no longer available") uygulama listedeki en
+güncel kararlı Flash modelini doğrulayıp otomatik geçer ve bildirim gösterir.
+Bunların dışında model kendiliğinden değişmez.
