@@ -271,6 +271,7 @@ function flushSync(force = false) {
 let win = null;
 let isCamMode = false;
 let isClickThrough = false;
+let isContentProtected = true;
 let normalBounds = null;
 let boundsSaveTimer = null;
 let failedShortcuts = [];
@@ -346,6 +347,7 @@ function ensureOnScreen() {
 function showWindowInactive() {
   if (!winAlive()) return;
   win.showInactive(); // odak çalmadan göster (Teams/Zoom'da yazı yazarken klavye kaybolmaz)
+  win.setContentProtection(isContentProtected); // Windows DWM gizlilik bayrağını tazele
   win.setAlwaysOnTop(true, 'screen-saver');
   sendToRenderer('window-shown');
 }
@@ -443,7 +445,10 @@ safeOn('set-opacity', (e, val) => {
 
 safeOn('hide-window', () => { app.quit(); });
 safeOn('quit-app', () => { app.quit(); });
-safeOn('set-protection', (e, v) => { if (winAlive()) win.setContentProtection(!!v); });
+safeOn('set-protection', (e, v) => {
+  isContentProtected = !!v;
+  if (winAlive()) win.setContentProtection(isContentProtected);
+});
 
 // Dinleme sürerken Windows'un uygulamayı askıya almasını engelle
 let listeningActive = false; // otomatik güncelleme görüşme sırasında yeniden başlatmasın
@@ -574,6 +579,15 @@ safeOn('llm-abort', (e, id) => {
   if (job.reader) job.reader.cancel().catch(() => {});
 });
 
+function abortAllLlmJobs() {
+  for (const job of llmJobs.values()) {
+    job.aborted = true;
+    try { job.ctrl.abort(); } catch {}
+    if (job.reader) job.reader.cancel().catch(() => {});
+  }
+  llmJobs.clear();
+}
+
 // TLS + HTTP/2 bağlantısını hazır tut (ilk token gecikmesi düşer)
 safeOn('net-warm', (e, force) => {
   const now = Date.now();
@@ -607,8 +621,14 @@ function getFetchSession() {
   return fetchSession;
 }
 
-async function fetchPage(url, timeoutMs = 8000) {
+async function fetchPage(url, timeoutMs = 8000, outerSignal = null) {
+  if (!webtext.isSafePublicUrl(url)) throw new Error('İzin verilmeyen adres.');
   const ctrl = new AbortController();
+  const onOuter = () => ctrl.abort();
+  if (outerSignal) {
+    if (outerSignal.aborted) ctrl.abort();
+    else outerSignal.addEventListener('abort', onOuter, { once: true });
+  }
   const timer = setTimeout(() => ctrl.abort(), timeoutMs);
   try {
     const ses = getFetchSession();
@@ -623,6 +643,10 @@ async function fetchPage(url, timeoutMs = 8000) {
       }
     };
     const res = typeof ses.fetch === 'function' ? await ses.fetch(url, init) : await fetch(url, init);
+    if (!webtext.isSafePublicUrl(res.url || url)) {
+      try { if (res.body && res.body.cancel) res.body.cancel(); } catch {}
+      throw new Error('Yerel ağ adresine yönlendirme engellendi.');
+    }
     const ct = (res.headers && res.headers.get && res.headers.get('content-type')) || '';
     let bytes = new Uint8Array(0);
     if (res.body && typeof res.body.getReader === 'function') {
@@ -646,29 +670,38 @@ async function fetchPage(url, timeoutMs = 8000) {
     return { status: res.status, url: res.url || url, html, contentType: ct };
   } finally {
     clearTimeout(timer);
+    if (outerSignal) outerSignal.removeEventListener('abort', onOuter);
   }
 }
 
 // JS ile yüklenen sayfalar için gizli pencere yedeği (en fazla timeoutMs)
-function renderOffscreen(url, timeoutMs = 6000) {
+function renderOffscreen(url, timeoutMs = 6000, outerSignal = null) {
   return new Promise((resolve) => {
+    if (!webtext.isSafePublicUrl(url) || (outerSignal && outerSignal.aborted)) {
+      resolve({ text: '', ld: '', url, title: '' });
+      return;
+    }
     let done = false;
     let w = null;
     const empty = { text: '', ld: '', url, title: '' };
+    const onOuter = () => finish(false);
     const finish = async (grab) => {
       if (done) return;
       done = true;
       clearTimeout(timer);
+      if (outerSignal) outerSignal.removeEventListener('abort', onOuter);
       let out = empty;
       if (grab && w && !w.isDestroyed()) {
         const js = `(() => ({ text: document.body ? document.body.innerText : '', ld: Array.from(document.querySelectorAll('script[type="application/ld+json"]')).map((s) => s.textContent).join('\\n'), url: location.href, title: document.title }))()`;
         try {
           out = await Promise.race([w.webContents.executeJavaScript(js, true), sleep(1500).then(() => empty)]) || empty;
         } catch { out = empty; }
+        if (out.url && !webtext.isSafePublicUrl(out.url)) out = empty;
       }
       try { if (w && !w.isDestroyed()) w.destroy(); } catch {}
       resolve(out);
     };
+    if (outerSignal) outerSignal.addEventListener('abort', onOuter, { once: true });
     const timer = setTimeout(() => finish(true), timeoutMs);
     try {
       w = new BrowserWindow({
@@ -677,6 +710,8 @@ function renderOffscreen(url, timeoutMs = 6000) {
       });
       w.webContents.setAudioMuted(true);
       w.webContents.setWindowOpenHandler(() => ({ action: 'deny' }));
+      w.webContents.on('will-navigate', (e, navUrl) => { if (!webtext.isSafePublicUrl(navUrl)) { e.preventDefault(); finish(false); } });
+      w.webContents.on('will-redirect', (e, navUrl) => { if (!webtext.isSafePublicUrl(navUrl)) { e.preventDefault(); finish(false); } });
       w.webContents.on('did-finish-load', () => setTimeout(() => finish(true), 1200));
       w.webContents.on('did-fail-load', (e, code, desc, u, isMain) => { if (isMain && code !== -3) finish(false); });
       w.webContents.on('render-process-gone', () => finish(false));
@@ -689,11 +724,11 @@ function renderOffscreen(url, timeoutMs = 6000) {
 
 const WALL_MESSAGE = 'Site giriş/bot korumalı; metin alınamadı. İlan/şirket metnini ilgili kutuya yapıştırabilirsin.';
 
-async function fetchReadable(url) {
+async function fetchReadable(url, signal = null) {
   let page = null;
   let walled = false;
   try {
-    page = await fetchPage(url, 8000);
+    page = await fetchPage(url, 8000, signal);
   } catch (err) {
     page = null;
   }
@@ -716,8 +751,8 @@ async function fetchReadable(url) {
     if (!walled && page.status >= 400) walled = page.status !== 404;
   }
   // Metin yetersizse (SPA / JS ile yüklenen sayfa) gizli pencereyle dene
-  if (!ldJob && (text.length < 600 || !page)) {
-    const r = await renderOffscreen(url, 6000);
+  if (!ldJob && (text.length < 600 || !page) && !(signal && signal.aborted)) {
+    const r = await renderOffscreen(url, 6000, signal);
     const ld = webtext.extractLdJson(r.ld || '');
     const t = webtext.tidy(r.text || '', 15000);
     if (t.length > text.length) {
@@ -732,11 +767,11 @@ async function fetchReadable(url) {
   return { text, ldJob, ldOrg, title, finalUrl, html, walled };
 }
 
-async function webFetch(req) {
+async function webFetch(req, signal = null) {
   const url = webtext.normalizeUrl(req && req.url);
-  if (!url) return { ok: false, message: 'Geçersiz URL. Örnek: https://www.sirket.com.tr' };
+  if (!url) return { ok: false, message: 'Geçersiz veya yerel URL. Örnek: https://www.sirket.com.tr' };
   const kind = req && req.kind === 'jd' ? 'jd' : 'company';
-  const main = await fetchReadable(url);
+  const main = await fetchReadable(url, signal);
   if (main.walled && !main.ldJob) return { ok: false, blocked: true, message: WALL_MESSAGE, url: main.finalUrl };
 
   if (kind === 'jd') {
@@ -755,9 +790,10 @@ async function webFetch(req) {
     ['/hakkimizda', '/about', '/about-us', '/kurumsal'].forEach((p) => candidates.push(origin + p));
   } catch {}
   for (const c of candidates.slice(0, 3)) {
-    if (c === main.finalUrl) continue;
+    if (signal && signal.aborted) break;
+    if (c === main.finalUrl || !webtext.isSafePublicUrl(c)) continue;
     try {
-      const pg = await fetchPage(c, 5000);
+      const pg = await fetchPage(c, 5000, signal);
       if (pg.status >= 400) continue;
       const t = webtext.htmlToText(pg.html).text;
       if (t.length > 300 && !webtext.detectWall(pg.status, pg.html, t, pg.url)) { about = t; break; }
@@ -769,13 +805,23 @@ async function webFetch(req) {
 }
 
 safeHandle('web-fetch', async (e, req) => {
+  const ctrl = new AbortController();
+  let timer = null;
   try {
     return await Promise.race([
-      webFetch(req),
-      sleep(25000).then(() => ({ ok: false, message: 'Site 25 sn içinde yanıt vermedi.' }))
+      webFetch(req, ctrl.signal),
+      new Promise((resolve) => {
+        timer = setTimeout(() => {
+          ctrl.abort();
+          resolve({ ok: false, message: 'Site 25 sn içinde yanıt vermedi.' });
+        }, 25000);
+      })
     ]);
   } catch (err) {
+    ctrl.abort();
     return { ok: false, message: `Sayfa alınamadı: ${(err && err.message) || err}` };
+  } finally {
+    clearTimeout(timer);
   }
 });
 
@@ -826,6 +872,8 @@ function registerShortcuts() {
   safeRegister('CommandOrControl+Shift+S', () => sendToRenderer('trigger-screen-solve'));
   safeRegister('CommandOrControl+Shift+A', () => sendToRenderer('trigger-ask'));
   safeRegister('CommandOrControl+Shift+X', () => sendToRenderer('trigger-cancel'));
+  safeRegister('CommandOrControl+Shift+1', () => sendToRenderer('trigger-refine', 'shorten'));
+  safeRegister('CommandOrControl+Shift+2', () => sendToRenderer('trigger-refine', 'example'));
   safeRegister('CommandOrControl+Shift+Up', () => sendToRenderer('scroll-answers', -1));
   safeRegister('CommandOrControl+Shift+Down', () => sendToRenderer('scroll-answers', 1));
   safeRegister('CommandOrControl+Shift+T', () => {
@@ -894,6 +942,7 @@ function createWindow() {
 
   win.webContents.on('render-process-gone', (e, details) => {
     console.error('[Renderer] Süreç sonlandı:', details && details.reason);
+    abortAllLlmJobs();
     if (shuttingDown || !details || details.reason === 'clean-exit') return;
     const now = Date.now();
     rendererCrashTimes = rendererCrashTimes.filter((t) => now - t < 60000);
@@ -906,6 +955,9 @@ function createWindow() {
   });
 
   win.webContents.on('did-finish-load', () => {
+    // Renderer yeniden yüklendiğinde arayüz "Gizli: AÇIK" varsayılanıyla başlar; işletim sistemi penceresi de senkron tutulur
+    isContentProtected = true;
+    if (winAlive()) win.setContentProtection(true);
     if (failedShortcuts.length) sendToRenderer('shortcut-conflict', failedShortcuts.slice());
     if (isCamMode) sendToRenderer('cam-mode-changed', true);
     if (isClickThrough) sendToRenderer('click-through-changed', true);
@@ -971,10 +1023,7 @@ app.on('before-quit', () => {
     dirty = true;
   }
   shuttingDown = true;
-  for (const job of llmJobs.values()) {
-    job.aborted = true;
-    try { job.ctrl.abort(); } catch {}
-  }
+  abortAllLlmJobs();
   flushSync();
 });
 

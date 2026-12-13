@@ -13,7 +13,7 @@ const SEND = new Set([
 const INVOKE = new Set(['db-path', 'capture-screen', 'export-log', 'app-info', 'web-fetch', 'update-status', 'update-install']);
 const RECEIVE = new Set([
   'shortcut-conflict', 'cam-mode-changed', 'click-through-changed', 'trigger-screen-solve', 'trigger-ask',
-  'trigger-cancel', 'scroll-answers', 'llm-event', 'window-shown', 'update-status'
+  'trigger-cancel', 'trigger-refine', 'scroll-answers', 'llm-event', 'window-shown', 'update-status'
 ]);
 
 contextBridge.exposeInMainWorld('copilot', {

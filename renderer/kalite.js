@@ -4,13 +4,22 @@
  * must  : cevapta bulunması zorunlu somut gerçekler (her biri bir regex)
  * wrong : 2026 itibarıyla YANLIŞ olan ifadeler — biri bile varsa cevap başarısız
  * off   : soruyla ilgisiz dolgu (konu sızıntısı)
+ * Mevzuat kilidi (tr_muhasebe_2026.js): sorunun bloklarındaki zorunlu kod grupları ("770|740|153" → biri
+ *   yeterli; en az %80'i şart) ve forbid (yasaklı yanlış mevzuat ifadesi → puan 0, pass: false).
  * Tarayıcıda window.KALITE, Node'da module.exports.
  */
 (function (root, factory) {
-  const api = factory();
+  // Mevzuat modülü: Node'da require, tarayıcıda (tr_muhasebe_2026.js önce yüklenir) window.TR_MUHASEBE_2026
+  const muh = () => {
+    if (typeof module === 'object' && module.exports && typeof require === 'function') {
+      try { return require('./tr_muhasebe_2026.js'); } catch { return null; }
+    }
+    return (root && root.TR_MUHASEBE_2026) || null;
+  };
+  const api = factory(muh);
   if (typeof module === 'object' && module.exports) module.exports = api;
   else root.KALITE = api;
-}(typeof self !== 'undefined' ? self : this, function () {
+}(typeof self !== 'undefined' ? self : this, function (muhApi) {
   'use strict';
   // Sesli okunacak cevaplarda sayılar yazıyla da gelebilir ("yüzde yirmi beş", "yirmi sekizinde")
   const N = {
@@ -85,12 +94,20 @@
   ];
 
   const VAGUE = /doğru hesap kodlar|gerekli virman|yasal mevzuat|ilgili hesaplar(a|ı)|mevzuata uygun|(güncel |yürürlükteki )?mevzuata göre (yürüt|yönet|takip|tamamla)|mevzuat çerçeves|vergi uyum süreçlerini|yasal kayıt düzen|yasal çerçeve|hükümleri çerçeves|dengeyi sağlarım|eksiksiz sunarak|süreci [^.]{0,25}(eksiksiz|sorunsuz) (yönet|yürüt)|gerekli kayıtlar(ı)? yap|hatasız (kapat|tamamla|sonlandır|yönet)|sorunsuz (kapat|tamamla|sonlandır)|titizlikle/i;
-  const ERP = /\b(SAP|Logo|Orka|Luca|Netsis|Mikro|Tiger)\b/;
+  const ERP = /\b(SAP|Logo|Orka|Luca|Netsis|Mikro|Tiger|Eta|Zirve|Paraşüt|Parasut|Navision|Oracle|NetSuite)\b/i;
+  const MARKDOWN = /(\*\*|__|^\s*(?:[-*•]|\d+[.)])\s+|^\s*#{1,4}\s+)/m;
+  const ABBR_DOT_RE = /\b(?:ör|örn|vb|vs|bkz|yak|ort|md|mad|no|sn|dk|a\.ş|ltd|şti|tic|san|e\.g|i\.e)\./gi;
 
   function wordCount(t) { return String(t || '').trim().split(/\s+/).filter(Boolean).length; }
 
+  function sentenceCount(t) {
+    const clean = String(t || '').replace(ABBR_DOT_RE, ' ').replace(/\b\d{1,2}\.\s+(?=[a-zçğıöşü]|Hafta|Adım|Ay|Dönem|Taksit|Çeyrek)/g, ' ').trim();
+    if (!clean) return 0;
+    return clean.split(/[.!?…]+(?:\s+|$)/).map((s) => s.trim()).filter(Boolean).length;
+  }
+
   /*
-   * score(gold, text, { checkLength }) → { pass, score, facts, missing, wrong, off, vague, erp, words }
+   * score(gold, text, { checkLength }) → { pass, score, facts, missing, wrong, off, vague, erp, words, sentences, badSentences, markdown, long, shortAns }
    * Yanlış bilgi → doğrudan başarısız (0 puan). Aksi halde gerçek oranı × 100, cezalar düşülür.
    */
   function score(g, text, opts = {}) {
@@ -101,18 +118,42 @@
     const off = Object.keys(g.off || {}).filter((k) => g.off[k].test(t));
     const vague = VAGUE.test(t);
     const erp = !g.allowErp && ERP.test(t);
+    const markdown = !!opts.checkLength && MARKDOWN.test(t);
     const words = wordCount(t);
+    const sentences = sentenceCount(t);
     const facts = keys.length ? (keys.length - missing.length) / keys.length : 1;
-    let s = Math.round(facts * 100) - off.length * 10 - (vague ? 15 : 0) - (erp ? 10 : 0);
-    const maxW = opts.short ? 65 : opts.wide ? 100 : 90;
-    const minW = opts.short ? 25 : 55;
+    // Mevzuat kilidi: opts.specs verilmezse sorunun blokları modülden seçilir (opts.specs: [] → kilit kapalı)
+    let M = null;
+    try { M = typeof muhApi === 'function' ? muhApi() : null; } catch { M = null; }
+    const lockOk = !!(M && M.requiredCodeGroups && M.codeGroupSatisfied && M.findForbidden);
+    const specs = Array.isArray(opts.specs) ? opts.specs
+      : (lockOk && g && g.q ? M.selectAccountingContext(g.q).map((b) => b.spec || b.id) : []);
+    const codeGroups = lockOk ? M.requiredCodeGroups(specs) : [];
+    const codesMissing = codeGroups.filter((grp) => !M.codeGroupSatisfied(t, grp));
+    const forbidden = lockOk && t.trim() ? M.findForbidden(t, specs).map((f) => f.label) : [];
+    const codeRatio = codeGroups.length ? (codeGroups.length - codesMissing.length) / codeGroups.length : 1;
+    let s = Math.round(facts * 100) - off.length * 10 - (vague ? 15 : 0) - (erp ? 15 : 0) - (markdown ? 10 : 0);
+    s -= Math.min(30, codesMissing.length * 5);
+    const maxW = opts.short ? 55 : opts.wide ? 95 : 85;
+    const minW = opts.short ? 30 : opts.wide ? 75 : 65;
+    const minSent = opts.short ? 2 : 3;
+    const maxSent = opts.short ? 4 : 5;
     const long = !!opts.checkLength && words > maxW;
-    if (opts.checkLength && (words < minW || words > maxW)) s -= 10;
+    const shortAns = !!opts.checkLength && words > 0 && words < minW;
+    const badSentences = !!opts.checkLength && sentences > 0 && (sentences < minSent || sentences > maxSent);
+    if (opts.checkLength && (shortAns || long)) s -= 10;
+    if (badSentences) s -= 8;
     if (!t.trim()) s = 0;
-    if (wrong.length) s = 0;
+    if (wrong.length || forbidden.length) s = 0;
     s = Math.max(0, s);
-    return { pass: !!t.trim() && !wrong.length && facts >= 0.8 && !off.length && !vague, score: s, facts, missing, wrong, off, vague, erp, words, long };
+    const lengthOk = !opts.checkLength || !long;
+    return {
+      pass: !!t.trim() && !wrong.length && !forbidden.length && facts >= 0.8 && codeRatio >= 0.8 && !off.length && !vague && !erp && lengthOk,
+      score: s, facts, missing, wrong, off, vague, erp, markdown, words, sentences, badSentences, long, shortAns,
+      codeGroups, codesMissing, codeRatio, forbidden,
+      codesMissingLabels: codesMissing.map((grp) => (M && M.codeGroupLabel ? M.codeGroupLabel(grp) : String(grp).split('|').join('/')))
+    };
   }
 
-  return { GOLD, score, wordCount, VAGUE, ERP };
+  return { GOLD, score, wordCount, sentenceCount, VAGUE, ERP, MARKDOWN };
 }));

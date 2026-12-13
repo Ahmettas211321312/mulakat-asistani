@@ -6,8 +6,11 @@
  * 3) STAR hikâye bankası — CV'den taslak, deneyim sorularında en uygun hikâye (DB: starStories)
  * 4) Görüşme raporu      — eksik zorunlu kodlar + teşekkür e-postası taslağı
  * Bu dosya yüklenemezse app.js'teki bağlantılar (typeof kontrolü) sessizce devre dışı kalır;
- * canlı mülakat akışı etkilenmez.
+ * canlı mülakat akışı etkilenmez. Node'da saf yardımcılar birim testi için dışa aktarılır.
  * ============================================================ */
+const _hasDOM = typeof document !== 'undefined' && typeof $ === 'function';
+const _NLP = (typeof NLP !== 'undefined' && NLP) || (typeof require === 'function' ? require('./nlp.js') : null);
+const _MUH = (typeof MUH !== 'undefined' && MUH) || (typeof require === 'function' ? require('./tr_muhasebe_2026.js') : null);
 
 /* ---------------- 3) STAR hikâye bankası ---------------- */
 const STAR_MAX_CHARS = 600;
@@ -28,15 +31,15 @@ function starPlaceholderCount() {
 }
 
 // Soruyla en alakalı tek hikâye ('' → eşleşme yok, prompt'a hiçbir şey eklenmez)
-function pickStarStory(question) {
-  const stories = getStarStories();
-  if (!stories.length || !question) return '';
-  const ranked = NLP.rankDocs(question, stories, (s) => s, 1, 0.5);
+function pickStarStory(question, storiesOverride = null) {
+  const stories = Array.isArray(storiesOverride) ? storiesOverride : getStarStories();
+  if (!stories.length || !question || !_NLP) return '';
+  const ranked = _NLP.rankDocs(question, stories, (s) => s, 1, 0.5);
   if (!ranked.length) return '';
   return ranked[0].replace(STAR_PLACEHOLDER_RE, '(rakam belirtilmemiş; rakam verme)').slice(0, STAR_MAX_CHARS);
 }
 
-(() => {
+if (_hasDOM) (() => {
   const starInput = $('starStories');
   const starDraftBtn = $('starDraftBtn');
   if (starInput) starInput.value = store.get('starStories', '');
@@ -119,7 +122,8 @@ function trNumWordsToDigits(text) {
 const SPOKEN_MIN_WORDS = 6;
 
 function summaryTechSection(history) {
-  if (!MUH || !MUH.missingCodes || !Array.isArray(history)) return '';
+  const M = _MUH;
+  if (!M || !M.missingCodes || !Array.isArray(history)) return '';
   const tech = history.filter((x) => x && Array.isArray(x.mevzuat) && x.mevzuat.length && (x.a || x.spoken));
   if (!tech.length) return '';
   const lines = [];
@@ -128,9 +132,10 @@ function summaryTechSection(history) {
     const spoken = String(x.spoken || '').trim();
     const useSpoken = spoken.split(/\s+/).filter(Boolean).length >= SPOKEN_MIN_WORDS;
     if (useSpoken) spokenCount++;
-    const miss = MUH.missingCodes(useSpoken ? trNumWordsToDigits(spoken) : x.a, x.mevzuat);
+    const miss = M.missingCodes(useSpoken ? trNumWordsToDigits(spoken) : x.a, x.mevzuat);
     if (!miss.length) continue;
-    const codes = miss.map((m) => m.missing.join(', ')).join('; ');
+    const label = (grp) => (M.codeGroupLabel ? M.codeGroupLabel(grp) : String(grp).split('|').join('/'));
+    const codes = miss.map((m) => m.missing.map(label).join(', ')).join('; ');
     lines.push(useSpoken ? `• ${shortQ(x.q)} → söylemediğin kod: ${codes}` : `• ${shortQ(x.q)} → önerilen cevapta eksik kod: ${codes}`);
   }
   const scope = spokenCount ? `; ${spokenCount} tanesinde senin söylediğin cevap kontrol edildi` : '';
@@ -176,7 +181,7 @@ async function generateThankYouMail(history, btn) {
 }
 
 /* ---------------- 1) Prova modu ---------------- */
-const KAL = window.KALITE || null;
+const KAL = (typeof window !== 'undefined' && window.KALITE) || (typeof require === 'function' ? require('./kalite.js') : null);
 const PROVA_HISTORY_KEY = 'provaHistory';
 const PROVA_HISTORY_MAX = 100;
 let provaCurrent = null;
@@ -221,20 +226,23 @@ function provaReference(g) {
 }
 
 function escapeText(s) {
-  const d = document.createElement('div');
-  d.textContent = String(s == null ? '' : s);
-  return d.innerHTML;
+  return String(s == null ? '' : s)
+    .replace(/&/g, '&amp;')
+    .replace(/</g, '&lt;')
+    .replace(/>/g, '&gt;')
+    .replace(/"/g, '&quot;');
 }
 
-// Sorunun cevap biçimi (canlı cevap ve eval ile aynı kural): kısa not 35-55, geniş 85-95, normal 70-80
+// Sorunun cevap biçimi (canlı cevap ve eval ile aynı kural): kısa not 30-55, geniş 75-95, normal 65-85
 function provaFormat(g) {
+  const M = _MUH;
   try {
-    const blocks = MUH && MUH.selectAccountingContext ? MUH.selectAccountingContext(g.q) : [];
-    const short = !!(MUH.isShortReference && MUH.isShortReference(blocks));
-    const wide = !short && !!(MUH.isWideReference && MUH.isWideReference(blocks));
-    return { short, wide, range: short ? '35-55' : wide ? '85-95' : '70-80', minHint: short ? 25 : 40 };
+    const blocks = M && M.selectAccountingContext ? M.selectAccountingContext(g.q) : [];
+    const short = !!(M && M.isShortReference && M.isShortReference(blocks));
+    const wide = !short && !!(M && M.isWideReference && M.isWideReference(blocks));
+    return { short, wide, range: short ? '35-55' : wide ? '80-95' : '65-85', minHint: short ? 30 : 65 };
   } catch {
-    return { short: false, wide: false, range: '70-80', minHint: 40 };
+    return { short: false, wide: false, range: '65-85', minHint: 65 };
   }
 }
 
@@ -243,24 +251,28 @@ function provaRenderResult(g, text) {
   if (!res || !KAL) return null;
   const fmt = provaFormat(g);
   const r = KAL.score(g, text, { checkLength: true, short: fmt.short, wide: fmt.wide });
-  const filler = MUH && MUH.stripTrailingFiller ? MUH.stripTrailingFiller(text, false) !== String(text).trim() : false;
+  const filler = _MUH && _MUH.stripTrailingFiller ? _MUH.stripTrailingFiller(text, false) !== String(text).trim() : false;
   const lines = [];
-  lines.push(`<span class="${r.pass ? 'ok' : 'bad'}">Puan: ${r.score}/100 — ${r.pass ? 'GEÇTİ' : 'KALDI'}</span> · ${r.words} kelime${r.long ? ' (uzun)' : ''} · hedef ${fmt.range}`);
+  lines.push(`<span class="${r.pass ? 'ok' : 'bad'}">Puan: ${r.score}/100 — ${r.pass ? 'GEÇTİ' : 'KALDI'}</span> · ${r.words} kelime${r.long ? ' (uzun)' : ''} · ${r.sentences} cümle · hedef ${fmt.range}`);
   const keys = Object.keys(g.must);
   const got = keys.filter((k) => !r.missing.includes(k));
   if (got.length) lines.push(`✓ Söylediklerin: ${escapeText(got.join(', '))}`);
   if (r.missing.length) lines.push(`<span class="bad">✗ Eksik:</span> ${escapeText(r.missing.join(', '))}`);
   if (r.wrong.length) lines.push(`<span class="bad">⚠ Yanlış/eski bilgi:</span> ${escapeText(r.wrong.join(', '))}`);
+  if (r.forbidden && r.forbidden.length) lines.push(`<span class="bad">⚠ Mevzuat hatası:</span> ${escapeText(r.forbidden.join(', '))}`);
+  if (r.codesMissingLabels && r.codesMissingLabels.length) lines.push(`<span class="bad">✗ Söylenmeyen zorunlu kod:</span> ${escapeText(r.codesMissingLabels.join(', '))}`);
   if (r.off.length) lines.push(`<span class="bad">• Konu dışı:</span> ${escapeText(r.off.join(', '))}`);
   if (r.vague || filler) lines.push('<span class="bad">• Yuvarlak/dolgu ifade var</span> — son cümlede somut kod, tarih veya risk söyle.');
-  if (r.erp) lines.push('• Sorulmadan ERP/program adı verdin.');
-  if (r.words && r.words < fmt.minHint) lines.push(fmt.short ? '• Cevap kısa: 2-3 cümlede kuralı, dönemi ve sonucunu söyle.' : '• Cevap kısa: 4 cümlede tanım → kod → tarih → risk sırasını dene.');
+  if (r.erp) lines.push('<span class="bad">• Sorulmadan ERP/program adı verdin.</span>');
+  if (r.markdown) lines.push('• Madde işareti / markdown yerine doğrudan konuşma cümleleri kur.');
+  if (r.badSentences) lines.push(fmt.short ? '• Cümle sayısı: kısa konuda 2-3 vurucu cümle kur.' : '• Cümle sayısı: 4 vurucu cümle hedefle (tanım → kod → tarih → risk).');
+  if (r.words && r.words < fmt.minHint) lines.push(fmt.short ? '• Cevap kısa: 2-3 cümlede kuralı, dönemi ve sonucunu söyle.' : '• Cevap kısa: 65-85 kelimede 4 cümleyle tanım → kod → tarih → risk sırasını dene.');
   else if (r.long) lines.push(`• Cevap uzun: ${fmt.range} kelimede kal; tekrar eden cümleyi at.`);
   res.innerHTML = lines.join('\n');
   return r;
 }
 
-(() => {
+if (_hasDOM) (() => {
   const provaBtn = $('provaBtn');
   const panel = $('provaPanel');
   if (!provaBtn || !panel) return;
@@ -288,6 +300,7 @@ function provaRenderResult(g, text) {
       settingsDiv.style.display = 'none';
       notesPanel.style.display = 'none';
       notesBtn.classList.remove('auto-on');
+      closeLatPanel();
     }
     panel.style.display = open ? 'none' : 'flex';
     provaBtn.classList.toggle('auto-on', !open);
@@ -596,7 +609,7 @@ async function runMevzuatCheck() {
   }
 }
 
-(() => {
+if (_hasDOM) (() => {
   const btn = $('mevzuatCheckBtn');
   if (btn) btn.onclick = () => runMevzuatCheck();
 })();
@@ -721,7 +734,7 @@ function closeLatPanel() {
   if (p) p.style.display = 'none';
 }
 
-(() => {
+if (_hasDOM) (() => {
   const st = $('latStatus');
   const panel = $('latPanel');
   if (!st || !panel) return;
@@ -778,12 +791,13 @@ async function refreshUpdateStatus() {
   try { onUpdateStatus(await bridge.invoke('update-status')); } catch {}
 }
 
-(() => {
+if (_hasDOM) (() => {
   try { bridge.on('update-status', onUpdateStatus); } catch {}
   const btn = $('updateInstallBtn');
   if (btn) {
     btn.onclick = async () => {
       if (isListening) return showToast('Önce Dinlemeyi durdur; güncelleme görüşme sırasında kurulmaz.', 'info');
+      if (typeof flushAllPendingSaves === 'function') flushAllPendingSaves();
       btn.disabled = true;
       let ok = false;
       try { ok = await bridge.invoke('update-install'); } catch {}
@@ -792,3 +806,10 @@ async function refreshUpdateStatus() {
   }
   refreshUpdateStatus();
 })();
+
+if (typeof module === 'object' && module.exports) {
+  module.exports = {
+    trNumWordsToDigits, pickStarStory, summaryTechSection, shortQ, escapeText, provaFormat,
+    mzParse, mzPrompt, latPct, latencyStats, latBottleneck, latFmt, updateStatusText
+  };
+}

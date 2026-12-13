@@ -32,16 +32,16 @@ const CRITICAL = [
     ['17 Mayıs, 17 Ağustos, 17 Kasım, 17 Şubat', '646/656', '770/257', '621/153 veya 620/152', '770→771→632', 'SADECE 193 (B) / 360 (A)', '370-371 asla 3 aylıkta kullanılmaz', 'KKEG'],
     ['691 (B) / 370 (A)', 'BA-BS', 'Nisan ayı sonuna']],
   ['Kurumlar vergisi nasıl hesaplanır ve yıl sonu kaydı nasıl yapılır?', ['kurumlar_vergisi'],
-    ['geçmiş yıl zararları (son 5 yıl)', 'KKEG', '%25', '%30', '691 (B) / 370 (A)', '371 (B) / 193 (A)', '4 dönem geçici vergi', 'Nisan ayı sonuna kadar', '370 (B) / 371 (A) / 360 (A)'],
+    ['geçmiş yıl zararları (son 5 yıl, KVK md. 9)', 'KKEG', '%25', '%30', '691 (B) / 370 (A)', '371 (B) / 193 (A)', '4 dönem geçici vergi', 'Nisan ayı sonuna kadar', '370 (B) / 371 (A) / 360 (A)'],
     ['BA-BS', 'Hafta', 'Turizm', 'Mutabakat', 'enflasyon']],
   ['Yıllık gelir vergisi nasıl hesaplanır, ne zaman beyan edilip ödenir?', ['gelir_vergisi'],
-    ['Şahıs işletmesinde', 'geçmiş yıl zararları', 'Artan oranlı tarife', '193', 'Mart ayında beyan, Mart ve Temmuz aylarında 2 eşit taksitte ödeme'],
+    ['Şahıs işletmesinde', 'geçmiş yıl zararları', 'GVK md. 103 artan oranlı tarife (%15-%40)', '193', 'Mart ayında beyan, Mart ve Temmuz aylarında 2 eşit taksitte ödeme'],
     ["Mart'ta 2 taksit", 'Nisan ayı sonuna', 'BA-BS']],
   ['Aylık, 3 aylık ve yıllık kapanışta hangi kayıtları yaparsın?', ['kapanis_aylik_3aylik_yillik'],
     ['120→340', '320→159', '180→7xx', '380→6xx', '381', '646/656', '150→710-720-730→151→152', '770→771→632', '193 (B) / 360 (A)', '691 (B) / 370 (A)', '371 (B) / 193 (A)', '690→691→692→590'],
     ['BA-BS', 'Turizm', 'Hafta']],
   ['Şahıs şirketi ile limited şirket arasında vergi açısından fark nedir?', ['gelir_vergisi', 'kurumlar_vergisi'],
-    ['Mart ve Temmuz aylarında 2 eşit taksitte', 'Artan oranlı tarife', '%25', 'Nisan ayı sonuna kadar', '691 (B) / 370 (A)'],
+    ['Mart ve Temmuz aylarında 2 eşit taksitte', 'artan oranlı tarife (%15-%40)', '%25', 'Nisan ayı sonuna kadar', '691 (B) / 370 (A)'],
     ['BA-BS', 'Hafta']],
   ['e-Defter beratları ne zaman yüklenir, ETDS kimleri kapsar?', ['edefter_etds'],
     ['Yevmiye Defteri XML + Yevmiye Beratı + Kebir Beratı', 'Kebir XML yüklenmez, 10 yıl saklanır', 'ikincil kopya kaldırıldı', "4. ayın 10'u (GV) / 14'ü (KV) (ör. Ocak → Mayıs)", 'Ocak-Mart → Haziran, Nisan-Haziran → Eylül, Temmuz-Eylül → Aralık', '10 Nisan / 14 Mayıs', 'Envanter ihtiyari', '1 Ocak 2026', 'ETDS'],
@@ -104,7 +104,7 @@ console.log('\nKonu sızıntısı (ikinci blok yalnızca kendi güçlü terimiyl
 ].forEach(([q, exp]) => test(`"${q}" → [${exp.join(', ')}]`, () => assert.deepStrictEqual(ids(q), exp)));
 test('Karma blokta yalnızca eşleşen alt madde: Damga sorusunda Turizm/GEKAP/MTV yok', () => {
   const t = ref('Damga vergisi ne zaman ödenir?');
-  has(t, ["Sürekli Damga Vergisi ayın 26'sı"]);
+  has(t, ["Sürekli Damga Vergisi izleyen ayın 26'sı", 'MUHSGK ile']);
   lacks(t, ['Turizm', 'GEKAP', 'MTV', 'Şüpheli', 'Reeskont']);
 });
 test('Reeskont sorusunda yalnızca reeskont kodları (657/122, 322/647)', () => {
@@ -210,7 +210,11 @@ test('İthalat sorusu → yalnız ithalat parçası (İBKB/601 yok)', () => {
 });
 test('İhraç kayıtlı satış sorusu → 90 gün + GÇB + terkin', () => has(ref('İhraç kayıtlı satışta süre ne kadar?'), ['90 gün içinde GÇB', 'terkin']));
 test('Genel dış ticaret sorusu → tüm parçalar', () => has(ref('Dış ticaret süreçlerini anlatır mısın?'), ['İthalat', 'Mal ihracatı', 'İhraç kayıtlı', 'KDV iadesi']));
-test('KDV-2 kapsamı: kısmi ve tam tevkifat', () => has(ref('KDV-2 nedir?'), ['Kısmi ve tam tevkifatlı']));
+test('KDV-2 kapsamı: kısmi/yurt dışı hizmet ayrımı, 770/740/153 borç ayağı, ödeme şartlı 191/198 ve şerit', () => {
+  const k = ref('KDV-2 nedir?');
+  has(k, ['kısmi ve tam tevkifatlı', 'KDVK md. 9', '770/740/153', 'yurt dışı hizmet alımında satıcıya KDV ödenmez', 'ödeme şartlı 191 alt hesabında (veya 198 takip hesabında)', '360 (B) / 102 (A)', "28'indeki KDV-1"]);
+  assert.strictEqual(M.quickJournalStrip('KDV-2 nedir?'), "770/740/153 + 191 (B) / 360 Sorumlu KDV + 320 (A) · 25'i 360→102 öde → 28'i indir");
+});
 test('ETDS: resmi defter adı', () => {
   const t = ref('ETDS hangi defterleri kapsar?');
   has(t, ['Pay Defteri ile Genel Kurul Toplantı ve Müzakere Defteri']);
@@ -369,10 +373,11 @@ test('SAP sorusunda ERP adı cezası yok, diğerlerinde var', () => {
 });
 
 console.log('\nYapı');
-test('20 izole blok, benzersiz id', () => {
+test('24 izole blok, benzersiz id', () => {
   assert.deepStrictEqual(M.BLOCKS.map((b) => b.id), ['kdv1', 'kdv2_tevkifat', 'bordro_muhsgk', 'gecici_vergi', 'kurumlar_vergisi', 'gelir_vergisi',
     'kapanis_aylik_3aylik_yillik', 'edefter_etds', 'aylik_4_hafta', 'mutabakat_babs', 'dis_ticaret', 'diger_hesap_vergiler',
-    'ufrs_vuk', 'kidem_izin', 'ertelenmis_vergi', 'sap_fi', 'tfrs16', 'tfrs15', 'tms36', 'excel']);
+    'ufrs_vuk', 'kidem_izin', 'ertelenmis_vergi', 'sap_fi', 'tfrs16', 'tfrs15', 'tms36', 'excel',
+    'stok_tms2', 'efatura_earsiv', 'binek_gider_kisiti', 'sabit_kiymet_yenileme']);
 });
 
 console.log('\nYeni bloklar: TFRS 16, TFRS 15, TMS 36, Excel');
@@ -431,6 +436,238 @@ test('Referans boyutu kontrollü (tek blok ≤ 1000 karakter)', () => {
     const t = M.formatReference([{ ...b, codesLabel: 'X', parts: (b.parts || []).filter((p) => p.group === 'vergi').map((p) => p.text) }]);
     assert.ok(t.length <= 1000, `${b.id}: ${t.length}`);
   });
+});
+
+console.log('\nİ7: Yeni konular (Stok/TMS 2, e-Fatura, Binek Araç, Sabit Kıymet/549, Örtülü Sermaye, Transfer Fiyatlandırması) & takip alt-bağlamı');
+test('Stok değerleme ve TMS 2 soruları stok_tms2 bloğuna gider (LIFO yasak, 153/158/621/197/397)', () => {
+  for (const q of ['Stok değerleme yöntemleri nelerdir, LIFO kullanılır mı?', 'Stok değer düşüklüğü nasıl yapılır?', 'Envanter sayım noksanı ve fazlası nasıl kaydedilir?', 'How do you value inventory under IAS 2?']) {
+    assert.deepStrictEqual(ids(q), ['stok_tms2'], q);
+  }
+  has(ref('Stok değerleme yöntemleri nelerdir?'), ['FIFO', 'LIFO', '158', '621', '197', '397']);
+});
+test('Zayi mal: 689 (B) / 153 + 391 (A); belgeli zayi gider (KDVK 58), çalınma/belgesiz KKEG (+950/951), mücbir sebepte KDV düzeltilmez', () => {
+  for (const q of ['Zayi olan mal nasıl kaydedilir?', 'Depodan çalınan mal nasıl muhasebeleştirilir?', 'Hırsızlık sonucu kaybolan stokun KDV\'si ne olur?', 'İmha tutanağıyla imha edilen ürünler gider yazılır mı?', 'Depremde zayi olan malın KDV\'si düzeltilir mi?']) {
+    assert.deepStrictEqual(ids(q), ['stok_tms2'], q);
+  }
+  const z = ref('Zayi olan mal nasıl kaydedilir?');
+  has(z, ['689 (B) / 153 + 391 İlave Edilecek KDV (A)', 'Takdir Komisyonu/imha tutanağıyla belgeli zayide mal ve düzeltilen KDV gider (KDVK md. 58)',
+    'çalınma/belgesiz zayide ikisi de KKEG (+ 950/951)', 'deprem/sel/mücbir sebep yangında KDV düzeltilmez']);
+  lacks(z, ['KKEG (950/951) (B)', 'aynı aydaysa 191']);
+  assert.deepStrictEqual(M.checkSpokenCodes('', ['stok_tms2']).required, ['153', '158', '621', '654', '197|397', '391']);
+  for (const q of ['En büyük zayıf yönün nedir?', 'Zayıf olduğun bir konu var mı?']) assert.deepStrictEqual(ids(q), [], q); // "zayıf" ≠ "zayi"
+  assert.deepStrictEqual(ids('Yangında zayiat olan stok nasıl kaydedilir?'), ['stok_tms2']);
+});
+test('e-Fatura / e-Arşiv / Temel-Ticari fatura soruları efatura_earsiv bloğuna gider (7 gün / 8 gün)', () => {
+  for (const q of ['Temel fatura ile ticari fatura arasındaki fark nedir?', 'Fatura düzenleme süresi kaç gündür?', 'e-İrsaliye ne zaman düzenlenir?']) {
+    assert.deepStrictEqual(ids(q), ['efatura_earsiv'], q);
+  }
+  has(ref('Temel fatura ile ticari fatura farkı nedir?'), ['7 gün', '8 gün', 'KEP', 'e-Arşiv']);
+});
+test('Binek araç gider kısıtlaması soruları binek_gider_kisiti bloğuna gider (%70/%30 KKEG, GVK 40/1, 950/951, 254 ve 5. yıl kıst itfası)', () => {
+  for (const q of ['Binek araç gider kısıtlaması nasıl muhasebeleştirilir?', 'Kıst amortisman hangi araçlarda uygulanır?']) {
+    assert.deepStrictEqual(ids(q), ['binek_gider_kisiti'], q);
+  }
+  const b = ref('Binek araç gider kısıtlaması nedir?');
+  has(b, ['%70', '%30', '770/760 KKEG alt hesabına', '950 (B) / 951 (A)', '191', 'MTV', 'GVK md. 40/1', '254 Taşıtlar', 'kıst amortisman', '5. yılda itfa edilir']);
+  lacks(b, ['689', "VUK'un belirlediği"]);
+  const codes = M.checkSpokenCodes('770 191 254 257 950', ['binek_gider_kisiti']);
+  assert.deepStrictEqual(codes.required, ['770|760', '191', '254', '257', '950|951']);
+  assert.ok(!codes.required.some((g) => /\b(689|320|102)\b/.test(g)), 'karşı bacak/689 zorunlu değil');
+  assert.deepStrictEqual(codes.missing, []);
+  assert.ok(M.quickJournalStrip('Binek araç gider kısıtlaması nedir?').includes('GVK 40/1') && M.quickJournalStrip('Binek araç gider kısıtlaması nedir?').includes('950/951'));
+});
+test('Sabit kıymet satışı ve yenileme fonu soruları sabit_kiymet_yenileme bloğuna gider (549, 3 yıl, 679/689)', () => {
+  for (const q of ['Yenileme fonu nedir ve nasıl muhasebeleştirilir?', 'Demirbaş satış kaydı nasıl yapılır?']) {
+    assert.deepStrictEqual(ids(q), ['sabit_kiymet_yenileme'], q);
+  }
+  has(ref('Yenileme fonu nasıl uygulanır?'), ['549', '3 yıl', '257', '679', '689']);
+});
+test('Örtülü sermaye ve transfer fiyatlandırması karma bloktan yalnızca kendi alt maddesini alır (Turizm/Damga sızmaz)', () => {
+  const os = ref('Örtülü sermaye şartları nelerdir?');
+  has(os, ['öz sermayenin 3 katını', 'KKEG']);
+  lacks(os, ['Turizm', 'Damga', 'Transfer fiyatlandırması']);
+  const tf = ref('Transfer fiyatlandırması ve emsallere uygunluk nedir?');
+  has(tf, ['emsallere uygun', 'ilişkili kişi']);
+  lacks(tf, ['Turizm', 'Damga', 'Örtülü sermaye (KVK m.12)']);
+});
+test('Yıl sonu amortisman sorusu tüm kapanış bloğunu sızdırmaz', () => {
+  assert.deepStrictEqual(ids('Yıl sonunda amortisman kaydı nasıl yapılır?'), ['diger_hesap_vergiler']);
+  lacks(ref('Yıl sonunda amortisman kaydı nasıl yapılır?'), ['120→340', '150→710']);
+});
+test('Takip sorusunda alt-parça ve not bağlamı korunur (Şüpheli alacak takibinde Damga/Turizm sızmaz)', () => {
+  const first = sel('Şüpheli alacak karşılığı nasıl ayrılır?');
+  assert.strictEqual(first[0].spec, 'diger_hesap_vergiler:parts:supheli');
+  const follow = M.selectAccountingContext('Peki tahsil edilirse kaydı nasıl?', { prevIds: [first[0].spec] });
+  const followRef = M.formatReference(follow);
+  has(followRef, ['129', '644']);
+  lacks(followRef, ['Damga', 'Turizm', 'GEKAP', 'MTV']);
+
+  const infFirst = sel('Enflasyon muhasebesi 2026 yılında uygulanıyor mu?');
+  assert.strictEqual(infFirst[0].spec, 'kurumlar_vergisi:note:enflasyon');
+  const infFollow = M.selectAccountingContext('Peki bu durumda kaydı yapılır mı?', { prevIds: [infFirst[0].spec] });
+  assert.strictEqual(M.isShortReference(infFollow), true);
+  has(M.formatReference(infFollow), ['2025, 2026 ve 2027']);
+  lacks(M.formatReference(infFollow), ['691', '370']);
+});
+
+console.log('\nÖ2 (0 ms Yevmiye Şeridi), Ö4 (Canlı Zorunlu Kod Kontrolü) ve İ8 (kalite.js kuralları)');
+test('Ö2 quickJournalStrip: tüm 24 blokta ve notlarda dolu, İK sorusunda boş, düzeltmelere duyarlı', () => {
+  M.BLOCKS.forEach((b) => {
+    assert.ok(b.strip && b.strip.length >= 20 && b.strip.length <= 125, `${b.id} strip: ${b.strip}`);
+  });
+  assert.ok(M.quickJournalStrip('KDV-2 nedir?').includes('360'));
+  assert.ok(M.quickJournalStrip('Şüpheli alacak karşılığı nasıl ayrılır?').includes('129'));
+  assert.ok(M.quickJournalStrip('Enflasyon muhasebesi uygulanıyor mu?').includes('2025'));
+  assert.strictEqual(M.quickJournalStrip('Kendinden bahseder misin?'), '');
+});
+test('Ö4 checkSpokenCodes: tam blok ve alt-parça kodlarını takip eder, 180 gün süresini kod saymaz', () => {
+  const r1 = M.checkSpokenCodes('191 ile 391 mahsup edilir, 360 ödenir', ['kdv1']);
+  assert.deepStrictEqual(r1, { required: ['191', '391', '190', '360'], said: ['191', '391', '360'], missing: ['190'] });
+  const r2 = M.checkSpokenCodes('120 den 128 e alırım, 654 borç 129 alacak', ['diger_hesap_vergiler:parts:supheli']);
+  assert.deepStrictEqual(r2, { required: ['120', '128', '654', '129', '644'], said: ['120', '128', '654', '129'], missing: ['644'] });
+  const r3 = M.checkSpokenCodes('601 hesabına yazarım', ['dis_ticaret:parts:ihracat']);
+  assert.deepStrictEqual(r3, { required: ['120', '601'], said: ['601'], missing: ['120'] });
+  assert.deepStrictEqual(M.checkSpokenCodes('120 borç 601 alacak; 180 gün içinde', ['dis_ticaret:parts:ihracat']).missing, []);
+  assert.deepStrictEqual(M.checkSpokenCodes('berat yüklenir', ['edefter_etds']).required, []);
+});
+test('İ8 kalite.js: 65-85 kelime tavanı, cümle sayısı, büyük/küçük harf ERP yasağı ve markdown cezası', () => {
+  const g = K.GOLD[0]; // kdv1
+  const good70 = "Ay sonunda e-Fatura listeleriyle mizandaki 191 İndirilecek KDV ve 391 Hesaplanan KDV bakiyelerinin mutabakatını yaparım. Tahakkuk kaydında 391 borç ve 191 alacak çalıştırarak 191 büyükse farkı 190 Devreden KDV hesabına, 391 büyükse 360 Ödenecek Vergi hesabına alırım. KDV-1 beyannamesini izleyen ayın 28'inde onaylayıp ödemesini aynı gün tamamlarım. Kanunen kabul edilmeyen giderlere ait KDV ile ödenmemiş sorumlu sıfatıyla KDV tutarlarını 191 hesapta kesinlikle indirim konusu yapmam.";
+  const sGood = K.score(g, good70, { checkLength: true });
+  assert.strictEqual(sGood.pass, true);
+  assert.strictEqual(sGood.sentences, 4);
+  assert.ok(sGood.words >= 65 && sGood.words <= 85, `kelime: ${sGood.words}`);
+
+  // Küçük harfle "logo" veya "netsis" geçerse ERP yasağı devreye girer ve pass=false olur
+  const sErp = K.score(g, good70 + ' Kayıtları logo üzerinden kontrol ederim.', { checkLength: true });
+  assert.strictEqual(sErp.erp, true);
+  assert.strictEqual(sErp.pass, false);
+
+  // 85 kelimeyi aşan cevap checkLength açıkken long=true ve pass=false olur
+  const tooLong = good70 + ' Ayrıca her ay beyanname öncesinde tüm alış ve satış faturalarının vergi numarası kontrollerini tek tek yeniden gözden geçirerek arşivlerim ve dosyalarım.';
+  const sLong = K.score(g, tooLong, { checkLength: true });
+  assert.strictEqual(sLong.long, true);
+  assert.strictEqual(sLong.pass, false);
+});
+
+console.log('\nmustCodes (| alternatif grupları) ve forbid (yasaklı yanlış mevzuat) kilidi');
+test('mustCodes tek kaynak: istisnai iade/ödeme bacakları (136, 102, 320) zorunlu sayılmaz, metinde kalır', () => {
+  assert.deepStrictEqual(M.checkSpokenCodes('', ['kurumlar_vergisi']).required, ['691', '370', '371', '193', '360']);
+  has(ref('Kurumlar vergisi yıl sonu kaydı nasıl yapılır?'), ['136']);
+  assert.deepStrictEqual(M.checkSpokenCodes('', ['kdv1']).required, ['191', '391', '190', '360']);
+  has(ref('KDV-1 ne zaman verilir?'), ['102']);
+  assert.deepStrictEqual(M.checkSpokenCodes('', ['kdv2_tevkifat']).required, ['770|740|153', '191', '360', '320']);
+  has(ref('KDV-2 nedir?'), ['102 Bankalar']);
+  has(ref('Binek araç gider kısıtlaması nedir?'), ['320/102']);
+});
+test('| alternatif grup: biri yeterli; okunur etiket "770/740/153"', () => {
+  assert.strictEqual(M.codeGroupSatisfied('740 borç', '770|740|153'), true);
+  assert.strictEqual(M.codeGroupSatisfied('7400 borç', '770|740|153'), false); // 3 hane sınırı
+  assert.strictEqual(M.codeGroupLabel('770|740|153'), '770/740/153');
+  assert.deepStrictEqual(M.missingCodes('740 191 360 320', ['kdv2_tevkifat']), []);
+  assert.deepStrictEqual(M.missingCodes('191 360 320', ['kdv2_tevkifat']), [{ id: 'kdv2_tevkifat', title: 'KDV-2 ve Tevkifat', missing: ['770|740|153'] }]);
+  const r = M.checkSpokenCodes('üç altmış: 360, 770 ve 335 ile 361', ['bordro_muhsgk']);
+  assert.deepStrictEqual(r, { required: ['770|720|740|760', '335', '360', '361'], said: ['770|720|740|760', '335', '360', '361'], missing: [] });
+});
+test('Madde numaraları kod sayılmaz; mustCodes olmayan not/parça zorunlu kod istemez', () => {
+  assert.deepStrictEqual(M.checkSpokenCodes('', ['kurumlar_vergisi:note:enflasyon']).required, []); // VUK mük. 298 kod değil
+  assert.deepStrictEqual(M.checkSpokenCodes('', ['kapanis_aylik_3aylik_yillik:note:kur']).required, ['646', '656']);
+  assert.deepStrictEqual(M.checkSpokenCodes('', ['diger_hesap_vergiler:parts:damga']).required, []);
+  assert.deepStrictEqual(M.checkSpokenCodes('', ['edefter_etds', 'sap_fi', 'excel']).required, []);
+});
+test('Her mustCodes kodu kendi bloğunun referans metninde gerçekten geçer (uydurma zorunlu kod yok)', () => {
+  M.BLOCKS.forEach((b) => {
+    const items = [['', b], ...(b.parts || []).map((p) => [':parts:' + p.id, p]), ...(b.notes || []).map((n) => [':note:' + n.id, n])];
+    for (const [suffix, item] of items) {
+      for (const grp of item.mustCodes || []) {
+        assert.ok(/^\d{3}(\|\d{3})*$/.test(grp), `${b.id}${suffix}: biçim ${grp}`);
+        const text = suffix.startsWith(':note:') ? item.text : (suffix ? item.text : M.blockFullText(b.id));
+        for (const c of grp.split('|')) assert.ok(new RegExp(`(^|\\D)${c}(\\D|$)`).test(text), `${b.id}${suffix}: ${c} metinde yok`);
+      }
+    }
+  });
+});
+const FORBID_CASES = [
+  ['kdv1', "KKEG'ye ait KDV de 191'de indirim konusu yapılır.", "KKEG niteliğindeki giderlerin KDV'si 191'de indirim konusu yapılamaz."],
+  ['kdv1', "KDV-1 beyannamesi izleyen ayın 26'sında verilir.", "KDV-1 beyannamesi izleyen ayın 28'inde verilir."],
+  ['kdv1', "KDV-1 ayın 24'ü verilir.", "Beyan günleri: KDV-1 28'i, MUHSGK 26'sı, KDV-2 25'i."],
+  ['kdv2_tevkifat', 'Tevkif edilen KDV ödenmeden de indirim konusu yapılır.', "Ödenmeyen KDV-2 indirim konusu yapılamaz; 25'inde ödenince indirilir."],
+  ['kdv2_tevkifat', 'KDV-2 sadece tam tevkifat için verilir.', 'KDV-2 kısmi ve tam tevkifatta verilir; sadece tam tevkifat değil.'],
+  ['kdv2_tevkifat', 'Yurt dışı hizmet alımında satıcıya KDV ödenir.', 'Yurt dışı hizmet alımında satıcıya KDV ödenmez.'],
+  ['bordro_muhsgk', "SGK primleri ayın 26'sında ödenir.", "SGK primleri izleyen ayın son günü ödenir; MUHSGK 26'sında verilir."],
+  ['bordro_muhsgk', 'Asgari ücret istisnası kaldırıldı.', 'Asgari ücret GV ve damga vergisi istisnası uygulanır.'],
+  ['gecici_vergi', 'Geçici vergi tahakkukunda 370 ve 371 kullanılır.', 'Geçici vergi tahakkuku 193 (B) / 360 (A) yapılır; 370-371 kullanılmaz.'],
+  ['gecici_vergi', 'Artık üç dönem geçici vergi veriliyor.', 'Yılda 4 dönem geçici vergi verilir.'],
+  ['kurumlar_vergisi', "193'ün 370'i aşan kısmı 371'e yazılır.", "193 > 370 ise aşan kısım 136'ya alınır."],
+  ['kurumlar_vergisi', 'Kurumlar vergisi üç taksitte ödenir.', 'Kurumlar vergisi Nisan ayı sonuna kadar tek seferde ödenir.'],
+  ['kurumlar_vergisi:note:enflasyon', '2026 yılında enflasyon düzeltmesi tüm mükelleflerde uygulanır.', "Enflasyon düzeltmesi 2025, 2026 ve 2027 hesap dönemlerinde uygulanmaz; 2028'de tekrar uygulanacak."],
+  ['gelir_vergisi', "Gelir vergisi Mart'ta 2 taksitte ödenir.", 'Mart ve Temmuz aylarında 2 eşit taksitte ödenir.'],
+  ['gelir_vergisi', 'Şahıs işletmesinde 691 ve 370 karşılığı ayrılır.', 'Şahıs işletmesinde 691/370 karşılığı ayrılmaz.'],
+  ['kapanis_aylik_3aylik_yillik', 'Net kâr 591 hesabına aktarılır.', 'Net kâr 590 Dönem Net Kârı hesabına aktarılır.'],
+  ['kapanis_aylik_3aylik_yillik:note:kur', 'Dövizli kalemler döviz satış kuruyla değerlenir.', 'Dövizli kalemler TCMB döviz alış kuruyla değerlenir.'],
+  ['edefter_etds', "Kebir XML GİB'e yüklenir.", 'Kebir XML yüklenmez, 10 yıl saklanır.'],
+  ['edefter_etds', 'İkincil kopyalar oluşturulur.', 'Ayrı ikincil kopya kaldırıldı.'],
+  ['edefter_etds', "Genel Kurul Karar Defteri ETDS'de tutulur.", "Genel Kurul Toplantı ve Müzakere Defteri ETDS'de tutulur."],
+  ['mutabakat_babs', 'Form BA ve BS her ay verilir.', 'BA-BS formları kaldırıldı; mutabakat cari ekstreyle yapılır.'],
+  ['dis_ticaret:parts:ihracat', "GÇB kapanmadan hasılat 601'e yazılır.", "Hasılat GÇB kapandıktan sonra 601'e yazılır."],
+  ['dis_ticaret:parts:ihrac_kayitli', "İhraç kayıtlı satışta KDV'siz fatura kesilir.", 'İhraç kayıtlı satışta KDV hesaplanır ve tecil edilir.'],
+  ['diger_hesap_vergiler:parts:supheli', 'Dava açılmadan karşılık vergi matrahından indirilir.', 'Dava veya icra aşamasındaki alacak için karşılık ayrılır.'],
+  ['diger_hesap_vergiler:parts:reeskont', 'Dönem başında 657 alacaklandırılır.', 'Dönem başında 122 (B) / 647 (A) ile iptal edilir.'],
+  ['diger_hesap_vergiler:parts:konaklama', "Konaklama vergisi 2026'da %2 uygulanır.", "Konaklama vergisi 31.12.2027'ye kadar %1 uygulanır."],
+  ['kidem_izin', 'Kıdem tazminatı karşılığı ayrıldığı yıl vergi matrahından indirilir.', "Kıdem karşılığı KKEG'dir; ödendiği yıl gider yazılır."],
+  ['kidem_izin', 'Kıdem tazminatı damga vergisinden istisnadır.', 'Kıdem tazminatında binde 7,59 damga vergisi kesilir.'],
+  ['tms36', 'Geri kazanılabilir tutar, iki değerin düşük olanıdır.', 'Geri kazanılabilir tutar, iki değerin yüksek olanıdır.'],
+  ['stok_tms2', 'LIFO yöntemi kullanılabilir.', "LIFO yöntemi VUK ve TMS 2'de yasaktır."],
+  ['stok_tms2', 'Takdir komisyonu olmadan stok karşılığı vergi matrahından indirilir.', 'Takdir komisyonu kararıyla değeri düşen mal emsal bedelle değerlenir.'],
+  ['efatura_earsiv', 'Temel fatura sistem üzerinden reddedilebilir.', 'Yalnız Ticari fatura 8 gün içinde reddedilebilir.'],
+  ['efatura_earsiv', 'Fatura düzenleme süresi 10 gündür.', 'Fatura düzenleme süresi 7 gündür; teslim ayın sonundaysa fatura izleyen aya sarkabilir, KDV teslim ayına aittir.'],
+  ['binek_gider_kisiti', "VUK'un belirlediği kira tavanı uygulanır.", "GVK md. 40/1 uyarınca kira tavanı 46.000 TL'dir."],
+  ['binek_gider_kisiti', "%30'luk kısım 689 hesabına alınır.", "%30'luk kısım 770 KKEG alt hesabına alınır."],
+  ['binek_gider_kisiti', "Binek araç MTV'si gider yazılır.", "Binek araç MTV'sinin tamamı KKEG'dir."],
+  ['sabit_kiymet_yenileme', 'Serbest meslek erbabı yenileme fonu ayırabilir.', 'Yenileme fonunu yalnız bilanço esasındakiler ayırabilir.'],
+  ['sabit_kiymet_yenileme', 'Satış yapıldığı yıl dahil üç yıl içinde kullanılmalı.', 'Satışı izleyen 3. takvim yılı sonuna kadar kullanılmalı.']
+];
+test('forbid: her kural kendi yanlış cümlesini yakalar, doğru cümlede alarm vermez (37 kural, 38 vaka)', () => {
+  let rules = 0;
+  M.BLOCKS.forEach((b) => { rules += (b.forbid || []).length; (b.parts || []).forEach((p) => { rules += (p.forbid || []).length; }); (b.notes || []).forEach((n) => { rules += (n.forbid || []).length; }); });
+  assert.strictEqual(rules, 37);
+  for (const [spec, wrong, right] of FORBID_CASES) {
+    assert.ok(M.findForbidden(wrong, [spec]).length > 0, `${spec} yakalamadı: ${wrong}`);
+    assert.deepStrictEqual(M.findForbidden(right, [spec]), [], `${spec} yanlış alarm: ${right}`);
+  }
+});
+test('forbid: hiçbir bloğun kendi referansı kendi yasağını tetiklemez; büyük "İ" ile başlayan cümle de yakalanır', () => {
+  M.BLOCKS.forEach((b) => assert.deepStrictEqual(M.findForbidden(M.formatReference([{ ...b }]), [b.id]), [], b.id));
+  assert.strictEqual(M.findForbidden("İhraç kayıtlı satışta KDV'siz fatura kesilir.", ['dis_ticaret']).length, 1);
+  assert.strictEqual(M.findForbidden("İkincil kopya oluşturulur ve saklanır.", ['edefter_etds']).length, 1);
+  assert.deepStrictEqual(M.findForbidden('LIFO kullanılabilir', ['kdv1']), []); // başka bloğun kuralı karışmaz
+});
+test('kalite.js kilidi: forbid → puan 0 ve pass:false; zorunlu kod gruplarının ≥%80\'i şart; alternatif kabul', () => {
+  const g = K.GOLD.find((x) => x.id === 'kdv1');
+  const good = "Ay sonunda e-Fatura listeleriyle mizandaki 191 İndirilecek KDV ve 391 Hesaplanan KDV bakiyelerinin mutabakatını yaparım. Tahakkuk kaydında 391 borç ve 191 alacak çalıştırarak 191 büyükse farkı 190 Devreden KDV hesabına, 391 büyükse 360 Ödenecek Vergi hesabına alırım. KDV-1 beyannamesini izleyen ayın 28'inde onaylayıp ödemesini aynı gün tamamlarım. Kanunen kabul edilmeyen giderlere ait KDV ile ödenmemiş sorumlu sıfatıyla KDV tutarlarını 191 hesapta kesinlikle indirim konusu yapmam.";
+  const ok = K.score(g, good, { checkLength: true });
+  assert.ok(ok.pass && ok.score === 100 && ok.codesMissing.length === 0 && ok.forbidden.length === 0);
+  const bad = K.score(g, good + " Ancak KKEG'ye ait KDV 191'de indirim konusu yapılır.");
+  assert.strictEqual(bad.pass, false);
+  assert.strictEqual(bad.score, 0);
+  assert.ok(bad.forbidden[0].includes('KDVK md. 30/d'));
+  const fewCodes = K.score(g, good.replace(/190/g, 'x').replace(/360/g, 'y'));
+  assert.deepStrictEqual(fewCodes.codesMissingLabels, ['190', '360']);
+  assert.strictEqual(fewCodes.pass, false); // 2/4 kod
+  const kdv2 = K.GOLD.find((x) => x.id === 'kdv2');
+  assert.deepStrictEqual(K.score(kdv2, "KDV-2'de 740 ve 191 borç, 360 ve 320 alacak; 25'i ödenir.").codesMissing, []);
+  assert.deepStrictEqual(K.score(g, good, { specs: [] }).codeGroups, []); // kilit kapatılabilir
+});
+test('Kural 5 (referans kilidi) TR/EN sistem promptunda', () => {
+  has(M.PROMPT_RULES.tr.join(' '), ['REFERANS KİLİDİ', 'kanun adı, oran, beyan günü ve Borç/Alacak kodlarının dışına çıkma', 'zorunlu kod listesindeki her kodu metinde doğal biçimde kullan']);
+  has(M.PROMPT_RULES.en.join(' '), ['REFERENCE LOCK', 'mandatory code list']);
+});
+test('Konaklama %1 (12059 s. CK, 31.12.2027), KDV-2 25\'i, MUHSGK 26\'sı / SGK izleyen ay sonu, binek 2026 tutarları', () => {
+  has(ref('Konaklama vergisi oranı nedir?'), ['12059 sayılı CK', "31.12.2027'ye kadar %1", "izleyen ayın 26'sında"]);
+  has(ref('KDV-2 nedir?'), ["İzleyen ayın 25'i KDV-2"]);
+  has(ref('Bordro nasıl yapılır?'), ["Ayın 26'sı MUHSGK", 'izleyen ayın son günü ödenir']);
+  has(ref('Binek araç gider kısıtlaması nedir?'), ['GVK md. 40/5', '46.000 TL', '1.200.000 TL', 'GVK md. 40/7', '1.380.000 TL', '2.600.000 TL', 'KDVK md. 30/b', 'KDVK md. 30/d', 'MTVK md. 14']);
+  lacks(ref('Binek araç gider kısıtlaması nedir?'), ['68/5']);
 });
 
 console.log(`\n${passed} geçti, ${failed} başarısız`);

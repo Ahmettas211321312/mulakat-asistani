@@ -7,6 +7,9 @@ dist/
 *.bak_*
 *.tmp
 temizlik.ps1
+Yeni Metin Belgesi*.txt
+.env
+.env.*
 
 # Canlı kalite testi sonuçları (cevap metinleri içerir)
 test/eval-sonuc-*.json

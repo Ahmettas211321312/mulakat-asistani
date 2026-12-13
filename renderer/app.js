@@ -20,7 +20,7 @@ const NLP = window.NLP;
 const POOL = Array.isArray(window.POOL) ? window.POOL : [];
 const {
   normalizeText, countWords, trimAtWordBoundary, cleanResponseText, isNoise, isRealQuestion,
-  isIncompleteUtterance, extractCandidateQuestion, tokenSet, jaccard
+  isIncompleteUtterance, extractCandidateQuestion, tokenSet, sameNumbers, jaccard
 } = NLP;
 
 const store = {
@@ -252,6 +252,7 @@ const FLUX_PACE = {
 };
 const FLUX_CHUNK_BYTES = 2560;        // 80 ms @16 kHz linear16 (Deepgram'ın önerdiği parça boyu)
 const FLUX_SILENCE_AFTER_MS = 500;    // Flux KeepAlive belgelemiyor: ses akışı kesilirse kısa sessizlik gönderilir
+const FLUX_SILENCE_BUF = new ArrayBuffer(FLUX_CHUNK_BYTES);
 function getFluxPace() {
   return FLUX_PACE[paceSelect.value] || FLUX_PACE.fast;
 }
@@ -326,7 +327,6 @@ let lastFrozenNoticeAt = 0;
 let recentFinals = { interviewer: [], candidate: [] };
 let lastCandidateVoiceAt = 0;
 let echoDropped = 0;
-let gateStats = null;
 let keytermsBroken = false;
 let keytermWarnShown = false; // "terimsiz devam ediliyor" uyarısı oturum başına bir kez
 let fluxBroken = false;        // Flux bağlantısı açılamadı → bu oturum Nova-3 İngilizce
@@ -423,7 +423,6 @@ function delay(ms, signal) {
  * - "thinking" ayarı her model için bir kez algılanıp kalıcı saklanır
  * ============================================================ */
 const GEMINI_API = 'https://generativelanguage.googleapis.com/v1beta/models';
-const THINKING_FLAG_KEY = 'gmThinkingUnsupportedFor'; // eski anahtar (geri uyumluluk)
 const THINKING_MODES_KEY = 'gmThinkingModes';
 const RETRYABLE_STATUS = new Set([408, 429, 500, 502, 503, 504]);
 const modelCooldownUntil = {};
@@ -503,23 +502,34 @@ const THINKING_ORDER = ['level', 'none'];
 const thinkingSession = {};      // model → bu oturumda doğrulanmış mod
 const thinkingObserved = {};     // model → son yanıttaki thoughtsTokenCount
 
+function savedThinkingModes() {
+  const modes = store.get(THINKING_MODES_KEY, {});
+  return modes && typeof modes === 'object' && !Array.isArray(modes) ? modes : {};
+}
+
 function getThinkingMode(model) {
-  return thinkingSession[model] || 'level';
+  if (thinkingSession[model]) return thinkingSession[model];
+  const saved = savedThinkingModes()[model];
+  if (saved === 'level' || saved === 'none') {
+    thinkingSession[model] = saved;
+    return saved;
+  }
+  return 'level';
 }
 
 function setThinkingMode(model, mode) {
   thinkingSession[model] = mode;
-  if (mode !== 'level') return;
-  const modes = store.get(THINKING_MODES_KEY, {});
-  const next = modes && typeof modes === 'object' && !Array.isArray(modes) ? { ...modes } : {};
-  if (next[model] === 'level') return;
-  next[model] = 'level';
-  store.set(THINKING_MODES_KEY, next);
+  if (mode !== 'level' && mode !== 'none') return;
+  const cur = savedThinkingModes();
+  if (cur[model] === mode) return;
+  store.set(THINKING_MODES_KEY, { ...cur, [model]: mode });
 }
 
 function withThinking(body, mode) {
-  if (mode !== 'level') return body;
-  return { ...body, generationConfig: { ...(body.generationConfig || {}), thinkingConfig: { thinkingLevel: 'minimal' } } };
+  const baseGen = { ...(body.generationConfig || {}) };
+  if (mode === 'level') baseGen.thinkingConfig = { thinkingLevel: 'minimal' };
+  else delete baseGen.thinkingConfig;
+  return { ...body, generationConfig: baseGen };
 }
 
 async function geminiRequest({ body, model = primaryModel(), stream = false, signal, fastThinking = false, key = null }) {
@@ -672,11 +682,16 @@ function modelChain() {
 async function streamWithFallback({ body, signal, onChunk, firstTokenMs = FIRST_TOKEN_TIMEOUT_MS, fastThinking = true, background = false }) {
   const chain = modelChain();
   let lastErr = null;
+  let lastStatus = 0;
+  let retryWaitMs = 0;
   for (let i = 0; i < chain.length; i++) {
     const model = chain[i];
     const isLast = i === chain.length - 1;
     if (signal.aborted) throw abortError();
-    if (i > 0 && model === chain[i - 1]) await delay(350, signal);
+    if (i > 0 && model === chain[i - 1]) {
+      const waitMs = lastStatus === 429 ? (retryWaitMs || (1600 + Math.floor(Math.random() * 500))) : 450;
+      await delay(waitMs, signal);
+    }
     const att = new AbortController();
     const onOuter = () => att.abort();
     signal.addEventListener('abort', onOuter, { once: true });
@@ -688,6 +703,9 @@ async function streamWithFallback({ body, signal, onChunk, firstTokenMs = FIRST_
     try {
       const res = await geminiRequest({ model, body, stream: true, signal: att.signal, fastThinking });
       if (!res.ok) {
+        lastStatus = res.status;
+        const ra = Number(res.headers && res.headers.get && res.headers.get('retry-after'));
+        retryWaitMs = Number.isFinite(ra) && ra > 0 && ra <= 5 ? Math.round(ra * 1000) : 0;
         const msg = await readApiError(res);
         // Arka plan işleri (mevzuat kontrolü) canlı cevapların modelini bekleme süresine sokmaz
         if (res.status === 429 && !background) modelCooldownUntil[model] = Date.now() + 60000;
@@ -832,8 +850,14 @@ function thinkingLabel(r) {
 
 function probeThinkingOnce() {
   if (!store.get('gmKey', '')) return;
+  const known = savedThinkingModes();
   [primaryModel(), fallbackModel()].filter(Boolean).forEach((m) => {
     if (thinkingProbeDone[m]) return;
+    if (known[m] === 'level' || known[m] === 'none') {
+      thinkingSession[m] = known[m];
+      thinkingProbeDone[m] = true;
+      return;
+    }
     thinkingProbeDone[m] = true;
     probeThinking(m).then((r) => {
       if (!r.ok) { thinkingProbeDone[m] = false; return; }
@@ -944,8 +968,11 @@ function loadCompanyHistory(targetKey = null) {
     firstAnswer = false;
     const frag = document.createDocumentFragment();
     qaItems.forEach((item) => {
-      const { card, ansEl } = createCardDOM(item.q, item.a || '', item.cardType || 'personal', item.badge || 'KAYITLI');
+      const strip = item.strip || (MUH && MUH.quickJournalStrip && Array.isArray(item.mevzuat) && item.mevzuat.length ? MUH.quickJournalStrip(item.q) : '');
+      const { card, ansEl } = createCardDOM(item.q, item.a || '', item.cardType || 'personal', item.badge || 'KAYITLI', strip);
+      item._card = card;
       attachActions(card, item.q, ansEl, false, item);
+      updateCodeTracker(card, item.mevzuat, item.spoken);
       frag.appendChild(card);
     });
     answerBox.appendChild(frag);
@@ -1009,6 +1036,7 @@ function buildRecentContext(currentQ = '') {
 /* ---------- Ayar / profil / not panelleri ---------- */
 audioSourceSelect.onchange = () => {
   store.set('audioSource', audioSourceSelect.value);
+  refreshAllCodeTrackers();
   if (isListening || isStarting) {
     stopListening();
     startListening();
@@ -1048,7 +1076,11 @@ function closePanels() {
 
 notesBtn.onclick = () => {
   const open = notesPanel.style.display === 'flex';
-  if (!open) { settingsDiv.style.display = 'none'; closeProvaPanel(); }
+  if (!open) {
+    settingsDiv.style.display = 'none';
+    closeProvaPanel();
+    if (typeof closeLatPanel === 'function') closeLatPanel();
+  }
   notesPanel.style.display = open ? 'none' : 'flex';
   notesBtn.classList.toggle('auto-on', !open);
   if (!open) cheatNotes.focus();
@@ -1299,7 +1331,11 @@ opacitySlider.oninput = (e) => {
   clearTimeout(opacitySaveTimer);
   opacitySaveTimer = setTimeout(() => store.set('windowOpacity', e.target.value), 300);
 };
-$('hideBtn').onclick = () => bridge.send('hide-window');
+$('hideBtn').onclick = () => {
+  flushAllPendingSaves();
+  stopListening();
+  bridge.send('hide-window');
+};
 
 function flushAllPendingSaves() {
   pendingFieldSaves.forEach((fn) => fn());
@@ -1330,6 +1366,7 @@ bridge.on('cam-mode-changed', (active) => {
   transcriptBox.style.display = active ? 'none' : 'block';
   transcriptLabel.style.display = active ? 'none' : 'flex';
   if (active) {
+    closePanels();
     const lastCard = answerBox.lastElementChild;
     if (lastCard && lastCard.classList && lastCard.classList.contains('qa-card')) scrollCardIntoView(lastCard, true);
   }
@@ -1367,6 +1404,7 @@ $('settingsBtn').onclick = () => {
     notesPanel.style.display = 'none';
     notesBtn.classList.remove('auto-on');
     closeProvaPanel();
+    if (typeof closeLatPanel === 'function') closeLatPanel();
     try { if (typeof onSettingsOpen === 'function') onSettingsOpen(); } catch (err) { console.warn('[Ayarlar]', err); }
   }
   settingsDiv.style.display = open ? 'none' : 'flex';
@@ -1622,11 +1660,10 @@ exportBtn.onclick = async () => {
 
 /* ---------- Havuz, mükerrer, dil ---------- */
 function matchPool(text, hint = '', dryRun = false) {
-  // Teknik/mevzuat sorusu → Gemini + mevzuat referansı; havuzun eski statik teknik cevapları basılmaz
-  if (MUH && MUH.selectAccountingContext(text).length) return null;
+  // Teknik/mevzuat sorusu → Gemini + mevzuat referansı; havuz yalnızca kişisel/İK soruları içindir
+  if (MUH && (MUH.selectAccountingContext(text).length || MUH.isTechnicalQuestion(text))) return null;
   const item = NLP.findPoolItem(POOL, text);
   if (!item) return null;
-  if (TECH_POOL_IDS.has(item.id)) return null;
   const now = Date.now();
   if (item.id === lastPoolId && now - lastPoolTime < 12000) return 'COOLDOWN';
   if (dryRun) return item.tr;
@@ -1639,6 +1676,7 @@ function isDuplicateQuestion(norm, now) {
   if (!norm || !lastAnsweredNorm) return false;
   if (now - lastAnsweredAt > DEDUP_WINDOW_MS) return false;
   if (norm === lastAnsweredNorm) return true;
+  if (!sameNumbers(norm, lastAnsweredNorm)) return false;
   if (lastAnsweredNorm.includes(norm) && norm.length >= 8) return true;
   const sim = jaccard(tokenSet(norm), tokenSet(lastAnsweredNorm));
   return sim >= 0.85 && norm.length <= lastAnsweredNorm.length + 12;
@@ -1672,12 +1710,122 @@ function getRaw(el) {
   return el.dataset.raw !== undefined ? el.dataset.raw : el.textContent;
 }
 
-// Teleprompter: her cümle ayrı satır, ilk satır (doğrudan cevap) vurgulu
+// Akıllı Teleprompter (Ö1): kısaltma korumalı cümle satırları, tam 1. cümle vurgusu, TDHP kod/oran çipleri (XSS-güvenli DOM)
+function renderHighlightedLine(lineEl, sentence) {
+  const segs = typeof NLP.tokenizeHighlights === 'function'
+    ? NLP.tokenizeHighlights(sentence)
+    : [{ type: 'text', text: sentence }];
+  for (const seg of segs) {
+    if (seg.type === 'code' || seg.type === 'num') {
+      const sp = document.createElement('span');
+      sp.className = seg.type === 'code' ? 'tp-code' : 'tp-num';
+      sp.textContent = seg.text;
+      lineEl.appendChild(sp);
+    } else {
+      lineEl.appendChild(document.createTextNode(seg.text));
+    }
+  }
+}
+
 function setAnswerText(el, raw) {
   const text = String(raw || '');
   el.dataset.raw = text;
   el.classList.toggle('tp', teleprompter);
-  el.textContent = teleprompter ? NLP.toTeleprompter(text) : text;
+  if (!teleprompter || !text || text === '...' || text === 'Güncelleniyor...') {
+    el.textContent = text;
+    return;
+  }
+  const sentences = typeof NLP.splitTeleprompterSentences === 'function'
+    ? NLP.splitTeleprompterSentences(text)
+    : NLP.toTeleprompter(text).split('\n').filter(Boolean);
+  el.textContent = '';
+  const card = el.closest && el.closest('.qa-card');
+  const doneIdx = card && typeof card._tpDoneIdx === 'number' ? card._tpDoneIdx : -1;
+  sentences.forEach((s, idx) => {
+    const row = document.createElement('div');
+    row.className = 'tp-line' + (idx === 0 ? ' tp-lead' : '') + (idx <= doneIdx ? ' tp-done' : (doneIdx >= 0 && idx === doneIdx + 1 ? ' tp-next' : ''));
+    renderHighlightedLine(row, s);
+    el.appendChild(row);
+  });
+  if (card) card._tpSentences = sentences;
+}
+
+// Ö4: Canlı zorunlu TDHP kod rozeti (yalnızca Çift kanalda ya da adayın konuşma kaydı varken gösterilir)
+function spokenToDigits(spokenText) {
+  const s = String(spokenText || '').trim();
+  if (!s) return '';
+  try { return typeof trNumWordsToDigits === 'function' ? trNumWordsToDigits(s) : s; } catch { return s; }
+}
+
+function updateCodeTracker(card, mevzuatSpecs, spokenText = '') {
+  if (!card || !MUH || typeof MUH.checkSpokenCodes !== 'function') return;
+  const specs = Array.isArray(mevzuatSpecs) ? mevzuatSpecs : [];
+  let box = card.querySelector('.code-tracker');
+  const show = specs.length > 0 && (audioSourceSelect.value === 'both' || Boolean(String(spokenText || '').trim()));
+  if (!show) {
+    if (box) box.remove();
+    return;
+  }
+  const res = MUH.checkSpokenCodes(spokenToDigits(spokenText), specs);
+  if (!res.required.length) {
+    if (box) box.remove();
+    return;
+  }
+  card._mevzuatSpecs = specs;
+  card._spokenCache = spokenText;
+  if (!box) {
+    box = document.createElement('div');
+    box.className = 'code-tracker';
+    const actions = card.querySelector('.card-actions');
+    if (actions) card.insertBefore(box, actions);
+    else card.appendChild(box);
+  }
+  box.textContent = '';
+  const lbl = document.createElement('span');
+  lbl.textContent = res.missing.length ? 'Zorunlu kodlar:' : 'Tüm kodlar söylendi:';
+  box.appendChild(lbl);
+  const saidSet = new Set(res.said);
+  // Öğeler kod GRUPLARIDIR: "770|720" → "770/720" gösterilir, alternatiflerden biri söylenince ✓
+  for (const code of res.required) {
+    const pill = document.createElement('span');
+    const ok = saidSet.has(code);
+    const alts = String(code).split('|').filter(Boolean);
+    const label = MUH.codeGroupLabel ? MUH.codeGroupLabel(code) : alts.join('/');
+    pill.className = 'code-pill' + (ok ? ' said' : '');
+    pill.textContent = ok ? `✓ ${label}` : label;
+    if (alts.length > 1) pill.title = `Biri yeterli: ${alts.join(', ')}`;
+    box.appendChild(pill);
+  }
+}
+
+function refreshAllCodeTrackers() {
+  sessionHistory.forEach((entry) => {
+    if (entry && entry._card && entry._card.isConnected && Array.isArray(entry.mevzuat)) {
+      updateCodeTracker(entry._card, entry.mevzuat, entry.spoken || '');
+    }
+  });
+}
+
+// Ö1 + Ö4: Yalnızca kesinleşen (is_final) mikrofon cümlelerinde çalışır; geriye asla gitmez (titreşimsiz)
+function syncSpokenFeedback(entry) {
+  if (!entry || !entry._card || !entry._card.isConnected) return;
+  const card = entry._card;
+  const spoken = String(entry.spoken || '').trim();
+  if (Array.isArray(entry.mevzuat) && entry.mevzuat.length) {
+    updateCodeTracker(card, entry.mevzuat, spoken);
+  }
+  if (!teleprompter || !spoken || typeof NLP.advanceReadSentence !== 'function') return;
+  const sentences = card._tpSentences;
+  if (!Array.isArray(sentences) || sentences.length < 2) return;
+  const prevDone = typeof card._tpDoneIdx === 'number' ? card._tpDoneIdx : -1;
+  const nextDone = NLP.advanceReadSentence(sentences, spokenToDigits(spoken), prevDone);
+  if (nextDone <= prevDone) return;
+  card._tpDoneIdx = nextDone;
+  const lines = card.querySelectorAll('.tp-line');
+  lines.forEach((lineEl, idx) => {
+    lineEl.classList.toggle('tp-done', idx <= nextDone);
+    lineEl.classList.toggle('tp-next', idx === nextDone + 1);
+  });
 }
 
 tpBtn.onclick = () => {
@@ -1696,20 +1844,32 @@ async function refineAnswer(q, action, ansEl, card, historyEntry, actionBtns) {
   const forced = langSelect.value === 'en' || langSelect.value === 'tr' ? langSelect.value : '';
   const ansLang = NLP.detectLang(currentAns, '', NLP.detectLang(q, '', lastDetectedLang));
   const isEn = (forced || ansLang) === 'en';
+  const erpRe = (window.KALITE && window.KALITE.ERP) || /\b(SAP|Logo|Orka|Luca|Netsis|Mikro|Tiger|Eta|Zirve|Paraşüt|Navision|Oracle|NetSuite)\b/i;
+  const techNoErp = !!(MUH && MUH.isTechnicalQuestion && MUH.isTechnicalQuestion(q)) && !erpRe.test(q);
 
   let task = '';
   if (action === 'translate') {
     task = ansLang === 'en'
-      ? 'Translate into natural, concise Turkish in first person. No markdown. ONLY Turkish.'
-      : 'Translate into natural, professional English in first person. No markdown. ONLY English.';
+      ? 'Translate into natural, concise Turkish in first person. Keep exact TDHP account codes and numbers. No markdown. ONLY Turkish.'
+      : 'Translate into natural, professional English in first person. Keep exact TDHP account codes and numbers. No markdown. ONLY English.';
   } else if (action === 'example') {
-    task = isEn
-      ? 'Rewrite in 3 crisp STAR sentences: SAP FI/MM or Excel action, named stakeholders (Treasury/AP/auditors), and 1 measurable result (days saved, error prevented, or %). Keep any facts/numbers already in the answer. No markdown. STRICTLY ENGLISH.'
-      : '3 kısa STAR cümlesiyle yeniden yaz: SAP FI/MM veya Excel adımı, paydaş adı (Hazine/AP/denetçiler) ve 1 ölçülebilir sonuç (kazanılan gün, önlenen hata veya %). Cevaptaki mevcut olgu/rakamları koru. Markdown yok. SADECE Türkçe.';
+    if (techNoErp) {
+      task = isEn
+        ? 'Rewrite in 3-4 sharp expert sentences (65-80 words): include a brief numerical journal-entry/application example with exact TDHP account codes (Debit/Credit), filing/control step, and tax/audit risk. Keep accurate facts; NEVER name ERP software (SAP/Logo/etc.). No markdown. STRICTLY ENGLISH.'
+        : '3-4 vurucu uzman cümlesiyle (65-80 kelime) yeniden yaz: somut TDHP hesap kodlarıyla (Borç/Alacak) rakamlı kısa bir yevmiye/uygulama örneği, beyan/kontrol adımı ve vergi/denetim riski ver. Doğru olguları koru; sorulmadığı için SAP/Logo/Luca gibi ERP adı ASLA verme. Markdown yok. SADECE Türkçe.';
+    } else {
+      task = isEn
+        ? 'Rewrite in 3 crisp STAR sentences: concrete action, named stakeholders (Treasury/AP/auditors), and 1 measurable result (days saved, error prevented, or %). Keep any facts/numbers already in the answer. No markdown. STRICTLY ENGLISH.'
+        : '3 kısa STAR cümlesiyle yeniden yaz: somut adım, paydaş adı (Hazine/AP/denetçiler) ve 1 ölçülebilir sonuç (kazanılan gün, önlenen hata veya %). Cevaptaki mevcut olgu/rakamları koru. Markdown yok. SADECE Türkçe.';
+    }
   } else {
-    task = isEn
-      ? 'Shorten to 1 punchy natural sentence (max 20 words) keeping tool/impact. No markdown. STRICTLY ENGLISH.'
-      : 'Araç/etki vurgusunu koruyarak tek net cümleye (maks 20 kelime) kısalt. Markdown yok. SADECE Türkçe.';
+    task = techNoErp
+      ? (isEn
+        ? 'Shorten to 1 punchy expert sentence (max 22 words) keeping the key TDHP account codes and deadline/rate; never name ERP software. No markdown. STRICTLY ENGLISH.'
+        : 'En kritik TDHP hesap kodlarını ve beyan/oran bilgisini koruyarak tek vurucu uzman cümlesine (maks 22 kelime) kısalt; ERP adı verme. Markdown yok. SADECE Türkçe.')
+      : (isEn
+        ? 'Shorten to 1 punchy natural sentence (max 20 words) keeping tool/impact. No markdown. STRICTLY ENGLISH.'
+        : 'Araç/etki vurgusunu koruyarak tek net cümleye (maks 20 kelime) kısalt. Markdown yok. SADECE Türkçe.');
   }
 
   card.classList.add('busy');
@@ -1723,6 +1883,7 @@ async function refineAnswer(q, action, ansEl, card, historyEntry, actionBtns) {
         generationConfig: { maxOutputTokens: 320, temperature: 0.15 }
       }
     });
+    card._tpDoneIdx = -1;
     setAnswerText(ansEl, text);
     if (historyEntry && sessionHistory.includes(historyEntry)) {
       historyEntry.a = text;
@@ -1786,9 +1947,12 @@ function attachActions(card, questionText, ansEl, simpleCopyOnly = false, histor
     exBtn.onclick = () => refineAnswer(questionText, 'example', ansEl, card, historyEntry, busyGroup);
     shBtn.onclick = () => refineAnswer(questionText, 'shorten', ansEl, card, historyEntry, busyGroup);
     trBtn.onclick = () => refineAnswer(questionText, 'translate', ansEl, card, historyEntry, busyGroup);
+    card._refineTrigger = (act) => refineAnswer(questionText, act, ansEl, card, historyEntry, busyGroup);
     actions.appendChild(exBtn);
     actions.appendChild(shBtn);
     actions.appendChild(trBtn);
+  } else {
+    card._refineTrigger = null;
   }
 
   const delBtn = document.createElement('button');
@@ -1811,9 +1975,24 @@ function attachActions(card, questionText, ansEl, simpleCopyOnly = false, histor
   card.appendChild(actions);
 }
 
-function createCardDOM(questionText, replyText, type, badgeText) {
+// Ö3: Fareye dokunmadan son cevap kartını kısalt (Ctrl+Shift+1) veya somut örnek/kayıt ekle (Ctrl+Shift+2)
+function refineLatestCard(action = 'shorten') {
+  const cards = Array.from(answerBox.querySelectorAll('.qa-card'));
+  for (let i = cards.length - 1; i >= 0; i--) {
+    const c = cards[i];
+    if (typeof c._refineTrigger === 'function' && !c.classList.contains('busy')) {
+      scrollCardIntoView(c, true);
+      c._refineTrigger(action === 'example' ? 'example' : 'shorten');
+      return;
+    }
+  }
+  showToast('Düzenlenecek hazır cevap kartı yok.', 'info');
+}
+
+function createCardDOM(questionText, replyText, type, badgeText, stripText = '') {
   const card = document.createElement('div');
   card.className = `qa-card ${type}`;
+  card._tpDoneIdx = -1;
   const header = document.createElement('div');
   header.className = 'qa-q';
   const qSpan = document.createElement('span');
@@ -1830,11 +2009,17 @@ function createCardDOM(questionText, replyText, type, badgeText) {
   meta.appendChild(badge);
   header.appendChild(qSpan);
   header.appendChild(meta);
+  card.appendChild(header);
+  if (stripText) {
+    const stripEl = document.createElement('div');
+    stripEl.className = 'qa-strip';
+    stripEl.textContent = `⚡ ${stripText}`;
+    card.appendChild(stripEl);
+  }
   const ansEl = document.createElement('div');
   ansEl.className = 'qa-a';
-  setAnswerText(ansEl, replyText);
-  card.appendChild(header);
   card.appendChild(ansEl);
+  setAnswerText(ansEl, replyText);
   return { card, ansEl, latEl };
 }
 
@@ -1866,6 +2051,7 @@ function showCard(questionText, replyText, type = 'instant', badgeText = '0ms AN
   let entry = null;
   if (type !== 'screen') {
     entry = { q: String(questionText).trim(), a: replyText, spoken: '', cardType: type, badge: badgeText, ts: Date.now() };
+    entry._card = card;
     pushHistory(entry);
     spokenTarget = entry;
   }
@@ -1915,8 +2101,6 @@ function getModeConfig(questionText) {
  * Havuzdaki eski statik teknik cevaplar da (önceden bankanın gölgesinde kalıyordu) aynı nedenle
  * 0 ms basılmaz; havuz yalnızca kişisel/İK soruları için kullanılır.
  */
-const TECH_POOL_IDS = new Set(['ifrs', 'ebitda', 'wc', 'kkeg', 'inf', 'statements', 'accrual']);
-
 const DEFAULT_CV = 'Ahmet Emre Tas, 25, Business Administration (working full-time), KPMG/Crowe/Satguru/Borusan accounting, tax, month-end close, audit; SAP FI/MM, Logo, Luca, advanced Excel.';
 
 /*
@@ -1964,16 +2148,17 @@ function checkMevzuatFreshness(now = Date.now()) {
 
 
 function accountingContextFor(q, remember = true) {
-  if (!MUH) return { blocks: [], ref: '', live: false };
+  if (!MUH) return { blocks: [], ref: '', strip: '', live: false };
   try {
     const prevIds = Date.now() - lastAccAt < ACC_FOLLOWUP_MS ? lastAccIds : [];
     const blocks = MUH.selectAccountingContext(q, { prevIds });
-    if (remember && blocks.length) { lastAccIds = blocks.map((b) => b.id); lastAccAt = Date.now(); }
+    if (remember && blocks.length) { lastAccIds = blocks.map((b) => b.spec || b.id); lastAccAt = Date.now(); }
     const expired = blocks.some((b) => b.expired);
-    return { blocks, ref: MUH.formatReference(blocks), live: MUH.needsLiveCheck(q) || expired };
+    const strip = MUH.quickJournalStrip ? MUH.quickJournalStrip(blocks) : '';
+    return { blocks, ref: MUH.formatReference(blocks), strip, live: MUH.needsLiveCheck(q) || expired };
   } catch (err) {
     console.warn('[Mevzuat] bağlam seçilemedi:', err);
-    return { blocks: [], ref: '', live: false };
+    return { blocks: [], ref: '', strip: '', live: false };
   }
 }
 
@@ -1987,8 +2172,6 @@ function buildAnswerBody(job) {
   const compound = NLP.isCompoundQuestion(job.q);
   const companyName = activeCompanyKey !== 'Genel' ? activeCompanyKey : '';
   const companyInfo = companyQ ? String(getCompanyProfile(activeCompanyKey).companyInfo || '').slice(0, 900) : '';
-  // Mevzuat bilgisi tr_muhasebe_2026.js'ten gelir (teknik banka kaldırıldı)
-  const techRef = '';
   const acc = accountingContextFor(job.q, !job.speculative);
   const useSearch = acc.live;
   const isStar = job.cfg.cardType === 'star';
@@ -1996,7 +2179,8 @@ function buildAnswerBody(job) {
   const shortRef = !!MUH && !!MUH.isShortReference && MUH.isShortReference(acc.blocks);
   const wideRef = !!MUH && !!MUH.isWideReference && MUH.isWideReference(acc.blocks);
   job.isTech = isTech;
-  job.mevzuat = acc.blocks.map((b) => b.id);
+  job.mevzuat = acc.blocks.map((b) => b.spec || b.id);
+  job.strip = acc.strip || '';
   // STAR hikâye bankası (renderer/ozellikler.js): deneyim/STAR sorularında en uygun hikâye
   let story = '';
   try { story = typeof pickStarStory === 'function' && (isStar || NLP.isExperienceQuestion(job.q)) ? pickStarStory(job.q) : ''; } catch { story = ''; }
@@ -2009,7 +2193,7 @@ function buildAnswerBody(job) {
     sys = [
       'Live interview copilot. Write EXACTLY what the candidate says out loud, first person, 100% ENGLISH ONLY.',
       'No markdown, bullets, preamble or labels; the FIRST sentence answers directly and punchily.',
-      ...MUH_RULES.en,
+      ...(isTech ? MUH_RULES.en : []),
       'Stay consistent with CV, notes and earlier answers; reuse the same stories and numbers. Never invent employers/titles.',
       `CV: ${cv}`,
       jd ? `Job: ${jd}` : ''
@@ -2021,12 +2205,12 @@ function buildAnswerBody(job) {
     const storyBlock = story ? `Candidate's own story (use the same facts and numbers; add nothing invented): ${story}\n` : '';
     const liveLine = useSearch ? 'Current threshold/rate/penalty question: verify the 2026 value with Google Search; for fixed rules rely on the reference.\n' : '';
     const fmt = !isTech ? job.cfg.enRule : (shortRef ? '2-3 punchy sentences, 35-55 words; no padding.' : wideRef ? '85-95 words (never exceed 95), 4 punchy sentences; do not drop any ZORUNLU code.' : '70-80 words (never exceed 85), 4 punchy sentences; complete every sentence.');
-    user = `${memory ? 'Memory:\n' + memory + '\n' : ''}${notes ? 'Notes:\n' + notes + '\n' : ''}${techRef ? 'Technical reference (accurate; use only if relevant, adapt to the candidate\'s own experience, do not copy): ' + techRef + '\n' : ''}${refBlock}${liveLine}${storyBlock}${companyBlock}Interviewer: "${q}"\n${job.isManual ? '' : 'If NOT a question/request to the candidate, reply ONLY: SKIP\n'}Format: ${fmt}${compound ? '\nCompound question: Answer ALL parts of the compound question concisely in order, do not skip the first part. You may use up to ~1.6x the word limit; finish every sentence.' : ''}`;
+    user = `${memory ? 'Memory:\n' + memory + '\n' : ''}${notes ? 'Notes:\n' + notes + '\n' : ''}${refBlock}${liveLine}${storyBlock}${companyBlock}Interviewer: "${q}"\n${job.isManual ? '' : 'If NOT a question/request to the candidate, reply ONLY: SKIP\n'}Format: ${fmt}${compound ? '\nCompound question: Answer ALL parts of the compound question concisely in order, do not skip the first part. You may use up to ~1.6x the word limit; finish every sentence.' : ''}`;
   } else {
     sys = [
       'Canlı mülakat asistanı. Adayın yüksek sesle söyleyeceği cevabı birinci tekil şahısla, SADECE Türkçe AYNEN yaz.',
       'Markdown, madde işareti, giriş cümlesi, etiket yok; ilk cümle doğrudan ve vurucu cevaplar.',
-      ...MUH_RULES.tr,
+      ...(isTech ? MUH_RULES.tr : []),
       'CV, notlar ve önceki cevaplarla tutarlı kal; aynı hikâye ve rakamları kullan. Yeni işveren/unvan uydurma.',
       `CV: ${cv}`,
       jd ? `İlan: ${jd}` : ''
@@ -2038,13 +2222,15 @@ function buildAnswerBody(job) {
     const storyBlock = story ? `Adayın kendi hikâyesi (aynı olgu ve rakamları kullan, uydurma ekleme): ${story}\n` : '';
     const liveLine = useSearch ? 'Güncel had/oran/ceza sorusu: 2026 değerini Google aramasıyla doğrula; sabit kurallarda referansa dayan.\n' : '';
     const fmt = !isTech ? job.cfg.trRule : (shortRef ? '2-3 vurucu cümle, 35-55 kelime; dolgu yok.' : wideRef ? '85-95 kelime (95\'i asla aşma), 4 vurucu cümle; hiçbir ZORUNLU kodu atlama.' : '70-80 kelime (85\'i asla aşma), tek ekrana sığan 4 vurucu cümle; cümleyi asla yarım bırakma.');
-    user = `${memory ? 'Hafıza:\n' + memory + '\n' : ''}${notes ? 'Notlar:\n' + notes + '\n' : ''}${techRef ? 'Teknik referans (doğru bilgi; gerekiyorsa kullan, adayın kendi deneyimine uyarla, kopyalama): ' + techRef + '\n' : ''}${refBlock}${liveLine}${storyBlock}${companyBlock}Görüşmeci: "${q}"\n${job.isManual ? '' : 'Adaya yöneltilen soru/istek değilse SADECE SKIP yaz.\n'}Biçim: ${fmt}${compound ? '\nBirleşik soru: Birleşik sorunun TÜM kısımlarını sırasıyla kısa ve net cevapla, ilk kısmı asla atlama. Kelime sınırını ~1,6 katına kadar aşabilirsin; her cümleyi tamamla.' : ''}`;
+    user = `${memory ? 'Hafıza:\n' + memory + '\n' : ''}${notes ? 'Notlar:\n' + notes + '\n' : ''}${refBlock}${liveLine}${storyBlock}${companyBlock}Görüşmeci: "${q}"\n${job.isManual ? '' : 'Adaya yöneltilen soru/istek değilse SADECE SKIP yaz.\n'}Biçim: ${fmt}${compound ? '\nBirleşik soru: Birleşik sorunun TÜM kısımlarını sırasıyla kısa ve net cevapla, ilk kısmı asla atlama. Kelime sınırını ~1,6 katına kadar aşabilirsin; her cümleyi tamamla.' : ''}`;
   }
+  const maxOut = compound ? 850 : (isTech ? (wideRef ? 620 : 520) : (isStar ? 420 : 280));
   return {
     ...(useSearch ? { tools: [{ google_search: {} }] } : {}),
     systemInstruction: { parts: [{ text: sys }] },
     contents: [{ role: 'user', parts: [{ text: user }] }],
-    generationConfig: { maxOutputTokens: compound ? 1400 : 1000, temperature: 0.15, thinkingConfig: { thinkingLevel: 'minimal' } }
+    // Teknik (mevzuat) sorularda referanstan sapmayı azaltmak için daha düşük sıcaklık
+    generationConfig: { maxOutputTokens: maxOut, temperature: isTech ? 0.1 : 0.15 }
   };
 }
 
@@ -2130,7 +2316,7 @@ function friendlyError(err) {
 // İşi bir karta bağlar (iş o ana kadar ilerlemiş olabilir — spekülatif devralma)
 function presentJob(job, displayQ, triggerAt, sttMs = null) {
   const badgeLabel = `${job.cfg.badge} · ${job.isEn ? 'EN' : 'TR'}`;
-  const { card, ansEl, latEl } = createCardDOM(displayQ, '...', job.cfg.cardType, badgeLabel);
+  const { card, ansEl, latEl } = createCardDOM(displayQ, '...', job.cfg.cardType, badgeLabel, job.strip || '');
   let cardAdded = false;
   let finished = false;
   let firstPaint = true;
@@ -2150,6 +2336,7 @@ function presentJob(job, displayQ, triggerAt, sttMs = null) {
     if (cardAdded) return;
     appendCard(card);
     cardAdded = true;
+    if (Array.isArray(job.mevzuat) && job.mevzuat.length) updateCodeTracker(card, job.mevzuat, '');
   };
   const removeCard = () => {
     if (!cardAdded) return;
@@ -2216,7 +2403,9 @@ function presentJob(job, displayQ, triggerAt, sttMs = null) {
             logLatency({ total: totalMs });
           }
           const entry = { q: displayQ, a: finalText, spoken: '', cardType: job.cfg.cardType, badge: badgeLabel, ts: Date.now() };
+          if (job.strip) entry.strip = job.strip;
           if (Array.isArray(job.mevzuat) && job.mevzuat.length) entry.mevzuat = job.mevzuat.slice();
+          entry._card = card;
           pushHistory(entry);
           // Spekülatif olarak hazırlanıp sunulan cevaplar da takip sorusu hafızasını günceller
           if (Array.isArray(job.mevzuat) && job.mevzuat.length) { lastAccIds = job.mevzuat.slice(); lastAccAt = Date.now(); }
@@ -2224,6 +2413,7 @@ function presentJob(job, displayQ, triggerAt, sttMs = null) {
           job.card = card;
           job.entry = entry;
           attachActions(card, displayQ, ansEl, false, entry);
+          updateCodeTracker(card, entry.mevzuat, entry.spoken);
           scrollCardIntoView(card);
           break;
         }
@@ -2231,10 +2421,12 @@ function presentJob(job, displayQ, triggerAt, sttMs = null) {
           if (job.keepPartial && cardAdded && cleanResponseText(job.text)) showError('iptal edildi');
           else removeCard();
           break;
-        case 'timeout':
-          showError(`Zaman aşımı (${ANSWER_TIMEOUT_MS / 1000} sn). Ctrl+Shift+A ile tekrar dene.`);
+        case 'timeout': {
+          const tSec = Math.round((job.grounded ? GROUNDED_ANSWER_TIMEOUT_MS : ANSWER_TIMEOUT_MS) / 1000);
+          showError(`Zaman aşımı (${tSec} sn). Ctrl+Shift+A ile tekrar dene.`);
           if (job.historyRef === sessionHistory) logLatency({ failed: 'timeout' });
           break;
+        }
         case 'error':
           showError(friendlyError(job.error));
           if (job.historyRef === sessionHistory) logLatency({ failed: 'error' });
@@ -2252,7 +2444,8 @@ function presentJob(job, displayQ, triggerAt, sttMs = null) {
   };
 
   job.listeners.add(onUpdate);
-  if (job.isManual) {
+  // Ö2: Mevzuat başlık şeridi varsa Gemini'yi beklemeden 0 ms'de kartı ve yevmiye/kural şeridini göster
+  if (job.isManual || job.strip) {
     addCard();
     scrollCardIntoView(card);
   }
@@ -2266,6 +2459,7 @@ function speculationEnabled() {
 
 function sameQuestion(a, b) {
   if (a === b) return true;
+  if (!sameNumbers(a, b)) return false;
   const ta = tokenSet(a);
   const tb = tokenSet(b);
   return Math.abs(ta.size - tb.size) <= 1 && jaccard(ta, tb) >= 0.85;
@@ -2525,14 +2719,16 @@ function candidateIsLeak(text) {
 }
 
 // Sistem sesine karışan kendi sesin → görüşmecinin sorusu sanılıp cevap üretilmesin
+// (Görüşmeci adayın sözünü soru olarak tekrar ediyorsa "?" / isRealQuestion ile korunur — elenmez)
 function interviewerIsLeak(text) {
-  return false;
   if (!echoGuardOn()) return false;
+  const raw = String(text || '').trim();
+  if (!raw || raw.includes('?') || NLP.isRealQuestion(raw)) return false;
   const now = Date.now();
   if (now - lastCandidateVoiceAt > 2500) return false;
-  if (NLP.contentTokens(text).length < 3) return false;
+  if (NLP.contentTokens(raw).length < 3) return false;
   const sources = [...recentFinals.candidate, ...liveSource(candidateLiveText)];
-  return NLP.echoScore(text, sources, now, 4500) >= 0.75;
+  return NLP.echoScore(raw, sources, now, 4500) >= 0.75;
 }
 
 function noteEchoDropped() {
@@ -2774,6 +2970,7 @@ function handleCandidateResult(data, text) {
       rememberFinal('candidate', clean);
       if (spokenTarget && sessionHistory.includes(spokenTarget)) {
         spokenTarget.spoken = trimAtWordBoundary((spokenTarget.spoken ? spokenTarget.spoken + ' ' : '') + clean, 600);
+        syncSpokenFeedback(spokenTarget);
       } else {
         const entry = { type: 'candidate', spoken: clean.slice(0, 600), ts: Date.now() };
         sessionHistory.push(entry);
@@ -2953,7 +3150,7 @@ async function buildPipelines(acquired) {
       const m = e.data;
       if (!m) return;
       if (m.type === 'level') { onAudioLevels(roles, m.rms, graph); return; }
-      if (m.type === 'stats') { gateStats = m; return; }
+      if (m.type === 'stats') return;
       const p = result[roles[m.i]];
       if (p) pipelineSend(p, m.buf);
     };
@@ -2993,9 +3190,13 @@ function closePipeline(p) {
   p.ringBytes = 0;
 }
 
-function flushPipelineRing(p, socket) {
+function flushPipelineRing(p, handle) {
+  const socket = handle && handle.socket ? handle.socket : handle;
   try {
-    for (const b of p.ring) socket.send(b);
+    for (const b of p.ring) {
+      if (handle && handle.flux) fluxQueue(handle, b);
+      else socket.send(b);
+    }
   } catch {}
   p.ring = [];
   p.ringBytes = 0;
@@ -3008,20 +3209,23 @@ function fluxQueue(h, buf) {
   h.fluxBuf.push(bytes);
   h.fluxBytes += bytes.byteLength;
   h.lastAudioAt = Date.now();
-  if (h.fluxBytes < FLUX_CHUNK_BYTES) return;
-  const out = new Uint8Array(h.fluxBytes);
-  let off = 0;
-  for (const b of h.fluxBuf) { out.set(b, off); off += b.byteLength; }
-  h.fluxBuf = [];
-  h.fluxBytes = 0;
-  try { h.socket.send(out.buffer); } catch {}
+  while (h.fluxBytes >= FLUX_CHUNK_BYTES) {
+    const all = new Uint8Array(h.fluxBytes);
+    let off = 0;
+    for (const b of h.fluxBuf) { all.set(b, off); off += b.byteLength; }
+    const sendChunk = all.slice(0, FLUX_CHUNK_BYTES);
+    const rem = all.slice(FLUX_CHUNK_BYTES);
+    h.fluxBuf = rem.byteLength ? [rem] : [];
+    h.fluxBytes = rem.byteLength;
+    try { h.socket.send(sendChunk.buffer); } catch { break; }
+  }
 }
 
 function pipelineSend(p, buf) {
   if (p.closed || pipelines[p.role] !== p) return;
   const h = channelHandles[p.role];
   if (h && h.state === 'open' && h.socket.readyState === WebSocket.OPEN) {
-    if (p.ring.length) flushPipelineRing(p, h.socket);
+    if (p.ring.length) flushPipelineRing(p, h);
     if (h.flux) {
       fluxQueue(h, buf);
       return;
@@ -3210,6 +3414,16 @@ async function refreshAudioOnly(reason = '') {
     oldGraphs.forEach((g) => { closeGraph(g); audioGraphs = audioGraphs.filter((x) => x !== g); });
     oldStreams.forEach(stopStream);
     activeStreams = activeStreams.filter((st) => !oldStreams.includes(st));
+    // Ses yenilenirken düşmüş veya yeniden bağlanma zamanlayıcısı sönmüş soket varsa uyandır
+    const dgKey = String(store.get('dgKey', '') || '');
+    if (dgKey) {
+      Object.keys(pipelines).forEach((role) => {
+        const h = channelHandles[role];
+        if (!h || (h.state !== 'open' && h.state !== 'connecting' && !h.reconnectTimer)) {
+          connectChannel(role, dgKey, h ? Math.max(1, h.retry || 1) : 0);
+        }
+      });
+    }
     console.info('[Ses] Akış yenilendi:', reason);
     return true;
   } catch (err) {
@@ -3350,6 +3564,7 @@ function buildFluxUrl(withTerms) {
 function fluxToResult(handle, d) {
   const ev = d.event;
   if (ev === 'StartOfTurn') { handle.fluxLast = ''; return { type: 'SpeechStarted' }; }
+  if (ev === 'TurnResumed') return { type: 'TurnResumed' };
   if (ev !== 'Update' && ev !== 'EagerEndOfTurn' && ev !== 'EndOfTurn') return null;
   const transcript = typeof d.transcript === 'string' ? d.transcript.trim() : '';
   // Update ~250 ms'de bir değişmese de gelir: aynı metni tekrar işleme
@@ -3408,6 +3623,14 @@ function handleSocketMessage(role, handle, msg) {
     }
     if (data.type === 'UtteranceEnd') {
       if (role === 'interviewer') handleUtteranceEnd();
+      return;
+    }
+    if (data.type === 'TurnResumed') {
+      if (role === 'interviewer') {
+        postponeFallback();
+        clearTimeout(specTimer);
+        specTimer = null;
+      }
       return;
     }
     if (data.type === 'SpeechStarted') {
@@ -3510,7 +3733,7 @@ function connectChannel(role, dgKey, retryCount = 0) {
 
     const cur = pipelines[role] || pipeline;
     if (cur.kind === 'pcm') {
-      flushPipelineRing(cur, socket); // bağlantı kurulurken biriken sesi kayıpsız gönder
+      flushPipelineRing(cur, handle); // bağlantı kurulurken biriken sesi kayıpsız gönder (Flux'ta 80ms çerçeveli)
     } else {
       try {
         const mime = getRecorderMime();
@@ -3540,7 +3763,7 @@ function connectChannel(role, dgKey, retryCount = 0) {
       handle.keepAliveTimer = setInterval(() => {
         if (socket.readyState === WebSocket.OPEN && channelHandles[role] === handle && Date.now() - handle.lastAudioAt > FLUX_SILENCE_AFTER_MS) {
           handle.lastAudioAt = Date.now();
-          try { socket.send(new ArrayBuffer(FLUX_CHUNK_BYTES)); } catch {}
+          try { socket.send(FLUX_SILENCE_BUF); } catch {}
         }
       }, FLUX_SILENCE_AFTER_MS);
     } else {
@@ -3617,6 +3840,7 @@ function stopListening() {
   cancelFallback();
   cancelSpeculation();
   latestInterimText = '';
+  candidateLiveText = '';
   Object.keys(channelHandles).forEach(teardownChannel);
   Object.keys(pipelines).forEach((role) => {
     closePipeline(pipelines[role]);
@@ -3746,6 +3970,7 @@ screenBtn.onclick = solveScreen;
 bridge.on('trigger-screen-solve', solveScreen);
 bridge.on('trigger-ask', () => triggerNow(true));
 bridge.on('trigger-cancel', cancelEverything);
+bridge.on('trigger-refine', (act) => refineLatestCard(act));
 bridge.on('scroll-answers', (dir) => scrollAnswers(dir < 0 ? -1 : 1));
 bridge.on('window-shown', () => warmGeminiConnection());
 
@@ -3807,7 +4032,24 @@ resetVu();
   const isPh = (s) => !s || s.startsWith("Dinlemek için") || s.startsWith("Dinleniyor");
   box.addEventListener('focus', () => { if (!String(window.__manualTypedQ || '').trim()) box.textContent = ''; });
   box.addEventListener('input', () => { const t = box.innerText.trim(); window.__manualTypedQ = isPh(t) ? '' : t; });
+  box.addEventListener('paste', (e) => {
+    e.preventDefault();
+    const txt = ((e.clipboardData && e.clipboardData.getData('text/plain')) || '').replace(/\s+/g, ' ');
+    if (!txt) return;
+    const sel = window.getSelection();
+    if (sel && sel.rangeCount) {
+      sel.deleteFromDocument();
+      const node = document.createTextNode(txt);
+      sel.getRangeAt(0).insertNode(node);
+      sel.collapseToEnd();
+    } else {
+      box.textContent += txt;
+    }
+    const t = box.innerText.trim();
+    window.__manualTypedQ = isPh(t) ? '' : t;
+  });
   box.addEventListener('keydown', (e) => {
+    if (e.key === 'Escape') return; // Esc açık panelleri kapatsın
     if (!(e.ctrlKey && e.shiftKey)) e.stopPropagation();
     if (e.key === 'Enter' && !e.shiftKey) {
       e.preventDefault();

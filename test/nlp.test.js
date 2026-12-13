@@ -111,7 +111,9 @@ check('P0-2 TR: soru + "biz" anlatımı tetikler', N.isRealQuestion(p0tr), true)
   };
   // eslint-disable-next-line no-new-func
   const fn = new Function(...Object.keys(stub), `${m[0]}; return interviewerIsLeak;`)(...Object.values(stub));
-  check('P0-1: tekrar eden görüşmeci sorusu elenmez', fn('So you reconciled one hundred twenty accounts every month at KPMG?'), false);
+  check('P0-1: tekrar eden görüşmeci sorusu elenmez (?)', fn('So you reconciled one hundred twenty accounts every month at KPMG?'), false);
+  check('P0-1 TR: soru kalıplı görüşmeci tekrarı elenmez', fn('Yani KPMG tarafında her ay yüz yirmi mutabakat mı yaptın'), false);
+  check('P0-3: soru olmayan hoparlör/sistem yankısı elenir', fn('I reconciled one hundred twenty accounts every month at KPMG'), true);
 }
 
 /* ---- Birleşik / çoklu sorular: ilk soru ATLANMAMALI ---- */
@@ -185,7 +187,7 @@ check('Tek soru + anlatım compound değil', N.isCompoundQuestion('Şirketimiz 1
   check('havuz: neden ayrıldın', id("KPMG'den neden ayrıldın?"), 'leave');
   check('havuz: şirket sorusu havuza düşmez', id('Firmamız hakkında ne biliyorsun?'), null);
   check('havuz: motivasyon sorusu havuza düşmez', id('Why do you want to join our company?'), null);
-  check('havuz: teknik STAR sorusu havuza düşmez', id('Tell me about a time you caught an error in a reconciliation'), null);
+  check('havuz: yalnızca 7 kişisel/İK kalemi (ölü teknik kalem yok)', POOL.length, 7);
 }
 
 /* ---- Web sayfası metin çıkarma (Bilgileri Çek / İlanı Çek) ---- */
@@ -204,82 +206,22 @@ check('Tek soru + anlatım compound değil', N.isCompoundQuestion('Şirketimiz 1
   check('webtext: normal sayfa duvar değil', W.detectWall(200, html, 'x'.repeat(3000), 'https://www.setur.com.tr/'), false);
   check('webtext: URL normalize', W.normalizeUrl('setur.com.tr'), 'https://setur.com.tr/');
   check('webtext: geçersiz şema reddedilir', W.normalizeUrl('javascript:alert(1)'), '');
+  check('webtext SSRF: localhost engellenir', W.normalizeUrl('http://localhost:3000/admin'), '');
+  check('webtext SSRF: 127.0.0.1 engellenir', W.normalizeUrl('http://127.0.0.1:8080/'), '');
+  check('webtext SSRF: bulut metadata 169.254.169.254 engellenir', W.normalizeUrl('http://169.254.169.254/latest/meta-data'), '');
+  check('webtext SSRF: özel ağ 192.168 / 10.x / 172.16-31 engellenir',
+    [W.isSafePublicUrl('http://192.168.1.1'), W.isSafePublicUrl('http://10.0.0.5'), W.isSafePublicUrl('http://172.20.0.1'), W.isSafePublicUrl('http://172.32.0.1')].join(','),
+    'false,false,false,true');
+  check('webtext SSRF: IPv6 loopback ve mapped IPv4 engellenir',
+    [W.isSafePublicUrl('http://[::1]:8000'), W.isSafePublicUrl('http://[::ffff:127.0.0.1]'), W.isSafePublicUrl('http://2130706433'), W.isSafePublicUrl('https://intranet.local')].join(','),
+    'false,false,false,false');
 }
 
-/* ---- Teknik Soru Bankası: yapı (banka kaldırıldıysa atlanır) ---- */
-if (require('fs').existsSync(require('path').join(__dirname, '..', 'renderer', 'techbank.js'))) {
-  const fs = require('fs');
-  const vm = require('vm');
-  const path = require('path');
-  const ctx = { window: {} };
-  vm.runInNewContext(fs.readFileSync(path.join(__dirname, '..', 'renderer', 'techbank.js'), 'utf8'), ctx);
-  const TB = ctx.window.TECH_BANK_DEFAULT;
-  const B = TB.items;
-  const wc = (x) => String(x || '').trim().split(/\s+/).length;
-  check('banka: sürüm numarası', Number.isInteger(TB.version) && TB.version >= 1, true);
-  check('banka: en az 80 kalem', B.length >= 80, true);
-  check('banka: id benzersiz', new Set(B.map((i) => i.id)).size, B.length);
-  check('banka: her kalemde TR+EN cevap ve ≥1 anahtar', B.every((i) => i.tr && i.en && Array.isArray(i.keys) && i.keys.length >= 1), true);
-  check('banka: TR cevaplar 55-95 kelime', B.filter((i) => wc(i.tr) < 55 || wc(i.tr) > 95).map((i) => i.id).join(','), '');
-  check('banka: EN cevaplar 55-95 kelime', B.filter((i) => wc(i.en) < 55 || wc(i.en) > 95).map((i) => i.id).join(','), '');
-  const topics = new Set(B.map((i) => i.topic));
-  check('banka: 5 ana konu grubu', ['VUK & Vergi', 'Kapanış', 'UFRS & Raporlama', 'Kurumsal Finans', 'ERP & SAP'].every((t) => topics.has(t)) && topics.has('Denetim & İç Kontrol') && topics.has('Excel'), true);
-  const need = ['kkeg', 'kdv-hesaplar', 'kdv-tevkifat', 'stopaj-muhtasar', 'gecici-vergi', 'kurumlar-vergisi', 'ba-bs', 'e-defter', 'e-fatura', 'e-irsaliye', 'enflasyon-muhasebesi',
-    'transfer-fiyatlandirmasi', 'ortulu-sermaye', 'banka-mutabakati', 'cari-mutabakat', 'kur-degerleme', 'reeskont', 'amortisman', 'gider-tahakkuku', 'pesin-odenen-gider',
-    'supheli-alacak', 'kidem-karsiligi', 'izin-karsiligi', 'stok-degerleme', 'vuk-ufrs', 'ufrs15', 'ufrs16', 'tms12-ertelenmis-vergi', 'tms2-stoklar', 'konsolidasyon',
-    'grup-ici-eliminasyon', 'mizan-kontrolu', 'uc-tablo', 'amortisman-3-tablo', 'favok', 'fcf', 'nwc', 'likidite-rasyolari', 'kaldirac', 'roe-dupont', 'roa-roic',
-    'butce-fiili', 'basabas', 'wacc', 'npv', 'irr', 'onemlilik', 'ic-kontrol', 'gorevler-ayriligi', 'sap-f02', 'sap-fb60', 'sap-fbl', 'sap-f110', 'sap-miro', 'sap-migo',
-    'logo-tiger', 'luca', 'excel-xlookup', 'excel-pivot', 'power-query'];
-  check('banka: istenen konuların hepsi var', need.filter((id) => !B.some((i) => i.id === id)).join(','), '');
-
-  /* ---- 0 ms anlık (DB Teknik) olmalı ---- */
-  const D = (q) => N.techBankDecision(B, q);
-  [
-    ['KKEG nedir?', 'kkeg'], ['What are non-deductible expenses?', 'kkeg'], ['Kanunen kabul edilmeyen giderler nelerdir', 'kkeg'],
-    ['UFRS 16 nedir?', 'ufrs16'], ['Can you explain IFRS 16?', 'ufrs16'], ["IFRS 16'nın FAVÖK'e etkisi nedir?", 'ufrs16'],
-    ['FAVÖK nedir', 'favok'], ['What is EBITDA?', 'favok'], ['EBITDA marjı nasıl hesaplanır?', 'karlilik-marjlari'],
-    ['Amortisman artarsa üç tabloya etkisi ne olur?', 'amortisman-3-tablo'], ['If depreciation increases by 10, walk me through the three statements', 'amortisman-3-tablo'],
-    ['Kur değerlemesi nasıl yapılır?', 'kur-degerleme'], ['646 ve 656 hesapları ne işe yarar?', 'kur-degerleme'], ["SAP'de kur değerlemesi nasıl yapılır?", 'sap-kur-degerleme'],
-    ['F110 nedir', 'sap-f110'], ['What is the difference between FIFO and weighted average?', 'stok-degerleme'], ['Şüpheli alacak karşılığı nasıl ayrılır?', 'supheli-alacak'],
-    ['What is WACC and how do you calculate it?', 'wacc'], ['Görevler ayrılığı nedir?', 'gorevler-ayriligi'], ['How does the three-way match work?', 'uc-yonlu-eslestirme'],
-    ['XLOOKUP ile VLOOKUP farkı nedir?', 'excel-xlookup'], ['ROE nedir, DuPont ile nasıl ayrıştırılır?', 'roe-dupont'], ['Net borç FAVÖK oranı nedir?', 'kaldirac'],
-    ['Konsolidasyonda grup içi eliminasyon nasıl yapılır?', 'grup-ici-eliminasyon'], ['KDV tevkifatı nasıl işler?', 'kdv-tevkifat'], ['What is the cash conversion cycle?', 'nakit-donusum-dongusu'],
-    ['Explain deferred tax.', 'tms12-ertelenmis-vergi'], ['What is materiality?', 'onemlilik'], ["Logo'da muhasebe fişleri nasıl oluşur?", 'logo-tiger']
-  ].forEach(([q, id]) => {
-    const d = D(q);
-    check(`DB anlık: ${q}`, `${d.mode}:${d.item && d.item.id}`, `instant:${id}`);
-  });
-
-  /* ---- Gemini'ye devir (statik cevap YOK) ---- */
-  [
-    ["KPMG'de UFRS 16'yı nasıl uyguladın?", 'experience'],
-    ['Have you used F110 before?', 'experience'],
-    ['Tell me about a time you found an error in a bank reconciliation', 'experience'],
-    ['Borusan’da ay sonu kapanışı kaç günde bitiriyordunuz?', 'experience'],
-    ['KKEG ile KDV arasındaki fark nedir?', 'ambiguous'],
-    ["MIRO ile MIGO'nun farkı nedir?", 'ambiguous'],
-    ['What is EBITDA and why did you leave your last job?', 'experience'],
-    ['What is WACC and what is your salary expectation?', 'compound'],
-    ['Amortisman', 'not-question']
-  ].forEach(([q, reason]) => {
-    const d = D(q);
-    check(`Gemini devri (${reason}): ${q}`, `${d.mode}:${d.reason}`, `hint:${reason}`);
-  });
-  [
-    'Yaşadığın bir mutabakat krizini anlat', 'Firmamız hakkında ne biliyorsun?', 'Kendinden bahseder misin?',
-    'Logo tasarımı hakkında ne düşünüyorsun?', 'What is the road ahead for the team?', 'Bizim şirkette SAP S4 kullanıyoruz, sen hangi modülleri kullandın'
-  ].forEach((q) => check(`bankada yok → Gemini (ipucusuz): ${q}`, D(q).mode, null));
-
-  /* ---- Ek ve kısaltma duyarlılığı ---- */
-  check("ek: ROE'yi", D("ROE'yi nasıl yorumlarsın?").item && D("ROE'yi nasıl yorumlarsın?").item.id, 'roe-dupont');
-  check('kısaltma yanlış pozitif yok: road/irrelevant', N.matchTechBank(B, 'That is irrelevant for the road map').length, 0);
-  check('KKEG ipucu metni kısa ve TR', (() => { const h = N.techBankHint(B.find((i) => i.id === 'kkeg'), false); return h.length > 50 && h.length <= 260 && /KKEG/.test(h); })(), true);
-  check('ipucu EN dilinde', /non-deductible|Non-deductible/i.test(N.techBankHint(B.find((i) => i.id === 'kkeg'), true)), true);
-  check('deneyim algılama: did you', N.isExperienceQuestion('How did you handle accruals?'), true);
-  check('deneyim algılama: genel soru değil', N.isExperienceQuestion('How do you calculate WACC?'), false);
-} else {
-  console.log('  (teknik banka kaldırıldı — banka testleri atlandı)');
-}
+/* ---- İ2 (P0-2): Tek haneli rakam körlüğü koruması ---- */
+check('tokenSet: tek haneli rakamları korur', N.tokenSet('kdv 1 beyannamesi').has('1') && !N.tokenSet('kdv 1 beyannamesi').has('2'), true);
+check('sameNumbers: KDV-1 ≠ KDV-2', N.sameNumbers('kdv 1 beyannamesi ne zaman verilir', 'kdv 2 beyannamesi ne zaman verilir'), false);
+check('sameNumbers: TFRS 9 ≠ TFRS 15', N.sameNumbers('tfrs 9 nedir', 'tfrs 15 nedir'), false);
+check('sameNumbers: aynı rakamlar eşleşir', N.sameNumbers('kdv 1 ayın 28 i', '28 inde kdv 1 beyanı'), true);
 
 /* ---- Yarım cümle ---- */
 check('yarım: and', N.isIncompleteUtterance('Tell me about your experience with SAP and'), true);
@@ -319,8 +261,32 @@ const top = N.rankDocs('Banka mutabakatlarında hangi araçları kullandın', do
 check('rankDocs en alakalı', top[0] && top[0].q, 'Mutabakat sürecini anlat');
 check('notlar: pinned + alakalı', N.pickNoteLines('! Hedef maaş 60-70K\nKPMG: 120 mutabakat/ay\nHobiler: koşu', 'KPMG mutabakat sayısı'), 'Hedef maaş 60-70K\nKPMG: 120 mutabakat/ay');
 
-/* ---- Teleprompter ---- */
+/* ---- Akıllı Teleprompter (Ö1 & P1-9) ---- */
 check('teleprompter', N.toTeleprompter('İlk cümle. İkinci cümle! Üçüncü?'), 'İlk cümle.\nİkinci cümle!\nÜçüncü?');
+check('teleprompter: kısaltma ve sıra sayısında cümle bölünmez (ör., A.Ş., 1. Hafta)',
+  N.splitTeleprompterSentences('1. Hafta e-Fatura (ör. 191 ve 391) aktarılır. Arçelik A.Ş. Genel Kurul defteri ETDS ile tutulur.').length, 2);
+{
+  const s = "İhracat bedeli 180 gün içinde gelir, %35 İBKB satışı ve 191/601 kaydı ayın 28'inde kontrol edilir.";
+  const segs = N.tokenizeHighlights(s);
+  check('teleprompter çip: metin kayıpsız birleşir', segs.map((x) => x.text).join(''), s);
+  const codes = segs.filter((x) => x.type === 'code').map((x) => x.text);
+  const nums = segs.filter((x) => x.type === 'num').map((x) => x.text);
+  check('teleprompter çip: 191 ve 601 kod, 180 gün süre (kod değil!)', codes.includes('191') && codes.includes('601') && !codes.includes('180'), true);
+  check('teleprompter çip: 180 gün, %35 ve 28\'inde num vurgusu alır', nums.some((x) => x.startsWith('180 gün')) && nums.includes('%35') && nums.some((x) => x.startsWith("28'i")), true);
+
+  const lines = [
+    'Ay sonunda 391 Hesaplanan KDV ile 191 İndirilecek KDV mahsup edilir.',
+    'İndirilecek KDV fazlaysa fark 190 Devreden KDV hesabına alınır.',
+    "Beyanname izleyen ayın 28'inde verilir ve ödenir."
+  ];
+  let idx = -1;
+  idx = N.advanceReadSentence(lines, 'ay sonunda 391 hesaplanan ile 191 indirilecek mahsup edilir', idx);
+  check('teleprompter ses senkronu: 1. cümle okundu → idx 0', idx, 0);
+  idx = N.advanceReadSentence(lines, 'alakasız kısa ses', idx);
+  check('teleprompter ses senkronu: geriye düşmez (titreşimsiz)', idx, 0);
+  idx = N.advanceReadSentence(lines, 'ay sonunda 391 191 mahsup edilir devreden fark 190 hesabına alınır', idx);
+  check('teleprompter ses senkronu: 2. cümle okundu → idx 1', idx, 1);
+}
 
 /* ---- İlandan anahtar terim (Deepgram) ---- */
 {

@@ -427,90 +427,9 @@
     return COMPANY_Q_RE.test(lower(text));
   }
 
-  /* ============================================================
-   * Teknik Soru Bankası eşleştirme (techBank)
-   * - Metin ve anahtarlar Türkçe karakter/noktalama bağımsız normalize edilir
-   * - Anahtar kelime BAŞINDAN eşleşir; ≤4 harfli kısaltmalar yalnızca Türkçe ek alır
-   *   ("roe" → "roe'yi" evet, "road" hayır)
-   * - "a+b": parçaların hepsi metinde olmalı; "~anahtar": zayıf (yalnızca ipucu)
-   * - Özgüllük: bir kalemin eşleşen anahtarları, en iyi kalemin anahtarının içinde
-   *   kalıyorsa ("kur degerleme" ⊂ "sap kur degerleme") o kalem rakip sayılmaz
-   * ============================================================ */
-  const TB_INSTANT_MIN = 10;
-  const TB_HINT_MIN = 6;
-  const TB_AMBIGUITY = 0.6;
-  const ABBR_SUFFIX_RE = /^(?:y?[aeiou][a-z]{0,4}|n[aeiou]n|s[iu][a-z]{0,3}|l[ae]r[a-z]{0,4}|[dt][ae][a-z]{0,3}|n[iu]|ndan|nden)$/;
-
+  /* ---------- Deneyim sorusu algılama ---------- */
   function bankNorm(s) {
     return fold(poolNorm(s));
-  }
-
-  const tbPrepCache = new WeakMap();
-  function tbPrepItem(item) {
-    let p = tbPrepCache.get(item);
-    if (p) return p;
-    const keys = [];
-    (Array.isArray(item && item.keys) ? item.keys : []).forEach((raw) => {
-      let k = String(raw || '').trim();
-      if (!k) return;
-      const weak = k.startsWith('~');
-      if (weak) k = k.slice(1);
-      const parts = k.split('+').map((x) => bankNorm(x)).filter(Boolean);
-      if (!parts.length) return;
-      const full = parts.join(' ');
-      const len = full.replace(/\s/g, '').length;
-      const weight = weak ? 6 : (parts.length === 1 && len <= 4 ? 10 : 8 + Math.min(10, Math.floor(full.length / 2.5)) + (parts.length > 1 ? 2 : 0));
-      keys.push({ parts, full, weak, weight });
-    });
-    p = { keys };
-    tbPrepCache.set(item, p);
-    return p;
-  }
-
-  function tbPartHit(t, part) {
-    const abbr = part.replace(/\s/g, '').length <= 4;
-    let idx = t.indexOf(part);
-    while (idx !== -1) {
-      const before = idx === 0 ? ' ' : t[idx - 1];
-      if (!/[a-z0-9]/.test(before)) {
-        let j = idx + part.length;
-        while (j < t.length && /[a-z0-9]/.test(t[j])) j++;
-        const rest = t.slice(idx + part.length, j);
-        if (!rest || (!abbr && !/^\d/.test(rest)) || (abbr && ABBR_SUFFIX_RE.test(rest))) return true;
-      }
-      idx = t.indexOf(part, idx + 1);
-    }
-    return false;
-  }
-
-  // Sıralı eşleşme listesi: [{ item, score, matched: [anahtar metinleri], strong }]
-  function matchTechBank(bank, text) {
-    const t = bankNorm(text);
-    if (!t || !Array.isArray(bank)) return [];
-    const out = [];
-    for (const item of bank) {
-      const { keys } = tbPrepItem(item);
-      let best = 0;
-      let hits = 0;
-      let strong = false;
-      const matched = [];
-      for (const k of keys) {
-        if (k.parts.every((part) => tbPartHit(t, part))) {
-          hits++;
-          matched.push(k.full);
-          if (k.weight > best) best = k.weight;
-          if (!k.weak) strong = true;
-        }
-      }
-      if (hits) out.push({ item, score: best + Math.min(6, 2 * (hits - 1)), matched, strong });
-    }
-    out.sort((a, b) => b.score - a.score);
-    // Özgüllük: rakibin tüm eşleşen anahtarları en iyi kalemin bir anahtarının içinde kalıyorsa rakip değildir
-    if (out.length > 1) {
-      const topKeys = out[0].matched;
-      return [out[0], ...out.slice(1).filter((o) => !o.matched.every((m) => topKeys.some((tk) => tk !== m && tk.includes(m))))];
-    }
-    return out;
   }
 
   // Adayın kendi geçmiş deneyimine / iş yerine özel soru mu? (statik cevap verilmez → Gemini)
@@ -528,69 +447,20 @@
     });
   }
 
-  const DEF_CUE_RE = /(nedir|nelerdir|ne demek|ne işe yarar|nasıl hesaplan|nasıl kaydedil|nasıl yapılır|nasıl işler|açıkla|anlat|farkı|formül|what is|what are|what does|explain|define|how do you calculate|how is .{0,30} calculated|how does .{0,30} work|difference|walk me through)/;
-  const COMPARE_RE = /(fark|karşılaştır|ilişki|arasında|kıyasla|difference|compare|versus|\bvs\b|relationship|between)/;
-  // Birleşik sorunun ek kısmı yalnızca aynı kavrama atıf mı? ("What is WACC and how do you calculate it?")
-  const SAME_TOPIC_TAIL_RE = /(\bit\b|\bthis\b|\bthat\b|\bbunu\b|\bonu\b|\bbunun\b|\bonun\b|nasıl hesaplan|calculat|formül|formul|hesapla|kayd|kayıt|journal entry|record it|örnek|example|neden önemli|why (?:is it|does it|it) matter|ne işe yarar|nerede kullan)/;
-
-  function bankClauses(text) {
-    const out = [];
-    splitSentences(text).forEach((sentence) => {
-      sentence.split(COMPOUND_SPLIT_RE).map((c) => c.trim()).filter((c) => countWords(c) >= 2).forEach((c) => out.push(c));
-    });
-    return out;
-  }
-
-  /*
-   * Karar:
-   *  instant → tek, net teknik tanım sorusu: bankadaki cevap 0 ms'de gösterilir
-   *  hint    → kavram eşleşti ama statik cevap riskli (deneyim/şirket/birleşik/belirsiz/uzun):
-   *            Gemini cevaplar, promptta bu kavramın kısa özeti referans verilir
-   *  null    → teknik terim yok
-   */
-  function techBankDecision(bank, text, opts = {}) {
-    const ranked = matchTechBank(bank, text);
-    const top = ranked[0];
-    if (!top || top.score < TB_HINT_MIN) return { item: null, mode: null, score: 0, reason: 'no-match' };
-    const second = ranked[1];
-    const l = lower(text);
-    const t = bankNorm(text);
-    let reason = '';
-    if (!top.strong || top.score < TB_INSTANT_MIN) reason = 'low-score';
-    else if (second && second.score >= top.score * TB_AMBIGUITY) reason = 'ambiguous';
-    else if (second && COMPARE_RE.test(l)) reason = 'comparison';
-    else if (isExperienceQuestion(text, opts.employers)) reason = 'experience';
-    else if (isCompanyQuestion(text)) reason = 'company';
-    else if (countWords(text) > 28 || t.length > 200) reason = 'long';
-    else if (!isRealQuestion(text) && !DEF_CUE_RE.test(l)) reason = 'not-question';
-    else if (isCompoundQuestion(text)) {
-      // Ek kısımlar aynı kavrama atıfsa (formül/kayıt/örnek) tek soru sayılır; başka konuysa Gemini
-      const other = bankClauses(text).some((c) => {
-        const r = matchTechBank(bank, c);
-        if (r.length) return r[0].item !== top.item;
-        return !SAME_TOPIC_TAIL_RE.test(lower(c));
-      });
-      if (other) reason = 'compound';
-    }
-    return { item: top.item, mode: reason ? 'hint' : 'instant', score: top.score, reason };
-  }
-
-  // Prompt referansı: kalemin ilk 2 cümlesi (en fazla ~260 karakter) — token yükü küçük kalır
-  function techBankHint(item, isEn, maxChars = 260) {
-    const txt = String((item && (isEn ? item.en : item.tr)) || '');
-    if (!txt) return '';
-    const sentences = splitSentences(txt);
-    let out = '';
-    for (const sentence of sentences) {
-      if ((out + ' ' + sentence).trim().length > maxChars) break;
-      out = (out + ' ' + sentence).trim();
-    }
-    return out || txt.slice(0, maxChars);
-  }
-
-  /* ---------- Benzerlik / yankı ---------- */
+  /* ---------- Benzerlik / rakam duyarlılığı / yankı ---------- */
+  // Tek haneli rakamlar (1, 2, 3...) korunur: "KDV 1" ile "KDV 2" veya "TFRS 9" ile "TFRS 15" aynı sayılmaz
   function tokenSet(norm) {
-    return new Set(String(norm || '').split(' ').filter((w) => w.length > 1));
+    return new Set(String(norm || '').split(' ').filter((w) => w.length > 1 || /^\d$/.test(w)));
+  }
+
+  function extractNumbers(text) {
+    return Array.from(new Set(String(text || '').match(/\d+/g) || [])).sort();
+  }
+
+  function sameNumbers(a, b) {
+    const na = extractNumbers(a);
+    const nb = extractNumbers(b);
+    return na.length === nb.length && na.every((v, i) => v === nb[i]);
   }
 
   function jaccard(a, b) {
@@ -683,12 +553,100 @@
     return out;
   }
 
-  /* ---------- Teleprompter biçimi ---------- */
+  /* ---------- Akıllı Teleprompter biçimi, çipler & ses senkronu ---------- */
+  // Kısaltmalar ("ör. 191", "A.Ş.", "Ltd. Şti.", "No. 1") ve sıra sayıları ("1. Hafta", "4. Ay") cümleyi bölmez
+  const TP_ABBR_END_RE = /(?:^|[\s(])(?:ör|örn|vb|vs|bkz|yak|ort|md|mad|no|sn|dk|dr|prof|av|a\.ş|ltd|şti|tic|san|ith|ihr|e\.g|i\.e|etc|approx|mr|mrs|ms|inc|corp)\.$/i;
+  const TP_ORDINAL_END_RE = /(?:^|[\s(])\d{1,2}\.$/;
+  const TP_ORDINAL_NEXT_RE = /^(?:hafta|adım|ay|ayın|çeyrek|dönem|taksit|sınıf|grup|madde|kısım|bölüm|yıl|gün|week|step|quarter|month|instal?ment|part)\b/i;
+
+  function splitTeleprompterSentences(text) {
+    const src = String(text || '').replace(/\r/g, '').trim();
+    if (!src) return [];
+    const out = [];
+    for (const rawLine of src.split(/\n+/)) {
+      const line = rawLine.replace(/\s+/g, ' ').trim();
+      if (!line) continue;
+      let start = 0;
+      const re = /([.!?…])\s+(?=["“(]?[A-ZÇĞİÖŞÜ0-9•])/g;
+      let m;
+      while ((m = re.exec(line))) {
+        const punctEnd = m.index + 1;
+        const left = line.slice(start, punctEnd).trim();
+        const right = line.slice(m.index + m[0].length).trim();
+        if (m[1] === '.') {
+          if (TP_ABBR_END_RE.test(left)) continue;
+          if (TP_ORDINAL_END_RE.test(left) && TP_ORDINAL_NEXT_RE.test(right)) continue;
+        }
+        if (left) out.push(left);
+        start = m.index + m[0].length;
+      }
+      const tail = line.slice(start).trim();
+      if (tail) out.push(tail);
+    }
+    return out;
+  }
+
   function toTeleprompter(text) {
-    return String(text || '')
-      .replace(/([.!?…])\s+(?=["“(]?[A-ZÇĞİÖŞÜ0-9•])/g, '$1\n')
-      .replace(/\n{2,}/g, '\n')
-      .trim();
+    return splitTeleprompterSentences(text).join('\n');
+  }
+
+  // Teleprompter görsel vurguları: 3 haneli TDHP kodları / SAP T-kodları ('code') ve kritik oran/tarih/süreler ('num').
+  // "180 gün", "365 gün" gibi süreler hesap kodu değil süre ('num') olarak işaretlenir.
+  const TP_TOKEN_RE = new RegExp([
+    '\\b\\d{1,3}\\s+(?:gün\\w*|ay\\w*|yıl\\w*|hafta\\w*|dönem\\w*|taksit\\w*|adım\\w*)\\b',
+    '%\\s?\\d+(?:[.,]\\d+)?|\\b\\d+(?:[.,]\\d+)?\\s?%',
+    "\\b(?:10|14|17|25|26|28|30|31)'[ıiuüae]\\w*",
+    '\\b\\d{1,2}\\s+(?:Ocak|Şubat|Mart|Nisan|Mayıs|Haziran|Temmuz|Ağustos|Eylül|Ekim|Kasım|Aralık)\\w*',
+    '\\b\\d{2}\\.\\d{2}\\.\\d{4}\\b',
+    '\\b(?:MIGO|MIRO|F110|FB50|FB60|FB70|FB08|FBL[135]N|FS10N|FAGL_FCV|AFAB|OB52|F-02|F-28|F-53|F\\.05|F\\.13)\\b',
+    '\\b(?:[1-7]\\d{2}(?:\\s*→\\s*(?:[1-7]\\d{2}|[1-7]xx))+|[1-7]xx\\s*→\\s*[1-7]\\d{2}|[1-7]\\d{2}|[1-7]xx)\\b'
+  ].join('|'), 'gi');
+
+  const TP_CODE_RE = /^(?:MIGO|MIRO|F110|FB50|FB60|FB70|FB08|FBL[135]N|FS10N|FAGL_FCV|AFAB|OB52|F-02|F-28|F-53|F\.05|F\.13|[1-7]\d{2}(?:\s*→\s*(?:[1-7]\d{2}|[1-7]xx))*|[1-7]xx(?:\s*→\s*[1-7]\d{2})*)$/i;
+
+  function tokenizeHighlights(sentence) {
+    const s = String(sentence || '');
+    if (!s) return [];
+    const out = [];
+    let last = 0;
+    TP_TOKEN_RE.lastIndex = 0;
+    let m;
+    while ((m = TP_TOKEN_RE.exec(s))) {
+      if (m.index > last) out.push({ type: 'text', text: s.slice(last, m.index) });
+      const val = m[0];
+      out.push({ type: TP_CODE_RE.test(val) ? 'code' : 'num', text: val });
+      last = m.index + val.length;
+    }
+    if (last < s.length) out.push({ type: 'text', text: s.slice(last) });
+    return out;
+  }
+
+  // Titreşimsiz (yalnızca kesinleşen konuşmada çağrılır, geriye ASLA gitmez) cümle ilerleme takibi
+  function sentenceSyncTokens(text) {
+    const wordsArr = contentTokens(text).filter((w) => !STOP.has(w));
+    const nums = String(text || '').match(/\d+/g) || [];
+    return Array.from(new Set([...wordsArr.map(stem), ...nums]));
+  }
+
+  function advanceReadSentence(sentences, spokenText, currentDoneIdx = -1) {
+    if (!Array.isArray(sentences) || !sentences.length) return currentDoneIdx;
+    const spokenSet = new Set(sentenceSyncTokens(spokenText));
+    if (spokenSet.size < 2) return currentDoneIdx;
+    let done = typeof currentDoneIdx === 'number' ? currentDoneIdx : -1;
+    for (let look = 1; look <= 2; look++) {
+      const idx = done + look;
+      if (idx < 0 || idx >= sentences.length) break;
+      const sToks = sentenceSyncTokens(sentences[idx]);
+      if (!sToks.length) continue;
+      let hits = 0;
+      for (const t of sToks) if (spokenSet.has(t)) hits++;
+      const minHits = sToks.length <= 3 ? 1 : 2;
+      if (hits >= minHits && hits / sToks.length >= 0.4) {
+        done = idx;
+        look = 0; // ardışık cümle de tek nefeste okunduysa kontrol etmeye devam et
+      }
+    }
+    return done;
   }
 
   function cleanResponseText(str) {
@@ -774,8 +732,9 @@
     lower, fold, normalizeText, countWords, trimAtWordBoundary, splitSentences, cleanResponseText,
     isNoise, questionScore, isRealQuestion, Q_THRESHOLD, isIncompleteUtterance, extractCandidateQuestion, isCompoundQuestion,
     isShortFollowUp, FOLLOWUP_START_RE, detectLang, isProbingQuestion, detectQuestionType, keyMatches, findPoolItem,
-    tokenSet, jaccard, contentTokens, echoScore, isEcho, isCompanyQuestion, poolNorm,
-    matchTechBank, techBankDecision, techBankHint, isExperienceQuestion, searchTerms, rankDocs, pickNoteLines, toTeleprompter,
+    tokenSet, extractNumbers, sameNumbers, jaccard, contentTokens, echoScore, isEcho, isCompanyQuestion, poolNorm,
+    isExperienceQuestion, searchTerms, rankDocs, pickNoteLines,
+    splitTeleprompterSentences, toTeleprompter, tokenizeHighlights, advanceReadSentence,
     hasSecondPerson, hasFirstPlural, extractJdTerms
   };
 });

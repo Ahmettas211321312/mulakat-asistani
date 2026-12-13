@@ -123,13 +123,48 @@ function detectWall(status, html, text, finalUrl) {
   return t.length < 2500 && WALL_TEXT_RE.test(String(html || '').slice(0, 80000) + '\n' + t);
 }
 
+// Yerel ağ / loopback / bulut metadata adreslerine erişimi engelle (SSRF koruması)
+function isPrivateHost(hostname) {
+  const h = String(hostname || '').trim().toLowerCase().replace(/^\[|\]$/g, '').replace(/\.$/, '');
+  if (!h) return true;
+  if (h === 'localhost' || h.endsWith('.localhost') || h.endsWith('.local') || h.endsWith('.internal')) return true;
+  if (/^(0x[0-9a-f]+|\d+)$/i.test(h)) return true; // tek tamsayı / onaltılık IP gösterimi
+  // IPv6 loopback, belirsiz, link-local (fe80::/10), unique-local (fc00::/7) ve IPv4-mapped (::ffff:)
+  if (h.includes(':')) {
+    if (h === '::1' || h === '::' || /^fe[89ab][0-9a-f]:/i.test(h) || /^f[cd][0-9a-f]{2}:/i.test(h)) return true;
+    if (h.startsWith('::ffff:')) {
+      const tail = h.slice(7);
+      if (!tail.includes('.')) return true; // onaltılık ::ffff:7f00:1 biçimi
+      return isPrivateHost(tail);
+    }
+    return false;
+  }
+  const m = h.match(/^(\d{1,3})\.(\d{1,3})\.(\d{1,3})\.(\d{1,3})$/);
+  if (!m) return false;
+  const [a, b] = [Number(m[1]), Number(m[2])];
+  if ([m[1], m[2], m[3], m[4]].some((x) => Number(x) > 255)) return true;
+  return a === 0 || a === 10 || a === 127 || (a === 169 && b === 254) ||
+    (a === 172 && b >= 16 && b <= 31) || (a === 192 && b === 168) || (a === 100 && b >= 64 && b <= 127);
+}
+
+function isSafePublicUrl(raw) {
+  try {
+    const u = new URL(String(raw || '').trim());
+    if (u.protocol !== 'https:' && u.protocol !== 'http:') return false;
+    if (u.username || u.password) return false;
+    return !isPrivateHost(u.hostname);
+  } catch {
+    return false;
+  }
+}
+
 function normalizeUrl(raw) {
   let s = String(raw || '').trim();
   if (!s) return '';
   if (!/^https?:\/\//i.test(s)) s = 'https://' + s.replace(/^\/+/, '');
   try {
     const u = new URL(s);
-    if (u.protocol !== 'https:' && u.protocol !== 'http:') return '';
+    if (!isSafePublicUrl(u.toString())) return '';
     return u.toString();
   } catch {
     return '';
@@ -141,4 +176,4 @@ function charsetFrom(contentType, headBytesText) {
   return m ? m[1].toLowerCase() : 'utf-8';
 }
 
-module.exports = { decodeEntities, htmlToText, extractLdJson, findAboutLink, detectWall, normalizeUrl, charsetFrom, tidy };
+module.exports = { decodeEntities, htmlToText, extractLdJson, findAboutLink, detectWall, normalizeUrl, isSafePublicUrl, isPrivateHost, charsetFrom, tidy };

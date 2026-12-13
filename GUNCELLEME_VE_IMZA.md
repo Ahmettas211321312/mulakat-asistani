@@ -52,3 +52,8 @@ imzalar. Sertifika dosyasını ve şifresini proje klasörüne veya Git'e koyma.
 
 `build/icon.ico` (16–256 px) kurulum dosyası, masaüstü kısayolu ve Başlat
 menüsünde kullanılır. Değiştirmek istersen aynı adla yeni bir .ico koyman yeterli.
+
+## 5) Yedekleme ve İmzasız Güncelleme Notu
+
+* **Yedekleme / Taşıma:** Kalıcı veriler `%APPDATA%\CopilotPRO-Data\database.json` içinde, API anahtarlarını çözen Windows DPAPI anahtarı ise `%APPDATA%\mulakat-asistani\Local State` içindedir. Başka bir bilgisayara geçerken yalnızca `CopilotPRO-Data` kopyalanırsa API anahtarlarının Ayarlar'dan bir kez yeniden girilmesi gerekir.
+* **İmzasız Otomatik Güncelleme:** Kod imzalama sertifikası (`CSC_LINK`) olmadan GitHub üzerinden otomatik güncelleme açılırsa Windows SmartScreen sessiz kurulumu engelleyebilir; sertifika yoksa yeni sürümü kurulum `.exe` dosyasıyla güncellemek daha güvenlidir.

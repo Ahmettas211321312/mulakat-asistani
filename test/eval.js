@@ -3,15 +3,12 @@
 //   npm run eval:node            → aynı test düz Node ile (yalnızca GEMINI_API_KEY ortam değişkeniyle)
 //   npm run eval -- --baseline   → ek olarak referanssız Gemini (modülün katkısını ölçer)
 //   npm run eval -- --only kdv1,kurumlar
-// Teknik banka dosyası (renderer/techbank.js veya yedek klasörü) bulunursa onun sabit cevapları da
-// aynı ölçütlerle puanlanır. Sonuçlar test/eval-sonuc-*.json dosyasına yazılır (API anahtarı yazılmaz).
+// Sonuçlar test/eval-sonuc-*.json dosyasına yazılır (API anahtarı yazılmaz).
 // API anahtarı: GEMINI_API_KEY ortam değişkeni ya da %APPDATA%\CopilotPRO-Data\database.json → gmKey
 'use strict';
 const fs = require('fs');
 const path = require('path');
-const vm = require('vm');
 const M = require('../renderer/tr_muhasebe_2026.js');
-const NLP = require('../renderer/nlp.js');
 const { GOLD, score } = require('./eval_gold.js');
 
 const ROOT = path.join(__dirname, '..');
@@ -29,15 +26,6 @@ function loadDb() {
     console.warn('database.json okunamadı:', err.message);
     return {};
   }
-}
-
-function loadBank() {
-  const candidates = [path.join(ROOT, 'renderer', 'techbank.js'), path.join(ROOT, 'yedek_teknik_banka', 'techbank.js')];
-  const file = candidates.find((f) => fs.existsSync(f));
-  if (!file) return null;
-  const ctx = { window: {} };
-  vm.runInNewContext(fs.readFileSync(file, 'utf8'), ctx);
-  return ctx.window.TECH_BANK_DEFAULT && ctx.window.TECH_BANK_DEFAULT.items;
 }
 
 // app.js buildAnswerBody ile aynı yapı (elle yazılmış soru; hafıza/notlar hariç)
@@ -63,7 +51,7 @@ function buildBody(q, cv, withReference) {
       ...(live ? { tools: [{ google_search: {} }] } : {}),
       systemInstruction: { parts: [{ text: sys }] },
       contents: [{ role: 'user', parts: [{ text: user }] }],
-      generationConfig: { maxOutputTokens: 1000, temperature: 0.15, thinkingConfig: { thinkingLevel: 'minimal' } }
+      generationConfig: { maxOutputTokens: 1000, temperature: 0.1, thinkingConfig: { thinkingLevel: 'minimal' } } // uygulamadaki teknik soru ayarıyla aynı
     }
   };
 }
@@ -105,6 +93,7 @@ async function callGemini(key, model, body, attempt = 0) {
 
 function fmtRow(name, r) {
   const flags = [r.missing.length ? 'eksik: ' + r.missing.join(', ') : '', r.wrong.length ? 'YANLIŞ: ' + r.wrong.join(', ') : '',
+    (r.forbidden || []).length ? 'MEVZUAT HATASI: ' + r.forbidden.join(', ') : '', (r.codesMissingLabels || []).length ? 'eksik kod: ' + r.codesMissingLabels.join(', ') : '',
     r.off.length ? 'dolgu: ' + r.off.join(', ') : '', r.vague ? 'yuvarlak/kapanış dolgusu' : '', r.erp ? 'ERP adı' : '', r.long ? '85+ kelime' : ''].filter(Boolean).join(' | ');
   return `   ${name.padEnd(8)} ${String(r.score).padStart(3)}  ${r.pass ? 'GEÇTİ' : 'KALDI'}  ${String(r.words).padStart(3)} kelime${flags ? '  ' + flags : ''}`;
 }
@@ -119,12 +108,11 @@ function fmtRow(name, r) {
     else console.error('Gemini API anahtarı bulunamadı. Uygulamada Ayarlar > Gemini anahtarını kaydet ya da GEMINI_API_KEY ortam değişkenini ayarla.');
     process.exit(2);
   }
-  const bank = loadBank();
   const gold = GOLD.filter((g) => !ONLY || ONLY.has(g.id));
-  console.log(`\nCanlı kalite testi — model: ${model} | ${gold.length} soru | mevzuat ${M.VERSION}${bank ? ' | teknik banka: var' : ' | teknik banka: yok'}${BASELINE ? ' | referanssız karşılaştırma: açık' : ''}\n`);
+  console.log(`\nCanlı kalite testi — model: ${model} | ${gold.length} soru | mevzuat ${M.VERSION}${BASELINE ? ' | referanssız karşılaştırma: açık' : ''}\n`);
 
   const rows = [];
-  const sums = { modul: [], banka: [], ref_yok: [] };
+  const sums = { modul: [], ref_yok: [] };
   for (const g of gold) {
     console.log(`■ ${g.id}: ${g.q}`);
     const row = { id: g.id, q: g.q };
@@ -146,30 +134,22 @@ function fmtRow(name, r) {
       sums.ref_yok.push(s2);
       console.log(fmtRow('REF YOK', s2) + `  ${r2.ms} ms`);
     }
-    if (bank) {
-      const d = NLP.techBankDecision(bank, g.q, {});
-      const item = d.item || ((NLP.matchTechBank(bank, g.q)[0] || {}).item);
-      const s3 = score(g, item ? item.tr : '');
-      row.banka = { item: item ? item.id : null, text: item ? item.tr : '', ...s3 };
-      sums.banka.push(s3);
-      console.log(fmtRow('BANKA', s3) + `  [${item ? item.id : 'eşleşme yok'}]`);
-    }
     rows.push(row);
     await sleep(1200);
   }
 
   const avg = (arr) => (arr.length ? Math.round(arr.reduce((t, x) => t + x.score, 0) / arr.length) : null);
   const pass = (arr) => arr.filter((x) => x.pass).length;
-  const wrongs = (arr) => arr.filter((x) => x.wrong.length).length;
+  const wrongs = (arr) => arr.filter((x) => x.wrong.length || (x.forbidden || []).length).length;
   console.log('\n──────── ÖZET ────────');
   const summary = {};
-  for (const [k, label] of [['modul', 'Gemini + mevzuat modülü'], ['ref_yok', 'Gemini (referanssız)'], ['banka', 'Teknik banka (sabit)']]) {
+  for (const [k, label] of [['modul', 'Gemini + mevzuat modülü'], ['ref_yok', 'Gemini (referanssız)']]) {
     if (!sums[k].length) continue;
     summary[k] = { ortalama: avg(sums[k]), gecen: pass(sums[k]), toplam: sums[k].length, yanlis_bilgi: wrongs(sums[k]) };
     console.log(`${label.padEnd(26)} ort ${String(summary[k].ortalama).padStart(3)}/100 | geçen ${summary[k].gecen}/${summary[k].toplam} | yanlış bilgi içeren ${summary[k].yanlis_bilgi}`);
   }
   const best = Object.entries(summary).sort((x, y) => y[1].ortalama - x[1].ortalama || y[1].gecen - x[1].gecen)[0];
-  if (best) console.log(`\nKazanan: ${best[0] === 'modul' ? 'Gemini + mevzuat modülü' : best[0] === 'banka' ? 'Teknik banka' : 'Referanssız Gemini'}`);
+  if (best) console.log(`\nKazanan: ${best[0] === 'modul' ? 'Gemini + mevzuat modülü' : 'Referanssız Gemini'}`);
   const msAll = rows.map((r) => r.modul.ms).filter(Boolean).sort((x, y) => x - y);
   if (msAll.length) console.log(`Modül yanıt süresi (tam cevap): medyan ${msAll[Math.floor(msAll.length / 2)]} ms`);
 
