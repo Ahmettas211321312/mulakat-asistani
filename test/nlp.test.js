@@ -187,7 +187,16 @@ check('Tek soru + anlatım compound değil', N.isCompoundQuestion('Şirketimiz 1
   check('havuz: neden ayrıldın', id("KPMG'den neden ayrıldın?"), 'leave');
   check('havuz: şirket sorusu havuza düşmez', id('Firmamız hakkında ne biliyorsun?'), null);
   check('havuz: motivasyon sorusu havuza düşmez', id('Why do you want to join our company?'), null);
-  check('havuz: yalnızca 7 kişisel/İK kalemi (ölü teknik kalem yok)', POOL.length, 7);
+  check('havuz: yalnızca 8 kişisel/İK kalemi (ölü teknik kalem yok)', POOL.length, 8);
+  // Birleşik güçlü + zayıf yön sorusu tekil kaleme düşmez
+  const both = (t) => { const x = N.findPoolItem(POOL, t); return x ? x.id : null; };
+  const comboOk = (t) => { const x = both(t); return x !== 'weakness' && x !== 'strength' && (x === null || x === 'guclu_zayif'); };
+  check('havuz: "Güçlü ve zayıf yönleriniz neler?" yalnız zayıf yön kalemine DÜŞMEZ', comboOk('Güçlü ve zayıf yönleriniz neler?') && both('Güçlü ve zayıf yönleriniz neler?') === 'guclu_zayif', true);
+  check('havuz: "En büyük zayıf yönün nedir?" → tekil zayıf yön kalemi', both('En büyük zayıf yönün nedir?'), 'weakness');
+  check('havuz: "What are your strengths and weaknesses?" yalnız weakness kalemine DÜŞMEZ', comboOk('What are your strengths and weaknesses?') && both('What are your strengths and weaknesses?') === 'guclu_zayif', true);
+  check('havuz: birleşik kalem iki yönü de veriyor (TR/EN)', (() => { const g = POOL.find((i) => i.id === 'guclu_zayif'); return /güçlü yönüm/i.test(g.tr) && /gelişime açık yönüm/i.test(g.tr) && /strength/i.test(g.en) && /development area/i.test(g.en); })(), true);
+  check('havuz: başka bir şeyin artı/eksisi havuza düşmez (LLM)', both('Uzaktan çalışmanın artı ve eksi yönleri neler?') === null && both('What are the strengths and weaknesses of remote work?') === null, true);
+  check('havuz: "güçlü" geçen tekil zayıf yön sorusu birleşik sayılmaz', both('Güçlü ve dinamik bir ekibiz, zayıf yönün nedir?'), 'weakness');
 }
 
 /* ---- Web sayfası metin çıkarma (Bilgileri Çek / İlanı Çek) ---- */

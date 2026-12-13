@@ -385,6 +385,22 @@
     return lower(s).replace(/[’'`´]/g, '').replace(new RegExp(`[^${L}\\s]`, 'g'), ' ').replace(/\s+/g, ' ').trim();
   }
 
+  // Birleşik "güçlü + zayıf yön" sorusu: iki yön birlikte soruluyorsa tekil 'strength'/'weakness'
+  // kalemi tek yönü yanıtlar → tekiller hiç denenmez; aday hakkındaysa 'guclu_zayif' kalemi, değilse LLM.
+  const SW_STRONG_RE = /(?:^| )(?:güçlü (?:yön|taraf|özellik|nokta)|artı (?:yön|taraf)|artılar|strengths?(?: |$)|strong (?:point|suit))/;
+  const SW_WEAK_RE = /(?:^| )(?:zayıf (?:yön|taraf|özellik|nokta)|eksi (?:yön|taraf)|eksiler|gelişime açık|geliştirmek istediğin|geliştirmen gereken|weakness|weak (?:point|spot)|areas? (?:of|for) improvement|development areas?)/;
+  const SW_CONJ_RE = /(?:^| )(?:(?:güçlü|artı) (?:ve|ile|ya da|veya|yahut) (?:(?:zayıf|eksi) (?:yön|taraf|özellik|nokta)|eksiler|gelişime açık)|(?:zayıf|eksi) (?:ve|ile|ya da|veya|yahut) (?:güçlü|artı) (?:yön|taraf|özellik|nokta))/;
+  // Başka bir şeyin artısı/eksisi ("uzaktan çalışmanın artı ve eksi yönleri", "strengths and weaknesses of SAP")
+  const SW_OTHER_TR_RE = /(?:^| )(?!(?:benim|senin|sizin|kendinin|kendinizin) )[a-zçğıöşü0-9]*n[ıiuü]n (?:en )?(?:güçlü|artı|zayıf|eksi)/;
+  function isStrengthWeaknessQuestion(text) {
+    const t = poolNorm(text);
+    return !!t && (SW_CONJ_RE.test(t) || (SW_STRONG_RE.test(t) && SW_WEAK_RE.test(t)));
+  }
+  function isSelfStrengthWeakness(t) {
+    if (/(?:strengths?|weakness(?:es)?) (?:of|in|for) (?!you)/.test(t) && !/(?:^| )your /.test(t)) return false;
+    return !SW_OTHER_TR_RE.test(t);
+  }
+
   // Uzun selamlama + soru ("Merhaba Ahmet, hoş geldin... kendinden bahseder misin?") de eşleşsin:
   // önce tüm metin, çok uzunsa son 2 cümle / son cümle denenir
   function findPoolItem(pool, text) {
@@ -397,6 +413,10 @@
       if (!t || t.length > 220) continue;
       if (isProbingQuestion(t)) return null;
       const realQ = isRealQuestion(w) || isRealQuestion(raw);
+      if (isStrengthWeaknessQuestion(t)) {
+        const combo = isSelfStrengthWeakness(t) ? pool.find((i) => i.id === 'guclu_zayif') : null;
+        return combo && (combo.directPrompt || realQ) ? combo : null;
+      }
       for (const item of pool) {
         if (!item.directPrompt && !realQ) continue;
         if (item.keys.some((k) => keyMatches(t, poolNorm(k.replace(/\$$/, '')) + (k.endsWith('$') ? '$' : '')))) return item;
@@ -732,7 +752,7 @@
     lower, fold, normalizeText, countWords, trimAtWordBoundary, splitSentences, cleanResponseText,
     isNoise, questionScore, isRealQuestion, Q_THRESHOLD, isIncompleteUtterance, extractCandidateQuestion, isCompoundQuestion,
     isShortFollowUp, FOLLOWUP_START_RE, detectLang, isProbingQuestion, detectQuestionType, keyMatches, findPoolItem,
-    tokenSet, extractNumbers, sameNumbers, jaccard, contentTokens, echoScore, isEcho, isCompanyQuestion, poolNorm,
+    tokenSet, extractNumbers, sameNumbers, jaccard, contentTokens, echoScore, isEcho, isCompanyQuestion, poolNorm, isStrengthWeaknessQuestion,
     isExperienceQuestion, searchTerms, rankDocs, pickNoteLines,
     splitTeleprompterSentences, toTeleprompter, tokenizeHighlights, advanceReadSentence,
     hasSecondPerson, hasFirstPlural, extractJdTerms
