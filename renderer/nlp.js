@@ -619,25 +619,38 @@
     '\\b\\d{1,2}\\s+(?:Ocak|Şubat|Mart|Nisan|Mayıs|Haziran|Temmuz|Ağustos|Eylül|Ekim|Kasım|Aralık)\\w*',
     '\\b\\d{2}\\.\\d{2}\\.\\d{4}\\b',
     '\\b(?:MIGO|MIRO|F110|FB50|FB60|FB70|FB08|FBL[135]N|FS10N|FAGL_FCV|AFAB|OB52|F-02|F-28|F-53|F\\.05|F\\.13)\\b',
-    '\\b(?:[1-7]\\d{2}(?:\\s*→\\s*(?:[1-7]\\d{2}|[1-7]xx))+|[1-7]xx\\s*→\\s*[1-7]\\d{2}|[1-7]\\d{2}|[1-7]xx)\\b'
+    '\\b(?:[1-79]\\d{2}(?:\\s*→\\s*(?:[1-79]\\d{2}|[1-79]xx))+|[1-79]xx\\s*→\\s*[1-79]\\d{2}|[1-79]\\d{2}|[1-79]xx)\\b'
   ].join('|'), 'gi');
 
-  const TP_CODE_RE = /^(?:MIGO|MIRO|F110|FB50|FB60|FB70|FB08|FBL[135]N|FS10N|FAGL_FCV|AFAB|OB52|F-02|F-28|F-53|F\.05|F\.13|[1-7]\d{2}(?:\s*→\s*(?:[1-7]\d{2}|[1-7]xx))*|[1-7]xx(?:\s*→\s*[1-7]\d{2})*)$/i;
+  const TP_CODE_RE = /^(?:MIGO|MIRO|F110|FB50|FB60|FB70|FB08|FBL[135]N|FS10N|FAGL_FCV|AFAB|OB52|F-02|F-28|F-53|F\.05|F\.13|[1-79]\d{2}(?:\s*→\s*(?:[1-79]\d{2}|[1-79]xx))*|[1-79]xx(?:\s*→\s*[1-79]\d{2})*)$/i;
+  const TP_NOT_CODE_BEFORE_RE = /(?:(?:vuk|gvk|kvk|kdvk|ttk|mtvk|sgk)\s+(?:(?:m[üu]k\.?|ge[çc]ici)\s+)?(?:(?:md\.?|mad\.?|madde)\s+)?(?:\d{2,3}\s*[-–]\s*)?|(?:m[üu]k\.?\s*)?(?:md\.?|mad\.?|madde)\s+(?:\d{2,3}\s*[-–]\s*)?)$/i;
+  const TP_NOT_CODE_AFTER_RE = /^\s*(?:s[ıi]ra\s*no|say[ıi]l[ıi]|no\.?\s*lu|nolu|tl\b|usd\b|eur\b|euro\b|dolar\b|bin\b|milyon\b|ki[şs]i\w*|adet\w*|[şs]ube\w*|çal[ıi][şs]an\w*|kelime\w*|c[üu]mle\w*|token\w*|ms\b|sn\b)/i;
 
   function tokenizeHighlights(sentence) {
     const s = String(sentence || '');
     if (!s) return [];
     const out = [];
+    const pushText = (t) => {
+      if (!t) return;
+      if (out.length && out[out.length - 1].type === 'text') out[out.length - 1].text += t;
+      else out.push({ type: 'text', text: t });
+    };
     let last = 0;
     TP_TOKEN_RE.lastIndex = 0;
     let m;
     while ((m = TP_TOKEN_RE.exec(s))) {
-      if (m.index > last) out.push({ type: 'text', text: s.slice(last, m.index) });
+      if (m.index > last) pushText(s.slice(last, m.index));
       const val = m[0];
-      out.push({ type: TP_CODE_RE.test(val) ? 'code' : 'num', text: val });
+      const isCode = TP_CODE_RE.test(val);
+      const numericCode = isCode && /^[1-79]/.test(val) && !/→/.test(val);
+      if (numericCode && (TP_NOT_CODE_BEFORE_RE.test(s.slice(0, m.index)) || TP_NOT_CODE_AFTER_RE.test(s.slice(m.index + val.length)))) {
+        pushText(val);
+      } else {
+        out.push({ type: isCode ? 'code' : 'num', text: val });
+      }
       last = m.index + val.length;
     }
-    if (last < s.length) out.push({ type: 'text', text: s.slice(last) });
+    if (last < s.length) pushText(s.slice(last));
     return out;
   }
 

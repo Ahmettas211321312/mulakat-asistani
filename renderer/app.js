@@ -2338,7 +2338,7 @@ function getModeConfig(questionText) {
   const activeMode = selected === 'auto' ? NLP.detectQuestionType(questionText) : selected;
   if (activeMode === 'star') {
     return {
-      cardType: 'star', badge: 'STAR', maxTokens: 340,
+      cardType: 'star', badge: 'STAR', maxTokens: 340, forced: selected === 'star',
       enRule: '3-4 short STAR sentences (max 65 words): 1) Situation/task, 2) Exact SAP FI/MM or Excel action + named stakeholders/deliverable (Treasury, AP, auditors, workpapers), 3) Measurable outcome (days saved, error prevented, or %). Complete every sentence.',
       trRule: '3-4 kısa STAR cümlesi (maks 65 kelime): 1) Durum, 2) SAP FI/MM veya Excel adımı + paydaş/çıktı (Hazine, AP, denetçiler, çalışma kağıdı), 3) Ölçülebilir sonuç (kazanılan gün, önlenen hata veya %). Cümleyi asla yarım bırakma.'
     };
@@ -2438,8 +2438,11 @@ function buildAnswerBody(job) {
   const companyInfo = companyQ ? String(getCompanyProfile(activeCompanyKey).companyInfo || '').slice(0, 900) : '';
   const acc = accountingContextFor(job.q, !job.speculative);
   const useSearch = acc.live;
-  const isStar = job.cfg.cardType === 'star';
-  const isTech = !isStar && (job.cfg.cardType === 'tech' || acc.blocks.length > 0 || acc.live || (!!MUH && MUH.isTechnicalQuestion(job.q)));
+  const techQ = acc.blocks.length > 0 || acc.live || (!!MUH && MUH.isTechnicalQuestion(job.q));
+  const personalStar = /(?:bir durum|zor bir|hata yaptığın|hata yakaladığın|çatışma|anlaşmazlık|başardığın|krizi nasıl|nasıl çözdün|kimlerle|hangi ekiplerle|analiz yaptığın|baskı altında|yetişmeyen|yaşadığın|karşılaştığın|tell me about a time|describe a situation|share a time|walk me through a time|challenging|conflict|mistake|error|caught|handled a difficult|who did you work with|under pressure|tight deadline|disagree)/i.test(job.q);
+  const isStar = job.cfg.cardType === 'star' && (!techQ || personalStar || !!job.cfg.forced);
+  const isTech = !isStar && (job.cfg.cardType === 'tech' || techQ);
+  if (isTech && job.cfg.cardType === 'star') job.cfg = { ...job.cfg, cardType: 'tech', badge: 'TEKNİK' };
   const shortRef = !!MUH && !!MUH.isShortReference && MUH.isShortReference(acc.blocks);
   const wideRef = !!MUH && !!MUH.isWideReference && MUH.isWideReference(acc.blocks);
   // Sektör bağlamı: YALNIZCA teknik/muhasebe sorusunda (referans dolu ya da teknik soru); İK sorusunda 0 ek token.

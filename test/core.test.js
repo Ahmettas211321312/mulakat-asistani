@@ -229,6 +229,24 @@ test('buildAnswerBody: İK sorusunda MUH_RULES eklenmez, teknik soruda eklenir v
   assert.ok(techBody.generationConfig.maxOutputTokens >= 1024);
   const enJob = { q: 'Do you know about our company?', isEn: true, isManual: false, speculative: false, cfg: { cardType: 'personal', enRule: '2 sentences.' } };
   assert.ok(buildAnswerBody(enJob).generationConfig.maxOutputTokens >= 1024, 'EN kişisel soru (ekrandaki kesilen cevap)');
+
+  // Teknik soruda 'ornek ver' / 'impact' STAR'a dusup mevzuat kurallarini ezmez; gercek kisisel STAR ve elle zorlanan STAR korunur
+  const techEx = { q: "KDV-2'ye somut örnek verir misin?", isEn: false, isManual: false, speculative: false, cfg: { cardType: 'star', badge: 'STAR', trRule: 'STAR SAP FI/MM' } };
+  const techExBody = buildAnswerBody(techEx);
+  assert.strictEqual(techEx.isTech, true);
+  assert.strictEqual(techEx.cfg.cardType, 'tech');
+  assert.ok(techExBody.systemInstruction.parts[0].text.includes('TEKNİK SORU KALİTE KURALLARI'));
+  assert.ok(!techExBody.contents[0].parts[0].text.includes('STAR SAP FI/MM'));
+  const enImp = { q: 'What is the impact of IFRS 16 on EBITDA?', isEn: true, isManual: false, speculative: false, cfg: { cardType: 'star', badge: 'STAR', enRule: 'STAR SAP FI/MM' } };
+  assert.strictEqual(buildAnswerBody(enImp).systemInstruction.parts[0].text.includes('TECHNICAL QUALITY RULES'), true);
+  assert.strictEqual(enImp.isTech, true);
+  const realStar = { q: "KPMG'de mutabakatta hata yakaladığın bir durumu örnek verir misin?", isEn: false, isManual: false, speculative: false, cfg: { cardType: 'star', badge: 'STAR', trRule: 'STAR' } };
+  buildAnswerBody(realStar);
+  assert.strictEqual(realStar.isTech, false);
+  assert.strictEqual(realStar.cfg.cardType, 'star');
+  const forcedStar = { q: 'KDV-1 nedir?', isEn: false, isManual: false, speculative: false, cfg: { cardType: 'star', badge: 'STAR', forced: true, trRule: 'STAR' } };
+  buildAnswerBody(forcedStar);
+  assert.strictEqual(forcedStar.isTech, false);
 });
 
 console.log('\nİ5 (P1-6): Deepgram Flux TurnResumed ve 80 ms (2560 B) tampon çerçeveleme');

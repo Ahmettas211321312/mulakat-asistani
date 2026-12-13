@@ -282,6 +282,11 @@ check('teleprompter: kısaltma ve sıra sayısında cümle bölünmez (ör., A.�
   const nums = segs.filter((x) => x.type === 'num').map((x) => x.text);
   check('teleprompter çip: 191 ve 601 kod, 180 gün süre (kod değil!)', codes.includes('191') && codes.includes('601') && !codes.includes('180'), true);
   check('teleprompter çip: 180 gün, %35 ve 28\'inde num vurgusu alır', nums.some((x) => x.startsWith('180 gün')) && nums.includes('%35') && nums.some((x) => x.startsWith("28'i")), true);
+  const s2 = '950/951 hesaplarda KKEG, 565 Sıra No.lu VUK Tebliği ve VUK md. 323 ile 128/129 kaydı 500 TL için yapılır.';
+  const segs2 = N.tokenizeHighlights(s2);
+  const codes2 = segs2.filter((x) => x.type === 'code').map((x) => x.text);
+  check('teleprompter çip: nazım/tebliğ metni kayıpsız', segs2.map((x) => x.text).join(''), s2);
+  check('teleprompter çip: 950/951 ve 128/129 kod; 565 Tebliğ, md. 323 ve 500 TL kod değil', ['950', '951', '128', '129'].every((c) => codes2.includes(c)) && ['565', '323', '500'].every((c) => !codes2.includes(c)), true);
 
   const lines = [
     'Ay sonunda 391 Hesaplanan KDV ile 191 İndirilecek KDV mahsup edilir.',
