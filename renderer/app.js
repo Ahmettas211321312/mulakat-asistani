@@ -163,12 +163,12 @@ companyNameInput.value = activeCompanyKey === 'Genel' ? '' : activeCompanyKey;
 cheatNotes.value = store.get('cheatSheetNotes', '');
 audioSourceSelect.value = store.get('audioSource', 'system');
 paceSelect.value = store.get('speechPace', 'fast');
-langSelect.value = store.get('speechLang', 'multi');
+langSelect.value = store.get('speechLang', 'trauto');
 modeSelect.value = store.get('answerMode', 'auto');
 opacitySlider.value = String(store.get('windowOpacity', '0.94'));
 if (!audioSourceSelect.value) audioSourceSelect.value = 'system';
 if (!paceSelect.value) paceSelect.value = 'fast';
-if (!langSelect.value) langSelect.value = 'multi';
+if (!langSelect.value) langSelect.value = 'trauto';
 if (!modeSelect.value) modeSelect.value = 'auto';
 
 fontSizeSelect.value = store.get('ansFontSize', '13px');
@@ -216,8 +216,57 @@ const PACE_CONFIG = {
   normal: { endpointing: 350, fallbackMs: 420, incompleteMs: 750,  statementMs: 1500, utteranceEndMs: 1100, specMs: 180 },
   slow:   { endpointing: 650, fallbackMs: 750, incompleteMs: 1100, statementMs: 1800, utteranceEndMs: 1400, specMs: 300 }
 };
+// Türkçe konuşmada soru içindeki kısa duraklamalar 200 ms'de soruyu bölebilir: hızlı profilde
+// cümle sonu 300 ms, yedek tetik 350 ms (diğer profillerdeki "cümle sonu + 50 ms" düzeniyle aynı).
+// İngilizce ses modelinde ve Normal/Yavaş profillerde değişiklik yok.
+const PACE_TR_FAST = { endpointing: 300, fallbackMs: 350 };
 function getPace() {
-  return PACE_CONFIG[paceSelect.value] || PACE_CONFIG.fast;
+  const base = PACE_CONFIG[paceSelect.value] || PACE_CONFIG.fast;
+  return base === PACE_CONFIG.fast && sttLang() !== 'en' ? { ...base, ...PACE_TR_FAST } : base;
+}
+
+/*
+ * Dil menüsü iki şeyi ayrı belirler:
+ *  - ses modeli dili (Deepgram): trauto/tr → Türkçe Nova-3, en → İngilizce Nova-3, multi → çok dilli Nova-3
+ *  - cevap dili: tr → hep Türkçe, en → hep İngilizce, trauto/multi → soruya göre otomatik
+ */
+function sttLang() {
+  const v = langSelect.value;
+  return v === 'trauto' ? 'tr' : (v === 'en' || v === 'tr' ? v : 'multi');
+}
+function forcedAnswerLang() {
+  return langSelect.value === 'en' || langSelect.value === 'tr' ? langSelect.value : '';
+}
+
+/*
+ * Deepgram Flux (yalnızca EN modunda, yalnızca mülakatçı kanalında, PCM hattında):
+ * konuşma sırasının bittiğini modelin kendisi anlar (EndOfTurn). Türkçeyi desteklemez.
+ *  eot      : tur sonu güven eşiği (0.5-1.0; Deepgram varsayılanı 0.7)
+ *  eager    : erken tur sonu eşiği → EagerEndOfTurn ile spekülatif cevap hemen başlar (≤ eot)
+ *  timeoutMs: bu kadar sessizlikten sonra tur kesin biter (güvenlik ağı; eski utterance_end_ms'in karşılığı)
+ */
+const FLUX_PACE = {
+  fast:   { eot: 0.7,  eager: 0.5,  timeoutMs: 1500 },
+  normal: { eot: 0.75, eager: 0.55, timeoutMs: 2000 },
+  slow:   { eot: 0.8,  eager: 0.6,  timeoutMs: 3000 }
+};
+const FLUX_CHUNK_BYTES = 2560;        // 80 ms @16 kHz linear16 (Deepgram'ın önerdiği parça boyu)
+const FLUX_SILENCE_AFTER_MS = 500;    // Flux KeepAlive belgelemiyor: ses akışı kesilirse kısa sessizlik gönderilir
+function getFluxPace() {
+  return FLUX_PACE[paceSelect.value] || FLUX_PACE.fast;
+}
+// Bu kanal Flux ile mi bağlanmalı?
+function useFluxFor(role, kind) {
+  return role === 'interviewer' && kind === 'pcm' && sttLang() === 'en' && !fluxBroken;
+}
+// Gecikme panosu / kayıt için etkin ses ayarı
+function sttConfigInfo() {
+  const lang = sttLang();
+  const iv = channelHandles.interviewer;
+  const flux = lang === 'en' && !fluxBroken && (iv ? !!iv.flux : true);
+  return flux
+    ? { model: 'Flux', lang, tag: `flux-${getFluxPace().eot}`, turn: `tur sonu eşiği ${getFluxPace().eot}` }
+    : { model: 'Nova-3', lang, tag: getPace().endpointing, turn: `cümle sonu ${getPace().endpointing} ms` };
 }
 
 const DEDUP_WINDOW_MS = 8000;
@@ -279,6 +328,9 @@ let lastCandidateVoiceAt = 0;
 let echoDropped = 0;
 let gateStats = null;
 let keytermsBroken = false;
+let keytermWarnShown = false; // "terimsiz devam ediliyor" uyarısı oturum başına bir kez
+let fluxBroken = false;        // Flux bağlantısı açılamadı → bu oturum Nova-3 İngilizce
+let fluxWarnShown = false;
 let recoverPending = false;
 let recoverAttempts = [];
 let lastAutoJob = null;           // son otomatik Gemini cevabı (birleşik soru için)
@@ -2088,7 +2140,8 @@ function presentJob(job, displayQ, triggerAt, sttMs = null) {
     try {
       if (typeof recordLatency === 'function') {
         recordLatency({ stt: Number.isFinite(sttMs) ? sttMs : null, first: firstMs, model: job.model || '', spec: !!fromSpec,
-          fallback: !!(job.model && job.model !== primaryModel()), manual: !!job.isManual, ...extra });
+          fallback: !!(job.model && job.model !== primaryModel()), manual: !!job.isManual,
+          sttLang: sttLang(), ep: sttConfigInfo().tag, terms: !keytermsBroken, ...extra });
       }
     } catch (err) { console.warn('[Gecikme]', err); }
   };
@@ -2337,7 +2390,7 @@ qGenBtn.onclick = async () => {
   qGenBtn.disabled = true;
   const jd = store.get('jdText', '') || 'Finans/Muhasebe pozisyonu';
   const context = sessionHistory.filter((x) => x.q).slice(-4).map((x) => x.q).join(' | ');
-  const isEn = langSelect.value === 'en' || (langSelect.value === 'multi' && lastDetectedLang === 'en');
+  const isEn = langSelect.value === 'en' || (!forcedAnswerLang() && lastDetectedLang === 'en');
   const { card, ansEl } = showCard('Görüşmeciye Sorabileceğin Sorular', 'Hazırlanıyor...', 'screen', 'SORU', 'simple');
   try {
     const { text } = await geminiGenerateText({
@@ -2948,11 +3001,31 @@ function flushPipelineRing(p, socket) {
   p.ringBytes = 0;
 }
 
+// Flux: 20 ms'lik worklet parçalarını 80 ms'de birleştirip gönder
+function fluxQueue(h, buf) {
+  const bytes = ArrayBuffer.isView(buf) ? new Uint8Array(buf.buffer, buf.byteOffset, buf.byteLength) : new Uint8Array(buf);
+  if (!h.fluxBuf) { h.fluxBuf = []; h.fluxBytes = 0; }
+  h.fluxBuf.push(bytes);
+  h.fluxBytes += bytes.byteLength;
+  h.lastAudioAt = Date.now();
+  if (h.fluxBytes < FLUX_CHUNK_BYTES) return;
+  const out = new Uint8Array(h.fluxBytes);
+  let off = 0;
+  for (const b of h.fluxBuf) { out.set(b, off); off += b.byteLength; }
+  h.fluxBuf = [];
+  h.fluxBytes = 0;
+  try { h.socket.send(out.buffer); } catch {}
+}
+
 function pipelineSend(p, buf) {
   if (p.closed || pipelines[p.role] !== p) return;
   const h = channelHandles[p.role];
   if (h && h.state === 'open' && h.socket.readyState === WebSocket.OPEN) {
     if (p.ring.length) flushPipelineRing(p, h.socket);
+    if (h.flux) {
+      fluxQueue(h, buf);
+      return;
+    }
     try { h.socket.send(buf); } catch {}
   } else {
     p.ring.push(buf);
@@ -3254,6 +3327,41 @@ function getKeyterms() {
   }).slice(0, 60);
 }
 
+// Flux (v2) adresi: ham 16 kHz PCM, tur eşikleri hız menüsüne göre, terimler keyterm ile
+function buildFluxUrl(withTerms) {
+  const f = getFluxPace();
+  const params = [
+    'model=flux-general-en',
+    `encoding=linear16&sample_rate=${PCM_SAMPLE_RATE}`,
+    `eot_threshold=${f.eot}`,
+    `eager_eot_threshold=${f.eager}`,
+    `eot_timeout_ms=${f.timeoutMs}`
+  ];
+  if (withTerms) getKeyterms().forEach((t) => params.push(`keyterm=${encodeURIComponent(t)}`));
+  return `wss://api.deepgram.com/v2/listen?${params.join('&')}`;
+}
+
+/*
+ * Flux TurnInfo olaylarını uygulamanın mevcut (v1 Results) akışına çevirir; tetikleme, yankı koruması ve
+ * spekülasyon mantığı değişmeden çalışır. null → yok say.
+ *  StartOfTurn → SpeechStarted · Update → ara sonuç · EagerEndOfTurn → ara sonuç + hemen spekülasyon
+ *  EndOfTurn → kesin sonuç + cümle sonu (speech_final) · TurnResumed → yok say
+ */
+function fluxToResult(handle, d) {
+  const ev = d.event;
+  if (ev === 'StartOfTurn') { handle.fluxLast = ''; return { type: 'SpeechStarted' }; }
+  if (ev !== 'Update' && ev !== 'EagerEndOfTurn' && ev !== 'EndOfTurn') return null;
+  const transcript = typeof d.transcript === 'string' ? d.transcript.trim() : '';
+  // Update ~250 ms'de bir değişmese de gelir: aynı metni tekrar işleme
+  if (ev === 'Update' && transcript === handle.fluxLast) return null;
+  handle.fluxLast = ev === 'EndOfTurn' ? '' : transcript;
+  const words = Array.isArray(d.words)
+    ? d.words.map((w) => ({ word: w && w.word, punctuated_word: w && w.word, confidence: w && w.confidence }))
+    : [];
+  const isEnd = ev === 'EndOfTurn';
+  return { type: 'Results', is_final: isEnd, speech_final: isEnd, fluxEvent: ev, channel: { alternatives: [{ transcript, words }] } };
+}
+
 // Ayarlarda ilandan çıkan terimlerin önizlemesi (JD kutusu değiştikçe güncellenir)
 function renderJdTermsPreview() {
   const el = $('jdTermsPreview');
@@ -3269,11 +3377,10 @@ function renderJdTermsPreview() {
 }
 
 function buildDeepgramUrl(kind, withTerms) {
-  const lang = langSelect.value;
+  const lang = sttLang(); // 'tr' | 'en' | 'multi' — hepsi Nova-3 (Türkçe artık Nova-2 değil)
   const pace = getPace();
-  const model = lang === 'tr' ? 'nova-2' : 'nova-3';
   const params = [
-    lang === 'multi' ? 'model=nova-3&language=multi' : (lang === 'en' ? 'model=nova-3&language=en' : 'model=nova-2&language=tr'),
+    `model=nova-3&language=${lang}`,
     'smart_format=true',
     'no_delay=true',
     'interim_results=true',
@@ -3282,11 +3389,8 @@ function buildDeepgramUrl(kind, withTerms) {
     'vad_events=true'
   ];
   if (kind === 'pcm') params.push(`encoding=linear16&sample_rate=${PCM_SAMPLE_RATE}&channels=1`);
-  if (withTerms) {
-    const terms = getKeyterms();
-    if (model === 'nova-3') terms.forEach((t) => params.push(`keyterm=${encodeURIComponent(t)}`));
-    else terms.filter((t) => !/\s/.test(t)).slice(0, 30).forEach((t) => params.push(`keywords=${encodeURIComponent(t)}:1.5`));
-  }
+  // Nova-3 keyterm (Türkçe, İngilizce ve çok dilli): çok kelimeli terimler de ("IFRS 16", "month-end close") gider
+  if (withTerms) getKeyterms().forEach((t) => params.push(`keyterm=${encodeURIComponent(t)}`));
   return `wss://api.deepgram.com/v1/listen?${params.join('&')}`;
 }
 
@@ -3298,6 +3402,10 @@ function handleSocketMessage(role, handle, msg) {
   if (!data || typeof data !== 'object') return;
 
   try {
+    if (data.type === 'TurnInfo') {
+      data = handle.flux ? fluxToResult(handle, data) : null;
+      if (!data) return;
+    }
     if (data.type === 'UtteranceEnd') {
       if (role === 'interviewer') handleUtteranceEnd();
       return;
@@ -3322,7 +3430,13 @@ function handleSocketMessage(role, handle, msg) {
       return;
     }
     if (role === 'candidate') handleCandidateResult(data, text);
-    else handleInterviewerResult(data, alt, text);
+    else {
+      handleInterviewerResult(data, alt, text);
+      // Flux "büyük ihtimalle bitti" dedi → spekülatif cevabı beklemeden başlat (EndOfTurn gelince aynen kullanılır)
+      if (data.fluxEvent === 'EagerEndOfTurn' && autoMode && !interviewerIsLeak(text)) {
+        scheduleSpeculation(`${pendingTranscript} ${text}`, dgLangHint, true);
+      }
+    }
   } catch (err) {
     console.error('Transkript işleme hatası:', err);
   }
@@ -3353,15 +3467,17 @@ function connectChannel(role, dgKey, retryCount = 0) {
   teardownChannel(role);
 
   const useTerms = !keytermsBroken;
+  const flux = useFluxFor(role, pipeline.kind);
   const handle = {
     role, socket: null, recorder: null, reconnectTimer: null, keepAliveTimer: null, openedAt: 0,
-    state: retryCount > 0 ? 'retrying' : 'connecting', retry: retryCount, usedTerms: useTerms
+    state: retryCount > 0 ? 'retrying' : 'connecting', retry: retryCount, usedTerms: useTerms,
+    flux, fluxLast: '', fluxBuf: [], fluxBytes: 0, lastAudioAt: 0
   };
   channelHandles[role] = handle;
 
   let socket;
   try {
-    socket = new WebSocket(buildDeepgramUrl(pipeline.kind, useTerms), ['token', dgKey]);
+    socket = new WebSocket(flux ? buildFluxUrl(useTerms) : buildDeepgramUrl(pipeline.kind, useTerms), ['token', dgKey]);
   } catch {
     handle.state = 'failed';
     refreshConnStatus();
@@ -3382,6 +3498,15 @@ function connectChannel(role, dgKey, retryCount = 0) {
     handle.retry = 0;
     slowRetryToastShown = false;
     refreshConnStatus();
+    // Terimli bağlantı açılamadı, terimsiz açıldı → kullanıcı bilsin (önceden yalnızca konsola yazılıyordu)
+    if (role === 'interviewer' && !handle.flux && fluxBroken && sttLang() === 'en' && !fluxWarnShown) {
+      fluxWarnShown = true;
+      showToast('Deepgram Flux bağlantısı açılamadı; bu oturum Nova-3 İngilizce ile sürüyor. Dinle\'yi yeniden başlatınca Flux tekrar denenir.', 'err');
+    }
+    if (!handle.usedTerms && keytermsBroken && !keytermWarnShown) {
+      keytermWarnShown = true;
+      showToast('Deepgram bağlantısı özel terimlerle açılamadı; bu oturum terimsiz sürüyor (terim doğruluğu düşebilir). Ayarlar → özel terimleri kısaltıp Dinle\'yi yeniden başlat.', 'err');
+    }
 
     const cur = pipelines[role] || pipeline;
     if (cur.kind === 'pcm') {
@@ -3409,11 +3534,22 @@ function connectChannel(role, dgKey, retryCount = 0) {
       }
     }
 
-    handle.keepAliveTimer = setInterval(() => {
-      if (socket.readyState === WebSocket.OPEN && channelHandles[role] === handle) {
-        try { socket.send(JSON.stringify({ type: 'KeepAlive' })); } catch {}
-      }
-    }, 5000);
+    if (handle.flux) {
+      // Flux KeepAlive mesajı belgelemiyor: ses akışı kesilirse 80 ms sessizlik gönder (bağlantı zaman aşımına düşmesin)
+      handle.lastAudioAt = Date.now();
+      handle.keepAliveTimer = setInterval(() => {
+        if (socket.readyState === WebSocket.OPEN && channelHandles[role] === handle && Date.now() - handle.lastAudioAt > FLUX_SILENCE_AFTER_MS) {
+          handle.lastAudioAt = Date.now();
+          try { socket.send(new ArrayBuffer(FLUX_CHUNK_BYTES)); } catch {}
+        }
+      }, FLUX_SILENCE_AFTER_MS);
+    } else {
+      handle.keepAliveTimer = setInterval(() => {
+        if (socket.readyState === WebSocket.OPEN && channelHandles[role] === handle) {
+          try { socket.send(JSON.stringify({ type: 'KeepAlive' })); } catch {}
+        }
+      }, 5000);
+    }
   };
 
   socket.onmessage = (msg) => handleSocketMessage(role, handle, msg);
@@ -3436,6 +3572,15 @@ function connectChannel(role, dgKey, retryCount = 0) {
       handle.recorder = null;
     }
     if (!isListening || channelHandles[role] !== handle) return;
+    // Flux hiç açılmadıysa (hesap erişimi/parametre) → bu oturum Nova-3 İngilizce ile devam et
+    if (handle.openedAt === 0 && handle.flux && navigator.onLine && !fluxBroken) {
+      fluxBroken = true;
+      console.warn('Deepgram Flux bağlantısı açılmadı; Nova-3 İngilizce ile devam ediliyor.');
+      handle.reconnectTimer = setTimeout(() => {
+        if (isListening && channelHandles[role] === handle) connectChannel(role, dgKey, retryCount);
+      }, 100);
+      return;
+    }
     // Anahtar terim parametresi bu model/dilde desteklenmiyorsa bağlantı hiç açılmaz → terimsiz tekrar dene
     if (handle.openedAt === 0 && handle.usedTerms && navigator.onLine && !keytermsBroken) {
       keytermsBroken = true;
@@ -3455,6 +3600,9 @@ function restartSocketsOnly() {
   if (!dgKey || !isListening) return;
   cancelFallback();
   keytermsBroken = false;
+  keytermWarnShown = false;
+  fluxBroken = false;
+  fluxWarnShown = false;
   Object.keys(pipelines).forEach((role) => {
     const p = pipelines[role];
     if (p && !p.closed && p.stream.active) connectChannel(role, dgKey, 0);
@@ -3497,6 +3645,9 @@ async function startListening() {
   isStarting = true;
   isListening = true;
   keytermsBroken = false;
+  keytermWarnShown = false;
+  fluxBroken = false;
+  fluxWarnShown = false;
   slowRetryToastShown = false;
   listenBtn.disabled = true;
   listenBtn.textContent = 'Başlıyor...';

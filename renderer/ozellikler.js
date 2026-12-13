@@ -156,7 +156,7 @@ async function generateThankYouMail(history, btn) {
   const company = activeCompanyKey !== 'Genel' ? activeCompanyKey : '';
   const jd = String(store.get('jdText', '') || '').slice(0, 400);
   const topics = (Array.isArray(history) ? history : []).filter((x) => x && x.q).slice(-5).map((x) => shortQ(x.q, 80)).join(' | ');
-  const isEn = langSelect.value === 'en' || (langSelect.value === 'multi' && lastDetectedLang === 'en');
+  const isEn = langSelect.value === 'en' || (!forcedAnswerLang() && lastDetectedLang === 'en');
   const { card, ansEl } = showCard('Teşekkür E-postası Taslağı', 'Hazırlanıyor...', 'screen', 'E-POSTA', 'simple');
   try {
     const { text } = await geminiGenerateText({
@@ -678,8 +678,21 @@ function latPanelOpen() {
 function renderLatPanel() {
   const body = $('latBody');
   if (!body) return;
+  // Ölçümün hangi ses ayarıyla alındığı: ayar değiştirilip karşılaştırma yapılabilsin
+  const cfgOf = (x) => `${x.sttLang || '?'}|${x.ep || '?'}|${x.terms === false ? 0 : 1}`; // ep: ms (Nova-3) ya da flux-eşik
+  const mixed = new Set(latencyLog.filter((x) => !x.failed && x.sttLang).map(cfgOf)).size > 1;
+  let cfgLine = '';
+  try {
+    const c = sttConfigInfo();
+    const langName = c.lang === 'tr' ? 'Türkçe' : c.lang === 'en' ? 'İngilizce' : 'çok dilli';
+    const who = c.model === 'Flux' ? ' (mülakatçı; aday kanalı Nova-3)' : '';
+    cfgLine = `Ses: ${c.model} ${langName}${who} · ${c.turn} · özel terim ${keytermsBroken ? '<span class="bad">KAPALI</span>' : 'açık'}`;
+  } catch {}
   const s = latencyStats();
-  if (!s.n) { body.textContent = 'Henüz ölçüm yok. Canlı cevaplar geldikçe burada STT, ilk kelime ve bitiş süreleri birikir.'; return; }
+  if (!s.n) {
+    body.innerHTML = `${cfgLine}${cfgLine ? '\n' : ''}Henüz ölçüm yok. Canlı cevaplar geldikçe burada STT, ilk kelime ve bitiş süreleri birikir.`;
+    return;
+  }
   const row = (label, st, good, mid) => `${label.padEnd(12, ' ')} medyan <span class="${latCls(st.med, good, mid)}">${latFmt(st.med)}</span> · p90 <span class="${latCls(st.p90, good, mid)}">${latFmt(st.p90)}</span>`;
   const models = Object.entries(s.models).sort((a, b) => b[1] - a[1]).map(([m, c]) => `${escapeText(m)} ×${c}`).join(', ') || '-';
   const last = latencyLog.slice(-5).reverse().map((x) => {
@@ -688,6 +701,8 @@ function renderLatPanel() {
     return `${t}  STT ${latFmt(x.stt)} · ilk ${latFmt(x.first)} · bitiş ${latFmt(x.total)}${x.spec ? ' · ön-hazır' : ''}${x.fallback ? ' · yedek' : ''}`;
   }).join('\n');
   body.innerHTML = [
+    cfgLine,
+    ...(mixed ? ['<span class="mid">Ölçümler farklı ses ayarlarıyla alınmış; karşılaştırma için Sıfırla\'ya basıp yeniden ölç.</span>'] : []),
     `${s.n} cevap · ${s.ok} başarılı${s.timeouts ? ` · ${s.timeouts} zaman aşımı` : ''}${s.errors ? ` · ${s.errors} hata` : ''}`,
     row('STT bekleme', s.stt, 700, 1200),
     row('İlk kelime', s.first, 800, 1500),
