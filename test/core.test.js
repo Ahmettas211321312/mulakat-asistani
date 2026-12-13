@@ -47,6 +47,7 @@ test('withThinking: mode="none" olduğunda önceden var olan thinkingConfig alan
   };
   const code = [
     "const THINKING_MODES_KEY = 'gmThinkingModes';",
+    "const THINKING_SAVED = new Set(['level', 'low', 'off']);",
     'const thinkingSession = {};',
     extractFn(appSrc, 'savedThinkingModes'),
     extractFn(appSrc, 'getThinkingMode'),
@@ -68,11 +69,107 @@ test('withThinking: mode="none" olduğunda önceden var olan thinkingConfig alan
   const leveled = api.withThinking({ generationConfig: { maxOutputTokens: 280 } }, 'level');
   assert.deepStrictEqual(leveled.generationConfig.thinkingConfig, { thinkingLevel: 'minimal' });
 
-  // 'none' modu da kalıcı kaydedilir ve yeni oturumda okunur
-  api.setThinkingMode('gemini-flash-lite-latest', 'none');
-  assert.strictEqual(mem.gmThinkingModes['gemini-flash-lite-latest'], 'none');
+  // 'low' ve son çare 'off' kalıcı kaydedilir ve yeni oturumda okunur
+  api.setThinkingMode('gemini-flash-lite-latest', 'off');
+  assert.strictEqual(mem.gmThinkingModes['gemini-flash-lite-latest'], 'off');
   delete api.thinkingSession['gemini-flash-lite-latest'];
-  assert.strictEqual(api.getThinkingMode('gemini-flash-lite-latest'), 'none');
+  assert.strictEqual(api.getThinkingMode('gemini-flash-lite-latest'), 'off');
+  api.setThinkingMode('gemini-3.8-flash', 'low');
+  delete api.thinkingSession['gemini-3.8-flash'];
+  assert.strictEqual(api.getThinkingMode('gemini-3.8-flash'), 'low');
+  // 'none' (geçici, ayarsız) kaydedilmez
+  api.setThinkingMode('x-model', 'none');
+  assert.strictEqual(mem.gmThinkingModes['x-model'], undefined);
+});
+
+console.log('\nRegresyon: EN cevap 8–10 kelimede kesilip "…" alıyordu (thinking 264 tok, maxOutputTokens 280)');
+const THINK_CONSTS = ["const THINKING_MODES_KEY = 'gmThinkingModes';", "const THINKING_ORDER = ['level', 'low', 'budget0', 'default'];",
+  'const THINKING_SAVED = new Set(THINKING_ORDER);', "const THINKING_LEGACY = { none: 'low', off: 'budget0' };",
+  'const THINKING_RESERVE_TOKENS = 512; const MIN_OUTPUT_TOKENS = 1024;', 'const thinkingSession = {};'];
+
+test('Kaynak sabitleri: tavan ≥ 1024, zincir minimal → low → budget0 → default, eski kayıt eşlemesi', () => {
+  assert.ok(/const MIN_OUTPUT_TOKENS = (\d+);/.test(appSrc) && Number(appSrc.match(/const MIN_OUTPUT_TOKENS = (\d+);/)[1]) >= 1024);
+  assert.ok(appSrc.includes("const THINKING_ORDER = ['level', 'low', 'budget0', 'default'];"));
+  assert.ok(appSrc.includes("const THINKING_LEGACY = { none: 'low', off: 'budget0' };"));
+  assert.ok(appSrc.includes("const DEFAULT_MODEL = 'gemini-3-flash-preview';"), 'varsayılan model değişmedi');
+  // Cevaba " …" ekleyen tek nokta MAX_TOKENS'a bağlı; başka cevap budayıcı yok
+  assert.strictEqual((appSrc.match(/\$\{fin\} …/g) || []).length, 1);
+  assert.ok(/finishReason === 'MAX_TOKENS' && !\/\[\.!\?…\]\$\/\.test\(fin\)/.test(appSrc));
+  assert.ok(!/trimAtWordBoundary\([^)]*(job\.text|fin|finalText|fullReply)/.test(appSrc), 'cevap metni kelime sınırıyla budanmaz');
+});
+
+test('Eski gmThinkingModes kayıtları HIGH\'a kilitlenmez: "none" → low, "off" → budget0; yeni kayıtlar okunur', () => {
+  const mem = { gmThinkingModes: { a: 'none', b: 'off', c: 'level', d: 'budget0', e: 'default', f: 'saçma' } };
+  const code = [...THINK_CONSTS, ...['savedThinkingModes', 'getThinkingMode', 'setThinkingMode', 'withThinking'].map((f) => extractFn(appSrc, f)),
+    'return { getThinkingMode, setThinkingMode, withThinking };'].join('\n');
+  // eslint-disable-next-line no-new-func
+  const api = new Function('store', code)({ get: (k, d) => (k in mem ? mem[k] : d), set: (k, v) => { mem[k] = v; } });
+  assert.deepStrictEqual(['a', 'b', 'c', 'd', 'e', 'f'].map(api.getThinkingMode), ['low', 'budget0', 'level', 'budget0', 'default', 'level']);
+  assert.deepStrictEqual(api.withThinking({ generationConfig: {} }, 'level').generationConfig.thinkingConfig, { thinkingLevel: 'minimal' });
+  assert.deepStrictEqual(api.withThinking({ generationConfig: {} }, 'low').generationConfig.thinkingConfig, { thinkingLevel: 'low' });
+  assert.deepStrictEqual(api.withThinking({ generationConfig: {} }, 'budget0').generationConfig.thinkingConfig, { thinkingBudget: 0 });
+  assert.strictEqual(api.withThinking({ generationConfig: { thinkingConfig: { thinkingLevel: 'high' } } }, 'default').generationConfig.thinkingConfig, undefined);
+  api.setThinkingMode('g', 'none');
+  assert.strictEqual(mem.gmThinkingModes.g, undefined, "geçici 'none' kaydedilmez");
+});
+
+test('Tavan: her cevap isteği ≥ 1024; minimal/low düşünmede +512 pay; sondaya dokunulmaz; girdi değişmez', () => {
+  // eslint-disable-next-line no-new-func
+  const api = new Function([...THINK_CONSTS, extractFn(appSrc, 'withThinkingReserve'), 'return withThinkingReserve;'].join('\n'))();
+  const body = { contents: [], generationConfig: { maxOutputTokens: 280, temperature: 0.15 } };
+  for (const mode of ['level', 'low', 'budget0', 'default', 'none']) assert.ok(api(body, mode).generationConfig.maxOutputTokens >= 1024, mode);
+  assert.strictEqual(api({ generationConfig: { maxOutputTokens: 1280 } }, 'level').generationConfig.maxOutputTokens, 1792);
+  assert.strictEqual(api({ generationConfig: { maxOutputTokens: 1280 } }, 'budget0').generationConfig.maxOutputTokens, 1280);
+  assert.strictEqual(api({ generationConfig: { maxOutputTokens: 8 } }, 'level').generationConfig.maxOutputTokens, 8, 'sonda');
+  assert.strictEqual(body.generationConfig.maxOutputTokens, 280, 'girdi değiştirilmez');
+  // Ekrandaki olay: 264 düşünme tokenı → cevaba yine ≥ 760 token kalır (65–85 kelime ≈ 120 token)
+  assert.ok(api(body, 'level').generationConfig.maxOutputTokens - 264 >= 760);
+});
+
+async function thinkRequest(rejects, model, mem) {
+  const sent = [];
+  const code = [...THINK_CONSTS, "const GEMINI_API = 'https://x/v1beta/models';",
+    ...['savedThinkingModes', 'getThinkingMode', 'setThinkingMode', 'withThinking', 'withThinkingReserve'].map((f) => extractFn(appSrc, f)),
+    extractFnObjParams(appSrc, 'geminiRequest'), 'return geminiRequest;'].join('\n');
+  // eslint-disable-next-line no-new-func
+  const geminiRequest = new Function('store', 'ipcFetch', 'primaryModel', 'console', code)(
+    { get: (k, d) => (k in mem ? mem[k] : d), set: (k, v) => { mem[k] = v; } },
+    async (_url, o) => {
+      const g = JSON.parse(o.body).generationConfig;
+      sent.push(g);
+      const tc = g.thinkingConfig || {};
+      const key = tc.thinkingLevel || (tc.thinkingBudget === 0 ? 'budget0' : '');
+      const bad = rejects.includes(key);
+      return { ok: !bad, status: bad ? 400 : 200, clone: () => ({ text: async () => 'Invalid thinking config for this model' }) };
+    }, () => 'm', { warn() {} });
+  const res = await geminiRequest({ body: { generationConfig: { maxOutputTokens: 280 } }, model, fastThinking: true, key: 'k' });
+  const tag = (g) => (g.thinkingConfig ? g.thinkingConfig.thinkingLevel || `budget${g.thinkingConfig.thinkingBudget}` : 'yok');
+  return { res, steps: sent.map((g) => [tag(g), g.maxOutputTokens]) };
+}
+
+test('geminiRequest: Gemini 3 → minimal (tek istek); 3.x minimal\'siz → low; 2.5 → thinkingBudget:0; hepsi ≥1024', async () => {
+  const mem = {};
+  const g3 = await thinkRequest(['budget0'], 'gemini-3-flash-preview', mem);
+  assert.deepStrictEqual(g3.steps, [['minimal', 1024]]);
+  assert.strictEqual(mem.gmThinkingModes['gemini-3-flash-preview'], 'level');
+  const g38 = await thinkRequest(['minimal'], 'gemini-3.8-flash', mem);
+  assert.deepStrictEqual(g38.steps, [['minimal', 1024], ['low', 1024]]);
+  assert.strictEqual(mem.gmThinkingModes['gemini-3.8-flash'], 'low');
+  const g25 = await thinkRequest(['minimal', 'low'], 'gemini-2.5-flash', mem);
+  assert.deepStrictEqual(g25.steps, [['minimal', 1024], ['low', 1024], ['budget0', 1024]]);
+  assert.strictEqual(mem.gmThinkingModes['gemini-2.5-flash'], 'budget0');
+  const none = await thinkRequest(['minimal', 'low', 'budget0'], 'x-flash', mem);
+  assert.deepStrictEqual(none.steps.map((x) => x[0]), ['minimal', 'low', 'budget0', 'yok']);
+  assert.ok(none.res.ok && none.steps[3][1] >= 1024);
+  assert.strictEqual(mem.gmThinkingModes['x-flash'], 'default');
+  // Eski 'none' kaydı olan model: minimal'i yeniden denemeden doğrudan low (ilk canlı soruda 400 gecikmesi yok)
+  const legacy = await thinkRequest(['minimal'], 'eski-model', { gmThinkingModes: { 'eski-model': 'none' } });
+  assert.deepStrictEqual(legacy.steps, [['low', 1024]]);
+});
+
+test('Model geçişi: düşünmeyi azaltamayan model elle geçişte reddedilir, otomatikte son çaredir', () => {
+  assert.ok(/r\.ok && r\.mode !== 'default'/.test(extractFn(appSrc, 'switchToLatestModel')));
+  assert.ok(/r\.mode === 'default'\) \{ lastResort/.test(extractFn(appSrc, 'autoReplaceModel')));
 });
 
 console.log('\nİ2 (P0-2): sameQuestion ve isDuplicateQuestion tek haneli rakam kilidi');
@@ -106,7 +203,7 @@ test('buildAnswerBody: İK sorusunda MUH_RULES eklenmez, teknik soruda eklenir v
   const code = [
     'const DEFAULT_CV = "CV"; const PROMPT_CV_CHARS = 700; const PROMPT_JD_CHARS = 350; const PROMPT_NOTES_CHARS = 300; const MAX_PENDING_CHARS = 600;',
     'const activeCompanyKey = "Genel"; const MUH_RULES = MUH.PROMPT_RULES;',
-    'let lastAccIds = []; let lastAccAt = 0; const ACC_FOLLOWUP_MS = 180000;',
+    'let lastAccIds = []; let lastAccAt = 0; const ACC_FOLLOWUP_MS = 180000; const MIN_OUTPUT_TOKENS = 1024;',
     'function buildRecentContext() { return ""; }',
     'function getCompanyProfile() { return {}; }',
     extractFn(appSrc, 'accountingContextFor'),
@@ -120,7 +217,7 @@ test('buildAnswerBody: İK sorusunda MUH_RULES eklenmez, teknik soruda eklenir v
   const hrBody = buildAnswerBody(hrJob);
   const hrSys = hrBody.systemInstruction.parts[0].text;
   assert.ok(!hrSys.includes('TEKNİK SORU KALİTE KURALLARI'), 'İK sorusunda muhasebe kuralları olmamalı');
-  assert.strictEqual(hrBody.generationConfig.maxOutputTokens, 280);
+  assert.strictEqual(hrBody.generationConfig.maxOutputTokens, 1024, 'kişisel soruda da tavan ≥ 1024 (eskiden 280 → thinking cevabı kesiyordu)');
   assert.strictEqual(hrBody.generationConfig.thinkingConfig, undefined);
 
   const techJob = { q: 'KDV-2 beyannamesi ne zaman verilir?', isEn: false, isManual: false, speculative: false, cfg: { cardType: 'tech', trRule: 'teknik' } };
@@ -129,6 +226,9 @@ test('buildAnswerBody: İK sorusunda MUH_RULES eklenmez, teknik soruda eklenir v
   assert.ok(techSys.includes('TEKNİK SORU KALİTE KURALLARI'), 'Teknik soruda muhasebe kuralları olmalı');
   assert.ok(techJob.strip.includes('360'), 'Ö2 yevmiye şeridi oluşturulmalı');
   assert.strictEqual(techBody.generationConfig.thinkingConfig, undefined);
+  assert.ok(techBody.generationConfig.maxOutputTokens >= 1024);
+  const enJob = { q: 'Do you know about our company?', isEn: true, isManual: false, speculative: false, cfg: { cardType: 'personal', enRule: '2 sentences.' } };
+  assert.ok(buildAnswerBody(enJob).generationConfig.maxOutputTokens >= 1024, 'EN kişisel soru (ekrandaki kesilen cevap)');
 });
 
 console.log('\nİ5 (P1-6): Deepgram Flux TurnResumed ve 80 ms (2560 B) tampon çerçeveleme');
@@ -466,7 +566,7 @@ test('Kırmızı çizgiler: varsayılan model/thinking aynı, model kendiliğind
   assert.ok(appSrc.includes("const DEFAULT_MODEL = 'gemini-3-flash-preview';"));
   assert.ok(appSrc.includes("thinkingConfig = { thinkingLevel: 'minimal' }"));
   const calls = appSrc.split('\n').filter((l) => /applyModelSwitch\(/.test(l) && !/^function /.test(l.trim()));
-  assert.strictEqual(calls.length, 3, 'yalnızca: 404 otomatik düşüşü, "Güncel Modele Geç" tıkı, "Önceki modele dön" tıkı');
+  assert.strictEqual(calls.length, 4, 'yalnızca: 404 otomatik düşüşü (+son çare), "Güncel Modele Geç" tıkı, "Önceki modele dön" tıkı');
   for (const f of ['renderModelNotice', 'ensureModelNotice', 'switchToLatestModel']) assert.ok(!/innerHTML/.test(extractFn(appSrc, f)), f);
   const html = fs.readFileSync(path.join(__dirname, '..', 'index.html'), 'utf8');
   assert.ok(html.includes("connect-src https://generativelanguage.googleapis.com https://api.deepgram.com wss://api.deepgram.com;"), 'CSP değişmedi');

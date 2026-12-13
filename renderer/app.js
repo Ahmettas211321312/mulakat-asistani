@@ -494,11 +494,22 @@ function fallbackModel() {
 }
 
 /*
- * Thinking ayarı SABİT: { thinkingLevel: 'minimal' } (thinkingBudget:0 bu modelde HTTP 400 veriyor;
- * hiçbir koşulda gönderilmez). Bir model 'thinkingLevel' alanını da reddederse yalnızca o model
- * için bu oturumda ayarsız ('none') istek atılır; böylece istek tamamen başarısız olmaz.
+ * Thinking zinciri (model başına bir kez algılanır, gmThinkingModes'a kalıcı yazılır):
+ *   'level'   → { thinkingLevel: 'minimal' }  Gemini 3.x Flash (varsayılan; gemini-3-flash-preview)
+ *   'low'     → { thinkingLevel: 'low' }      'minimal'i tanımayan 3.x modelleri
+ *   'budget0' → { thinkingBudget: 0 }         thinkingLevel'ı hiç tanımayan 2.5 Flash/Flash-Lite
+ *                                              (Gemini 3 bunu 400 ile reddeder; bu yüzden yalnızca 3. adım)
+ *   'default' → ayar yok (son çare)           Gemini 3 varsayılanı HIGH: bütçeyi doldurur, gecikir
+ * Eski kayıtlar güvenilmez, kaldığı yerden yeniden denenir: 'none' → 'low', 'off' → 'budget0'.
+ * (Eski sürüm 'minimal' reddedilince doğrudan ayarsız kaydediyordu → kalıcı HIGH düşünme.)
  */
-const THINKING_ORDER = ['level', 'none'];
+const THINKING_ORDER = ['level', 'low', 'budget0', 'default'];
+const THINKING_SAVED = new Set(THINKING_ORDER);
+const THINKING_LEGACY = { none: 'low', off: 'budget0' };
+const THINKING_RESERVE_TOKENS = 512; // minimal/low düşünme payı: cevap bütçesinden yemesin
+// maxOutputTokens düşünme + cevap için ORTAK tavandır. Cevap uzunluğu istem (kelime sınırı) ve
+// cleanResponseText ile denetlenir; tavan yalnızca güvenlik içindir → hiçbir cevap MAX_TOKENS'ta yarım kalmasın.
+const MIN_OUTPUT_TOKENS = 1024;
 const thinkingSession = {};      // model → bu oturumda doğrulanmış mod
 const thinkingObserved = {};     // model → son yanıttaki thoughtsTokenCount
 
@@ -510,16 +521,17 @@ function savedThinkingModes() {
 function getThinkingMode(model) {
   if (thinkingSession[model]) return thinkingSession[model];
   const saved = savedThinkingModes()[model];
-  if (saved === 'level' || saved === 'none') {
+  if (THINKING_SAVED.has(saved)) {
     thinkingSession[model] = saved;
     return saved;
   }
+  if (THINKING_LEGACY[saved]) return THINKING_LEGACY[saved]; // eski kayıt: sonraki adım henüz denenmedi
   return 'level';
 }
 
 function setThinkingMode(model, mode) {
   thinkingSession[model] = mode;
-  if (mode !== 'level' && mode !== 'none') return;
+  if (!THINKING_SAVED.has(mode)) return;
   const cur = savedThinkingModes();
   if (cur[model] === mode) return;
   store.set(THINKING_MODES_KEY, { ...cur, [model]: mode });
@@ -528,8 +540,20 @@ function setThinkingMode(model, mode) {
 function withThinking(body, mode) {
   const baseGen = { ...(body.generationConfig || {}) };
   if (mode === 'level') baseGen.thinkingConfig = { thinkingLevel: 'minimal' };
+  else if (mode === 'low') baseGen.thinkingConfig = { thinkingLevel: 'low' };
+  else if (mode === 'budget0') baseGen.thinkingConfig = { thinkingBudget: 0 };
   else delete baseGen.thinkingConfig;
   return { ...body, generationConfig: baseGen };
+}
+
+// Tavan: en az MIN_OUTPUT_TOKENS; minimal/low düşünmede üstüne düşünme payı. Küçük sondalar (≤ 63 token) dokunulmaz.
+function withThinkingReserve(body, mode) {
+  const gen = body.generationConfig || {};
+  const max = Number(gen.maxOutputTokens);
+  if (!Number.isFinite(max) || max < 64) return body;
+  const reserve = mode === 'level' || mode === 'low' ? THINKING_RESERVE_TOKENS : 0;
+  const next = Math.max(MIN_OUTPUT_TOKENS, max + reserve);
+  return next === max ? body : { ...body, generationConfig: { ...gen, maxOutputTokens: next } };
 }
 
 async function geminiRequest({ body, model = primaryModel(), stream = false, signal, fastThinking = false, key = null }) {
@@ -538,17 +562,17 @@ async function geminiRequest({ body, model = primaryModel(), stream = false, sig
   const send = (mode) => ipcFetch(url, {
     headers: { 'Content-Type': 'application/json', 'x-goog-api-key': gmKey },
     signal,
-    body: JSON.stringify(withThinking(body, mode))
+    body: JSON.stringify(withThinkingReserve(withThinking(body, mode), mode))
   });
   let mode = fastThinking ? getThinkingMode(model) : 'none';
   let res = await send(mode);
-  // Model thinkingLevel alanını reddederse: o model için bu oturumda ayarsız gönder
-  while (mode !== 'none' && res.status === 400) {
+  // Model bu ayarı reddederse: minimal → low → thinkingBudget:0 → (son çare) ayarsız
+  while (mode !== 'default' && mode !== 'none' && res.status === 400) {
     const txt = await res.clone().text().catch(() => '');
     if (!/thinking/i.test(txt)) break;
-    mode = THINKING_ORDER[THINKING_ORDER.indexOf(mode) + 1] || 'none';
+    mode = THINKING_ORDER[THINKING_ORDER.indexOf(mode) + 1] || 'default';
     setThinkingMode(model, mode);
-    if (mode === 'none') console.warn(`[Gemini] ${model} thinking kapatılamıyor; varsayılan thinking ile çalışacak (gecikme artabilir).`);
+    if (mode === 'default') console.warn(`[Gemini] ${model} düşünmeyi azaltmayı kabul etmiyor; varsayılan düşünür — cevaplar gecikebilir.`);
     res = await send(mode);
   }
   if (fastThinking && res.ok && !thinkingSession[model]) setThinkingMode(model, mode);
@@ -968,13 +992,20 @@ async function autoReplaceModel(model) {
   store.set(MODEL_SCAN_KEY, buildModelScan(avail));
   const other = isPrimary ? fallbackModel() : primaryModel();
   const cands = rankStableFlash(avail, lite).filter((m) => m !== model && m !== other).slice(0, 3);
+  let lastResort = '';
   for (const c of cands) {
     delete thinkingSession[c];
     const r = await probeThinking(c, key);
     if (!r.ok) continue; // listede görünüp 404 veren modeller atlanır
+    if (r.mode === 'default') { lastResort = lastResort || c; continue; } // HIGH düşünen model: yalnızca son çare
     applyModelSwitch(isPrimary ? 'primary' : 'fallback', c, model, 'auto');
     showToast(`${model} artık kullanılamıyor (kaldırılmış) → ${c} modeline otomatik geçildi.`, 'info');
     return c;
+  }
+  if (lastResort) {
+    applyModelSwitch(isPrimary ? 'primary' : 'fallback', lastResort, model, 'auto');
+    showToast(`${model} kaldırılmış → ${lastResort} modeline geçildi; bu model düşünmeyi azaltmayı kabul etmiyor, cevaplar gecikebilir.`, 'err');
+    return lastResort;
   }
   showToast(`${model} artık kullanılamıyor; çalışan kararlı bir Flash modeli bulunamadı. Ayarlar → API & Sistem Testi.`, 'err');
   return '';
@@ -1047,7 +1078,8 @@ async function switchToLatestModel(plan, btn) {
   for (const x of plan) {
     delete thinkingSession[x.to];
     const r = await probeThinking(x.to, key);
-    if (r.ok) { applyModelSwitch(x.kind, x.to, x.from, 'manual'); done.push(`${x.to} (${r.ms}ms)`); }
+    if (r.ok && r.mode !== 'default') { applyModelSwitch(x.kind, x.to, x.from, 'manual'); done.push(`${x.to} (${r.ms}ms)`); }
+    else if (r.ok) showToast(`${x.to} düşünmeyi minimal/low seviyesine indirmeyi kabul etmiyor (cevaplar gecikir/kesilir); mevcut model korunuyor.`, 'err');
     else showToast(`${x.to} doğrulanamadı (${r.error}); mevcut model korunuyor.`, 'err');
   }
   if (done.length) showToast(`Güncel modele geçildi ve kaydedildi: ${done.join(', ')}`, 'ok');
@@ -1062,7 +1094,7 @@ function refreshModelNotice(force = false) {
 function thinkingLabel(r) {
   if (!r || !r.ok) return '';
   if (r.thoughts > 0) return `⚠ thinking AÇIK (${r.thoughts} tok, mod: ${r.mode})`;
-  return r.mode === 'level' ? 'thinking minimal' : '⚠ thinking ayarı yok';
+  return r.mode === 'level' ? 'thinking minimal' : r.mode === 'low' ? 'thinking low' : r.mode === 'budget0' ? 'thinking kapalı (budget 0)' : '⚠ thinking ayarı yok (HIGH)';
 }
 
 function probeThinkingOnce() {
@@ -1070,7 +1102,7 @@ function probeThinkingOnce() {
   const known = savedThinkingModes();
   [primaryModel(), fallbackModel()].filter(Boolean).forEach((m) => {
     if (thinkingProbeDone[m]) return;
-    if (known[m] === 'level' || known[m] === 'none') {
+    if (THINKING_SAVED.has(known[m])) {
       thinkingSession[m] = known[m];
       thinkingProbeDone[m] = true;
       return;
@@ -1083,7 +1115,7 @@ function probeThinkingOnce() {
         if (isModelGoneError(st, r.error)) replaceGoneModel(m);
         return;
       }
-      if (r.thoughts > 0 || r.mode === 'none') showToast(`${m}: ${thinkingLabel(r)} — gecikme artabilir.`, 'err');
+      if (r.thoughts > 0 || r.mode === 'default') showToast(`${m}: ${thinkingLabel(r)} — gecikme artabilir.`, 'err');
     });
   });
 }
@@ -2452,7 +2484,8 @@ function buildAnswerBody(job) {
     const fmt = !isTech ? job.cfg.trRule : (shortRef ? '2-3 vurucu cümle, 35-55 kelime; dolgu yok.' : wideRef ? '85-95 kelime (95\'i asla aşma), 4 vurucu cümle; hiçbir ZORUNLU kodu atlama.' : '70-80 kelime (85\'i asla aşma), tek ekrana sığan 4 vurucu cümle; cümleyi asla yarım bırakma.');
     user = `${memory ? 'Hafıza:\n' + memory + '\n' : ''}${notes ? 'Notlar:\n' + notes + '\n' : ''}${refBlock}${liveLine}${storyBlock}${companyBlock}Görüşmeci: "${q}"\n${job.isManual ? '' : 'Adaya yöneltilen soru/istek değilse SADECE SKIP yaz.\n'}Biçim: ${fmt}${compound ? '\nBirleşik soru: Birleşik sorunun TÜM kısımlarını sırasıyla kısa ve net cevapla, ilk kısmı asla atlama. Kelime sınırını ~1,6 katına kadar aşabilirsin; her cümleyi tamamla.' : ''}`;
   }
-  const maxOut = compound ? 850 : (isTech ? (wideRef ? 620 : 520) : (isStar ? 420 : 280));
+  // Uzunluk istemdeki kelime sınırıyla denetlenir; tavan yalnızca güvenlik (düşünme + cevap ortak kota)
+  const maxOut = Math.max(MIN_OUTPUT_TOKENS, compound ? 1280 : 0);
   return {
     ...(useSearch ? { tools: [{ google_search: {} }] } : {}),
     systemInstruction: { parts: [{ text: sys }] },
@@ -2580,7 +2613,7 @@ function presentJob(job, displayQ, triggerAt, sttMs = null) {
     latEl.textContent = Number.isFinite(sttMs) ? `STT ${sttMs} · LLM ${ms}ms` : `${ms}ms`;
     const thoughts = job.model ? thinkingObserved[job.model] : 0;
     setLatencyStatus(ms, [fromSpec ? 'ön-hazır' : '', job.model && job.model !== primaryModel() ? 'yedek model' : '',
-      thoughts > 0 ? `⚠ thinking ${thoughts} tok` : ''].filter(Boolean).join(' · '), sttMs);
+      thoughts > 0 ? `⚠ thinking ${thoughts} tok (${job.model})` : ''].filter(Boolean).join(' · '), sttMs);
   };
   const renderer = createRenderScheduler(() => {
     if (!cardAdded) return;
