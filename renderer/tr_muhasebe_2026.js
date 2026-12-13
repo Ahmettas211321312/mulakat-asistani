@@ -1211,7 +1211,8 @@
       '2) SADECE KONUYA ODAKLAN: Referansta geçse bile sorulmayan yan konuları (ör. Kurumlar Vergisinde BA-BS, mükellefiyeti yoksa Turizm Payı) cevaba dolgu olarak asla sokma.',
       '3) BİREBİR SADAKAT: Tarih, oran, taksit ve dosya kurallarını çarpıtma veya kısaltarak anlamını bozma ("Mart ve Temmuz 2 taksit" asla "Mart\'ta 2 taksit" olmaz); referanstaki tarih listelerini (ör. 25\'i KDV-2, 26\'sı MUHSGK, 28\'i KDV-1) eksiksiz yaz, hiçbir maddeyi atlama; resmi defter/beyanname adlarını referanstaki gibi yaz; kod, oran veya tarih uydurma; sorulmadıkça SAP/Logo/Orka gibi ERP adı verme.',
       '4) FORMAT: Markdown/madde işareti/giriş yok; 70-80 kelime hedefle, 85 kelimeyi ASLA aşma; birden fazla blok (karşılaştırma) veya kapanış bloğu geldiyse 95 kelimeye kadar çık ama hiçbir ZORUNLU kodu atlama; 4 vurucu ve tek ekrana sığan uzman cümlesi. Referans tek bir not ise (ZORUNLU ADIMLAR yoksa) 2-3 cümle, 35-55 kelime yeter; uzatmak için dolgu yazma.',
-      '5) REFERANS KİLİDİ: Referans bloktaki kanun adı, oran, beyan günü ve Borç/Alacak kodlarının dışına çıkma; zorunlu kod listesindeki her kodu metinde doğal biçimde kullan ("770/740/153" gibi eğik çizgili gruplarda uygun olan biri yeterli).'
+      '5) REFERANS KİLİDİ: Referans bloktaki kanun adı, oran, beyan günü ve Borç/Alacak kodlarının dışına çıkma; zorunlu kod listesindeki her kodu metinde doğal biçimde kullan ("770/740/153" gibi eğik çizgili gruplarda uygun olan biri yeterli).',
+      '6) SES DÜZELTME VE TAHMİN YASAĞI: Ses tanımadaki bozuk terimleri (ör. "te de he pe"→TDHP, "te fe re se on beş"→TFRS 15, "muh sgk"→MUHSGK) cevaba yansıtmadan sessizce düzelt. Referansta veya aramada yer almayan güncel had, tavan, oran ya da tebliğ numarasını ezberden uydurma; emin değilsen doğal biçimde "güncel tutar/oran teyit edilmelidir" de.'
     ],
     en: [
       'TECHNICAL QUALITY RULES (all accounting/tax questions):',
@@ -1219,7 +1220,8 @@
       '2) FOCUS: never pad with side topics that were not asked, even if they appear in the reference (e.g. BA-BS in a corporate tax answer, Tourism Share without liability).',
       '3) FIDELITY: never distort or shorten dates, rates, instalments or filing rules; list every date in a reference date list (e.g. 25th KDV-2, 26th MUHSGK, 28th KDV-1) without skipping any; use official ledger/return names exactly as in the reference; never invent codes, rates or dates; never name ERP/software (SAP, Logo, Orka) unless asked.',
       '4) FORMAT: no markdown, bullets or preamble; aim for 70-80 words and NEVER exceed 85; if several blocks (comparison) or the closing block are given, go up to 95 words but never drop a ZORUNLU code; 4 punchy expert sentences that fit one screen; the FIRST sentence answers directly. If the reference is a single note (no ZORUNLU ADIMLAR), 2-3 sentences / 35-55 words is enough; never pad to reach length.',
-      '5) REFERENCE LOCK: never go beyond the law names, rates, filing days and debit/credit codes in the reference block; use every code in the mandatory code list naturally in the text (for slash groups such as "770/740/153" the fitting one is enough).'
+      '5) REFERENCE LOCK: never go beyond the law names, rates, filing days and debit/credit codes in the reference block; use every code in the mandatory code list naturally in the text (for slash groups such as "770/740/153" the fitting one is enough).',
+      '6) STT CLEANUP & NO GUESSING: silently fix speech-recognition errors in accounting terms (e.g. "te de he pe"->TDHP, "TFRS 15", "MUHSGK") without mentioning them. Never invent current thresholds, ceilings, rates or communique numbers missing from the reference or search; if unsure, state naturally that the current figure should be verified.'
     ],
     refHeader: {
       tr: 'MEVZUAT REFERANSI (Türkiye 2026, birebir sadık kal; ZORUNLU kodları ve adımları somut yaz, sorulmayan yan konuyu ekleme):',

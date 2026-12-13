@@ -763,6 +763,10 @@ test('Kural 5 (referans kilidi) TR/EN sistem promptunda', () => {
   has(M.PROMPT_RULES.tr.join(' '), ['REFERANS KİLİDİ', 'kanun adı, oran, beyan günü ve Borç/Alacak kodlarının dışına çıkma', 'zorunlu kod listesindeki her kodu metinde doğal biçimde kullan']);
   has(M.PROMPT_RULES.en.join(' '), ['REFERENCE LOCK', 'mandatory code list']);
 });
+test('Kural 6 (STT sessiz düzeltme + güncel tutar/oran uydurmama) TR/EN sistem promptunda', () => {
+  has(M.PROMPT_RULES.tr.join(' '), ['6) SES DÜZELTME VE TAHMİN YASAĞI', 'sessizce düzelt', 'TFRS 15', 'ezberden uydurma', 'teyit edilmelidir']);
+  has(M.PROMPT_RULES.en.join(' '), ['6) STT CLEANUP & NO GUESSING', 'silently fix speech-recognition errors', 'Never invent current thresholds', 'current figure should be verified']);
+});
 test('Konaklama %1 (12059 s. CK, 31.12.2027), KDV-2 25\'i, MUHSGK 26\'sı / SGK izleyen ay sonu, binek 2026 tutarları', () => {
   has(ref('Konaklama vergisi oranı nedir?'), ['12059 sayılı CK', "31.12.2027'ye kadar %1", "izleyen ayın 26'sında"]);
   has(ref('KDV-2 nedir?'), ["İzleyen ayın 25'i KDV-2"]);
