@@ -1464,7 +1464,8 @@ armConfirm(delProfileBtn, 'Sil', () => {
 
 /* ============================================================
  * Şirket profili ek bilgileri — `companyProfiles` (YENİ ek anahtar)
- * { [şirketAdı]: { companyInfo, companyUrl, jdUrl, updatedAt } }
+ * { [şirketAdı]: { companyInfo, companyUrl, jdUrl, updatedAt,
+ *   sector, sectorAccountingBrief, sectorQuestions[], sectorAt } }  ← sektör alanları ek; eski kayıtlarda yoksa boş sayılır
  * Mevcut jdProfiles / companyHistories şeması değişmez.
  * ============================================================ */
 function getCompanyProfiles() {
@@ -1489,6 +1490,7 @@ function fillCompanyFields(name) {
   companyUrlInput.value = cp.companyUrl || '';
   jdUrlInput.value = cp.jdUrl || '';
   companyInfoInput.value = cp.companyInfo || '';
+  if (typeof renderSectorPanel === 'function') try { renderSectorPanel(); } catch {}
 }
 
 function profileTargetName() {
@@ -1537,7 +1539,8 @@ fetchCompanyBtn.onclick = () => withBusyButton(fetchCompanyBtn, 'Çekiliyor...',
   });
   companyInfoInput.value = text;
   saveCompanyProfile(name, { companyInfo: text, companyUrl: r.url || url });
-  showToast(`Şirket bilgisi kaydedildi (${name}${r.hasAbout ? ', Hakkımızda sayfası dahil' : ''}).`, 'ok');
+  showToast(`Şirket bilgisi kaydedildi (${name}${r.hasAbout ? ', Hakkımızda sayfası dahil' : ''}). Sektör profili hazırlanıyor...`, 'ok');
+  if (typeof refreshSectorProfile === 'function') refreshSectorProfile(name, { silent: true }); // arka planda; düğmeyi bekletmez
 });
 
 // İlan linki → Gemini ile Aranan Nitelikler / Sorumluluklar / Araçlar özeti → JD kutusu + profil
@@ -1563,6 +1566,7 @@ fetchJdBtn.onclick = () => withBusyButton(fetchJdBtn, 'Çekiliyor...', async () 
   if (name) {
     saveCompanyProfile(name, { jdUrl: r.url || url });
     $('saveProfileBtn').onclick(); // mevcut profil kaydetme akışı (jdProfiles + hafıza)
+    if (typeof refreshSectorProfile === 'function') refreshSectorProfile(name, { silent: true }); // ilanla sektör profili güncellenir
   } else {
     showToast('İlan özeti JD kutusuna yazıldı. Kalıcı profil için Şirket Adı yazıp "Profili Kaydet"e bas.', 'ok');
   }
@@ -2438,6 +2442,11 @@ function buildAnswerBody(job) {
   const isTech = !isStar && (job.cfg.cardType === 'tech' || acc.blocks.length > 0 || acc.live || (!!MUH && MUH.isTechnicalQuestion(job.q)));
   const shortRef = !!MUH && !!MUH.isShortReference && MUH.isShortReference(acc.blocks);
   const wideRef = !!MUH && !!MUH.isWideReference && MUH.isWideReference(acc.blocks);
+  // Sektör bağlamı: YALNIZCA teknik/muhasebe sorusunda (referans dolu ya da teknik soru); İK sorusunda 0 ek token.
+  // Referans bloğundan SONRA gelir ve ona tabidir (mustCodes/forbid/referans önceliği; kelime sınırı aynı).
+  const sectorOn = acc.blocks.length > 0 || (!!MUH && MUH.isTechnicalQuestion(job.q));
+  const sectorBlock = sectorOn && typeof sectorContextBlock === 'function'
+    ? sectorContextBlock(getCompanyProfile(activeCompanyKey), !!job.isEn) : '';
   job.isTech = isTech;
   job.mevzuat = acc.blocks.map((b) => b.spec || b.id);
   job.strip = acc.strip || '';
@@ -2465,7 +2474,7 @@ function buildAnswerBody(job) {
     const storyBlock = story ? `Candidate's own story (use the same facts and numbers; add nothing invented): ${story}\n` : '';
     const liveLine = useSearch ? 'Current threshold/rate/penalty question: verify the 2026 value with Google Search; for fixed rules rely on the reference.\n' : '';
     const fmt = !isTech ? job.cfg.enRule : (shortRef ? '2-3 punchy sentences, 35-55 words; no padding.' : wideRef ? '85-95 words (never exceed 95), 4 punchy sentences; do not drop any ZORUNLU code.' : '70-80 words (never exceed 85), 4 punchy sentences; complete every sentence.');
-    user = `${memory ? 'Memory:\n' + memory + '\n' : ''}${notes ? 'Notes:\n' + notes + '\n' : ''}${refBlock}${liveLine}${storyBlock}${companyBlock}Interviewer: "${q}"\n${job.isManual ? '' : 'If NOT a question/request to the candidate, reply ONLY: SKIP\n'}Format: ${fmt}${compound ? '\nCompound question: Answer ALL parts of the compound question concisely in order, do not skip the first part. You may use up to ~1.6x the word limit; finish every sentence.' : ''}`;
+    user = `${memory ? 'Memory:\n' + memory + '\n' : ''}${notes ? 'Notes:\n' + notes + '\n' : ''}${refBlock}${sectorBlock}${liveLine}${storyBlock}${companyBlock}Interviewer: "${q}"\n${job.isManual ? '' : 'If NOT a question/request to the candidate, reply ONLY: SKIP\n'}Format: ${fmt}${compound ? '\nCompound question: Answer ALL parts of the compound question concisely in order, do not skip the first part. You may use up to ~1.6x the word limit; finish every sentence.' : ''}`;
   } else {
     sys = [
       'Canlı mülakat asistanı. Adayın yüksek sesle söyleyeceği cevabı birinci tekil şahısla, SADECE Türkçe AYNEN yaz.',
@@ -2482,7 +2491,7 @@ function buildAnswerBody(job) {
     const storyBlock = story ? `Adayın kendi hikâyesi (aynı olgu ve rakamları kullan, uydurma ekleme): ${story}\n` : '';
     const liveLine = useSearch ? 'Güncel had/oran/ceza sorusu: 2026 değerini Google aramasıyla doğrula; sabit kurallarda referansa dayan.\n' : '';
     const fmt = !isTech ? job.cfg.trRule : (shortRef ? '2-3 vurucu cümle, 35-55 kelime; dolgu yok.' : wideRef ? '85-95 kelime (95\'i asla aşma), 4 vurucu cümle; hiçbir ZORUNLU kodu atlama.' : '70-80 kelime (85\'i asla aşma), tek ekrana sığan 4 vurucu cümle; cümleyi asla yarım bırakma.');
-    user = `${memory ? 'Hafıza:\n' + memory + '\n' : ''}${notes ? 'Notlar:\n' + notes + '\n' : ''}${refBlock}${liveLine}${storyBlock}${companyBlock}Görüşmeci: "${q}"\n${job.isManual ? '' : 'Adaya yöneltilen soru/istek değilse SADECE SKIP yaz.\n'}Biçim: ${fmt}${compound ? '\nBirleşik soru: Birleşik sorunun TÜM kısımlarını sırasıyla kısa ve net cevapla, ilk kısmı asla atlama. Kelime sınırını ~1,6 katına kadar aşabilirsin; her cümleyi tamamla.' : ''}`;
+    user = `${memory ? 'Hafıza:\n' + memory + '\n' : ''}${notes ? 'Notlar:\n' + notes + '\n' : ''}${refBlock}${sectorBlock}${liveLine}${storyBlock}${companyBlock}Görüşmeci: "${q}"\n${job.isManual ? '' : 'Adaya yöneltilen soru/istek değilse SADECE SKIP yaz.\n'}Biçim: ${fmt}${compound ? '\nBirleşik soru: Birleşik sorunun TÜM kısımlarını sırasıyla kısa ve net cevapla, ilk kısmı asla atlama. Kelime sınırını ~1,6 katına kadar aşabilirsin; her cümleyi tamamla.' : ''}`;
   }
   // Uzunluk istemdeki kelime sınırıyla denetlenir; tavan yalnızca güvenlik (düşünme + cevap ortak kota)
   const maxOut = Math.max(MIN_OUTPUT_TOKENS, compound ? 1280 : 0);

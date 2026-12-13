@@ -572,6 +572,180 @@ test('Kırmızı çizgiler: varsayılan model/thinking aynı, model kendiliğind
   assert.ok(html.includes("connect-src https://generativelanguage.googleapis.com https://api.deepgram.com wss://api.deepgram.com;"), 'CSP değişmedi');
 });
 
+console.log('\nSektör ve rol odaklı muhasebe profili (Şirket Hafızası → yalnızca teknik sorularda [SEKTÖR BAĞLAMI])');
+const SECTOR_RAW = [
+  '**SEKTÖR:** Lojistik',
+  'ROL: Genel Muhasebe & Vergi',
+  'ÖZET: Taşıma geliri hizmet tamamlandıkça tahakkuk eder; dönem sonunda tamamlanmamış seferler 380 ile ertelenir.',
+  'Araç filosu 254 Taşıtlar hesabında izlenir, amortisman 257 ile ayrılır; yakıt giderleri 740 ya da 760 hesaplarına yansır.',
+  'KDV-1 beyannamesi izleyen ayın 26\'sında verilir.',
+  'Navlun faturaları SAP üzerinden kesilir.',
+  'Uluslararası taşımada KDV istisnası ve iade süreci kritiktir; acente ve gümrük mutabakatları ay sonunda yapılır.',
+  'SORULAR:',
+  '1. Tamamlanmamış seferlerin geliri dönem sonunda nasıl muhasebeleştirilir?',
+  '2) Araç filosunun amortismanını hangi hesaplarla izlersiniz?',
+  '- Uluslararası taşımacılık KDV istisnasında iade süreci nasıl işler?',
+  '• Yakıt giderlerinin maliyet dağıtımını nasıl yaparsınız?',
+  '5. Acente mutabakatlarında farkları nasıl kapatırsınız?',
+  '6. Gümrük masraflarını hangi hesapta izlersiniz?',
+  '7. Tamamlanmamış seferlerin geliri dönem sonunda nasıl muhasebeleştirilir?',
+  '8. SAP üzerinde navlun faturası nasıl kesilir?',
+  '9. Kiralık araçlarda TFRS 16 etkisi nedir?',
+  '10. Sefer bazlı kârlılığı nasıl raporlarsınız?',
+  '11. Hasar tazminatlarını nasıl kaydedersiniz?',
+  'bu satır soru değil'
+].join('\n');
+
+test('Sektör ayrıştırma (metin): sektör/rol/özet/sorular; numara temizliği, tekrar ve ERP sorusu atılır, en çok 8 soru', () => {
+  const r = OZ.parseSectorProfile(SECTOR_RAW);
+  assert.strictEqual(r.sector, 'Lojistik');
+  assert.strictEqual(r.roleFocus, 'Genel Muhasebe & Vergi');
+  assert.strictEqual(r.sectorQuestions.length, 8);
+  assert.strictEqual(r.sectorQuestions[0], 'Tamamlanmamış seferlerin geliri dönem sonunda nasıl muhasebeleştirilir?');
+  assert.ok(r.sectorQuestions.every((q) => /\?$/.test(q) && !/^\s*(\d|[-•])/.test(q)));
+  assert.strictEqual(new Set(r.sectorQuestions).size, 8);
+  assert.ok(!r.sectorQuestions.some((q) => /SAP/.test(q)), 'ERP adı geçen soru atılır');
+  assert.ok(r.sectorAccountingBrief.includes('380') && r.sectorAccountingBrief.includes('254'));
+});
+
+test('Sektör ayrıştırma (JSON): kod bloğu içindeki JSON da okunur; ROL/özet/sorular aynı kurallarla süzülür', () => {
+  const json = '```json\n' + JSON.stringify({
+    sector: 'İnşaat/Taahhüt', roleFocus: 'Proje/Hakediş',
+    sectorAccountingBrief: 'Yıllara yaygın inşaat işlerinde maliyetler 170 hesabında, hakediş tahsilatları 350 hesabında izlenir. Navision ile hakediş takibi yapılır.',
+    sectorQuestions: ['1. Yıllara yaygın inşaatta hakediş nasıl kaydedilir?', 'Hakediş kesintileri hangi hesaplarda izlenir?', 'Kısa', 'Hakediş kesintileri hangi hesaplarda izlenir?']
+  }) + '\n```';
+  const r = OZ.parseSectorProfile(json);
+  assert.strictEqual(r.sector, 'İnşaat/Taahhüt');
+  assert.strictEqual(r.roleFocus, 'Proje/Hakediş');
+  assert.ok(r.sectorAccountingBrief.includes('170') && !/Navision/.test(r.sectorAccountingBrief));
+  assert.deepStrictEqual(r.sectorQuestions, ['Yıllara yaygın inşaatta hakediş nasıl kaydedilir?', 'Hakediş kesintileri hangi hesaplarda izlenir?']);
+  assert.deepStrictEqual(OZ.parseSectorProfile('{"sector":"YOK"}'), { sector: '', roleFocus: '', sectorAccountingBrief: '', sectorQuestions: [] });
+});
+
+test('Sektör özeti mevzuat kilidi: yasak kurala takılan (KDV-1 26\'sı) ve ERP adı geçen cümle kaydedilmez; ≤ 80 kelime', () => {
+  const r = OZ.parseSectorProfile(SECTOR_RAW);
+  assert.ok(!/26'sında/.test(r.sectorAccountingBrief), 'yanlış beyan günü atılmalı');
+  assert.ok(!/SAP/.test(r.sectorAccountingBrief));
+  assert.ok(r.sectorAccountingBrief.split(/\s+/).length <= 80);
+  const long = OZ.sanitizeSectorBrief(Array.from({ length: 30 }, (_, i) => `Bu sektörde ${i}. önemli konu dönem sonu mutabakatıdır.`).join(' '));
+  assert.ok(long.split(/\s+/).length <= 80 && /\.$/.test(long));
+  assert.strictEqual(MUH.findForbidden(r.sectorAccountingBrief, MUH.BLOCKS.map((b) => b.id)).length, 0);
+});
+
+test('Sektör yok / çıktı bozuk / boş → tüm alanlar boş', () => {
+  for (const raw of ['SEKTÖR: YOK', 'SEKTÖR: -', 'Bilinmeyen biçim', '', null, 'SEKTÖR: belirsiz\nROL: x\nÖZET: x\nSORULAR:\n1. Ne?']) {
+    assert.deepStrictEqual(OZ.parseSectorProfile(raw), { sector: '', roleFocus: '', sectorAccountingBrief: '', sectorQuestions: [] }, String(raw));
+  }
+});
+
+test('İstem: holding/belirsizde baskın faaliyet kolu; elle yazılan sektör/rol modele "aynen" verilir; ERP ve uydurma oran yasak', () => {
+  const auto = OZ.sectorPrompt('Koç', 'Holding; otomotiv, enerji, perakende', 'Genel muhasebe uzmanı');
+  assert.ok(/en baskın faaliyet kolunu/.test(auto) && /Genel\/Holding" YAZMA/.test(auto) && /SEKTÖR: YOK/.test(auto));
+  assert.ok(/60-80 kelime/.test(auto) && /6-8 soru/.test(auto) && /ERP\/yazılım adı verme/.test(auto) && /2026 Türkiye mevzuatıyla/.test(auto));
+  const man = OZ.sectorPrompt('Koç', 'x', 'y', { sector: 'Enerji', roleFocus: 'Raporlama' });
+  assert.ok(man.includes('"Enerji" olarak belirlendi') && man.includes('"Raporlama" olarak belirlendi') && !/SEKTÖR: YOK/.test(man));
+});
+
+test('Kayıt ve geriye uyumluluk: ek alanlar birleşir, companyInfo/URL korunur; eski kayıt → bağlam yok; elle düzeltme ve aç/kapa seçimi korunur', () => {
+  const mem = { companyProfiles: { PwC: { companyInfo: 'Denetim şirketi', companyUrl: 'https://pwc.com.tr', jdUrl: 'https://x/1', updatedAt: 1 }, Eski: { companyInfo: 'eski kayıt' } } };
+  const code = [extractFn(appSrc, 'getCompanyProfiles'), extractFn(appSrc, 'getCompanyProfile'), extractFn(appSrc, 'saveCompanyProfile'), 'return { getCompanyProfile, saveCompanyProfile };'].join('\n');
+  // eslint-disable-next-line no-new-func
+  const A = new Function('store', code)({ get: (k, d) => (k in mem ? mem[k] : d), set: (k, v) => { mem[k] = v; } });
+  A.saveCompanyProfile('PwC', OZ.mergeSectorProfile(A.getCompanyProfile('PwC'), OZ.parseSectorProfile(SECTOR_RAW)));
+  let p = A.getCompanyProfile('PwC');
+  assert.strictEqual(p.companyInfo, 'Denetim şirketi');
+  assert.strictEqual(p.jdUrl, 'https://x/1');
+  assert.strictEqual(p.sector, 'Lojistik');
+  assert.strictEqual(p.roleFocus, 'Genel Muhasebe & Vergi');
+  assert.strictEqual(p.sectorContextEnabled, true, 'varsayılan açık');
+  assert.ok(p.sectorQuestions.length === 8 && p.sectorAt > 0);
+  assert.deepStrictEqual(mem.companyProfiles.Eski, { companyInfo: 'eski kayıt' }, 'diğer şirket aynen');
+  assert.strictEqual(OZ.sectorContextOn(A.getCompanyProfile('Eski')), false);
+  assert.strictEqual(OZ.sectorContextBlock(A.getCompanyProfile('Eski')), '', 'eski kayıt → 0 ek token');
+  // Kullanıcı kapattı → yenilemede seçimi korunur; elle yazılan sektör model çıktısını ezer
+  A.saveCompanyProfile('PwC', { sectorContextEnabled: false });
+  A.saveCompanyProfile('PwC', OZ.mergeSectorProfile(A.getCompanyProfile('PwC'), OZ.parseSectorProfile(SECTOR_RAW), { sector: 'Enerji', roleFocus: '' }));
+  p = A.getCompanyProfile('PwC');
+  assert.strictEqual(p.sectorContextEnabled, false);
+  assert.strictEqual(p.sector, 'Enerji');
+  assert.strictEqual(p.sectorManual, true);
+  assert.strictEqual(p.roleFocus, 'Genel Muhasebe & Vergi', 'rol boş bırakıldıysa modelinki');
+  // Sektör çıkarılamazsa alanlar boşalır, şirket bilgisi kalır
+  A.saveCompanyProfile('PwC', OZ.mergeSectorProfile(A.getCompanyProfile('PwC'), OZ.parseSectorProfile('SEKTÖR: YOK')));
+  p = A.getCompanyProfile('PwC');
+  assert.ok(p.sector === '' && p.roleFocus === '' && p.sectorAccountingBrief === '' && p.sectorQuestions.length === 0);
+  assert.strictEqual(p.companyInfo, 'Denetim şirketi');
+});
+
+const SECTOR_PROFILE = OZ.mergeSectorProfile({}, OZ.parseSectorProfile(SECTOR_RAW));
+function sectorBuilder(profile) {
+  const code = [
+    'const DEFAULT_CV = "CV"; const PROMPT_CV_CHARS = 700; const PROMPT_JD_CHARS = 350; const PROMPT_NOTES_CHARS = 300; const MAX_PENDING_CHARS = 600;',
+    'const activeCompanyKey = "Lojistik AŞ"; const MUH_RULES = MUH.PROMPT_RULES;',
+    'let lastAccIds = []; let lastAccAt = 0; const ACC_FOLLOWUP_MS = 180000; const MIN_OUTPUT_TOKENS = 1024;',
+    'function buildRecentContext() { return ""; }',
+    extractFn(appSrc, 'accountingContextFor'), extractFn(appSrc, 'buildAnswerBody'), 'return buildAnswerBody;'
+  ].join('\n');
+  // eslint-disable-next-line no-new-func
+  return new Function('store', 'NLP', 'MUH', 'getCompanyProfile', 'sectorContextBlock', code)(
+    { get: (_k, d) => d }, NLP, MUH, (n) => (n === 'Lojistik AŞ' ? profile : {}), OZ.sectorContextBlock);
+}
+const userText = (b) => b.contents[0].parts[0].text;
+const job = (q, cardType = 'tech', isEn = false) => ({ q, isEn, isManual: false, speculative: false, cfg: { cardType, trRule: 'İK kuralı.', enRule: 'HR rule.' } });
+
+test('İK sorusunda sektör bağlamı EKLENMEZ: gövde, profilsiz gövdeyle birebir aynı (0 ek token)', () => {
+  for (const [q, en] of [['En büyük zayıf yönün nedir?', false], ['Kendinden bahseder misin?', false], ['What are your strengths and weaknesses?', true]]) {
+    const withP = sectorBuilder(SECTOR_PROFILE)(job(q, 'personal', en));
+    assert.ok(!userText(withP).includes('[SEKTÖR BAĞLAMI]'), q);
+    assert.strictEqual(JSON.stringify(withP), JSON.stringify(sectorBuilder({})(job(q, 'personal', en))), q);
+  }
+});
+
+test('sectorContextEnabled: false → teknik soruda da HİÇBİR şey eklenmez', () => {
+  const q = 'KDV-2 beyannamesi ne zaman verilir ve hangi hesaplar kullanılır?';
+  const off = sectorBuilder({ ...SECTOR_PROFILE, sectorContextEnabled: false })(job(q));
+  assert.strictEqual(JSON.stringify(off), JSON.stringify(sectorBuilder({})(job(q))));
+  assert.ok(!userText(off).includes('SEKTÖR'));
+});
+
+test('Teknik soruda (açık + özet dolu) EKLENİR: referanstan SONRA, mutlak öncelik/1 kısa örnek/65-85 notu; biçim ve 1024 tavanı aynı', () => {
+  const q = 'KDV-2 beyannamesi ne zaman verilir ve hangi hesaplar kullanılır?';
+  const withP = sectorBuilder(SECTOR_PROFILE)(job(q));
+  const without = sectorBuilder({})(job(q));
+  const u = userText(withP);
+  const block = OZ.sectorContextBlock(SECTOR_PROFILE, false);
+  assert.ok(u.includes('[SEKTÖR BAĞLAMI] Lojistik · Genel Muhasebe & Vergi'));
+  assert.ok(u.indexOf(MUH.PROMPT_RULES.refHeader.tr) !== -1 && u.indexOf(MUH.PROMPT_RULES.refHeader.tr) < u.indexOf('[SEKTÖR BAĞLAMI]'), 'mevzuat referansı önce');
+  for (const must of ['DAİMA mutlak önceliklidir', 'ZORUNLU kodlar', 'yasak (forbid)', 'YALNIZCA soruyla doğrudan ilgiliyse en fazla 1 kısa örnek', 'zorla sokma', '65-85 kelime tavanını aşma']) assert.ok(block.includes(must), must);
+  assert.strictEqual(u.replace(block, ''), userText(without), 'blok dışında istem birebir aynı');
+  assert.strictEqual(withP.systemInstruction.parts[0].text, without.systemInstruction.parts[0].text, 'sistem kuralları (mustCodes/forbid) aynı');
+  assert.ok(withP.generationConfig.maxOutputTokens >= 1024);
+  assert.deepStrictEqual(withP.generationConfig, without.generationConfig, 'sıcaklık/tavan değişmez');
+  const en = OZ.sectorContextBlock(SECTOR_PROFILE, true);
+  const enBody = sectorBuilder(SECTOR_PROFILE)(job('How do you account for accrued revenue at month end?', 'tech', true));
+  assert.ok(userText(enBody).includes(en) && /absolute priority/.test(en) && /at most 1 short example/.test(en) && /65-85 word limit/.test(en));
+});
+
+test('Boş sektör/özet teknik soruda da ek token üretmez; not kısa kalır', () => {
+  const q = 'KDV-2 beyannamesi ne zaman verilir?';
+  for (const p of [{}, { sector: 'Lojistik' }, { sectorAccountingBrief: 'x' }, { sector: '', roleFocus: 'Raporlama', sectorAccountingBrief: '', sectorQuestions: [], sectorContextEnabled: true }]) {
+    assert.strictEqual(JSON.stringify(sectorBuilder(p)(job(q))), JSON.stringify(sectorBuilder({})(job(q))), JSON.stringify(p));
+  }
+  const huge = OZ.sectorContextBlock({ sector: 'X', sectorAccountingBrief: 'a '.repeat(2000) }, false);
+  assert.ok(huge.length < 1100, 'özet ≤ 650 karakter + kısa kural');
+});
+
+test('Sektör arayüzü: yalnız createElement/textContent; düzenlenebilir sektör/rol, aç/kapa, soru → manuel akış; HTML/CSP değişmedi', () => {
+  const oz = fs.readFileSync(path.join(__dirname, '..', 'renderer', 'ozellikler.js'), 'utf8');
+  const ui = oz.slice(oz.indexOf('6) Sektör ve rol odaklı muhasebe profili'), oz.indexOf("if (typeof module === 'object'"));
+  assert.ok(ui.length > 1000 && !/innerHTML|insertAdjacentHTML|outerHTML|document\.write/.test(ui));
+  for (const id of ["id: 'sectorInput'", "id: 'roleFocusInput'", "id: 'sectorCtxChk'", 'Canlı cevapta sektör bağlamı', "'Profili Yenile'"]) assert.ok(ui.includes(id), id);
+  assert.ok(/generateAnswer\(q, true\)/.test(ui));
+  const html = fs.readFileSync(path.join(__dirname, '..', 'index.html'), 'utf8');
+  assert.ok(html.includes("default-src 'none'; script-src 'self' blob:;") && html.includes('connect-src https://generativelanguage.googleapis.com https://api.deepgram.com wss://api.deepgram.com;'));
+  assert.ok(/refreshSectorProfile\(name, \{ silent: true \}\)/.test(appSrc), 'site/ilan çekilince otomatik üretim');
+});
+
 (async () => {
   for (const t of queue) {
     try {

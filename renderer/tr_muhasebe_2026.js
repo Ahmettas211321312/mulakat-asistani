@@ -20,7 +20,7 @@
 }(typeof self !== 'undefined' ? self : this, function () {
   'use strict';
 
-  const VERSION = '2026.12-v13';
+  const VERSION = '2026.12-v14';
   const VERIFIED_AT = '2026-12-12';   // içeriğin son doğrulandığı gün
 
   /*
@@ -187,11 +187,11 @@
       wide: true,   // kapsamı geniş: 95 kelimeye kadar izin
       strip: '120→340 · 320→159 · 180/380/381 · 391/191 · 646/656 · 770→771→632 · 193/360 · 691/370+371 → 690/692 → 590/591',
       mustCodes: ['120', '340', '320', '159', '180|380|381', '646|656', '193', '360', '691', '370', '690|692', '590|591'],
-      codes: '120→340, 320→159 ters bakiye; 180→7xx, 380→6xx, 7xx/381; 391/191; 646/656; 770/257; 150-710-720-730-151-152; 770→771→632; 193/360; 691/370; 371/193; 690→691→692→590 (zararda 591)',
+      codes: '120→340, 320→159 ters bakiye; 180→7xx, 380→6xx, 7xx/381; 391/191; 646/656; 770/257; 710-720-730→711/721/731→151→152→620; 770→771→632; 193/360; 691/370; 371/193; 690→691→692→590 (zararda 591)',
       steps: [
         'Aylık: banka/kasa/POS/cari mutabakat, ters bakiye 120→340 ve 320→159, dönemsellik 180→7xx, 380→6xx, 7xx/381, KDV mahsubu 391/191.',
-        '3 aylık ek: TCMB kuruyla değerleme 646/656, amortisman 770/257, üretim 150→710-720-730→151→152 ve SMM, yansıtma 770→771→632, Geçici Vergi 193 (B) / 360 (A).',
-        'Yıl sonu vergi: 400→300 vade virmanı, 691 (B) / 370 (A) karşılık, ödenen geçici vergide 371 (B) / 193 (A) virmanı.',
+        '3 aylık ek: TCMB kuruyla değerleme 646/656, amortisman 770/257, 7/A üretim 711/721/731→151→152→620, GYG yansıtma 770→771→632, Geçici Vergi 193 (B) / 360 (A).',
+        'Yıl sonu vergi: 400→303 vade virmanı, 691 (B) / 370 (A) karşılık, ödenen geçici vergide 371 (B) / 193 (A) virmanı.',
         'Kâr/zarar kapatma: 6xx→690→691→692→590 (zararda 591 B / 692 A).'
       ],
       forbid: [
@@ -205,8 +205,17 @@
         ['180$', 4], ['380$', 4], ['381$', 5], ['690$', 6], ['692$', 6], ['590$', 6], ['771$', 5],
         ['month end', 7], ['closing', 5], ['close$', 4], ['year end', 4], ['accrual', 5], ['depreciation', 3], ['chart of accounts', 5]
       ],
-      // Yalnızca kur değerlemesi sorulursa kapanışın geri kalanı dolgu olmasın diye tek başına gider
+      // Yalnızca kur değerlemesi / 7/A üretim yansıtması sorulursa kapanışın geri kalanı dolgu olmasın diye tek başına gider
       notes: [
+        { id: 'uretim_7a', title: '7/A Üretim Maliyeti Yansıtma',
+          strip: '7/A: 710/720/730 (B) → dönem sonu 151 (B) / 711·721·731 (A) → 152 (B) / 151 (A) → satış 620 (B) / 152 (A) · 770→771→632 yalnız GYG',
+          mustCodes: ['710|720|730', '711|721|731', '151', '152', '620'],
+          text: '7/A (TDHP): dönem içinde 710 Direkt İlk Madde ve Malzeme, 720 Direkt İşçilik ve 730 Genel Üretim Giderleri (B) kaydedilir; dönem sonunda 151 Yarı Mamuller–Üretim (B) / 711, 721, 731 Yansıtma Hesapları (A) ile maliyete aktarılır, yansıtma hesapları 710/720/730 ile karşılıklı kapatılır. Tamamlanan üretim 152 Mamuller (B) / 151 (A), satışta 620 Satılan Mamuller Maliyeti (B) / 152 (A). Normal üretim firesi mamul maliyetine dahil edilir; normal üstü fire ve zayi, zayi mal kaydına tabidir. 770→771→632 yalnızca genel yönetim giderlerinin yansıtmasıdır; üretim maliyeti bu hesaplarla yansıtılmaz.',
+          forbid: [
+            { label: 'Üretim maliyeti 771/632 ile yansıtılır deniyor (7/A hatası — 711/721/731→151→152→620)', re: /üretim (maliyet\w*|gider\w*)[^.]{0,25}\b(771|632)\b/i }
+          ],
+          keys: [['7 a$', 7], ['7a$', 7], ['uretim yansitma', 7], ['yansitma hesap', 6], ['711$', 6], ['721$', 6], ['731$', 6], ['yari mamul', 6],
+            ['151$', 5], ['152$', 5], ['620$', 5], ['normal fire', 6], ['maliyet hesaplari', 6], ['uretim maliyet', 5], ['direkt ilk madde', 7], ['direkt iscilik', 7], ['genel uretim gider', 7]] },
         { id: 'kur', title: 'Kur Değerlemesi',
           strip: 'VUK 280: 100 Efektif alış, 102/120/320 Döviz alış · Lehe: 646 (A) · Aleyhe: 656 (B)',
           mustCodes: ['646', '656'],
@@ -215,6 +224,27 @@
             { label: 'Kur değerlemesinde döviz satış kuru kullanılır deniyor (VUK 280 hatası)', re: /döviz satış kuru(yla| ile) değerlenir/i }
           ],
           keys: [['kur degerleme', 8], ['kur farki', 7], ['dovizli', 5], ['fx revaluation', 8], ['exchange rate difference', 7], ['646$', 5], ['656$', 5]] }
+      ]
+    },
+    {
+      id: 'yillara_sari_insaat',
+      title: 'Yıllara Sari İnşaat ve Onarım (GVK 42–44)',
+      strip: '170-178 maliyet · 120 (B) / 350-358 + 391 (A) · stopaj 295 (B) / 120 (A) · bitişte 622/170 ve 350/600 · 295→193→371',
+      mustCodes: ['170', '350', '295', '193', '371', '622', '600'],
+      codes: '170-178 Yıllara Yaygın İnşaat ve Onarım Maliyetleri, 350-358 Hakediş Bedelleri, 295 Peşin Ödenen Vergi ve Fonlar, 193, 371, 622 Satılan Hizmet Maliyeti, 600 Yurt İçi Satışlar',
+      steps: [
+        'GVK md. 42–44: birden fazla takvim yılına yayılan inşaat/onarımda kâr işin bittiği (geçici kabul) yılda vergilendirilir; maliyetler 170-178 (B), hakediş faturası 120 (B) / 350-358 + 391 (A).',
+        'Hakedişten %5 stopaj kesilir (raylı sistem, gemi ve 1.6.2026\'dan itibaren nükleer santral işlerinde %1); iş süresince 295 (B) / 120 (A) izlenir.',
+        'İşin bittiği yılda 622 (B) / 170 (A) ve 350 (B) / 600 (A) ile hasılat ve maliyet aynı yılda sonuca alınır.',
+        'Geçici kabul yılında 193 (B) / 295 (A) aktarılır ve yıl sonu kurumlar vergisinden 371 (B) / 193 (A) mahsup edilir.'
+      ],
+      forbid: [
+        { label: 'Yıllara sari işte kâr her yıl hakedişe göre vergilendirilir deniyor (GVK 42 hatası — işin bittiği yıl)', re: /hakediş\w*[^.]{0,40}her yıl[^.]{0,30}(vergilendiril|beyan edil|gelir yazıl)/i },
+        { label: 'Yıllara sari hakediş stopajı %3 deniyor (eski oran — genel %5)', re: /(hakediş|yıllara (sari|yaygın))[^.]{0,60}%\s?3\b(?![\d,.])/i }
+      ],
+      keys: [
+        ['yillara sari', 8], ['yillara yaygin', 8], ['hakedis', 7], ['gecici kabul', 7], ['kesin kabul', 6], ['taahhut', 5], ['santiye', 6],
+        ['insaat', 4], ['170$', 6], ['350$', 6], ['295$', 6], ['622$', 4], ['construction contract', 8], ['progress billing', 7]
       ]
     },
     {
@@ -345,10 +375,23 @@
           ],
           keys: [['reeskont', 8], ['122$', 6], ['322$', 6], ['647$', 6], ['657$', 6], ['senet', 4], ['rediscount', 8]] },
         { group: 'hesap', id: 'kredi',
-          strip: 'Kısa vadeye inen: 400 (B) / 300 (A) · İşlemiş faiz tahakkuku: 780 (B) / 381 [ödemede 102] (A)',
-          mustCodes: ['400', '300', '780', '381|102'],
-          text: 'Banka kredileri: vadesi 1 yılın altına inen anapara 400 (B) → 300 (A) virmanlanır; dönem sonu işlemiş faiz 780 Finansman Giderleri (B) / 381 Gider Tahakkukları (A) (ödemede 102 A) kaydedilir.',
-          keys: [['banka kredi', 7], ['kredi faiz', 7], ['300$', 4], ['400$', 4], ['780$', 6], ['finansman gider', 7], ['bank loan', 7]] },
+          strip: 'Kısa vadeye inen: 400 (B) / 303 (A) · İşlemiş faiz tahakkuku: 780 (B) / 381 [ödemede 102] (A)',
+          mustCodes: ['400', '303', '780', '381|102'],
+          text: 'Banka kredileri: uzun vadeli kredinin vadesi 1 yılın altına inen anapara taksitleri 400 Banka Kredileri (B) / 303 Uzun Vadeli Kredilerin Anapara Taksitleri ve Faizleri (A) ile kısa vadeye virmanlanır; dönem sonu işlemiş faiz 780 Finansman Giderleri (B) / 381 Gider Tahakkukları (A) (ödemede 102 A) kaydedilir.',
+          forbid: [
+            { label: 'Kısa vadeye inen uzun vadeli kredi 300\'e virmanlanır deniyor (TDHP hatası — 303 olmalı)', re: /\b400\b[^.]{0,30}(?:→|->|\/)\s*300\b/ }
+          ],
+          keys: [['banka kredi', 7], ['kredi faiz', 7], ['uzun vadeli kredi', 8], ['kisa vadeye', 6], ['anapara taksit', 7], ['300$', 4], ['303$', 6], ['400$', 4], ['780$', 6], ['finansman gider', 7], ['bank loan', 7], ['current portion', 8]] },
+        { group: 'stopaj', id: 'kira_sm_stopaj',
+          strip: 'GVK 94: brüt %20 · 770/740 (B) / 360 (A) + 320/102 (A) · izleyen ayın 26\'sı MUHSGK',
+          mustCodes: ['770|740|760', '360', '320|102'],
+          text: 'Kira (GVK 94/5-a) ve serbest meslek (94/2-b, noter hariç) ödemelerinde brüt bedel üzerinden %20 stopaj: gider 770/740/760 (B) / 360 Ödenecek Vergi ve Fonlar (A) + net tutar 320 ya da 102 (A); net anlaşılan bedel brüte iblağ edilir (net / 0,80). Kesinti izleyen ayın 26\'sında MUHSGK ile beyan edilip 360 (B) / 102 (A) ödenir.',
+          forbid: [
+            { label: 'Kira/SM stopajı net tutar üzerinden hesaplanır deniyor (GVK 94 hatası — brüt)', re: /(stopaj|%\s?20)[^.]{0,30}\bnet (tutar|bedel|kira|ücret)\w* üzerinden/i },
+            { label: 'Kira/SM stopajı 28\'inde (KDV-1 ile) beyan edilir deniyor (MUHSGK — 26\'sı)', re: /stopaj\w*[^.]{0,40}\b28'?[iı]n/i }
+          ],
+          keys: [['kira stopaj', 8], ['serbest meslek', 7], ['serbest meslek makbuz', 8], ['isyeri kira', 7], ['kira odeme', 6], ['kira gider', 5],
+            ['avukat', 5], ['gvk 94', 6], ['brute iblag', 7], ['stopaj', 5], ['rent withholding', 8], ['withholding tax', 5]] },
         { group: 'hesap', id: 'amortisman',
           strip: 'VUK 313-320: 770 / 730 / 760 Gider (B) / 257 Birikmiş Amortismanlar (A) [normal veya %50 azalan]',
           mustCodes: ['770|730|760', '257'],
@@ -678,17 +721,18 @@
       let strong = own.strong;
       const hitParts = [];
       const hitNotes = [];
+      const noteScores = {};
       for (const p of parts) {
         const s = scoreRules(p.rules, n);
         if (s.score > 0) { score += s.score; strong = strong || s.strong; hitParts.push(p.part); }
       }
       for (const x of notes) {
         const s = scoreRules(x.rules, n);
-        if (s.score > 0) { score += s.score; strong = strong || s.strong; hitNotes.push(x.note); }
+        if (s.score > 0) { score += s.score; strong = strong || s.strong; hitNotes.push(x.note); noteScores[x.note.id] = s; }
       }
       // Yalnızca not eşleştiyse (ör. sadece "enflasyon") bloğun ana içeriği eklenmez
       const noteOnly = hitNotes.length > 0 && own.score < MIN_SCORE && !hitParts.length;
-      return { id: block.id, score, strong, hitParts, hitNotes, noteOnly };
+      return { id: block.id, score, strong, hitParts, hitNotes, noteOnly, noteScores };
     }).filter((x) => x.score > 0).sort((a, b) => b.score - a.score);
   }
 
@@ -822,6 +866,13 @@
    * selectAccountingContext(question) → [{ id, title, codesLabel, codes, steps, parts, score }]
    * Varsayılan en fazla 2 blok; eşleşme yoksa [] (çağıran taraf hiçbir şey eklemez).
    */
+  const PAYROLL_CTX = / (bordro|ucret|maas|muhsgk|muhtasar|sgk|puantaj|fazla mesai|ise giris|isten cikis|iskur|bag ?kur|issizlik|personel|calisan|isci|asgari ucret|prim|335 |361 |payroll|salary|wage|social security)/;
+  const KIRA_SM_CTX = / (kira|serbest meslek|avukat|noter|makbuz|rent)/;
+  const PAYROLL_STRICT = / (bordro|maas|sgk|puantaj|personel|calisan|isci|ucret tahakkuk|ucret bordro|payroll|salary)/;
+  const CONSTRUCTION_CTX = / (yillara sari|yillara yaygin|insaat|hakedis|gecici kabul|kesin kabul|taahhut|santiye|construction)/;
+  const PROD_COST_CTX = / (7 a |7a |uretim maliyet|maliyet hesaplari|uretim yansitma|yansitma hesap|yari mamul|711 |721 |731 |direkt ilk madde|direkt iscilik|genel uretim gider|production cost)/;
+  const CLOSING_EXPLICIT = / (ay sonu|aylik|3 aylik|uc aylik|ceyrek|yil sonu|yillik|donem sonu) kapanis| month end| year end| closing entries/;
+
   function selectAccountingContext(question, opts = {}) {
     const now = opts.now;
     const n = norm(question);
@@ -834,6 +885,29 @@
     // Kıst amortisman / sabit kıymet satışı zaten 257 amortisman kaydını içerir; genel amortisman alt maddesi tekrar eklenmez
     if (ranked.some((x) => (x.id === 'binek_gider_kisiti' || x.id === 'sabit_kiymet_yenileme') && x.score >= MIN_SCORE)) {
       ranked = ranked.filter((x) => !(x.id === 'diger_hesap_vergiler' && x.hitParts.length === 1 && x.hitParts[0].id === 'amortisman'));
+    }
+    // "Stopaj" tek başına bordro değildir (hakediş/kira/serbest meslek stopajı): bordro bağlamı yoksa bordro bloğu açılmaz
+    if (!PAYROLL_CTX.test(n)) ranked = ranked.filter((x) => x.id !== 'bordro_muhsgk');
+    // Kira/serbest meslek stopajı: "serbest meslek ücreti" / "muhtasar" bordro değildir → yalnız kesin bordro teriminde bordro açılır
+    if (KIRA_SM_CTX.test(n) && !PAYROLL_STRICT.test(n)) {
+      ranked = ranked.filter((x) => x.id !== 'bordro_muhsgk');
+    }
+    // "Geçici kabul kapanışı" / "dönem sonu yansıtma" ay-yıl sonu kapanışı değildir: açık kapanış ifadesi yoksa
+    // inşaat/hakediş sorusunda kapanış bloğu açılmaz; 7/A üretim sorusunda yalnızca 7/A yansıtma notu gelir
+    if (!CLOSING_EXPLICIT.test(n)) {
+      const KAP = 'kapanis_aylik_3aylik_yillik';
+      if (CONSTRUCTION_CTX.test(n)) ranked = ranked.filter((x) => x.id !== KAP);
+      if (PROD_COST_CTX.test(n)) {
+        ranked = ranked.map((x) => {
+          if (x.id !== KAP) return x;
+          const prod = x.hitNotes.filter((nt) => nt.id === 'uretim_7a');
+          const ns = x.noteScores && x.noteScores.uretim_7a;
+          // Puan yalnızca notun kendi eşleşmesi: "dönem sonu/yansıtma" genel kapanış puanı sonraki bloğu (ör. zayi) bastırmasın
+          return prod.length && ns ? { ...x, noteOnly: true, hitNotes: prod, hitParts: [], score: ns.score, strong: ns.strong } : null;
+        }).filter(Boolean).sort((a, b) => b.score - a.score);
+      }
+      // Kredi vade virmanı (400→303) sorusu: "virman" kelimesi tüm kapanış bloğunu açmasın
+      if (ranked.some((x) => x.id === 'diger_hesap_vergiler' && x.hitParts.some((pt) => pt.id === 'kredi'))) ranked = ranked.filter((x) => x.id !== KAP);
     }
     const byId = (id) => ranked.find((x) => x.id === id) || { id, score: 0, hitParts: [] };
 

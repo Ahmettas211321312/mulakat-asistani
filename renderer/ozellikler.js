@@ -619,6 +619,7 @@ if (_hasDOM) (() => {
 // kaydedilmemiş düzenleme Esc ile kapatıp yeniden açınca korunur).
 function onSettingsOpen() {
   if (typeof refreshUpdateStatus === 'function') refreshUpdateStatus();
+  try { renderSectorPanel(); } catch (err) { console.warn('[Sektör]', err); }
   const out = $('mevzuatResult');
   if (out && !mzRunning) mzRender(out, mzSuggestions, mzStatus);
 }
@@ -807,9 +808,336 @@ if (_hasDOM) (() => {
   refreshUpdateStatus();
 })();
 
+/* ---------------- 6) Sektör ve rol odaklı muhasebe profili (Şirket Hafızası) ----------------
+ * DB: companyProfiles[şirket].{ sector, roleFocus, sectorAccountingBrief, sectorQuestions[], sectorContextEnabled,
+ *     sectorManual?, sectorAt } — yalnızca EK alanlar; eski kayıtlar aynen okunur (yoksa boş / bağlam açık sayılır).
+ * Kaynak: kayıtlı şirket özeti (companyInfo) + iş ilanı (JD); site yeniden çekilmez.
+ * Canlı cevapta YALNIZCA: bağlam açık + özet dolu + teknik/muhasebe sorusu → kısa [SEKTÖR BAĞLAMI] notu.
+ * Mevzuat kilidi: tr_muhasebe_2026 yasak kurallarına takılan ya da ERP adı geçen cümle/soru kaydedilmez;
+ * canlı istemde referans, mustCodes ve forbid kuralları her zaman mutlak önceliklidir.
+ * ------------------------------------------------------------------------------------------ */
+const SECTOR_BRIEF_MAX_WORDS = 80;
+const SECTOR_Q_MAX = 8;
+const SECTOR_LABEL_MAX = 60;
+const SECTOR_BLOCK_MAX_CHARS = 650;
+const SECTOR_ERP_RE = /\b(?:SAP|Logo|Orka|Luca|Netsis|Mikro|Tiger|Zirve|Paraşüt|Navision|Oracle|NetSuite|Dynamics)\b/;
+const SECTOR_EMPTY = { sector: '', roleFocus: '', sectorAccountingBrief: '', sectorQuestions: [] };
+
+// manual: kullanıcının elle yazdığı sektör/rol (varsa model bunları DEĞİŞTİRMEZ)
+function sectorPrompt(name, companyInfo, jdText, manual = {}) {
+  const ms = String((manual && manual.sector) || '').trim().slice(0, SECTOR_LABEL_MAX);
+  const mr = String((manual && manual.roleFocus) || '').trim().slice(0, SECTOR_LABEL_MAX);
+  return [
+    `"${String(name || '').slice(0, 80)}" şirketinde muhasebe/finans mülakatı hazırlığı. Şirket özeti ve iş ilanından sektör ve rol odaklı muhasebe profili çıkar.`,
+    ms ? `SEKTÖR kullanıcı tarafından "${ms}" olarak belirlendi; aynen bunu yaz ve özeti/soruları bu sektöre göre üret.`
+      : 'SEKTÖR: kısa etiket (ör. Enerji, İnşaat/Taahhüt, Lojistik, Üretim, E-Ticaret, Perakende, Sağlık, Turizm, SaaS). Holding ya da çok alanlıysa "Genel/Holding" YAZMA; en baskın faaliyet kolunu yaz.',
+    mr ? `ROL kullanıcı tarafından "${mr}" olarak belirlendi; aynen bunu yaz.`
+      : 'ROL: iş ilanındaki muhasebe odağı (ör. Genel Muhasebe & Vergi, Maliyet Muhasebesi, Proje/Hakediş, Raporlama & Konsolidasyon); ilan yoksa şirket özetinden en olası odağı yaz.',
+    'Biçim (yalnızca bu dört bölüm; markdown, yıldız, başlık yok):',
+    'SEKTÖR: <etiket>',
+    'ROL: <odak>',
+    'ÖZET: <60-80 kelime, yoğun Türkçe: bu sektör + rol için kritik TDHP hesapları (3 haneli kodla), istisna/teşvik, dönem sonu ve mutabakat noktaları>',
+    'SORULAR:',
+    '1. <mülakat öncesi çalışılacak, bu sektör ve role özel muhasebe sorusu>',
+    '(toplam 6-8 soru; her biri tek satır ve soru işaretiyle biter)',
+    'Kurallar: 2026 Türkiye mevzuatıyla (VUK, KDVK, GVK, KVK, TDHP) çelişme. Emin olmadığın oran, tutar, beyan günü ve kanun maddesi numarası YAZMA; ilkeyi anlat. ERP/yazılım adı verme.',
+    ms ? '' : 'Sektör metinden hiç anlaşılmıyorsa YALNIZCA "SEKTÖR: YOK" yaz.',
+    '',
+    `ŞİRKET ÖZETİ:\n${String(companyInfo || '').trim().slice(0, 1500) || '-'}`,
+    '',
+    `İŞ İLANI:\n${String(jdText || '').trim().slice(0, 2000) || '-'}`
+  ].filter((l, i, a) => l !== '' || (a[i - 1] !== '' && i > 0)).join('\n');
+}
+
+function sectorWords(s) {
+  return String(s || '').split(/\s+/).filter(Boolean).length;
+}
+
+// Yasak (yanlış mevzuat) ya da ERP adı içeren cümleleri at; bütün cümlelerle ≤ 80 kelimeye indir
+function sanitizeSectorBrief(text) {
+  const flat = String(text || '').replace(/\s+/g, ' ').trim();
+  if (!flat) return '';
+  const allIds = _MUH && Array.isArray(_MUH.BLOCKS) ? _MUH.BLOCKS.map((b) => b.id) : [];
+  const sentences = flat.split(/(?<=[.!?])\s+/).filter(Boolean);
+  const keep = sentences.filter((sn) => !SECTOR_ERP_RE.test(sn) && !(_MUH && _MUH.findForbidden && _MUH.findForbidden(sn, allIds).length));
+  const out = [];
+  let words = 0;
+  for (const sn of keep) {
+    const w = sectorWords(sn);
+    if (words + w > SECTOR_BRIEF_MAX_WORDS) break;
+    out.push(sn);
+    words += w;
+  }
+  if (!out.length && keep.length) {
+    const cut = keep[0].split(/\s+/).slice(0, SECTOR_BRIEF_MAX_WORDS).join(' ').replace(/[,;:]$/, '');
+    return /[.!?]$/.test(cut) ? cut : cut + '.';
+  }
+  return out.join(' ');
+}
+
+function cleanSectorLabel(v) {
+  const s = String(v || '').replace(/\*\*|__/g, '').replace(/[.;:]+$/, '').replace(/\s+/g, ' ').trim().slice(0, SECTOR_LABEL_MAX);
+  return /^(?:yok|none|null|belirsiz|bilinmiyor|tespit edilemedi|-+)$/i.test(s) ? '' : s;
+}
+
+function cleanSectorQuestions(list) {
+  const qs = [];
+  const seen = new Set();
+  for (const rawQ of Array.isArray(list) ? list : []) {
+    const q = String(rawQ || '').replace(/^\s*(?:[-•*]|\d{1,2}[.)])\s*/, '').replace(/\s+/g, ' ').trim();
+    if (q.length < 12 || q.length > 220 || !/\?$/.test(q) || SECTOR_ERP_RE.test(q)) continue;
+    const k = q.toLocaleLowerCase('tr-TR');
+    if (seen.has(k)) continue;
+    seen.add(k);
+    qs.push(q);
+    if (qs.length === SECTOR_Q_MAX) break;
+  }
+  return qs;
+}
+
+// Gemini çıktısı (metin ya da JSON) → { sector, roleFocus, sectorAccountingBrief, sectorQuestions }; sektör yoksa hepsi boş
+function parseSectorProfile(raw) {
+  const src = String(raw || '').replace(/\r/g, '');
+  const jm = src.match(/\{[\s\S]*\}/);
+  if (jm) {
+    let j = null;
+    try { j = JSON.parse(jm[0]); } catch {}
+    if (j && typeof j === 'object' && !Array.isArray(j)) {
+      const sector = cleanSectorLabel(j.sector || j.sektor || j['sektör']);
+      if (!sector) return { ...SECTOR_EMPTY, sectorQuestions: [] };
+      return {
+        sector,
+        roleFocus: cleanSectorLabel(j.roleFocus || j.rol || j.role),
+        sectorAccountingBrief: sanitizeSectorBrief(j.sectorAccountingBrief || j.brief || j.ozet || j['özet']),
+        sectorQuestions: cleanSectorQuestions(j.sectorQuestions || j.questions || j.sorular)
+      };
+    }
+  }
+  const lines = src.replace(/\*\*|__/g, '').split('\n');
+  const head = (re) => lines.findIndex((l) => re.test(l));
+  const strip = (l, re) => l.replace(re, '');
+  const SEC = /^\s*(?:•\s*)?SEKT[ÖO]R\s*:\s*/i;
+  const ROL = /^\s*(?:•\s*)?ROL(?:\s*ODA[ĞG]I)?\s*:\s*/i;
+  const OZ = /^\s*(?:•\s*)?[ÖO]ZET\s*:\s*/i;
+  const SOR = /^\s*(?:•\s*)?SORULAR\s*:\s*/i;
+  const iSec = head(SEC);
+  const sector = iSec === -1 ? '' : cleanSectorLabel(strip(lines[iSec], SEC));
+  if (!sector) return { ...SECTOR_EMPTY, sectorQuestions: [] };
+  const iRol = head(ROL);
+  const iBrief = head(OZ);
+  const iQ = head(SOR);
+  const briefEnd = [iQ, iRol].filter((i) => i > iBrief).sort((a, b) => a - b)[0] || lines.length;
+  return {
+    sector,
+    roleFocus: iRol === -1 ? '' : cleanSectorLabel(strip(lines[iRol], ROL)),
+    sectorAccountingBrief: iBrief === -1 ? '' : sanitizeSectorBrief([strip(lines[iBrief], OZ), ...lines.slice(iBrief + 1, briefEnd)].join(' ')),
+    sectorQuestions: iQ === -1 ? [] : cleanSectorQuestions([strip(lines[iQ], SOR), ...lines.slice(iQ + 1)])
+  };
+}
+
+/*
+ * companyProfiles[ad] için birleştirilecek yama. Diğer alanlar (companyInfo, URL'ler) saveCompanyProfile ile korunur.
+ * - Elle yazılan sektör/rol model çıktısının önüne geçer (yanlış tespit koruması).
+ * - sectorContextEnabled: kullanıcının seçimi korunur; ilk üretimde true.
+ */
+function mergeSectorProfile(existing, parsed, manual = {}) {
+  const ex = existing && typeof existing === 'object' ? existing : {};
+  const p = parsed && typeof parsed === 'object' ? parsed : {};
+  const ms = cleanSectorLabel(manual && manual.sector);
+  const mr = cleanSectorLabel(manual && manual.roleFocus);
+  const sector = ms || cleanSectorLabel(p.sector);
+  const has = !!sector;
+  return {
+    sector,
+    roleFocus: has ? (mr || cleanSectorLabel(p.roleFocus)) : '',
+    sectorAccountingBrief: has ? String(p.sectorAccountingBrief || '') : '',
+    sectorQuestions: has && Array.isArray(p.sectorQuestions) ? p.sectorQuestions.slice(0, SECTOR_Q_MAX).map(String) : [],
+    sectorContextEnabled: typeof ex.sectorContextEnabled === 'boolean' ? ex.sectorContextEnabled : true,
+    sectorManual: !!ms,
+    sectorAt: Date.now()
+  };
+}
+
+// Geriye uyumluluk: eski kayıt (alan yok) → boş; sectorContextEnabled yoksa açık sayılır
+function sectorContextOn(profile) {
+  const p = profile && typeof profile === 'object' ? profile : {};
+  return p.sectorContextEnabled !== false && !!String(p.sector || '').trim() && !!String(p.sectorAccountingBrief || '').trim();
+}
+
+// Canlı istem notu: şartlar sağlanmazsa '' (0 ek token). Referanstan SONRA eklenir ve ona tabidir.
+function sectorContextBlock(profile, isEn = false) {
+  if (!sectorContextOn(profile)) return '';
+  const sector = String(profile.sector).trim();
+  const role = String(profile.roleFocus || '').trim();
+  const brief = String(profile.sectorAccountingBrief).replace(/\s+/g, ' ').trim().slice(0, SECTOR_BLOCK_MAX_CHARS);
+  const label = role ? `${sector} · ${role}` : sector;
+  const rule = isEn
+    ? 'Light background only (Turkish notes). The reference, ZORUNLU codes and forbidden-claim rules above ALWAYS take absolute priority. Use this ONLY if directly relevant to the question, as at most 1 short example/emphasis; never force it into unrelated general tax questions. Do not exceed the 65-85 word limit.'
+    : 'Yalnızca hafif arka plan. Yukarıdaki referans, ZORUNLU kodlar ve yasak (forbid) kuralları DAİMA mutlak önceliklidir. Bunu YALNIZCA soruyla doğrudan ilgiliyse en fazla 1 kısa örnek/vurgu olarak kullan; alakasız genel vergi sorularına zorla sokma. 65-85 kelime tavanını aşma.';
+  return `[SEKTÖR BAĞLAMI] ${label} — ${rule}\n${brief}\n`;
+}
+
+/* Arayüz: Ayarlar → Şirket Hafızası (JD kutusunun altına JS ile eklenir; yalnızca createElement/textContent, HTML/CSP değişmez) */
+const sectorBusy = {};
+
+function sectorTargetName() {
+  return typeof profileTargetName === 'function' ? profileTargetName() : '';
+}
+
+function sectorProfileOf(name) {
+  return name && typeof getCompanyProfile === 'function' ? getCompanyProfile(name) : {};
+}
+
+function sectorSourceTexts(name) {
+  const cp = sectorProfileOf(name);
+  const saved = typeof getProfilesObj === 'function' ? getProfilesObj()[name] : '';
+  const live = name === sectorTargetName() && _hasDOM && $('jdText') ? $('jdText').value.trim() : '';
+  return { info: String(cp.companyInfo || '').trim(), jd: String(live || (typeof saved === 'string' ? saved : '') || '').trim() };
+}
+
+function sectorPanelManual() {
+  const s = _hasDOM ? $('sectorInput') : null;
+  const r = _hasDOM ? $('roleFocusInput') : null;
+  return { sector: s ? s.value.trim() : '', roleFocus: r ? r.value.trim() : '' };
+}
+
+// manual: { sector, roleFocus } — panelde elle yazılanlar (yanlış tespit düzeltmesi); otomatik akışta boş
+function refreshSectorProfile(name, { silent = false, manual = {} } = {}) {
+  const say = (m, t) => { if (!silent && typeof showToast === 'function') showToast(m, t); };
+  if (!name) { say('Önce Şirket Adı alanını doldur.', 'err'); return Promise.resolve(null); }
+  if (!store.get('gmKey', '')) { say('Önce Gemini API anahtarını gir.', 'err'); return Promise.resolve(null); }
+  const src = sectorSourceTexts(name);
+  const ms = cleanSectorLabel(manual.sector);
+  if (!src.info && !src.jd && !ms) { say('Önce "Bilgileri Çek" veya "İlanı Çek" ile şirket/ilan metni ekle ya da sektörü elle yaz.', 'err'); return Promise.resolve(null); }
+  if (sectorBusy[name]) return sectorBusy[name];
+  sectorBusy[name] = (async () => {
+    try {
+      const { text } = await geminiGenerateText({
+        timeoutMs: 30000, background: true,
+        body: { contents: [{ parts: [{ text: sectorPrompt(name, src.info, src.jd, manual) }] }], generationConfig: { maxOutputTokens: 1024, temperature: 0.2 } }
+      });
+      const patch = mergeSectorProfile(sectorProfileOf(name), parseSectorProfile(text), manual);
+      saveCompanyProfile(name, patch);
+      if (typeof showToast === 'function' && (!silent || patch.sector)) {
+        showToast(patch.sector
+          ? `Sektör profili kaydedildi: ${name} → ${patch.sector}${patch.roleFocus ? ' · ' + patch.roleFocus : ''} (${patch.sectorQuestions.length} soru)`
+          : 'Sektör tespit edilemedi; sektör alanları boş bırakıldı. Sektörü elle yazıp "Profili Yenile"ye basabilirsin.', patch.sector ? 'ok' : 'info');
+      }
+      return patch;
+    } catch (err) {
+      say('Sektör profili oluşturulamadı: ' + (err && err.message ? err.message : err), 'err');
+      return null;
+    } finally {
+      delete sectorBusy[name];
+      renderSectorPanel();
+    }
+  })();
+  renderSectorPanel();
+  return sectorBusy[name];
+}
+
+function askSectorQuestion(q) {
+  if (typeof generateAnswer !== 'function') return;
+  if (typeof settingsDiv !== 'undefined' && settingsDiv) settingsDiv.style.display = 'none';
+  generateAnswer(q, true); // mevcut manuel soru akışı (kart, teleprompter, mevzuat kilitleri aynen)
+}
+
+function ensureSectorPanel() {
+  let el = $('sectorPanel');
+  if (el) return el;
+  const jd = $('jdText');
+  if (!jd || !jd.parentElement) return null;
+  el = document.createElement('div');
+  el.id = 'sectorPanel';
+  el.style.cssText = 'display:flex; flex-direction:column; gap:4px; padding:5px 6px; background:#111; border:1px solid #333; border-radius:4px;';
+  jd.parentElement.insertBefore(el, jd.nextSibling);
+  return el;
+}
+
+function sectorEl(tag, props = {}, style = '') {
+  const e = document.createElement(tag);
+  Object.assign(e, props);
+  if (style) e.style.cssText = style;
+  return e;
+}
+
+function renderSectorPanel() {
+  if (!_hasDOM) return;
+  const el = ensureSectorPanel();
+  if (!el) return;
+  const name = sectorTargetName();
+  const p = sectorProfileOf(name);
+  const busy = !!(name && sectorBusy[name]);
+  el.textContent = '';
+
+  const title = sectorEl('span', { className: 'hint' });
+  title.textContent = !name ? 'Sektör ve rol profili: önce Şirket Adı gir.'
+    : busy ? `Sektör profili hazırlanıyor (${name})...`
+      : p.sector ? 'Sektör ve rol profili (yanlışsa düzelt, "Profili Yenile"ye bas):' : 'Sektör profili yok — Bilgileri Çek / İlanı Çek sonrası otomatik oluşur ya da sektörü yazıp "Profili Yenile"ye bas.';
+  el.appendChild(title);
+
+  const row = sectorEl('div', {}, 'display:flex; align-items:center; gap:6px;');
+  const secIn = sectorEl('input', { id: 'sectorInput', placeholder: 'Sektör (ör. Lojistik)', value: p.sector || '', maxLength: SECTOR_LABEL_MAX, disabled: !name || busy }, 'flex:1; min-width:0;');
+  const roleIn = sectorEl('input', { id: 'roleFocusInput', placeholder: 'Rol odağı (ör. Genel Muhasebe & Vergi)', value: p.roleFocus || '', maxLength: SECTOR_LABEL_MAX, disabled: !name || busy }, 'flex:1; min-width:0;');
+  secIn.title = 'Yanlış tespit edildiyse düzelt. Özet ve sorular için "Profili Yenile"ye bas.';
+  roleIn.title = 'İlandaki muhasebe odağı; elle düzeltebilirsin.';
+  const saveLabels = () => {
+    if (!name) return;
+    const cur = sectorProfileOf(name);
+    const s = cleanSectorLabel(secIn.value);
+    const r = cleanSectorLabel(roleIn.value);
+    if (s === (cur.sector || '') && r === (cur.roleFocus || '')) return;
+    // Sektör değişince eski özet/sorular yeni sektöre ait değildir → bağlama girmesin, yenilenene kadar boş
+    const sectorChanged = s !== (cur.sector || '');
+    saveCompanyProfile(name, { sector: s, roleFocus: r, sectorManual: !!s, ...(sectorChanged ? { sectorAccountingBrief: '', sectorQuestions: [] } : {}) });
+    if (sectorChanged && typeof showToast === 'function') showToast(s ? `Sektör "${s}" olarak kaydedildi. Özet ve sorular için "Profili Yenile"ye bas.` : 'Sektör temizlendi; canlı cevaba sektör bağlamı eklenmez.', 'info');
+    renderSectorPanel();
+  };
+  secIn.addEventListener('change', saveLabels);
+  roleIn.addEventListener('change', saveLabels);
+  const btn = sectorEl('button', { className: 'teal', textContent: busy ? 'Hazırlanıyor...' : 'Profili Yenile', disabled: !name || busy });
+  btn.title = 'Şirket özeti + iş ilanından (ve elle yazdığın sektör/rol ile) 60-80 kelimelik özet ve 6-8 soru üretir (1 Gemini isteği).';
+  btn.onclick = () => refreshSectorProfile(name, { manual: { sector: secIn.value, roleFocus: roleIn.value } });
+  row.append(secIn, roleIn, btn);
+  el.appendChild(row);
+
+  const lab = sectorEl('label', { className: 'chk' });
+  const chk = sectorEl('input', { type: 'checkbox', id: 'sectorCtxChk', checked: p.sectorContextEnabled !== false, disabled: !name });
+  chk.onchange = () => {
+    if (!name) return;
+    saveCompanyProfile(name, { sectorContextEnabled: chk.checked });
+    if (typeof showToast === 'function') showToast(chk.checked ? 'Canlı teknik cevaplarda sektör bağlamı AÇIK.' : 'Sektör bağlamı KAPALI: canlı istemine hiçbir şey eklenmez.', 'info');
+  };
+  lab.title = 'Açıkken yalnızca teknik/muhasebe sorularında kısa bir sektör notu eklenir; İK sorularına hiç eklenmez.';
+  lab.append(chk, document.createTextNode(' Canlı cevapta sektör bağlamı'));
+  el.appendChild(lab);
+
+  if (p.sectorAccountingBrief) {
+    el.appendChild(sectorEl('div', { className: 'hint', textContent: p.sectorAccountingBrief }, 'line-height:1.45; color:#cbd5e1;'));
+  }
+  const qs = Array.isArray(p.sectorQuestions) ? p.sectorQuestions : [];
+  if (qs.length) {
+    el.appendChild(sectorEl('span', { className: 'hint', textContent: `Mülakat öncesi çalış (${qs.length} soru) — tıkla, hemen cevaplat:` }));
+    qs.forEach((q) => {
+      const b = sectorEl('button', { textContent: q, title: 'Ayarlar kapanır ve bu soru manuel soru akışıyla cevaplanır.' }, 'text-align:left; white-space:normal; font-size:11px; padding:3px 6px;');
+      b.onclick = () => askSectorQuestion(q);
+      el.appendChild(b);
+    });
+  }
+}
+
+if (_hasDOM) (() => {
+  const nameEl = $('companyName');
+  if (nameEl) nameEl.addEventListener('change', () => renderSectorPanel());
+  const sel = $('profileSelect');
+  if (sel) sel.addEventListener('change', () => setTimeout(renderSectorPanel, 0));
+  renderSectorPanel();
+})();
+
 if (typeof module === 'object' && module.exports) {
   module.exports = {
     trNumWordsToDigits, pickStarStory, summaryTechSection, shortQ, escapeText, provaFormat,
-    mzParse, mzPrompt, latPct, latencyStats, latBottleneck, latFmt, updateStatusText
+    mzParse, mzPrompt, latPct, latencyStats, latBottleneck, latFmt, updateStatusText,
+    sectorPrompt, sanitizeSectorBrief, parseSectorProfile, mergeSectorProfile, sectorContextOn, sectorContextBlock
   };
 }

@@ -38,7 +38,7 @@ const CRITICAL = [
     ['Şahıs işletmesinde', 'geçmiş yıl zararları', 'GVK md. 103 artan oranlı tarife (%15-%40)', '193', 'Mart ayında beyan, Mart ve Temmuz aylarında 2 eşit taksitte ödeme'],
     ["Mart'ta 2 taksit", 'Nisan ayı sonuna', 'BA-BS']],
   ['Aylık, 3 aylık ve yıllık kapanışta hangi kayıtları yaparsın?', ['kapanis_aylik_3aylik_yillik'],
-    ['120→340', '320→159', '180→7xx', '380→6xx', '381', '646/656', '150→710-720-730→151→152', '770→771→632', '193 (B) / 360 (A)', '691 (B) / 370 (A)', '371 (B) / 193 (A)', '690→691→692→590'],
+    ['120→340', '320→159', '180→7xx', '380→6xx', '381', '646/656', '711/721/731→151→152→620', '770→771→632', '193 (B) / 360 (A)', '691 (B) / 370 (A)', '371 (B) / 193 (A)', '690→691→692→590'],
     ['BA-BS', 'Turizm', 'Hafta']],
   ['Şahıs şirketi ile limited şirket arasında vergi açısından fark nedir?', ['gelir_vergisi', 'kurumlar_vergisi'],
     ['Mart ve Temmuz aylarında 2 eşit taksitte', 'artan oranlı tarife (%15-%40)', '%25', 'Nisan ayı sonuna kadar', '691 (B) / 370 (A)'],
@@ -201,7 +201,8 @@ test('Enflasyon + kurumlar vergisi birlikte sorulursa tam blok + enflasyon notu'
 test('Kapanış referansı sıkılaştırıldı (≤ 100 kelime) ve tüm kodlar duruyor', () => {
   const t = ref('Aylık, 3 aylık ve yıllık kapanışta hangi kayıtları yaparsın?');
   assert.ok(t.split(/\s+/).length <= 100, t.split(/\s+/).length + ' kelime');
-  has(t, ['120→340', '320→159', '646/656', '770/257', '150→710-720-730→151→152', '770→771→632', '193 (B) / 360 (A)', '691 (B) / 370 (A)', '371 (B) / 193 (A)', '6xx→690→691→692→590']);
+  has(t, ['120→340', '320→159', '646/656', '770/257', '711/721/731→151→152→620', '770→771→632', '400→303', '193 (B) / 360 (A)', '691 (B) / 370 (A)', '371 (B) / 193 (A)', '6xx→690→691→692→590']);
+  lacks(t, ['400→300', '150→710-720-730→151→152']);
 });
 test('İthalat sorusu → yalnız ithalat parçası (İBKB/601 yok)', () => {
   const t = ref('İthalatta KDV nasıl takip edilir?');
@@ -373,9 +374,9 @@ test('SAP sorusunda ERP adı cezası yok, diğerlerinde var', () => {
 });
 
 console.log('\nYapı');
-test('24 izole blok, benzersiz id', () => {
+test('25 izole blok, benzersiz id', () => {
   assert.deepStrictEqual(M.BLOCKS.map((b) => b.id), ['kdv1', 'kdv2_tevkifat', 'bordro_muhsgk', 'gecici_vergi', 'kurumlar_vergisi', 'gelir_vergisi',
-    'kapanis_aylik_3aylik_yillik', 'edefter_etds', 'aylik_4_hafta', 'mutabakat_babs', 'dis_ticaret', 'diger_hesap_vergiler',
+    'kapanis_aylik_3aylik_yillik', 'yillara_sari_insaat', 'edefter_etds', 'aylik_4_hafta', 'mutabakat_babs', 'dis_ticaret', 'diger_hesap_vergiler',
     'ufrs_vuk', 'kidem_izin', 'ertelenmis_vergi', 'sap_fi', 'tfrs16', 'tfrs15', 'tms36', 'excel',
     'stok_tms2', 'efatura_earsiv', 'binek_gider_kisiti', 'sabit_kiymet_yenileme']);
 });
@@ -511,7 +512,7 @@ test('Takip sorusunda alt-parça ve not bağlamı korunur (Şüpheli alacak taki
 });
 
 console.log('\nÖ2 (0 ms Yevmiye Şeridi), Ö4 (Canlı Zorunlu Kod Kontrolü) ve İ8 (kalite.js kuralları)');
-test('Ö2 quickJournalStrip: tüm 24 blokta ve notlarda dolu, İK sorusunda boş, düzeltmelere duyarlı', () => {
+test('Ö2 quickJournalStrip: tüm 25 blokta ve notlarda dolu, İK sorusunda boş, düzeltmelere duyarlı', () => {
   M.BLOCKS.forEach((b) => {
     assert.ok(b.strip && b.strip.length >= 20 && b.strip.length <= 125, `${b.id} strip: ${b.strip}`);
   });
@@ -625,12 +626,96 @@ const FORBID_CASES = [
   ['binek_gider_kisiti', "%30'luk kısım 689 hesabına alınır.", "%30'luk kısım 770 KKEG alt hesabına alınır."],
   ['binek_gider_kisiti', "Binek araç MTV'si gider yazılır.", "Binek araç MTV'sinin tamamı KKEG'dir."],
   ['sabit_kiymet_yenileme', 'Serbest meslek erbabı yenileme fonu ayırabilir.', 'Yenileme fonunu yalnız bilanço esasındakiler ayırabilir.'],
-  ['sabit_kiymet_yenileme', 'Satış yapıldığı yıl dahil üç yıl içinde kullanılmalı.', 'Satışı izleyen 3. takvim yılı sonuna kadar kullanılmalı.']
+  ['sabit_kiymet_yenileme', 'Satış yapıldığı yıl dahil üç yıl içinde kullanılmalı.', 'Satışı izleyen 3. takvim yılı sonuna kadar kullanılmalı.'],
+  ['diger_hesap_vergiler', 'Vadesi 1 yılın altına inen kısım 400 (B) / 300 (A) ile virmanlanır.', 'Vadesi 1 yılın altına inen kısım 400 (B) / 303 (A) ile virmanlanır.'],
+  ['diger_hesap_vergiler', 'Kısa vadeye inen kredi 400→300 aktarılır.', 'Kısa vadeye inen kredi 400→303 aktarılır.'],
+  ['kapanis_aylik_3aylik_yillik:note:uretim_7a', 'Üretim maliyetleri dönem sonunda 771 ile yansıtılır.', 'Üretim maliyetleri dönem sonunda 711/721/731 ile 151 hesabına yansıtılır.'],
+  ['yillara_sari_insaat', 'Hakedişlerden doğan kâr her yıl hakediş tutarına göre vergilendirilir.', 'Kâr işin bittiği geçici kabul yılında vergilendirilir.'],
+  ['yillara_sari_insaat', 'Yıllara sari inşaatta hakediş stopajı %3 oranında kesilir.', 'Yıllara sari inşaatta hakediş stopajı genel olarak %5 oranında kesilir.'],
+  ['diger_hesap_vergiler', 'Kira stopajı %20 oranında net tutar üzerinden hesaplanır.', 'Kira stopajı %20 oranında brüt tutar üzerinden hesaplanır.'],
+  ['diger_hesap_vergiler', "Serbest meslek stopajı izleyen ayın 28'inde beyan edilir.", "Serbest meslek stopajı izleyen ayın 26'sında MUHSGK ile beyan edilir."]
 ];
-test('forbid: her kural kendi yanlış cümlesini yakalar, doğru cümlede alarm vermez (37 kural, 38 vaka)', () => {
+test('Regresyon (canlı sektör testi) 1: uzun vadeli kredinin kısa vadeye inen kısmı 400 (B) / 303 (A) — şerit, metin, mustCodes', () => {
+  const q = 'Uzun vadeli kredinin vadesi 1 yılın altına inen kısmı nasıl virman edilir?';
+  assert.deepStrictEqual(ids(q), ['diger_hesap_vergiler'], 'kapanış bloğu "virman" ile sızmaz');
+  const blocks = M.selectAccountingContext(q);
+  assert.strictEqual(blocks[0].spec, 'diger_hesap_vergiler:parts:kredi');
+  const r = M.formatReference(blocks);
+  has(r, ['400 Banka Kredileri (B) / 303 Uzun Vadeli Kredilerin Anapara Taksitleri ve Faizleri (A)', '780 Finansman Giderleri (B) / 381']);
+  assert.ok(!/\b400\b[^.]{0,30}(?:→|\/)\s*300\b/.test(r), '400→300 kalmadı');
+  assert.ok(blocks[0].strip.includes('400 (B) / 303 (A)') && !blocks[0].strip.includes('/ 300 (A)'));
+  assert.deepStrictEqual(M.checkSpokenCodes('', ['diger_hesap_vergiler:parts:kredi']).required, ['400', '303', '780', '381|102']);
+  const kap = M.BLOCKS.find((b) => b.id === 'kapanis_aylik_3aylik_yillik');
+  assert.ok(kap.steps.join(' ').includes('400→303') && !kap.steps.join(' ').includes('400→300'), 'kapanış yıl sonu adımı da 303');
+  assert.ok(K.score({ id: 'x', q, must: {} }, 'Kısa vadeye inen kısım 400 (B) / 300 (A) ile virmanlanır.', { specs: ['diger_hesap_vergiler:parts:kredi'] }).forbidden.length > 0, 'kalite kilidi 300\'ü yakalar');
+});
+
+test('Regresyon 2: inşaat/hakediş sorusunda "stopaj" bordroyu, "kapanış" tam kapanış bloğunu sızdırmaz', () => {
+  for (const q of ['Yıllara sari inşaat işinde hakedişlerden yapılan stopaj ve geçici kabul sonrası kapanış nasıl yapılır?',
+    'Hakediş faturasında stopaj kesintisi ve kesin kabul kapanışı nasıl kaydedilir?', 'Kira stopajı nasıl beyan edilir?']) {
+    const got = ids(q);
+    assert.ok(!got.includes('bordro_muhsgk'), `bordro sızdı: ${q}`);
+    assert.ok(!got.includes('kapanis_aylik_3aylik_yillik'), `kapanış sızdı: ${q}`);
+  }
+  // Bordro bağlamı varken bordro bloğu yine açılır; açık "ay/yıl sonu kapanış" ifadesinde kapanış yine gelir
+  for (const q of ['Bordroda stopaj nasıl hesaplanır?', 'Muhtasar beyannamede stopaj ne zaman ödenir?', 'SGK primleri ne zaman ödenir?', 'Ücret tahakkukunda stopaj ve SGK kaydı nasıl yapılır?']) {
+    assert.ok(ids(q).includes('bordro_muhsgk'), q);
+  }
+  for (const q of ['Ay sonu kapanışta neler yaparsın?', 'Yıl sonu kapanış işlemlerini anlatır mısın?', 'İnşaat şirketinde ay sonu kapanışı nasıl yapılır?']) {
+    assert.ok(ids(q).includes('kapanis_aylik_3aylik_yillik'), q);
+  }
+});
+
+test('Regresyon 3: 7/A üretim sorusunda "dönem sonu" tam kapanışı sızdırmaz; 711/721/731→151→152→620, 770→771→632 karışmaz', () => {
+  const q = '7/A maliyet hesaplarının dönem sonu yansıtma akışı nasıl, normal fire ve zayi mal nasıl kaydedilir?';
+  const blocks = M.selectAccountingContext(q);
+  assert.deepStrictEqual(blocks.map((b) => b.spec || b.id), ['kapanis_aylik_3aylik_yillik:note:uretim_7a', 'stok_tms2'], 'yalnız 7/A notu + zayi');
+  const r = M.formatReference(blocks);
+  has(r, ['151 Yarı Mamuller–Üretim (B) / 711, 721, 731 Yansıtma Hesapları (A)', '152 Mamuller (B) / 151 (A)', '620 Satılan Mamuller Maliyeti (B) / 152 (A)',
+    'Normal üretim firesi mamul maliyetine dahil edilir', '689 (B) / 153 + 391 İlave Edilecek KDV (A)']);
+  lacks(r, ['690→691→692→590', '120→340', '691 (B) / 370 (A)', '193 (B) / 360 (A)']);
+  assert.ok(r.includes('770→771→632 yalnızca genel yönetim giderlerinin yansıtmasıdır'), '770→771→632 üretimden açıkça ayrılır');
+  assert.deepStrictEqual(M.checkSpokenCodes('', ['kapanis_aylik_3aylik_yillik:note:uretim_7a']).required, ['710|720|730', '711|721|731', '151', '152', '620']);
+  assert.deepStrictEqual(M.findForbidden(r, blocks.map((b) => b.spec)), [], 'referans kendi yasağını tetiklemez');
+  // Açık kapanış sorusunda tam blok + 7/A notu birlikte gelir
+  const full = M.formatReference(M.selectAccountingContext('Ay sonu kapanışında üretim maliyetleri nasıl yansıtılır?'));
+  assert.ok(full.includes('690→691→692→590') && full.includes('7/A Üretim Maliyeti Yansıtma'));
+});
+
+test('Regresyon 4: yıllara sari inşaat bloğu — GVK 42-44, 170-178 / 350-358, %5 (raylı/gemi/nükleer %1) stopaj 295 → 193 → 371, bitişte 170→622 ve 350→600', () => {
+  for (const q of ['Yıllara sari inşaat işinde hakedişlerden yapılan stopaj ve geçici kabul sonrası kapanış nasıl yapılır?',
+    'Hakediş faturasında stopaj kesintisi ve kesin kabul kapanışı nasıl kaydedilir?', 'Yıllara yaygın inşaatta maliyetler hangi hesapta izlenir?']) {
+    assert.deepStrictEqual(ids(q), ['yillara_sari_insaat'], q);
+  }
+  const r = ref('Yıllara sari inşaat işinde hakedişlerden yapılan stopaj ve geçici kabul sonrası kapanış nasıl yapılır?');
+  has(r, ['GVK md. 42–44', 'işin bittiği (geçici kabul) yılda vergilendirilir', '170-178 (B)', '120 (B) / 350-358 + 391 (A)', '%5 stopaj',
+    'raylı sistem, gemi ve 1.6.2026\'dan itibaren nükleer santral işlerinde %1', '295 (B) / 120 (A)', '622 (B) / 170 (A)', '350 (B) / 600 (A)', '193 (B) / 295 (A)', '371 (B) / 193 (A)']);
+  lacks(r, ['bordro', 'MUHSGK', '690→691']);
+  assert.deepStrictEqual(M.checkSpokenCodes('', ['yillara_sari_insaat']).required, ['170', '350', '295', '193', '371', '622', '600']);
+  const b = M.BLOCKS.find((x) => x.id === 'yillara_sari_insaat');
+  assert.ok(M.formatReference([{ ...b, codesLabel: 'X', parts: [] }]).length <= 1000, '≤ 1000 karakter');
+  assert.ok(ids('İnşaat şirketinde ay sonu kapanışı nasıl yapılır?').includes('kapanis_aylik_3aylik_yillik'), 'açık kapanış sorusu kapanışa gider');
+});
+
+test('Regresyon 5: kira/serbest meslek stopajı (diger_hesap_vergiler alt maddesi) — GVK 94 brüt %20, 770/740 (B) / 360 + 320/102 (A), 26\'sı MUHSGK; bordro sızmaz', () => {
+  for (const q of ['Kira stopajı nasıl beyan edilir?', 'Avukata ödenen serbest meslek ücretinde stopaj nasıl kaydedilir?', 'Kira stopajı muhtasar beyannamede ne zaman beyan edilir?', 'İşyeri kira ödemesinde stopaj kaydı nasıl yapılır?']) {
+    const bl = M.selectAccountingContext(q);
+    assert.deepStrictEqual(bl.map((x) => x.spec), ['diger_hesap_vergiler:parts:kira_sm_stopaj'], q);
+  }
+  const r = ref('Kira stopajı nasıl beyan edilir?');
+  has(r, ['GVK 94/5-a', '94/2-b, noter hariç', 'brüt bedel üzerinden %20 stopaj', '770/740/760 (B) / 360 Ödenecek Vergi ve Fonlar (A) + net tutar 320 ya da 102 (A)', 'net / 0,80', "izleyen ayın 26'sında MUHSGK"]);
+  lacks(r, ['Turizm Payı', 'GEKAP', 'Sürekli Damga']);
+  assert.deepStrictEqual(M.checkSpokenCodes('', ['diger_hesap_vergiler:parts:kira_sm_stopaj']).required, ['770|740|760', '360', '320|102']);
+  // Bordro bağlamı varsa bordro yine açılır; genel "muhtasar stopaj" bordroda kalır; vergi alt maddeleri varsayılanına kira/SM karışmaz
+  assert.ok(ids('Personel maaşları ve kira stopajı aynı muhtasarda mı?').includes('bordro_muhsgk'));
+  assert.ok(ids('Muhtasar beyannamede stopaj ne zaman ödenir?').includes('bordro_muhsgk'));
+  assert.ok(!ref('Emlak vergisi ne zaman ödenir?').includes('brüt bedel üzerinden %20'));
+});
+
+test('forbid: her kural kendi yanlış cümlesini yakalar, doğru cümlede alarm vermez (43 kural, 45 vaka)', () => {
   let rules = 0;
   M.BLOCKS.forEach((b) => { rules += (b.forbid || []).length; (b.parts || []).forEach((p) => { rules += (p.forbid || []).length; }); (b.notes || []).forEach((n) => { rules += (n.forbid || []).length; }); });
-  assert.strictEqual(rules, 37);
+  assert.strictEqual(rules, 43);
   for (const [spec, wrong, right] of FORBID_CASES) {
     assert.ok(M.findForbidden(wrong, [spec]).length > 0, `${spec} yakalamadı: ${wrong}`);
     assert.deepStrictEqual(M.findForbidden(right, [spec]), [], `${spec} yanlış alarm: ${right}`);
