@@ -20,7 +20,7 @@
 }(typeof self !== 'undefined' ? self : this, function () {
   'use strict';
 
-  const VERSION = '2026.12-v14';
+  const VERSION = '2026.12-v15';
   const VERIFIED_AT = '2026-12-12';   // içeriğin son doğrulandığı gün
 
   /*
@@ -409,10 +409,12 @@
           keys: [['transfer fiyat', 9], ['transfer pricing', 9], ['ortulu kazanc', 9], ['emsallere uygun', 8], ['iliskili kisi', 7], ['arms length', 8]] },
         { group: 'vergi', id: 'damga', strip: 'Sürekli Damga Vergisi: izleyen ayın 26\'sı beyan ve ödeme (MUHSGK ile)', text: 'Sürekli Damga Vergisi izleyen ayın 26\'sı beyan ve ödeme (MUHSGK ile).', keys: [['damga', 8], ['stamp duty', 8]] },
         { group: 'vergi', id: 'konaklama',
-          strip: 'Konaklama Vergisi (12059 s. CK): oran %1 (31.12.2027\'ye kadar uzatıldı) · İzleyen ayın 26\'sı beyan & ödeme',
-          text: 'Konaklama Vergisi (6802 s.K. md. 34, 12059 sayılı CK): oran 31.12.2027\'ye kadar %1 olarak uygulanır; izleyen ayın 26\'sında beyan edilir ve ödenir.',
+          strip: 'Konaklama Vergisi (12059 s. CK): %1 (31.12.2027) · 360 (A) [600 değil, KDV matrahı dışı] · 26\'sı beyan',
+          mustCodes: ['360'],
+          text: 'Konaklama Vergisi (6802 s.K. md. 34, 12059 sayılı CK): oran 31.12.2027\'ye kadar %1 olarak uygulanır; KDV matrahına dahil edilmez, hasılat sayılmaz ve 360 Ödenecek Vergi ve Fonlar (A) hesabında izlenir (120 B / 600 + 391 + 360 A), izleyen ayın 26\'sında beyan edilip 360 (B) / 102 (A) ödenir.',
           forbid: [
-            { label: '2026 Konaklama Vergisi %2 uygulanır deniyor (12059 s. CK ile %1)', re: /konaklama vergisi[^.]{0,50}%\s?2\b/i }
+            { label: '2026 Konaklama Vergisi %2 uygulanır deniyor (12059 s. CK ile %1)', re: /konaklama vergisi[^.]{0,50}%\s?2\b/i },
+            { label: 'Konaklama vergisi 600 hasılat hesabında izlenir deniyor (TDHP hatası — 360 olmalı)', re: /konaklama vergisi[a-zçğıöşü]*(?:[^.\n]|\.(?=\d)){0,160}\b600\b(?:'[ae])?(?:\s+(?:yurt içi satış[a-zçğıöşü]*|hasılat[a-zçğıöşü]*|hesap[a-zçğıöşü]*|hesab[a-zçğıöşü]*|altında)){0,4}\s*(?:takip ed(?:er|il)[a-zçğıöşü]*|izlen[a-zçğıöşü]*|izler[a-zçğıöşü]*|yazılır|yazarım|kaydedil[a-zçğıöşü]*|kaydeder[a-zçğıöşü]*|alınır|alırım|aktarılır|aktarırım)/i }
           ],
           keys: [['konaklama', 8]] },
         { group: 'vergi', id: 'gekap', strip: 'GEKAP: 3 aylık dönemi izleyen ayın son günü beyan ve ödeme', text: 'GEKAP 3 aylık dönemi izleyen ayın sonu beyan ve ödeme.', keys: [['gekap', 8], ['geri kazanim', 7]] },

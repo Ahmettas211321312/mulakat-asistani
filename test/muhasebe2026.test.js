@@ -615,6 +615,7 @@ const FORBID_CASES = [
   ['diger_hesap_vergiler:parts:supheli', 'Dava açılmadan karşılık vergi matrahından indirilir.', 'Dava veya icra aşamasındaki alacak için karşılık ayrılır.'],
   ['diger_hesap_vergiler:parts:reeskont', 'Dönem başında 657 alacaklandırılır.', 'Dönem başında 122 (B) / 647 (A) ile iptal edilir.'],
   ['diger_hesap_vergiler:parts:konaklama', "Konaklama vergisi 2026'da %2 uygulanır.", "Konaklama vergisi 31.12.2027'ye kadar %1 uygulanır."],
+  ['diger_hesap_vergiler:parts:konaklama', "Konaklama vergisini 6802 sayılı Kanun uyarınca 31 Aralık 2027 tarihine kadar yüzde 1 oranıyla hesaplayıp izleyen ayın 26'sında beyan ederek 600 hesap altında takip ederim.", "Konaklama vergisi 600 hasılata yazılmaz, 360 Ödenecek Vergi ve Fonlar hesabında takip edilir."],
   ['kidem_izin', 'Kıdem tazminatı karşılığı ayrıldığı yıl vergi matrahından indirilir.', "Kıdem karşılığı KKEG'dir; ödendiği yıl gider yazılır."],
   ['kidem_izin', 'Kıdem tazminatı damga vergisinden istisnadır.', 'Kıdem tazminatında binde 7,59 damga vergisi kesilir.'],
   ['tms36', 'Geri kazanılabilir tutar, iki değerin düşük olanıdır.', 'Geri kazanılabilir tutar, iki değerin yüksek olanıdır.'],
@@ -712,10 +713,25 @@ test('Regresyon 5: kira/serbest meslek stopajı (diger_hesap_vergiler alt maddes
   assert.ok(!ref('Emlak vergisi ne zaman ödenir?').includes('brüt bedel üzerinden %20'));
 });
 
-test('forbid: her kural kendi yanlış cümlesini yakalar, doğru cümlede alarm vermez (43 kural, 45 vaka)', () => {
+test('Regresyon 6: Konaklama Vergisi 360 kilidi (600 hasılat yasağı, KDV matrahı dışı)', () => {
+  const bl = M.selectAccountingContext('Bir otel işletmesinde güncel konaklama vergisi nasıl muhasebeleştirilir?');
+  assert.deepStrictEqual(bl.map((x) => x.spec), ['diger_hesap_vergiler:parts:konaklama']);
+  const r = M.formatReference(bl);
+  has(r, ['12059 sayılı CK', "31.12.2027'ye kadar %1", 'KDV matrahına dahil edilmez', 'hasılat sayılmaz', '360 Ödenecek Vergi ve Fonlar (A)', "izleyen ayın 26'sında"]);
+  assert.ok(M.quickJournalStrip('Konaklama vergisi oranı nedir?').includes('360'));
+  assert.deepStrictEqual(M.checkSpokenCodes('', ['diger_hesap_vergiler:parts:konaklama']).required, ['360']);
+  assert.deepStrictEqual(M.findForbidden(r, ['diger_hesap_vergiler:parts:konaklama']), []);
+  assert.ok(M.findForbidden("Konaklama vergisi 31.12.2027'ye kadar %1 olup 600 Yurt İçi Satışlar hesabında takip edilir.", ['diger_hesap_vergiler:parts:konaklama']).length > 0);
+  assert.deepStrictEqual(M.findForbidden('Konaklama vergisi 360 hesapta izlenir. Oda hasılatı 600 hesapta takip edilir.', ['diger_hesap_vergiler:parts:konaklama']), []);
+  const sc = K.score({ id: 'x', q: 'Konaklama vergisi nasıl kaydedilir?', must: {} }, "Konaklama vergisini yüzde 1 hesaplayıp 600 hesap altında takip ederim.", { specs: ['diger_hesap_vergiler:parts:konaklama'] });
+  assert.strictEqual(sc.score, 0);
+  assert.strictEqual(sc.pass, false);
+});
+
+test('forbid: her kural kendi yanlış cümlesini yakalar, doğru cümlede alarm vermez (44 kural, 46 vaka)', () => {
   let rules = 0;
   M.BLOCKS.forEach((b) => { rules += (b.forbid || []).length; (b.parts || []).forEach((p) => { rules += (p.forbid || []).length; }); (b.notes || []).forEach((n) => { rules += (n.forbid || []).length; }); });
-  assert.strictEqual(rules, 43);
+  assert.strictEqual(rules, 44);
   for (const [spec, wrong, right] of FORBID_CASES) {
     assert.ok(M.findForbidden(wrong, [spec]).length > 0, `${spec} yakalamadı: ${wrong}`);
     assert.deepStrictEqual(M.findForbidden(right, [spec]), [], `${spec} yanlış alarm: ${right}`);
