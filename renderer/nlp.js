@@ -613,6 +613,7 @@
   // Teleprompter görsel vurguları: 3 haneli TDHP kodları / SAP T-kodları ('code') ve kritik oran/tarih/süreler ('num').
   // "180 gün", "365 gün" gibi süreler hesap kodu değil süre ('num') olarak işaretlenir.
   const TP_TOKEN_RE = new RegExp([
+    '\\b\\d{1,3}(?:\\.\\d{3})+(?:,\\d+)?\\s*(?:TL|USD|EUR)\\b',
     '\\b\\d{1,3}\\s+(?:gün\\w*|ay\\w*|yıl\\w*|hafta\\w*|dönem\\w*|taksit\\w*|adım\\w*)\\b',
     '%\\s?\\d+(?:[.,]\\d+)?|\\b\\d+(?:[.,]\\d+)?\\s?%',
     "\\b(?:10|14|17|25|26|28|30|31)'[ıiuüae]\\w*",
@@ -623,7 +624,7 @@
   ].join('|'), 'gi');
 
   const TP_CODE_RE = /^(?:MIGO|MIRO|F110|FB50|FB60|FB70|FB08|FBL[135]N|FS10N|FAGL_FCV|AFAB|OB52|F-02|F-28|F-53|F\.05|F\.13|[1-79]\d{2}(?:\s*→\s*(?:[1-79]\d{2}|[1-79]xx))*|[1-79]xx(?:\s*→\s*[1-79]\d{2})*)$/i;
-  const TP_NOT_CODE_BEFORE_RE = /(?:(?:vuk|gvk|kvk|kdvk|ttk|mtvk|sgk)\s+(?:(?:m[üu]k\.?|ge[çc]ici)\s+)?(?:(?:md\.?|mad\.?|madde)\s+)?(?:\d{2,3}\s*[-–]\s*)?|(?:m[üu]k\.?\s*)?(?:md\.?|mad\.?|madde)\s+(?:\d{2,3}\s*[-–]\s*)?)$/i;
+  const TP_NOT_CODE_BEFORE_RE = /(?:(?:vuk|gvk|kvk|kdvk|ttk|mtvk|sgk)\s+(?:(?:m[üu]k\.?|ge[çc]ici)\s+)?(?:(?:md\.?|mad\.?|madde)\s+)?|(?:m[üu]k\.?\s*)?(?:md\.?|mad\.?|madde)\s+)(?:\d{1,3}(?:\/[a-z0-9]+)?(?:\s*[-–,]\s*|\s+ve\s+))*$/i;
   const TP_NOT_CODE_AFTER_RE = /^\s*(?:s[ıi]ra\s*no|say[ıi]l[ıi]|no\.?\s*lu|nolu|tl\b|usd\b|eur\b|euro\b|dolar\b|bin\b|milyon\b|ki[şs]i\w*|adet\w*|[şs]ube\w*|çal[ıi][şs]an\w*|kelime\w*|c[üu]mle\w*|token\w*|ms\b|sn\b)/i;
 
   function tokenizeHighlights(sentence) {
@@ -643,7 +644,9 @@
       const val = m[0];
       const isCode = TP_CODE_RE.test(val);
       const numericCode = isCode && /^[1-79]/.test(val) && !/→/.test(val);
-      if (numericCode && (TP_NOT_CODE_BEFORE_RE.test(s.slice(0, m.index)) || TP_NOT_CODE_AFTER_RE.test(s.slice(m.index + val.length)))) {
+      const before = s.slice(0, m.index);
+      const after = s.slice(m.index + val.length);
+      if (numericCode && (/\d[.,]$/.test(before) || /^[.,]\d{3}\b/.test(after) || TP_NOT_CODE_BEFORE_RE.test(before) || TP_NOT_CODE_AFTER_RE.test(after))) {
         pushText(val);
       } else {
         out.push({ type: isCode ? 'code' : 'num', text: val });

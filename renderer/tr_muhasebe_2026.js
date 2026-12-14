@@ -20,7 +20,7 @@
 }(typeof self !== 'undefined' ? self : this, function () {
   'use strict';
 
-  const VERSION = '2026.12-v15';
+  const VERSION = '2026.12-v16';
   const VERIFIED_AT = '2026-12-12';   // içeriğin son doğrulandığı gün
 
   /*
@@ -59,7 +59,8 @@
       keys: [
         ['kdv 1$', 8], ['kdv1$', 8], ['1 no lu', 7], ['1 numarali', 7], ['kdv', 3], ['katma deger', 3],
         ['indirilecek kdv', 6], ['hesaplanan kdv', 6], ['devreden kdv', 6], ['191$', 5], ['391$', 5], ['190$', 4],
-        ['kdv mahsub', 6], ['kdv beyan', 4], ['vat return', 7], ['vat$', 3], ['input vat', 6], ['output vat', 6]
+        ['kdv mahsub', 6], ['kdv beyan', 4], ['kdv ode', 6], ['kdv ne zaman', 6], ['vat return', 7], ['vat$', 3], ['input vat', 6], ['output vat', 6],
+        ['vat filing', 7], ['vat deadline', 7], ['vat declaration', 7], ['vat payable', 6], ['vat reconciliation', 7]
       ]
     },
     {
@@ -91,7 +92,7 @@
       mustCodes: ['770|720|740|760', '335', '360', '361'],
       codes: '770/720 (veya 740/760) brüt ücret + SGK işveren payı gideri (B); 335 Personele Borçlar, 360 Ödenecek Vergi (GV ve damga stopajı), 361 Ödenecek SGK Kesintileri, varsa 196 Personel Avansları (A); ödemede 102 Bankalar (A)',
       steps: [
-        'Puantaj, mesai, izin/rapor ve BES kontrol edilir; GVK md. 23/18 asgari ücret GV ve damga vergisi istisnası ile SGK teşvikleri uygulanır.',
+        'Puantaj, mesai, izin/rapor ve BES kontrol edilir; asgari ücret GV (GVK md. 23/18) ve damga vergisi (488 s.K. 2 sayılı tablo) istisnası ile SGK teşvikleri uygulanır.',
         'Tahakkukta brüt ücret + SGK ve işsizlik işveren payları 770/720 (B); net ücret 335, stopaj 360, işçi+işveren primleri 361, avans mahsubu 196 (A) kaydedilir.',
         'Ayın 26\'sı MUHSGK beyanı verilir ve stopaj vergileri (360 B / 102 A) aynı gün ödenir.',
         'SGK, işsizlik ve Bağ-Kur primleri (361 B / 102 A) izleyen ayın son günü ödenir; 10+ çalışanda İŞKUR aylık işgücü çizelgesi izleyen ay sonuna kadar girilir.'
@@ -137,7 +138,7 @@
       steps: [
         'Ticari kâr + KKEG - istisnalar - geçmiş yıl zararları (son 5 yıl, KVK md. 9) = mali kâr.',
         'KVK md. 32 genel oran %25, finans kuruluşlarında %30; KVK md. 32/C uyarınca vergi, indirim ve istisnalar öncesi kazancın %10 yurt içi asgari kurumlar vergisinden az olamaz.',
-        '31 Aralık yıl sonunda 691 (B) / 370 (A) vergi karşılığı ve yıl içinde fiilen ödenen 4 dönem geçici verginin 370\'i aşmayan kısmı 371 (B) / 193 (A) virmanı yapılır (193 > 370 ise aşan kısım 136 Diğer Çeşitli Alacaklar\'a alınır).',
+        '31 Aralık\'ta 691 (B) / 370 (A) vergi karşılığı ve fiilen ödenen ilk 3 dönem geçici verginin 370\'i aşmayan kısmı 371 (B) / 193 (A) virmanlanır (193 > 370 fazlalığı 136\'ya alınır); 17 Şubat\'ta ödenen 4. dönem dahil 4 dönem geçici vergi Nisan\'da mahsup edilir.',
         '1-30 Nisan (Nisan ayı sonuna kadar) beyan ve tek seferde ödeme; kapatma kaydı 370 (B) / 371 (A) / 360 (A) farkı.'
       ],
       forbid: [
@@ -178,7 +179,7 @@
       ],
       keys: [
         ['gelir vergisi', 8], ['yillik beyan', 6], ['yillik gelir', 6], ['artan oranli', 7], ['tarife', 4],
-        ['sahis isletme', 6], ['taksit', 4], ['income tax', 7], ['personal income', 7]
+        ['sahis isletme', 6], ['taksit', 4], ['income tax', 4], ['personal income', 7], ['individual income', 7]
       ]
     },
     {
@@ -208,7 +209,7 @@
       // Yalnızca kur değerlemesi / 7/A üretim yansıtması sorulursa kapanışın geri kalanı dolgu olmasın diye tek başına gider
       notes: [
         { id: 'uretim_7a', title: '7/A Üretim Maliyeti Yansıtma',
-          strip: '7/A: 710/720/730 (B) → dönem sonu 151 (B) / 711·721·731 (A) → 152 (B) / 151 (A) → satış 620 (B) / 152 (A) · 770→771→632 yalnız GYG',
+          strip: '7/A: 710/720/730 → 151 (B) / 711·721·731 (A) → 152/151 → satış 620/152 · 770→771→632 yalnız GYG',
           mustCodes: ['710|720|730', '711|721|731', '151', '152', '620'],
           text: '7/A (TDHP): dönem içinde 710 Direkt İlk Madde ve Malzeme, 720 Direkt İşçilik ve 730 Genel Üretim Giderleri (B) kaydedilir; dönem sonunda 151 Yarı Mamuller–Üretim (B) / 711, 721, 731 Yansıtma Hesapları (A) ile maliyete aktarılır, yansıtma hesapları 710/720/730 ile karşılıklı kapatılır. Tamamlanan üretim 152 Mamuller (B) / 151 (A), satışta 620 Satılan Mamuller Maliyeti (B) / 152 (A). Normal üretim firesi mamul maliyetine dahil edilir; normal üstü fire ve zayi, zayi mal kaydına tabidir. 770→771→632 yalnızca genel yönetim giderlerinin yansıtmasıdır; üretim maliyeti bu hesaplarla yansıtılmaz.',
           forbid: [
@@ -229,18 +230,18 @@
     {
       id: 'yillara_sari_insaat',
       title: 'Yıllara Sari İnşaat ve Onarım (GVK 42–44)',
-      strip: '170-178 maliyet · 120 (B) / 350-358 + 391 (A) · stopaj 295 (B) / 120 (A) · bitişte 622/170 ve 350/600 · 295→193→371',
+      strip: '170-177 maliyet · 120 (B) / 350-357 + 391 (A) · stopaj 295 (B) / 120 (A) · bitişte 622/170 ve 350/600 · 295→193→371',
       mustCodes: ['170', '350', '295', '193', '371', '622', '600'],
-      codes: '170-178 Yıllara Yaygın İnşaat ve Onarım Maliyetleri, 350-358 Hakediş Bedelleri, 295 Peşin Ödenen Vergi ve Fonlar, 193, 371, 622 Satılan Hizmet Maliyeti, 600 Yurt İçi Satışlar',
+      codes: '170-177 Yıllara Yaygın İnşaat ve Onarım Maliyetleri, 350-357 Hakediş Bedelleri (178/358 enflasyon düzeltme), 295 Peşin Ödenen Vergi ve Fonlar, 193, 371, 622 Satılan Hizmet Maliyeti, 600 Yurt İçi Satışlar',
       steps: [
-        'GVK md. 42–44: birden fazla takvim yılına yayılan inşaat/onarımda kâr işin bittiği (geçici kabul) yılda vergilendirilir; maliyetler 170-178 (B), hakediş faturası 120 (B) / 350-358 + 391 (A).',
+        'GVK md. 42–44: birden fazla takvim yılına yayılan inşaat/onarımda kâr işin bittiği (geçici kabul) yılda vergilendirilir; maliyetler 170-177 (B), hakediş faturası 120 (B) / 350-357 + 391 (A).',
         'Hakedişten %5 stopaj kesilir (raylı sistem, gemi ve 1.6.2026\'dan itibaren nükleer santral işlerinde %1); iş süresince 295 (B) / 120 (A) izlenir.',
         'İşin bittiği yılda 622 (B) / 170 (A) ve 350 (B) / 600 (A) ile hasılat ve maliyet aynı yılda sonuca alınır.',
         'Geçici kabul yılında 193 (B) / 295 (A) aktarılır ve yıl sonu kurumlar vergisinden 371 (B) / 193 (A) mahsup edilir.'
       ],
       forbid: [
         { label: 'Yıllara sari işte kâr her yıl hakedişe göre vergilendirilir deniyor (GVK 42 hatası — işin bittiği yıl)', re: /hakediş\w*[^.]{0,40}her yıl[^.]{0,30}(vergilendiril|beyan edil|gelir yazıl)/i },
-        { label: 'Yıllara sari hakediş stopajı %3 deniyor (eski oran — genel %5)', re: /(hakediş|yıllara (sari|yaygın))[^.]{0,60}%\s?3\b(?![\d,.])/i }
+        { label: 'Yıllara sari hakediş stopajı %3 deniyor (eski oran — genel %5)', re: /(hakediş|yıllara (sari|yaygın))[^.]{0,60}%\s?3\b(?![\d,.])(?![^.]{0,40}%\s?5\b)/i }
       ],
       keys: [
         ['yillara sari', 8], ['yillara yaygin', 8], ['hakedis', 7], ['gecici kabul', 7], ['kesin kabul', 6], ['taahhut', 5], ['santiye', 6],
@@ -302,11 +303,12 @@
         'Farklar fatura, kur farkı ve ödeme eşleştirmesiyle kapatılıp denetim izi için dosyalanır.'
       ],
       forbid: [
-        { label: 'BA-BS hâlâ veriliyor veya 5.000 TL sınırı var deniyor (565 VUK Tebliği hatası)', re: /(ba-?bs|form ba|form bs)[^.]{0,60}\b(verilir|bildirilir|beyan edilir|gönderilir)\b|5\.?000\s*tl/i }
+        { label: 'BA-BS hâlâ veriliyor veya 5.000 TL sınırı var deniyor (565 VUK Tebliği hatası)', re: /(ba-?bs|form ba|form bs)[^.]{0,60}\b(verilir|bildirilir|beyan edilir|gönderilir)\b|5\.?000\s*tl(?!(?:[^.\n]|\.(?=\d|lu)){0,90}(?:kaldırıl|yürürlükten|verilmiyor|sona er))/i }
       ],
       keys: [
         ['ba bs', 9], ['babs', 9], ['form ba', 9], ['form bs', 9], ['mutabakat', 6], ['cari mutabakat', 8], ['banka mutabakat', 7],
-        ['mutabakat mektub', 8], ['ekstre', 4], ['reconciliation', 7]
+        ['mutabakat mektub', 8], ['ekstre', 4], ['120 alacak bakiye', 7], ['320 borc bakiye', 7], ['alacak bakiyesi ver', 6], ['borc bakiyesi ver', 6],
+        ['reconciliation', 7]
       ]
     },
     {
@@ -361,7 +363,7 @@
         { group: 'hesap', id: 'supheli',
           strip: 'VUK 323: 120→128 (B) · 654 (B) / 129 (A) [dava/icra açılan yılda] · Tahsil: 102/128 ve 129 (B)/644 (A)',
           mustCodes: ['120', '128', '654', '129', '644'],
-          text: 'Şüpheli alacak (VUK md. 323): dava/icra aşamasındaki alacak 120→128 aktarılır ve davanın açıldığı hesap döneminde 654 Karşılık Giderleri (B) / 129 Şüpheli Ticari Alacaklar Karşılığı (A) ayrılır (sonraki yılda ayrılırsa KKEG); tahsilde 102 (B) / 128 (A) ve 129 (B) / 644 Konusu Kalmayan Karşılıklar (A) kaydedilir.',
+          text: 'Şüpheli alacak (VUK md. 323): dava/icra aşamasındaki alacak 120→128 aktarılır ve davanın açıldığı hesap döneminde 654 Karşılık Giderleri (B) / 129 Şüpheli Ticari Alacaklar Karşılığı (A) ayrılır (sonraki yılda ayrılırsa KKEG; teminatlı kısma ayrılmaz, küçük alacaklarda yazılı istem yeterlidir); tahsilde 102 (B) / 128 (A) ve 129 (B) / 644 Konusu Kalmayan Karşılıklar (A) kaydedilir.',
           forbid: [
             { label: 'Dava/icra olmadan şüpheli alacak karşılığı gider yazılır deniyor (VUK 323 hatası)', re: /(dava|icra) açılmadan[^.]{0,35}vergi matrahından indirilir/i }
           ],
@@ -379,9 +381,25 @@
           mustCodes: ['400', '303', '780', '381|102'],
           text: 'Banka kredileri: uzun vadeli kredinin vadesi 1 yılın altına inen anapara taksitleri 400 Banka Kredileri (B) / 303 Uzun Vadeli Kredilerin Anapara Taksitleri ve Faizleri (A) ile kısa vadeye virmanlanır; dönem sonu işlemiş faiz 780 Finansman Giderleri (B) / 381 Gider Tahakkukları (A) (ödemede 102 A) kaydedilir.',
           forbid: [
-            { label: 'Kısa vadeye inen uzun vadeli kredi 300\'e virmanlanır deniyor (TDHP hatası — 303 olmalı)', re: /\b400\b[^.]{0,30}(?:→|->|\/)\s*300\b/ }
+            { label: 'Kısa vadeye inen uzun vadeli kredi 300\'e virmanlanır deniyor (TDHP hatası — 303 olmalı)', re: /\b400\b[^.]{0,30}(?:→|->|\/)\s*300\b(?!\s+(?:değil|yerine|olmaz|hatalı|kullanılmaz))/i }
           ],
           keys: [['banka kredi', 7], ['kredi faiz', 7], ['uzun vadeli kredi', 8], ['kisa vadeye', 6], ['anapara taksit', 7], ['300$', 4], ['303$', 6], ['400$', 4], ['780$', 6], ['finansman gider', 7], ['bank loan', 7], ['current portion', 8]] },
+        { group: 'hesap', id: 'kar_dagitimi',
+          strip: 'Kâr Dağıtımı (9286 s. CK): 570 (B) / 540 + 331 (A) · Gerçek kişi %15 stopaj: 331/360+102 · Kuruma %0',
+          mustCodes: ['570', '540', '331', '360'],
+          text: 'Kâr dağıtımı (GVK md. 94/6-b, 9286 s. CK): TTK uyarınca 1. tertip (%5) yedek akçe 540 ayrılır, dağıtılacak kâr 570 (B) / 540 + 331 (A) kaydedilir; gerçek kişi ve dar mükellef ortaklara dağıtımda %15 stopaj kesilir (331 B / 360 + 102 A, izleyen ayın 26\'sı MUHSGK), tam mükellef kuruma dağıtımda %0 stopaj; gerçek kişide yarısı istisna (GVK 22/3).',
+          forbid: [
+            { label: 'Kâr dağıtımı (temettü) stopajı %10 deniyor (9286 s. CK ile %15)', re: /(k[aâ]r (payı|dağıtım\w*)|temettü)[^.]{0,55}%\s?10\b(?![^.]{0,40}%\s?15\b)/i }
+          ],
+          keys: [['kar dagitim', 9], ['temettu', 9], ['kar payi', 8], ['dividend', 8], ['570$', 5]] },
+        { group: 'hesap', id: 'ortaklar_adat',
+          strip: 'Ortaklar Cari / Adat (131/331): 131→TCMB avans faizi + %20 KDV (131 B / 642+391 A) · 331→KVK 12 örtülü sermaye',
+          mustCodes: ['131', '642', '391'],
+          text: 'Ortaklardan alacaklar ve adat (KVK md. 13): 131 Ortaklardan Alacaklar yüksek/sürekli borç bakiyesi veriyorsa dönem sonunda TCMB avans faizi oranıyla adat faizi hesaplanıp %20 KDV ile fatura kesilir: 131 (B) / 642 Faiz Gelirleri + 391 Hesaplanan KDV (A); 331 Ortaklara Borçlar dönem başı öz sermayenin 3 katını aşarsa KVK md. 12 örtülü sermaye doğar.',
+          forbid: [
+            { label: 'Ortaklara adat faizinde KDV hesaplanmaz deniyor (KDVK — %20 KDV)', re: /adat faiz\w*[^.]{0,45}kdv (yoktur|hesaplanmaz|istisna)/i }
+          ],
+          keys: [['adat', 9], ['ortaklardan alacak', 8], ['ortaklara borc', 7], ['ortaklar cari', 8], ['131$', 6], ['331$', 5]] },
         { group: 'stopaj', id: 'kira_sm_stopaj',
           strip: 'GVK 94: brüt %20 · 770/740 (B) / 360 (A) + 320/102 (A) · izleyen ayın 26\'sı MUHSGK',
           mustCodes: ['770|740|760', '360', '320|102'],
@@ -391,12 +409,12 @@
             { label: 'Kira/SM stopajı 28\'inde (KDV-1 ile) beyan edilir deniyor (MUHSGK — 26\'sı)', re: /stopaj\w*[^.]{0,40}\b28'?[iı]n/i }
           ],
           keys: [['kira stopaj', 8], ['serbest meslek', 7], ['serbest meslek makbuz', 8], ['isyeri kira', 7], ['kira odeme', 6], ['kira gider', 5],
-            ['avukat', 5], ['gvk 94', 6], ['brute iblag', 7], ['stopaj', 5], ['rent withholding', 8], ['withholding tax', 5]] },
+            ['avukat', 5], ['gvk 94', 6], ['brute iblag', 7], ['rent withholding', 8]] },
         { group: 'hesap', id: 'amortisman',
           strip: 'VUK 313-320: 770 / 730 / 760 Gider (B) / 257 Birikmiş Amortismanlar (A) [normal veya %50 azalan]',
           mustCodes: ['770|730|760', '257'],
           text: 'Amortisman (VUK md. 313-320): GİB faydalı ömür listesine göre normal veya azalan bakiyeler (normalin 2 katı, üst sınır %50) yöntemiyle 770 (veya 730/760) (B) / 257 Birikmiş Amortismanlar (A) ayrılır.',
-          keys: [['amortisman', 6], ['257$', 6], ['birikmis amortisman', 8], ['depreciation entry', 7]] },
+          keys: [['amortisman', 6], ['257$', 6], ['birikmis amortisman', 8], ['depreciation entry', 7], ['depreciation method', 8], ['fixed asset depreciation', 8], ['declining balance', 8], ['straight line', 7]] },
         { group: 'hesap', id: 'ortulu_sermaye',
           strip: 'KVK md. 12 Örtülü Sermaye: ilişkili borç > 3 × dönem başı öz sermaye · Aşan faiz/kur KKEG (950 B/951 A)',
           mustCodes: ['950', '951'],
@@ -407,17 +425,23 @@
           mustCodes: ['950', '951'],
           text: 'Transfer fiyatlandırması (KVK md. 13): ilişkili kişilerle mal/hizmet/finansman işlemleri emsallere uygun fiyatla (karşılaştırılabilir fiyat, maliyet artı veya yeniden satış fiyatı yöntemi) yapılır; yıllık form KV beyannamesiyle verilir, emsali aşan örtülü kazanç KKEG olarak 950 (B) / 951 (A) nazım hesaplara alınıp dağıtılmış kâr payı sayılır.',
           keys: [['transfer fiyat', 9], ['transfer pricing', 9], ['ortulu kazanc', 9], ['emsallere uygun', 8], ['iliskili kisi', 7], ['arms length', 8]] },
-        { group: 'vergi', id: 'damga', strip: 'Sürekli Damga Vergisi: izleyen ayın 26\'sı beyan ve ödeme (MUHSGK ile)', text: 'Sürekli Damga Vergisi izleyen ayın 26\'sı beyan ve ödeme (MUHSGK ile).', keys: [['damga', 8], ['stamp duty', 8]] },
+        { group: 'vergi', id: 'damga', strip: 'Sürekli Damga Vergisi: izleyen ayın 26\'sı ayrı beyanname ve ödeme (MUHSGK ile aynı gün)', text: 'Sürekli Damga Vergisi izleyen ayın 26\'sı ayrı Damga Vergisi Beyannamesi ile beyan ve ödeme (MUHSGK ile aynı gün; MUHSGK içinde yalnız ücret damga vergisi bulunur).', keys: [['damga', 8], ['stamp duty', 8]] },
         { group: 'vergi', id: 'konaklama',
           strip: 'Konaklama Vergisi (12059 s. CK): %1 (31.12.2027) · 360 (A) [600 değil, KDV matrahı dışı] · 26\'sı beyan',
           mustCodes: ['360'],
           text: 'Konaklama Vergisi (6802 s.K. md. 34, 12059 sayılı CK): oran 31.12.2027\'ye kadar %1 olarak uygulanır; KDV matrahına dahil edilmez, hasılat sayılmaz ve 360 Ödenecek Vergi ve Fonlar (A) hesabında izlenir (120 B / 600 + 391 + 360 A), izleyen ayın 26\'sında beyan edilip 360 (B) / 102 (A) ödenir.',
           forbid: [
-            { label: '2026 Konaklama Vergisi %2 uygulanır deniyor (12059 s. CK ile %1)', re: /konaklama vergisi[^.]{0,50}%\s?2\b/i },
+            { label: '2026 Konaklama Vergisi %2 uygulanır deniyor (12059 s. CK ile %1)', re: /konaklama vergisi[^.\n]{0,50}%\s?2\b(?!(?:[^.\n]|\.(?=\d)){0,95}%\s?1\b)/i },
             { label: 'Konaklama vergisi 600 hasılat hesabında izlenir deniyor (TDHP hatası — 360 olmalı)', re: /konaklama vergisi[a-zçğıöşü]*(?:[^.\n]|\.(?=\d)){0,160}\b600\b(?:'[ae])?(?:\s+(?:yurt içi satış[a-zçğıöşü]*|hasılat[a-zçğıöşü]*|hesap[a-zçğıöşü]*|hesab[a-zçğıöşü]*|altında)){0,4}\s*(?:takip ed(?:er|il)[a-zçğıöşü]*|izlen[a-zçğıöşü]*|izler[a-zçğıöşü]*|yazılır|yazarım|kaydedil[a-zçğıöşü]*|kaydeder[a-zçğıöşü]*|alınır|alırım|aktarılır|aktarırım)/i }
           ],
           keys: [['konaklama', 8]] },
-        { group: 'vergi', id: 'gekap', strip: 'GEKAP: 3 aylık dönemi izleyen ayın son günü beyan ve ödeme', text: 'GEKAP 3 aylık dönemi izleyen ayın sonu beyan ve ödeme.', keys: [['gekap', 8], ['geri kazanim', 7]] },
+        { group: 'vergi', id: 'gekap',
+          strip: 'GEKAP: 3 aylık dönem (30 Nis, 31 Tem, 31 Eki, 31 Oca) — izleyen ay sonu beyan & ödeme',
+          text: 'GEKAP (2872 s.K., 3 Sıra No.lu Tebliğ): 2021\'den beri 3 aylık dönemler hâlinde (Ocak-Mart 30 Nisan, Nisan-Haziran 31 Temmuz, Temmuz-Eylül 31 Ekim, Ekim-Aralık 31 Ocak) izleyen ayın son günü beyan ve ödeme (boş beyanname zorunlu; 6 aylık yalnız 2020\'deydi).',
+          forbid: [
+            { label: 'GEKAP 6 aylık deniyor (yalnız 2020\'deydi; 2021-2026 döneminde 3 aylık)', re: /gekap[^.]{0,55}\b(6|altı) aylık(?!\s+(?:yalnız|sadece)\s+2020)/i }
+          ],
+          keys: [['gekap', 8], ['geri kazanim', 7]] },
         { group: 'vergi', id: 'turizm', strip: 'Turizm Payı: kurumlar aylık, diğerleri 3 aylık — izleyen ay sonu', text: 'Turizm Payı (mükellefiyeti varsa): kurumlar aylık, diğerleri 3 aylık, izleyen ayın sonu.', keys: [['turizm payi', 8]] },
         { group: 'vergi', id: 'dijital', strip: 'Dijital Hizmet Vergisi: izleyen ayın sonu beyan ve ödeme', text: 'Dijital Hizmet Vergisi izleyen ayın sonu.', keys: [['dijital hizmet', 8], ['digital service', 8]] },
         { group: 'vergi', id: 'sanayi', strip: 'Sanayi Sicil Yıllık İşletme Cetveli: 30 Nisan', text: 'Sanayi Sicil 30 Nisan.', keys: [['sanayi sicil', 8]] },
@@ -581,11 +605,11 @@
       title: 'Stok Değerleme ve TMS 2',
       strip: 'SMM: 621(B)/153(A) · Düşüklük: 654(B)/158(A) · Sayım: 197/397 · Zayi KDV: 391/191 (LIFO yasak)',
       mustCodes: ['153', '158', '621', '654', '197|397', '391'],
-      codes: '153 Ticari Mallar, 158 Stok Değer Düşüklüğü Karşılığı (-), 621 Satılan Ticari Mallar Maliyeti, 654 Karşılık Giderleri, 197/397 Sayım Noksanları/Fazlaları, zayide 689 ve 391',
+      codes: '153 Ticari Mallar, 158 Stok Değer Düşüklüğü Karşılığı, 621 Satılan Ticari Mallar Maliyeti, 654 Karşılık Giderleri, 197/397 Sayım Noksanları/Fazlaları',
       steps: [
         'VUK md. 274 ve TMS 2\'de stok maliyeti alış ve dönüştürme maliyetlerinden oluşur; FIFO ve ağırlıklı ortalama kullanılır, LIFO ikisinde de yasaktır.',
-        'TMS 2\'de stoklar maliyet ile net gerçekleşebilir değerin düşük olanıyla ölçülür, fark 654 (B) / 158 (A) ayrılır; VUK md. 278 takdir komisyonu kararı yoksa karşılık KKEG\'dir.',
-        'Satışta 621 (B) / 153 (A); TMS 2\'de kur farkı/faiz maliyete girmez, VUK\'ta depoya girişe kadarki kur farkı ve kredi faizi maliyete eklenir.',
+        'TMS 2\'de stoklar maliyet ile net gerçekleşebilir değerin düşük olanıyla ölçülür, fark 654 (B) / 158 (A); VUK md. 278 takdir komisyonu kararı yoksa karşılık KKEG\'dir.',
+        'Satışta 621 (B) / 153 (A); TMS 2\'de kur farkı/faiz maliyete girmez, VUK\'ta stoka girişe kadarki kur farkı maliyete eklenir, kredi faizi seçimliktir (maliyet ya da gider).',
         'Sayım fazlası 153 (B) / 397 (A), noksanı 197 (B) / 153 (A). Zayide 689 (B) / 153 + 391 İlave Edilecek KDV (A): Takdir Komisyonu/imha tutanağıyla belgeli zayide mal ve düzeltilen KDV gider (KDVK md. 58), çalınma/belgesiz zayide ikisi de KKEG (+ 950/951); deprem/sel/mücbir sebep yangında KDV düzeltilmez.'
       ],
       forbid: [
@@ -596,7 +620,8 @@
         ['stok degerleme', 9], ['stok deger dusuklug', 9], ['tms 2$', 9], ['ias 2$', 9], ['tms2$', 9], ['ias2$', 9],
         ['fifo', 8], ['lifo', 8], ['agirlikli ortalama', 8], ['net gerceklesebilir', 9], ['sayim noksan', 8], ['sayim fazla', 8],
         ['stok sayim', 8], ['envanter sayim', 7], ['zayi mal', 7], ['zayi$', 7], ['zayiat', 7], ['calinan mal', 7], ['hirsizlik', 6], ['imha tutanag', 7], ['158$', 6], ['197$', 6], ['397$', 6],
-        ['inventory valuation', 9], ['weighted average', 7], ['net realizable value', 9]
+        ['inventory valuation', 9], ['weighted average', 7], ['net realizable value', 9],
+        ['inventory write', 8], ['inventory count', 7], ['stock count', 7], ['obsolete inventory', 7]
       ]
     },
     {
@@ -618,6 +643,7 @@
       keys: [
         ['e fatura', 8], ['efatura', 8], ['e arsiv', 8], ['earsiv', 8], ['e irsaliye', 8], ['eirsaliye', 8],
         ['temel fatura', 9], ['ticari fatura', 9], ['fatura iptal', 7], ['fatura itiraz', 7], ['fatura duzenleme suresi', 9],
+        ['kagit fatura', 7], ['matbu fatura', 7], ['itiraz suresi', 7], ['iptal suresi', 7], ['iptal ve itiraz', 7], ['7 gun kural', 7],
         ['iade faturasi', 6], ['e invoice', 8], ['e archive', 8]
       ]
     },
@@ -628,14 +654,14 @@
       mustCodes: ['770|760', '191', '254', '257', '950|951'], // 320/102 karşı bacak metinde var, zorunlu değil
       codes: '770/760 (%70 + %30 KKEG alt hesabı) ve 191 (%70 KDV) (B), 320/102 (A); 254 Taşıtlar, 257 Birikmiş Amortismanlar, 950/951 KKEG nazım',
       steps: [
-        'GVK md. 40/5 (serbest meslekte md. 68): kiralama/işletme faaliyeti olmayanlarda yakıt, bakım, sigorta giderinin %70\'i indirilir; %30\'u 770/760 KKEG alt hesabına ve 950 (B) / 951 (A) nazım hesaplara kaydedilir.',
-        'KDVK md. 30/d: %30 KKEG payına ve tavan aşımına isabet eden KDV 191\'de indirilmez, KKEG\'dir; MTV\'nin tamamı MTVK md. 14 gereği KKEG\'dir.',
-        'GVK md. 40/1: 2026 aylık kira tavanı 46.000 TL\'yi (KDV hariç) aşan kira ve KDV\'si KKEG; satın alımda KDVK md. 30/b gereği alış KDV\'si indirilemez, ÖTV+KDV doğrudan gidere GVK md. 40/1 tavanı 1.200.000 TL\'dir.',
-        'Araç 254 Taşıtlar\'a (B) GVK md. 40/7 amortisman tavanlarıyla (2026: vergisiz 1.380.000 TL, ÖTV+KDV dahil 2.600.000 TL) aktifleştirilir; VUK md. 320 kıst amortisman (770/760 B, 257 A) ayrılır, ilk yıl ayrılamayan tutar 5. yılda itfa edilir.'
+        'GVK md. 40/5 (serbest meslek 68/5): kiralama/işletme işi olmayanlarda yakıt, bakım, sigorta giderinin %70\'i indirilir; %30\'u 770/760 KKEG alt hesabına ve 950 (B) / 951 (A) nazıma yazılır.',
+        'KDVK md. 30/d: %30 KKEG ve tavan aşımı KDV\'si 191\'de indirilmez (KKEG); MTV\'nin tamamı MTVK md. 14 gereği KKEG\'dir.',
+        'GVK md. 40/1: 2026 aylık kira tavanı 46.000 TL (KDV hariç; aşan kira ve KDV KKEG). Alışta KDVK md. 30/b ile KDV indirilmez; ÖTV+KDV gider tavanı 1.200.000 TL.',
+        'Araç tam iktisap bedeliyle 254 Taşıtlar\'a (B) alınır; gider amortismanı GVK md. 40/7 (vergisiz 1.380.000 TL, ÖTV+KDV dahil 2.600.000 TL; serbest meslek 68/4) ile sınırlıdır (aşan KKEG); VUK md. 320 kıst amortisman (770/760 B, 257 A) ayrılır, ilk yıl kalanı 5. yılda itfa edilir.'
       ],
       forbid: [
         { label: 'Binek araç kira tavanı VUK\'a dayandırılıyor (yanlış — GVK md. 40/1)', re: /vuk'?un belirlediği[^.]{0,25}kira tavan|vuk uyarınca[^.]{0,25}kira tavan/i },
-        { label: 'Binek araç %30 olağan KKEG payında 689 kullanılıyor (faaliyet kârını bozar)', re: /\b689\b/ },
+        { label: 'Binek araç %30 olağan KKEG payında 689 kullanılıyor (faaliyet kârını bozar)', re: /\b689\b(?!(?:\s+[a-zçğıöşü]+){0,3}\s+(?:yerine|değil|kullanılmaz|kullanmam|yazılmaz|yazmam|alınmaz|almam|kaydedilmez|atılmaz|hatalı|bozar|olmaz))/i },
         { label: 'Binek araç MTV\'si veya %30 KKEG KDV\'si indirilir deniyor (KDVK 30/d & MTVK 14 hatası)', re: /binek (araç|otomobil)[^.]{0,45}mtv'?si gider yazılır|%\s?30'?luk[^.]{0,35}191'?de indirilir/i }
       ],
       keys: [
@@ -661,7 +687,7 @@
       ],
       keys: [
         ['yenileme fonu', 9], ['549$', 8], ['ozel fonlar', 7], ['sabit kiymet satis', 9], ['duran varlik satis', 9],
-        ['demirbas satis', 9], ['tasit satis', 8], ['maddi duran varlik satis', 9], ['255$', 5], ['679$', 6],
+        ['demirbas satis', 9], ['tasit satis', 8], ['arac satis', 8], ['binek arac satis', 9], ['254 ve 257', 7], ['maddi duran varlik satis', 9], ['255$', 5], ['679$', 6],
         ['fixed asset disposal', 8], ['replacement fund', 9]
       ]
     }
@@ -888,6 +914,15 @@
     if (ranked.some((x) => (x.id === 'binek_gider_kisiti' || x.id === 'sabit_kiymet_yenileme') && x.score >= MIN_SCORE)) {
       ranked = ranked.filter((x) => !(x.id === 'diger_hesap_vergiler' && x.hitParts.length === 1 && x.hitParts[0].id === 'amortisman'));
     }
+    // Kıdem/izin vergisi sorusunda gelir vergisi (şahıs) veya sürekli damga vergisi alakasızca araya sızmasın
+    if (ranked.some((x) => x.id === 'kidem_izin' && x.score >= MIN_SCORE)) {
+      if (!/ (yillik gelir|sahis isletme|artan oranli|tarife|taksit) /.test(n)) {
+        ranked = ranked.filter((x) => x.id !== 'gelir_vergisi');
+      }
+      if (!/ (surekli damga|sozlesme damga) /.test(n)) {
+        ranked = ranked.filter((x) => !(x.id === 'diger_hesap_vergiler' && x.hitParts.length === 1 && x.hitParts[0].id === 'damga'));
+      }
+    }
     // "Stopaj" tek başına bordro değildir (hakediş/kira/serbest meslek stopajı): bordro bağlamı yoksa bordro bloğu açılmaz
     if (!PAYROLL_CTX.test(n)) ranked = ranked.filter((x) => x.id !== 'bordro_muhsgk');
     // Kira/serbest meslek stopajı: "serbest meslek ücreti" / "muhtasar" bordro değildir → yalnız kesin bordro teriminde bordro açılır
@@ -1098,8 +1133,24 @@
     return Array.isArray(item && item.mustCodes) ? item.mustCodes.map((g) => String(g).trim()).filter(Boolean) : [];
   }
 
+  const CODE_STATUTE_BEFORE_RE = /(?:(?:vuk|gvk|kvk|kdvk|ttk|mtvk|sgk)\s+(?:(?:m[üu]k\.?|ge[çc]ici)\s+)?(?:(?:md\.?|mad\.?|madde)\s+)?|(?:m[üu]k\.?\s*)?(?:md\.?|mad\.?|madde)\s+)(?:\d{1,3}(?:\/[a-z0-9]+)?(?:\s*[-–,]\s*|\s+ve\s+))*$/i;
+  const CODE_SKIP_AFTER_RE = /^\s*(?:s[ıi]ra\s*no|say[ıi]l[ıi]|no\.?\s*lu|nolu|tl\b|usd\b|eur\b|gün\w*|yıl\w*|ay\w*)/i;
+
   function hasCode(text, code) {
-    return /^\d{3}$/.test(code) && new RegExp(`(^|\\D)${code}(\\D|$)`).test(String(text || ''));
+    if (!/^\d{3}$/.test(code)) return false;
+    const s = String(text || '');
+    const re = new RegExp(`(^|\\D)(${code})(?=\\D|$)`, 'g');
+    let m;
+    while ((m = re.exec(s))) {
+      const idx = m.index + m[1].length;
+      const before = s.slice(0, idx);
+      const after = s.slice(idx + code.length);
+      if (/\d[.,]$/.test(before) || /^[.,]\d{3}(?=\D|$)/.test(after)) continue; // 1.380.000 TL gibi binlik ayraçlı sayılar
+      if (CODE_STATUTE_BEFORE_RE.test(before)) continue;                         // VUK md. 320, GVK 103 gibi kanun maddeleri
+      if (CODE_SKIP_AFTER_RE.test(after)) continue;                              // 360 TL, 180 gün vb.
+      return true;
+    }
+    return false;
   }
 
   // "770|740|153" → cevapta en az biri var mı

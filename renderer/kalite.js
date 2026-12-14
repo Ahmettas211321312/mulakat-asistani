@@ -90,7 +90,17 @@
       must: { 'geri kazanılabilir tutar': /geri kazanılabilir/i, 'kullanım değeri': /kullanım değer/i, 'gerçeğe uygun değer': /gerçeğe uygun değer/i, 'NÜB / şerefiye': /nakit üreten birim|nüb|şerefiye/i },
       wrong: { 'iki değerin düşüğü alınıyor (yanlış)': /(düşük|küçük) olan(ı|ıdır)/i } },
     { id: 'excel', konu: 'Excel', q: "Excel'de DÜŞEYARA ile ÇAPRAZARA arasındaki fark nedir, hangi durumda hangisini kullanırsın?",
-      must: { 'XLOOKUP / ÇAPRAZARA': /xlookup|çaprazara/i, 'VLOOKUP / DÜŞEYARA': /vlookup|düşeyara/i, 'yön (sağa / her yöne)': /sağa|sola|her yön|iki yön/i, 'eşleşme / hata yönetimi': /tam eşleş|yaklaşık|bulunamaz|#yok|#n\/a|eğerhata|iferror/i } }
+      must: { 'XLOOKUP / ÇAPRAZARA': /xlookup|çaprazara/i, 'VLOOKUP / DÜŞEYARA': /vlookup|düşeyara/i, 'yön (sağa / her yöne)': /sağa|sola|her yön|iki yön/i, 'eşleşme / hata yönetimi': /tam eşleş|yaklaşık|bulunamaz|#yok|#n\/a|eğerhata|iferror/i } },
+    { id: 'yillara_sari', konu: 'Yıllara Sari İnşaat', q: 'Yıllara sari inşaat işinde hakediş, stopaj ve geçici kabul kapanışı nasıl yapılır?',
+      must: { '170': /170/, '350': /350/, '%5 stopaj': /%\s?5|yüzde ?beş/i, '295': /295/, 'geçici kabul / bitiş yılı': /geçici kabul|bittiği/i, '622/600': /622|600/ } },
+    { id: 'stok_tms2', konu: 'Stok ve TMS 2', q: 'Stok değerleme yöntemleri, değer düşüklüğü ve zayi mal nasıl muhasebeleştirilir?',
+      must: { 'FIFO / ağırlıklı ortalama': /fifo|ağırlıklı ortalama/i, 'LIFO yasak': /lifo[^.]{0,30}yasak/i, '158/654': /158|654/, '621/153': /621|153/, '391 zayi': /391/ } },
+    { id: 'efatura', konu: 'e-Fatura ve e-Arşiv', q: 'Temel ve ticari e-Fatura farkı, 7 gün kuralı ve 2026 e-Arşiv sınırı nedir?',
+      must: { '7 gün': /7 gün|yedi gün/i, '8 gün': /8 gün|sekiz gün/i, 'KEP / itiraz': /kep|itiraz/i, 'bilanço tümü e-Arşiv': /tutar sınırı olmaksızın|tüm fatura|0 tl/i } },
+    { id: 'binek', konu: 'Binek Araç Kısıtı', q: 'Binek araç gider ve KDV kısıtlaması ile kıst amortisman nasıl muhasebeleştirilir?',
+      must: { '%70 / %30': /%\s?70[^.]{0,50}%\s?30|%\s?30/i, '950/951': /950|951/, '191': /191/, '254/257': /254[^.]{0,60}257|257[^.]{0,60}254/, 'kıst amortisman / 5. yıl': /kıst|5\.? yıl/i } },
+    { id: 'yenileme', konu: 'Sabit Kıymet ve 549', q: 'Sabit kıymet satışı ve yenileme fonu (549) nasıl muhasebeleştirilir?',
+      must: { '257': /257/, '254/255': /254|255/, '391': /391/, '549': /549/, '3. takvim yılı / 3 yıl': /3\.? takvim yılı|3 yıl|üç yıl/i, '679/689': /679|689/ } }
   ];
 
   const VAGUE = /doğru hesap kodlar|gerekli virman|yasal mevzuat|ilgili hesaplar(a|ı)|mevzuata uygun|(güncel |yürürlükteki )?mevzuata göre (yürüt|yönet|takip|tamamla)|mevzuat çerçeves|vergi uyum süreçlerini|yasal kayıt düzen|yasal çerçeve|hükümleri çerçeves|dengeyi sağlarım|eksiksiz sunarak|süreci [^.]{0,25}(eksiksiz|sorunsuz) (yönet|yürüt)|gerekli kayıtlar(ı)? yap|hatasız (kapat|tamamla|sonlandır|yönet)|sorunsuz (kapat|tamamla|sonlandır)|titizlikle/i;

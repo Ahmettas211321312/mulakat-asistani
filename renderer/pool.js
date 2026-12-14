@@ -28,7 +28,7 @@ window.POOL = [
     en: 'Over the next 3 to 5 years, I aim to grow into a senior finance specialist or manager owning month-end close, tax, and reporting end-to-end while delivering decision-ready analyses to leadership.' },
   { id: 'hire', directPrompt: false, keys: ['neden seni', 'neden sizi', 'farkın ne', 'why should we hire', 'why you$'],
     tr: 'KPMG ve Crowe’daki denetim disiplinini Borusan grubundaki kurumsal operasyonla birleştiriyorum. SAP FI/MM, Logo, Luca ve ileri Excel hakimiyetimle hızlı adapte olur, mutabakat ve kapanış takviminde ilk günden ekibin yükünü hafifletirim.',
-    en: 'I combine Big4 audit rigor from KPMG and Crowe with corporate accounting operations at Borusan. With SAP FI/MM, Logo, Luca, and advanced Excel fluency, I ramp up fast and strengthen month-end controls from day one.' },
+    en: 'I combine audit rigor from KPMG (Big4) and Crowe with corporate accounting operations at Borusan. With SAP FI/MM, Logo, Luca, and advanced Excel fluency, I ramp up fast and strengthen month-end controls from day one.' },
   { id: 'salary', directPrompt: false, keys: ['maaş beklenti', 'ücret beklenti', 'salary expectation', 'compensation expectation'],
     tr: 'Benim için öncelikli olan pozisyonun kapsamı ve gelişim fırsatı. Piyasa koşullarını ve mevcut tecrübemi göz önünde bulundurarak şirketinizin bu rol için belirlediği bütçe aralığını dinlemek isterim.',
     en: 'My priority is the role scope and growth trajectory. Given my audit and corporate accounting background, I would appreciate hearing the compensation range budgeted for this position.' }

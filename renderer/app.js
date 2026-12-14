@@ -1230,6 +1230,7 @@ function loadCompanyHistory(targetKey = null) {
       item._card = card;
       attachActions(card, item.q, ansEl, false, item);
       updateCodeTracker(card, item.mevzuat, item.spoken);
+      updateForbidWarning(card, item.a || '', item.mevzuat);
       frag.appendChild(card);
     });
     answerBox.appendChild(frag);
@@ -2062,6 +2063,24 @@ function updateCodeTracker(card, mevzuatSpecs, spokenText = '') {
   }
 }
 
+// Canlı mevzuat hata uyarısı (findForbidden — yalnız createElement/textContent, innerHTML yok)
+function updateForbidWarning(card, text, mevzuatSpecs) {
+  if (!card) return [];
+  const old = card.querySelector('.forbid-warn');
+  if (old) old.remove();
+  if (!MUH || typeof MUH.findForbidden !== 'function' || !Array.isArray(mevzuatSpecs) || !mevzuatSpecs.length) return [];
+  const hits = MUH.findForbidden(text, mevzuatSpecs);
+  if (!hits.length) return [];
+  const box = document.createElement('div');
+  box.className = 'forbid-warn';
+  box.style.cssText = 'font-size:10px; line-height:1.35; color:#fecaca; background:rgba(127,29,29,0.55); border:1px solid #ef4444; border-radius:5px; padding:3px 6px; margin-top:5px; font-weight:600;';
+  box.textContent = '⚠ Mevzuat uyarısı: ' + hits.map((h) => h.label).join(' · ');
+  const actions = card.querySelector('.card-actions');
+  if (actions) card.insertBefore(box, actions);
+  else card.appendChild(box);
+  return hits;
+}
+
 function refreshAllCodeTrackers() {
   sessionHistory.forEach((entry) => {
     if (entry && entry._card && entry._card.isConnected && Array.isArray(entry.mevzuat)) {
@@ -2109,7 +2128,12 @@ async function refineAnswer(q, action, ansEl, card, historyEntry, actionBtns) {
   const ansLang = NLP.detectLang(currentAns, '', NLP.detectLang(q, '', lastDetectedLang));
   const isEn = (forced || ansLang) === 'en';
   const erpRe = (window.KALITE && window.KALITE.ERP) || /\b(SAP|Logo|Orka|Luca|Netsis|Mikro|Tiger|Eta|Zirve|Paraşüt|Navision|Oracle|NetSuite)\b/i;
-  const techNoErp = !!(MUH && MUH.isTechnicalQuestion && MUH.isTechnicalQuestion(q)) && !erpRe.test(q);
+  const techQ = !!(MUH && MUH.isTechnicalQuestion && MUH.isTechnicalQuestion(q));
+  const techNoErp = techQ && !erpRe.test(q);
+  const refText = techQ && action !== 'translate' && MUH && MUH.formatReference && MUH.selectAccountingContext
+    ? MUH.formatReference(MUH.selectAccountingContext(q)) : '';
+  const lockEn = refText ? ' Follow the Ref block rates, dates, and Debit/Credit codes strictly.' : '';
+  const lockTr = refText ? ' Referanstaki oran, tarih ve Borç/Alacak kodlarının dışına çıkma.' : '';
 
   let task = '';
   if (action === 'translate') {
@@ -2119,8 +2143,8 @@ async function refineAnswer(q, action, ansEl, card, historyEntry, actionBtns) {
   } else if (action === 'example') {
     if (techNoErp) {
       task = isEn
-        ? 'Rewrite in 3-4 sharp expert sentences (65-80 words): include a brief numerical journal-entry/application example with exact TDHP account codes (Debit/Credit), filing/control step, and tax/audit risk. Keep accurate facts; NEVER name ERP software (SAP/Logo/etc.). No markdown. STRICTLY ENGLISH.'
-        : '3-4 vurucu uzman cümlesiyle (65-80 kelime) yeniden yaz: somut TDHP hesap kodlarıyla (Borç/Alacak) rakamlı kısa bir yevmiye/uygulama örneği, beyan/kontrol adımı ve vergi/denetim riski ver. Doğru olguları koru; sorulmadığı için SAP/Logo/Luca gibi ERP adı ASLA verme. Markdown yok. SADECE Türkçe.';
+        ? 'Rewrite in 3-4 sharp expert sentences (65-80 words): include a brief numerical journal-entry/application example with exact TDHP account codes (Debit/Credit), filing/control step, and tax/audit risk.' + lockEn + ' Keep accurate facts; NEVER name ERP software (SAP/Logo/etc.). No markdown. STRICTLY ENGLISH.'
+        : '3-4 vurucu uzman cümlesiyle (65-80 kelime) yeniden yaz: somut TDHP hesap kodlarıyla (Borç/Alacak) rakamlı kısa bir yevmiye/uygulama örneği, beyan/kontrol adımı ve vergi/denetim riski ver.' + lockTr + ' Doğru olguları koru; sorulmadığı için SAP/Logo/Luca gibi ERP adı ASLA verme. Markdown yok. SADECE Türkçe.';
     } else {
       task = isEn
         ? 'Rewrite in 3 crisp STAR sentences: concrete action, named stakeholders (Treasury/AP/auditors), and 1 measurable result (days saved, error prevented, or %). Keep any facts/numbers already in the answer. No markdown. STRICTLY ENGLISH.'
@@ -2129,8 +2153,8 @@ async function refineAnswer(q, action, ansEl, card, historyEntry, actionBtns) {
   } else {
     task = techNoErp
       ? (isEn
-        ? 'Shorten to 1 punchy expert sentence (max 22 words) keeping the key TDHP account codes and deadline/rate; never name ERP software. No markdown. STRICTLY ENGLISH.'
-        : 'En kritik TDHP hesap kodlarını ve beyan/oran bilgisini koruyarak tek vurucu uzman cümlesine (maks 22 kelime) kısalt; ERP adı verme. Markdown yok. SADECE Türkçe.')
+        ? 'Shorten to 1 punchy expert sentence (max 22 words) keeping the key TDHP account codes and deadline/rate;' + lockEn + ' never name ERP software. No markdown. STRICTLY ENGLISH.'
+        : 'En kritik TDHP hesap kodlarını ve beyan/oran bilgisini koruyarak tek vurucu uzman cümlesine (maks 22 kelime) kısalt;' + lockTr + ' ERP adı verme. Markdown yok. SADECE Türkçe.')
       : (isEn
         ? 'Shorten to 1 punchy natural sentence (max 20 words) keeping tool/impact. No markdown. STRICTLY ENGLISH.'
         : 'Araç/etki vurgusunu koruyarak tek net cümleye (maks 20 kelime) kısalt. Markdown yok. SADECE Türkçe.');
@@ -2143,12 +2167,15 @@ async function refineAnswer(q, action, ansEl, card, historyEntry, actionBtns) {
     const { text } = await geminiGenerateText({
       timeoutMs: 12000,
       body: {
-        contents: [{ parts: [{ text: `Q: ${q}\nAns: ${currentAns}\nTask: ${task}` }] }],
-        generationConfig: { maxOutputTokens: 320, temperature: 0.15 }
+        contents: [{ parts: [{ text: `${refText ? `Ref:\n${refText}\n` : ''}Q: ${q}\nAns: ${currentAns}\nTask: ${task}` }] }],
+        generationConfig: { maxOutputTokens: 320, temperature: techQ ? 0.1 : 0.15 }
       }
     });
     card._tpDoneIdx = -1;
     setAnswerText(ansEl, text);
+    const mevSpecs = (historyEntry && historyEntry.mevzuat) || (card && card._mevzuatSpecs)
+      || (techQ && MUH && MUH.selectAccountingContext ? MUH.selectAccountingContext(q).map((b) => b.spec || b.id) : []);
+    updateForbidWarning(card, text, mevSpecs);
     if (historyEntry && sessionHistory.includes(historyEntry)) {
       historyEntry.a = text;
       saveCompanyHistory();
@@ -2436,18 +2463,23 @@ function buildAnswerBody(job) {
   const compound = NLP.isCompoundQuestion(job.q);
   const companyName = activeCompanyKey !== 'Genel' ? activeCompanyKey : '';
   const companyInfo = companyQ ? String(getCompanyProfile(activeCompanyKey).companyInfo || '').slice(0, 900) : '';
-  const acc = accountingContextFor(job.q, !job.speculative);
-  const useSearch = acc.live;
-  const techQ = acc.blocks.length > 0 || acc.live || (!!MUH && MUH.isTechnicalQuestion(job.q));
+  const rawAcc = accountingContextFor(job.q, false);
+  const techQ = rawAcc.blocks.length > 0 || rawAcc.live || (!!MUH && MUH.isTechnicalQuestion(job.q));
   const personalStar = /(?:bir durum|zor bir|hata yaptığın|hata yakaladığın|çatışma|anlaşmazlık|başardığın|krizi nasıl|nasıl çözdün|kimlerle|hangi ekiplerle|analiz yaptığın|baskı altında|yetişmeyen|yaşadığın|karşılaştığın|tell me about a time|describe a situation|share a time|walk me through a time|challenging|conflict|mistake|error|caught|handled a difficult|who did you work with|under pressure|tight deadline|disagree)/i.test(job.q);
   const isStar = job.cfg.cardType === 'star' && (!techQ || personalStar || !!job.cfg.forced);
   const isTech = !isStar && (job.cfg.cardType === 'tech' || techQ);
   if (isTech && job.cfg.cardType === 'star') job.cfg = { ...job.cfg, cardType: 'tech', badge: 'TEKNİK' };
-  const shortRef = !!MUH && !!MUH.isShortReference && MUH.isShortReference(acc.blocks);
-  const wideRef = !!MUH && !!MUH.isWideReference && MUH.isWideReference(acc.blocks);
-  // Sektör bağlamı: YALNIZCA teknik/muhasebe sorusunda (referans dolu ya da teknik soru); İK sorusunda 0 ek token.
+  const acc = isStar ? { blocks: [], ref: '', strip: '', live: false } : rawAcc;
+  if (!isStar && !job.speculative && acc.blocks.length) {
+    lastAccIds = acc.blocks.map((b) => b.spec || b.id);
+    lastAccAt = Date.now();
+  }
+  const useSearch = acc.live;
+  const shortRef = !isStar && !!MUH && !!MUH.isShortReference && MUH.isShortReference(acc.blocks);
+  const wideRef = !isStar && !!MUH && !!MUH.isWideReference && MUH.isWideReference(acc.blocks);
+  // Sektör bağlamı: YALNIZCA teknik/muhasebe sorusunda (referans dolu ya da teknik soru); İK ve kişisel STAR sorularında 0 ek token.
   // Referans bloğundan SONRA gelir ve ona tabidir (mustCodes/forbid/referans önceliği; kelime sınırı aynı).
-  const sectorOn = acc.blocks.length > 0 || (!!MUH && MUH.isTechnicalQuestion(job.q));
+  const sectorOn = !isStar && (acc.blocks.length > 0 || (!!MUH && MUH.isTechnicalQuestion(job.q)));
   const sectorBlock = sectorOn && typeof sectorContextBlock === 'function'
     ? sectorContextBlock(getCompanyProfile(activeCompanyKey), !!job.isEn) : '';
   job.isTech = isTech;
@@ -2687,6 +2719,7 @@ function presentJob(job, displayQ, triggerAt, sttMs = null) {
           job.entry = entry;
           attachActions(card, displayQ, ansEl, false, entry);
           updateCodeTracker(card, entry.mevzuat, entry.spoken);
+          updateForbidWarning(card, finalText, entry.mevzuat);
           scrollCardIntoView(card);
           break;
         }

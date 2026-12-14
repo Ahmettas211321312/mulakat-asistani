@@ -196,6 +196,7 @@ check('Tek soru + anlatım compound değil', N.isCompoundQuestion('Şirketimiz 1
   check('havuz: "What are your strengths and weaknesses?" yalnız weakness kalemine DÜŞMEZ', comboOk('What are your strengths and weaknesses?') && both('What are your strengths and weaknesses?') === 'guclu_zayif', true);
   check('havuz: birleşik kalem iki yönü de veriyor (TR/EN)', (() => { const g = POOL.find((i) => i.id === 'guclu_zayif'); return /güçlü yönüm/i.test(g.tr) && /gelişime açık yönüm/i.test(g.tr) && /strength/i.test(g.en) && /development area/i.test(g.en); })(), true);
   check('havuz: başka bir şeyin artı/eksisi havuza düşmez (LLM)', both('Uzaktan çalışmanın artı ve eksi yönleri neler?') === null && both('What are the strengths and weaknesses of remote work?') === null, true);
+  check('havuz: Crowe Big4 sayılmaz (yalnız KPMG Big4) — mülakatta olgu hatası', POOL.every((i) => !/big ?4 (?:audit )?(?:rigor )?from kpmg and crowe|crowe \(big ?4\)|big ?4 firms? (?:kpmg and )?crowe/i.test(i.tr + ' ' + i.en)) && /KPMG \(Big4\) and Crowe/.test(POOL.find((i) => i.id === 'hire').en), true);
   check('havuz: "güçlü" geçen tekil zayıf yön sorusu birleşik sayılmaz', both('Güçlü ve dinamik bir ekibiz, zayıf yönün nedir?'), 'weakness');
 }
 
@@ -287,6 +288,13 @@ check('teleprompter: kısaltma ve sıra sayısında cümle bölünmez (ör., A.�
   const codes2 = segs2.filter((x) => x.type === 'code').map((x) => x.text);
   check('teleprompter çip: nazım/tebliğ metni kayıpsız', segs2.map((x) => x.text).join(''), s2);
   check('teleprompter çip: 950/951 ve 128/129 kod; 565 Tebliğ, md. 323 ve 500 TL kod değil', ['950', '951', '128', '129'].every((c) => codes2.includes(c)) && ['565', '323', '500'].every((c) => !codes2.includes(c)), true);
+
+  const s3 = '2026 aylık kira tavanı 46.000 TL, ÖTV+KDV 1.200.000 TL, vergisiz 1.380.000 TL, dahil 2.600.000 TL; VUK md. 281, 285 ve 323 ile 770 B / 257 A kaydı.';
+  const segs3 = N.tokenizeHighlights(s3);
+  const codes3 = segs3.filter((x) => x.type === 'code').map((x) => x.text);
+  const nums3 = segs3.filter((x) => x.type === 'num').map((x) => x.text);
+  check('teleprompter çip: binlik TL tutarları num, 200/380/600 ve md. 285/323 kod sayılmaz; yalnız 770 ve 257 kod',
+    codes3.join('|') === '770|257' && ['46.000 TL', '1.200.000 TL', '1.380.000 TL', '2.600.000 TL'].every((x) => nums3.includes(x)), true);
 
   const lines = [
     'Ay sonunda 391 Hesaplanan KDV ile 191 İndirilecek KDV mahsup edilir.',

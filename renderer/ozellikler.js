@@ -87,6 +87,25 @@ function shortQ(q, n = 60) {
 // "üç altmış" → 360, "altı doksan bir" → 691. Rakamla yazılmış kodlara dokunmaz.
 const TR_UNITS = { bir: 1, iki: 2, 'üç': 3, uc: 3, 'dört': 4, dort: 4, 'beş': 5, bes: 5, 'altı': 6, alti: 6, yedi: 7, sekiz: 8, dokuz: 9 };
 const TR_TENS = { on: 10, yirmi: 20, otuz: 30, 'kırk': 40, kirk: 40, elli: 50, 'altmış': 60, altmis: 60, 'yetmiş': 70, yetmis: 70, seksen: 80, doksan: 90 };
+const TR_UNITS_SUF = {
+  bire: 1, biri: 1, birin: 1, birde: 1, birden: 1, ikiye: 2, ikiyi: 2, ikinin: 2, ikide: 2, ikiden: 2,
+  'üçe': 3, uce: 3, 'üçü': 3, ucu: 3, 'üçün': 3, ucun: 3, 'üçte': 3, ucte: 3, 'üçten': 3, ucten: 3,
+  'dörde': 4, dorde: 4, 'dördü': 4, dordu: 4, 'dördün': 4, dordun: 4, 'dörtte': 4, dortte: 4, 'dörtten': 4, dortten: 4,
+  'beşe': 5, bese: 5, 'beşi': 5, besi: 5, 'beşin': 5, besin: 5, 'beşte': 5, beste: 5, 'beşten': 5, besten: 5,
+  'altıya': 6, altiya: 6, 'altıyı': 6, altiyi: 6, 'altının': 6, altinin: 6, 'altıda': 6, altida: 6, 'altıdan': 6, altidan: 6,
+  yediye: 7, yediyi: 7, yedinin: 7, yedide: 7, yediden: 7, sekize: 8, sekizi: 8, sekizin: 8, sekizde: 8, sekizden: 8,
+  dokuza: 9, dokuzu: 9, dokuzun: 9, dokuzda: 9, dokuzdan: 9
+};
+const TR_TENS_SUF = {
+  ona: 10, onu: 10, onun: 10, onda: 10, ondan: 10, yirmiye: 20, yirmiyi: 20, yirminin: 20, yirmide: 20, yirmiden: 20,
+  otuza: 30, otuzu: 30, otuzun: 30, otuzda: 30, otuzdan: 30, 'kırka': 40, kirka: 40, 'kırkı': 40, kirki: 40, 'kırkın': 40, kirkin: 40, 'kırkta': 40, kirkta: 40, 'kırktan': 40, kirktan: 40,
+  elliye: 50, elliyi: 50, ellinin: 50, ellide: 50, elliden: 50,
+  'altmışa': 60, altmisa: 60, 'altmışı': 60, altmisi: 60, 'altmışın': 60, altmisin: 60, 'altmışta': 60, altmista: 60, 'altmıştan': 60, altmistan: 60,
+  'yetmişe': 70, yetmise: 70, 'yetmişi': 70, yetmisi: 70, 'yetmişin': 70, yetmisin: 70, 'yetmişte': 70, yetmiste: 70, 'yetmişten': 70, yetmisten: 70,
+  seksene: 80, sekseni: 80, seksenin: 80, seksende: 80, seksenden: 80,
+  doksana: 90, doksanı: 90, doksani: 90, doksanın: 90, doksanin: 90, doksanda: 90, doksandan: 90
+};
+const TR_ZERO_SET = new Set(['sıfır', 'sifir', 'sıfıra', 'sifira', 'sıfırı', 'sifiri', 'sıfırın', 'sifirin']);
 
 function trNumWordsToDigits(text) {
   const toks = String(text || '').toLocaleLowerCase('tr-TR').split(/(\s+|[.,;:!?()"'’\-])/).filter((t) => t !== '');
@@ -94,17 +113,37 @@ function trNumWordsToDigits(text) {
   toks.forEach((t, i) => { if (!/^(\s+|[.,;:!?()"'’\-])$/.test(t)) wordIdx.push(i); });
   const w = wordIdx.map((i) => toks[i]);
   const U = (x) => (x in TR_UNITS ? TR_UNITS[x] : 0);
+  const USuf = (x) => (x in TR_UNITS_SUF ? TR_UNITS_SUF[x] : 0);
   const T = (x) => (x in TR_TENS ? TR_TENS[x] : 0);
+  const TSuf = (x) => (x in TR_TENS_SUF ? TR_TENS_SUF[x] : 0);
+  const Z = (x) => x === 'sıfır' || x === 'sifir';
+  const ZAny = (x) => TR_ZERO_SET.has(x);
   const Y = (x) => x === 'yüz' || x === 'yuz';
   const repl = new Map(); // ilk kelime token indeksi → { end: son token indeksi, val }
   for (let p = 0; p < w.length;) {
     let q = p;
     let val = 0;
-    if (U(w[q]) > 1 && Y(w[q + 1])) { val = U(w[q]) * 100; q += 2; }      // "altı yüz" (Türkçede "bir yüz" denmez)
-    else if (Y(w[q])) { val = 100; q += 1; }                                 // "yüz"
-    else if (U(w[q]) && T(w[q + 1])) { val = U(w[q]) * 100; q += 1; }      // "üç altmış" (kısaltma)
-    if (T(w[q])) { val += T(w[q]); q += 1; }                                 // onlar
-    if (U(w[q]) && (val && U(w[q]) === 1 || (!Y(w[q + 1]) && !T(w[q + 1])))) { val += U(w[q]); q += 1; } // birler (sonraki sayının başı değilse)
+    let done = false;
+    // Tek tek rakam okuma: "altı sıfır bir" → 601, "bir sıfır iki" → 102, "dört sıfır sıfır" → 400
+    if (U(w[q]) && Z(w[q + 1]) && (U(w[q + 2]) || USuf(w[q + 2]) || ZAny(w[q + 2]))) {
+      const lastDigit = U(w[q + 2]) || USuf(w[q + 2]) || 0;
+      val = U(w[q]) * 100 + lastDigit;
+      q += 3;
+      done = true;
+    } else {
+      if (U(w[q]) > 1 && Y(w[q + 1])) { val = U(w[q]) * 100; q += 2; }      // "altı yüz" (Türkçede "bir yüz" denmez)
+      else if (Y(w[q])) { val = 100; q += 1; }                                 // "yüz"
+      else if (U(w[q]) && T(w[q + 1])) { val = U(w[q]) * 100; q += 1; }      // "üç altmış" (kısaltma)
+      else if (U(w[q]) && TSuf(w[q + 1])) { val = U(w[q]) * 100 + TSuf(w[q + 1]); q += 2; done = true; } // "üç altmışa"
+      if (!done) {
+        if (T(w[q])) { val += T(w[q]); q += 1; }
+        else if (val && TSuf(w[q])) { val += TSuf(w[q]); q += 1; done = true; }
+      }
+      if (!done) {
+        if (U(w[q]) && (val && U(w[q]) === 1 || (!Y(w[q + 1]) && !T(w[q + 1]) && !Z(w[q + 1])))) { val += U(w[q]); q += 1; }
+        else if (val && USuf(w[q])) { val += USuf(w[q]); q += 1; }
+      }
+    }
     if (q === p) { p += 1; continue; }
     repl.set(wordIdx[p], { end: wordIdx[q - 1], val });
     p = q;
@@ -132,14 +171,20 @@ function summaryTechSection(history) {
     const spoken = String(x.spoken || '').trim();
     const useSpoken = spoken.split(/\s+/).filter(Boolean).length >= SPOKEN_MIN_WORDS;
     if (useSpoken) spokenCount++;
-    const miss = M.missingCodes(useSpoken ? trNumWordsToDigits(spoken) : x.a, x.mevzuat);
-    if (!miss.length) continue;
-    const label = (grp) => (M.codeGroupLabel ? M.codeGroupLabel(grp) : String(grp).split('|').join('/'));
-    const codes = miss.map((m) => m.missing.map(label).join(', ')).join('; ');
-    lines.push(useSpoken ? `• ${shortQ(x.q)} → söylemediğin kod: ${codes}` : `• ${shortQ(x.q)} → önerilen cevapta eksik kod: ${codes}`);
+    const targetText = useSpoken ? trNumWordsToDigits(spoken) : x.a;
+    const miss = M.missingCodes(targetText, x.mevzuat);
+    if (miss.length) {
+      const label = (grp) => (M.codeGroupLabel ? M.codeGroupLabel(grp) : String(grp).split('|').join('/'));
+      const codes = miss.map((m) => m.missing.map(label).join(', ')).join('; ');
+      lines.push(useSpoken ? `• ${shortQ(x.q)} → söylemediğin kod: ${codes}` : `• ${shortQ(x.q)} → önerilen cevapta eksik kod: ${codes}`);
+    }
+    const forb = M.findForbidden ? M.findForbidden(useSpoken ? spoken : x.a, x.mevzuat) : [];
+    if (forb.length) {
+      lines.push(`• ${shortQ(x.q)} → ⚠ mevzuat uyarısı (${useSpoken ? 'söylediğin' : 'önerilen'}): ${forb.map((f) => f.label).join('; ')}`);
+    }
   }
   const scope = spokenCount ? `; ${spokenCount} tanesinde senin söylediğin cevap kontrol edildi` : '';
-  const none = spokenCount ? '• Söylediğin ve önerilen cevaplarda eksik zorunlu kod yok.' : '• Önerilen cevaplarda eksik zorunlu kod yok.';
+  const none = spokenCount ? '• Söylediğin ve önerilen cevaplarda eksik zorunlu kod veya mevzuat hatası yok.' : '• Önerilen cevaplarda eksik zorunlu kod veya mevzuat hatası yok.';
   return `\n\nTeknik kontrol (${tech.length} mevzuat sorusu${scope}):\n${lines.length ? lines.join('\n') : none}`;
 }
 
@@ -221,8 +266,8 @@ function provaPick(topic) {
 }
 
 function provaReference(g) {
-  if (!g || !MUH) return '';
-  try { return MUH.formatReference(MUH.selectAccountingContext(g.q)); } catch { return ''; }
+  if (!g || !_MUH) return '';
+  try { return _MUH.formatReference(_MUH.selectAccountingContext(g.q)); } catch { return ''; }
 }
 
 function escapeText(s) {
@@ -385,11 +430,11 @@ function mzList() {
 
 function mzSave(list) {
   store.set(MZ_KEY, list);
-  if (MUH && MUH.setCorrections) MUH.setCorrections(list);
+  if (_MUH && _MUH.setCorrections) _MUH.setCorrections(list);
 }
 
 function mzBlockTitle(id) {
-  const b = MUH && MUH.BLOCKS ? MUH.BLOCKS.find((x) => x.id === id) : null;
+  const b = _MUH && _MUH.BLOCKS ? _MUH.BLOCKS.find((x) => x.id === id) : null;
   return b ? b.title : id;
 }
 
@@ -475,22 +520,22 @@ function mzRender(container, suggestions = mzSuggestions, status = mzStatus) {
 
 // "eski" ifade şu anki (düzeltmeler uygulanmış) blok metninde tek bir parça içinde geçiyor mu
 function mzApplies(blockId, eski) {
-  if (!MUH || !MUH.blockFullText) return false;
-  return String(MUH.blockFullText(blockId)).split('\n').some((piece) => piece.includes(eski));
+  if (!_MUH || !_MUH.blockFullText) return false;
+  return String(_MUH.blockFullText(blockId)).split('\n').some((piece) => piece.includes(eski));
 }
 
 // Artık uygulanmayan düzeltmeler (ör. mevzuat modülü güncellenip metin değiştiyse): sırayla, kendisinden
 // önceki düzeltmeler uygulanmış metinde "eski" ifade aranır. Sonunda tam liste geri yüklenir.
 function mzInactiveSet(list) {
   const out = new Set();
-  if (!MUH || !MUH.setCorrections || !MUH.blockFullText) return out;
+  if (!_MUH || !_MUH.setCorrections || !_MUH.blockFullText) return out;
   try {
     for (let i = 0; i < list.length; i++) {
-      MUH.setCorrections(list.slice(0, i));
+      _MUH.setCorrections(list.slice(0, i));
       if (!mzApplies(list[i].block, list[i].eski)) out.add(i);
     }
   } finally {
-    MUH.setCorrections(list);
+    _MUH.setCorrections(list);
   }
   return out;
 }
@@ -543,13 +588,13 @@ async function runMevzuatCheck() {
   const btn = $('mevzuatCheckBtn');
   const out = $('mevzuatResult');
   if (mzRunning || !btn || !out) return;
-  if (!MUH || !MUH.BLOCKS || !MUH.blockFullText) return showToast('Mevzuat modülü yüklenemedi.', 'err');
+  if (!_MUH || !_MUH.BLOCKS || !_MUH.blockFullText) return showToast('Mevzuat modülü yüklenemedi.', 'err');
   if (!store.get('gmKey', '')) return showToast('Önce Gemini API anahtarını gir ve kaydet.', 'err');
   // 16 aramalı istek kotayı zorlar: görüşme sırasında canlı cevaplarla yarışmasın
   if (isListening) return showToast('Mevzuat kontrolünü görüşme dışında çalıştır (önce Dinlemeyi durdur).', 'info');
   mzRunning = true;
   btn.disabled = true;
-  const ids = MUH.BLOCKS.filter((b) => !b.noCheck).map((b) => b.id); // Excel gibi mevzuat dışı bloklar atlanır
+  const ids = _MUH.BLOCKS.filter((b) => !b.noCheck).map((b) => b.id); // Excel gibi mevzuat dışı bloklar atlanır
   const suggestions = [];
   const errors = [];
   let checked = 0;
@@ -572,7 +617,7 @@ async function runMevzuatCheck() {
       const id = ids[i];
       const title = mzBlockTitle(id);
       mzRender(out, suggestions, `Kontrol ediliyor ${i + 1}/${ids.length}: ${title}...`);
-      const text = MUH.blockFullText(id);
+      const text = _MUH.blockFullText(id);
       if (!text) continue;
       if (i > 0) await new Promise((r) => setTimeout(r, MZ_GAP_MS));
       try {

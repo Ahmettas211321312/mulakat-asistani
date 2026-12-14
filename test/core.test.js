@@ -764,6 +764,41 @@ test('Sektör arayüzü: yalnız createElement/textContent; düzenlenebilir sekt
   assert.ok(/refreshSectorProfile\(name, \{ silent: true \}\)/.test(appSrc), 'site/ilan çekilince otomatik üretim');
 });
 
+console.log('\nMali Müşavir denetimi (P1-2, P1-3, P1-5): STAR izolasyonu, canlı forbid uyarısı, refineAnswer ve Türkçe ekli/sıfırlı ses çevirisi');
+test('P1-3: Kişisel STAR sorusunda MEVZUAT REFERANSI ve [SEKTÖR BAĞLAMI] sızmaz (0 ek token)', () => {
+  const starFn = sectorBuilder(SECTOR_PROFILE);
+  const starJob = job("KPMG'de mutabakatta hata yakaladığın bir durumu örnek verir misin?", 'star', false);
+  const body = starFn(starJob);
+  assert.strictEqual(starJob.isTech, false);
+  assert.strictEqual(starJob.strip, '');
+  assert.deepStrictEqual(starJob.mevzuat, []);
+  assert.ok(!userText(body).includes('MEVZUAT REFERANSI'), 'STAR soruda mevzuat referansı olmamalı');
+  assert.ok(!userText(body).includes('[SEKTÖR BAĞLAMI]'), 'STAR soruda sektör bağlamı olmamalı');
+});
+
+test('P1-2: updateForbidWarning (DOM-güvenli), refineAnswer 0.1 + referans ve summaryTechSection mevzuat uyarısı', () => {
+  const updFn = extractFn(appSrc, 'updateForbidWarning');
+  assert.ok(updFn.includes('findForbidden') && !/innerHTML|insertAdjacentHTML|outerHTML/.test(updFn));
+  const refFn = extractFn(appSrc, 'refineAnswer');
+  assert.ok(refFn.includes('temperature: techQ ? 0.1 : 0.15') && refFn.includes('MUH.formatReference') && refFn.includes('updateForbidWarning'));
+
+  const rep = OZ.summaryTechSection([
+    { q: 'KDV-1 ne zaman?', a: "KDV-1 ayın 26'sında verilir. 191, 391, 190, 360 çalışır.", spoken: '', mevzuat: ['kdv1'] }
+  ]);
+  assert.ok(rep.includes('mevzuat uyarısı (önerilen)') && rep.includes('KDV-1 beyan günü yanlış'));
+});
+
+test('P1-5: trNumWordsToDigits Türkçe ekleri ve sıfırlı okumaları çevirir, yüzde/altın/tekil zamiri bozmaz', () => {
+  assert.strictEqual(OZ.trNumWordsToDigits('yüz doksan bire yazarım'), '191 yazarım');
+  assert.strictEqual(OZ.trNumWordsToDigits('üç yüz altmışa alırım'), '360 alırım');
+  assert.strictEqual(OZ.trNumWordsToDigits('yüz yirmi sekize virmanlarım'), '128 virmanlarım');
+  assert.strictEqual(OZ.trNumWordsToDigits('üç yüz doksan birin mahsubu'), '391 mahsubu');
+  assert.strictEqual(OZ.trNumWordsToDigits('altı sıfır bir ihracat hesabı'), '601 ihracat hesabı');
+  assert.strictEqual(OZ.trNumWordsToDigits('bir sıfır iki bankalar'), '102 bankalar');
+  assert.strictEqual(OZ.trNumWordsToDigits('dört sıfır sıfıra alırım'), '400 alırım');
+  assert.strictEqual(OZ.trNumWordsToDigits('yüzde yirmi beş oran ve altın ile birebir ona dedim'), 'yüzde 25 oran ve altın ile birebir ona dedim');
+});
+
 (async () => {
   for (const t of queue) {
     try {

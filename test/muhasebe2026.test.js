@@ -359,10 +359,13 @@ test('missingCodes: cevapta geçmeyen zorunlu kodlar', () => {
 
 console.log('\nOrtak kalite ölçütleri (kalite.js)');
 const K = require('../renderer/kalite.js');
-test('19 altın soru, her birinde konu etiketi; eval_gold aynı modülü kullanır', () => {
-  assert.strictEqual(K.GOLD.length, 23);
+test('28 altın soru, her birinde konu etiketi ve tüm 25 blok kapsanır; eval_gold aynı modülü kullanır', () => {
+  assert.strictEqual(K.GOLD.length, 28);
   assert.ok(K.GOLD.every((g) => g.id && g.konu && g.q && Object.keys(g.must).length));
   assert.strictEqual(require('./eval_gold.js'), K);
+  const covered = new Set();
+  K.GOLD.forEach((g) => M.selectAccountingContext(g.q).forEach((b) => covered.add(b.id)));
+  assert.deepStrictEqual(M.BLOCKS.map((b) => b.id).filter((id) => !covered.has(id)), []);
 });
 test('Her altın sorunun modül referansı ölçütlerden tam puan alır', () => {
   K.GOLD.forEach((g) => { const r = K.score(g, ref(g.q)); assert.ok(r.score === 100 && r.pass, `${g.id}: ${r.score} ${r.missing.join('|')}`); });
@@ -512,9 +515,11 @@ test('Takip sorusunda alt-parça ve not bağlamı korunur (Şüpheli alacak taki
 });
 
 console.log('\nÖ2 (0 ms Yevmiye Şeridi), Ö4 (Canlı Zorunlu Kod Kontrolü) ve İ8 (kalite.js kuralları)');
-test('Ö2 quickJournalStrip: tüm 25 blokta ve notlarda dolu, İK sorusunda boş, düzeltmelere duyarlı', () => {
+test('Ö2 quickJournalStrip: tüm 25 blok, alt parça ve notlarda ≤ 125 karakter, İK sorusunda boş', () => {
   M.BLOCKS.forEach((b) => {
-    assert.ok(b.strip && b.strip.length >= 20 && b.strip.length <= 125, `${b.id} strip: ${b.strip}`);
+    assert.ok(b.strip && b.strip.length >= 20 && b.strip.length <= 125, `${b.id} strip (${b.strip && b.strip.length}): ${b.strip}`);
+    (b.parts || []).forEach((p) => { if (p.strip) assert.ok(p.strip.length <= 125, `${b.id}:parts:${p.id} strip (${p.strip.length})`); });
+    (b.notes || []).forEach((n) => { if (n.strip) assert.ok(n.strip.length <= 125, `${b.id}:note:${n.id} strip (${n.strip.length})`); });
   });
   assert.ok(M.quickJournalStrip('KDV-2 nedir?').includes('360'));
   assert.ok(M.quickJournalStrip('Şüpheli alacak karşılığı nasıl ayrılır?').includes('129'));
@@ -683,15 +688,15 @@ test('Regresyon 3: 7/A üretim sorusunda "dönem sonu" tam kapanışı sızdırm
   assert.ok(full.includes('690→691→692→590') && full.includes('7/A Üretim Maliyeti Yansıtma'));
 });
 
-test('Regresyon 4: yıllara sari inşaat bloğu — GVK 42-44, 170-178 / 350-358, %5 (raylı/gemi/nükleer %1) stopaj 295 → 193 → 371, bitişte 170→622 ve 350→600', () => {
+test('Regresyon 4: yıllara sari inşaat bloğu — GVK 42-44, 170-177 / 350-357, %5 (raylı/gemi/nükleer %1) stopaj 295 → 193 → 371, bitişte 170→622 ve 350→600', () => {
   for (const q of ['Yıllara sari inşaat işinde hakedişlerden yapılan stopaj ve geçici kabul sonrası kapanış nasıl yapılır?',
     'Hakediş faturasında stopaj kesintisi ve kesin kabul kapanışı nasıl kaydedilir?', 'Yıllara yaygın inşaatta maliyetler hangi hesapta izlenir?']) {
     assert.deepStrictEqual(ids(q), ['yillara_sari_insaat'], q);
   }
   const r = ref('Yıllara sari inşaat işinde hakedişlerden yapılan stopaj ve geçici kabul sonrası kapanış nasıl yapılır?');
-  has(r, ['GVK md. 42–44', 'işin bittiği (geçici kabul) yılda vergilendirilir', '170-178 (B)', '120 (B) / 350-358 + 391 (A)', '%5 stopaj',
+  has(r, ['GVK md. 42–44', 'işin bittiği (geçici kabul) yılda vergilendirilir', '170-177 (B)', '120 (B) / 350-357 + 391 (A)', '178/358 enflasyon düzeltme', '%5 stopaj',
     'raylı sistem, gemi ve 1.6.2026\'dan itibaren nükleer santral işlerinde %1', '295 (B) / 120 (A)', '622 (B) / 170 (A)', '350 (B) / 600 (A)', '193 (B) / 295 (A)', '371 (B) / 193 (A)']);
-  lacks(r, ['bordro', 'MUHSGK', '690→691']);
+  lacks(r, ['170-178', '350-358', 'bordro', 'MUHSGK', '690→691']);
   assert.deepStrictEqual(M.checkSpokenCodes('', ['yillara_sari_insaat']).required, ['170', '350', '295', '193', '371', '622', '600']);
   const b = M.BLOCKS.find((x) => x.id === 'yillara_sari_insaat');
   assert.ok(M.formatReference([{ ...b, codesLabel: 'X', parts: [] }]).length <= 1000, '≤ 1000 karakter');
@@ -728,10 +733,35 @@ test('Regresyon 6: Konaklama Vergisi 360 kilidi (600 hasılat yasağı, KDV matr
   assert.strictEqual(sc.pass, false);
 });
 
-test('forbid: her kural kendi yanlış cümlesini yakalar, doğru cümlede alarm vermez (44 kural, 46 vaka)', () => {
+test('Regresyon 7 (mali müşavir denetimi): stokta kredi faizi seçimlik, kur farkı stoka girişe kadar maliyete; blok ≤ 1000', () => {
+  const r = ref('Stok sayım farkları nasıl kaydedilir?');
+  has(r, ["VUK'ta stoka girişe kadarki kur farkı maliyete eklenir, kredi faizi seçimliktir (maliyet ya da gider)"]);
+  lacks(r, ['kur farkı ve kredi faizi maliyete eklenir']);
+  const b = M.BLOCKS.find((x) => x.id === 'stok_tms2');
+  assert.ok(M.formatReference([{ ...b, codesLabel: 'X', parts: [] }]).length <= 1000);
+  assert.deepStrictEqual(M.checkSpokenCodes('', ['stok_tms2']).required, ['153', '158', '621', '654', '197|397', '391']);
+});
+
+test('Regresyon 8 (mali müşavir denetimi): İngilizce/Türkçe sık sorular doğru bloğa; kurumlar sorusuna şahıs bloğu sızmaz', () => {
+  const cases = [
+    ['What is the VAT filing deadline in Turkey?', ['kdv1']],
+    ['KDV ne zaman ödenir?', ['kdv1']],
+    ['KDV ne zaman beyan edilir?', ['kdv1']],
+    ['KDV-2 ne zaman ödenir?', ['kdv2_tevkifat']],
+    ['How do you account for inventory write-down?', ['stok_tms2']],
+    ['How do you calculate corporate income tax?', ['kurumlar_vergisi']],
+    ['What is personal income tax in Turkey?', ['gelir_vergisi']],
+    ['Yıllık gelir vergisi ne zaman ödenir?', ['gelir_vergisi']]
+  ];
+  for (const [q, want] of cases) assert.deepStrictEqual(ids(q), want, q);
+  assert.deepStrictEqual(M.selectAccountingContext('How do you handle fixed asset depreciation?').map((x) => x.spec), ['diger_hesap_vergiler:parts:amortisman']);
+  assert.deepStrictEqual(ids('Şahıs şirketi mi limited mi daha avantajlı?'), ['gelir_vergisi', 'kurumlar_vergisi'], 'karşılaştırma iki bloğu da alır');
+});
+
+test('forbid: her kural kendi yanlış cümlesini yakalar, doğru cümlede alarm vermez (47 kural, 46 vaka)', () => {
   let rules = 0;
   M.BLOCKS.forEach((b) => { rules += (b.forbid || []).length; (b.parts || []).forEach((p) => { rules += (p.forbid || []).length; }); (b.notes || []).forEach((n) => { rules += (n.forbid || []).length; }); });
-  assert.strictEqual(rules, 44);
+  assert.strictEqual(rules, 47);
   for (const [spec, wrong, right] of FORBID_CASES) {
     assert.ok(M.findForbidden(wrong, [spec]).length > 0, `${spec} yakalamadı: ${wrong}`);
     assert.deepStrictEqual(M.findForbidden(right, [spec]), [], `${spec} yanlış alarm: ${right}`);
@@ -771,8 +801,61 @@ test('Konaklama %1 (12059 s. CK, 31.12.2027), KDV-2 25\'i, MUHSGK 26\'sı / SGK 
   has(ref('Konaklama vergisi oranı nedir?'), ['12059 sayılı CK', "31.12.2027'ye kadar %1", "izleyen ayın 26'sında"]);
   has(ref('KDV-2 nedir?'), ["İzleyen ayın 25'i KDV-2"]);
   has(ref('Bordro nasıl yapılır?'), ["Ayın 26'sı MUHSGK", 'izleyen ayın son günü ödenir']);
-  has(ref('Binek araç gider kısıtlaması nedir?'), ['GVK md. 40/5', '46.000 TL', '1.200.000 TL', 'GVK md. 40/7', '1.380.000 TL', '2.600.000 TL', 'KDVK md. 30/b', 'KDVK md. 30/d', 'MTVK md. 14']);
-  lacks(ref('Binek araç gider kısıtlaması nedir?'), ['68/5']);
+  has(ref('Binek araç gider kısıtlaması nedir?'), ['GVK md. 40/5', '68/5', '46.000 TL', '1.200.000 TL', 'GVK md. 40/7', '1.380.000 TL', '2.600.000 TL', '68/4', 'tam iktisap bedeliyle 254', 'KDVK md. 30/b', 'KDVK md. 30/d', 'MTVK md. 14']);
+});
+
+test('Mali Müşavir denetimi (P0/P1/P2): Kâr dağıtımı %15, Ortaklar adat 131, Kıdem önceliği, Kurumlar 3+4 dönem, GEKAP 3 aylık, hasCode sayı/madde koruması ve false positive yok', () => {
+  // P0-1: Kâr dağıtımı & Ortaklar Cari/Adat (%20 kira stopajına düşmez)
+  const kd = M.selectAccountingContext('Kâr dağıtımı stopajı oranı nedir ve nasıl muhasebeleştirilir?');
+  assert.deepStrictEqual(kd.map((x) => x.spec), ['diger_hesap_vergiler:parts:kar_dagitimi']);
+  has(M.formatReference(kd), ['9286 s. CK', '%15 stopaj', '570', '540', '331', '360', '%0 stopaj']);
+  assert.ok(M.findForbidden('Gerçek kişi ortaklara kâr dağıtımında %10 stopaj kesilir.', ['diger_hesap_vergiler:parts:kar_dagitimi']).length > 0);
+  assert.deepStrictEqual(M.findForbidden('9286 sayılı CK ile kâr dağıtımı stopajı %10 yerine %15 uygulanır.', ['diger_hesap_vergiler:parts:kar_dagitimi']), []);
+
+  const adat = M.selectAccountingContext('Ortaklardan alacaklar adat faizi nasıl hesaplanır?');
+  assert.deepStrictEqual(adat.map((x) => x.spec), ['diger_hesap_vergiler:parts:ortaklar_adat']);
+  has(M.formatReference(adat), ['131', '642', '391', '%20 KDV']);
+  assert.ok(M.findForbidden('Ortaklara adat faizinde KDV hesaplanmaz.', ['diger_hesap_vergiler:parts:ortaklar_adat']).length > 0);
+
+  // P0-2: Kıdem vergi sorularında kidem_izin gelir_vergisi/damga tarafından ezilmez
+  assert.deepStrictEqual(ids('Kıdem tazminatında damga vergisi ve gelir vergisi kesilir mi?'), ['kidem_izin']);
+  assert.deepStrictEqual(ids('Kıdem tazminatında gelir vergisi kesilir mi?'), ['kidem_izin']);
+
+  // P0-3: Kurumlar vergisi 31 Aralık ilk 3 dönem + 17 Şubat 4. dönem ayrımı
+  has(ref('Kurumlar vergisi nasıl hesaplanır?'), ['31 Aralık\'ta', 'ilk 3 dönem geçici verginin', '17 Şubat\'ta ödenen 4. dönem dahil']);
+
+  // P0-5: hasCode / checkSpokenCodes noktalı TL tutarı ve kanun maddesini TDHP kodu sanmaz
+  assert.strictEqual(M.codeGroupSatisfied('1.380.000 TL amortisman tavanı', '380'), false);
+  assert.strictEqual(M.codeGroupSatisfied('2.600.000 TL iktisap bedeli', '600'), false);
+  assert.strictEqual(M.codeGroupSatisfied('1.200.000 TL ÖTV+KDV', '200'), false);
+  assert.strictEqual(M.codeGroupSatisfied('VUK md. 320 kıst amortisman', '320'), false);
+  assert.strictEqual(M.codeGroupSatisfied('VUK md. 323 şüpheli alacak', '323'), false);
+  assert.strictEqual(M.codeGroupSatisfied('380 hesabından 600 hesabına ve 320 Satıcılar', '380'), true);
+  assert.strictEqual(M.codeGroupSatisfied('2.600.000 TL tutarındaki satış 600 hesabında', '600'), true);
+
+  // P1-1 & GEKAP: Damga ayrı beyanname; GEKAP 3 aylık (2020'de 6 aylıktı) + 6 aylık forbid
+  has(ref('Sürekli damga vergisi beyannamesi ne zaman verilir?'), ['ayrı Damga Vergisi Beyannamesi']);
+  const gekap = M.selectAccountingContext('GEKAP beyannamesi ne zaman verilir?');
+  has(M.formatReference(gekap), ['3 aylık dönemler', '30 Nisan', '31 Temmuz', '31 Ekim', '31 Ocak']);
+  assert.ok(M.findForbidden('GEKAP beyannamesi 6 aylık dönemlerde verilir.', ['diger_hesap_vergiler:parts:gekap']).length > 0);
+  assert.deepStrictEqual(M.findForbidden("GEKAP 3 aylık verilir; 6 aylık yalnız 2020'deydi.", ['diger_hesap_vergiler:parts:gekap']), []);
+
+  // P1-4: Sık SMMM soru yönlendirmeleri
+  assert.deepStrictEqual(ids('120 alacak bakiyesi verirse ne yaparsın?'), ['mutabakat_babs']);
+  assert.deepStrictEqual(ids('320 borç bakiyesi verirse nasıl düzeltirsin?'), ['mutabakat_babs']);
+  assert.deepStrictEqual(ids('Fatura kesildikten sonra iptal ve itiraz süresi kaç gündür?'), ['efatura_earsiv']);
+  assert.deepStrictEqual(ids('Bilanço esasına tabi şirket kağıt fatura kesebilir mi?'), ['efatura_earsiv']);
+  assert.ok(ids('Binek araç satışında 254 ve 257 nasıl kapatılır?').includes('sabit_kiymet_yenileme'));
+
+  // P2-1: Doğru SMMM cümlelerinde forbid yanlış alarm (false positive) üretmez
+  const cleanValid = [
+    ['binek_gider_kisiti', "Binek araç yakıt ve bakım giderlerinin %70'i indirilir, %30'u 770 KKEG alt hesabında izlenir; 689 kullanılmaz."],
+    ['diger_hesap_vergiler:parts:konaklama', 'Konaklama vergisi kanunen %2 olmakla birlikte 12059 sayılı CK ile 31.12.2027 tarihine kadar %1 olarak uygulanır ve 360 hesapta izlenir.'],
+    ['yillara_sari_insaat', 'Yıllara sari inşaat işlerinde hakediş stopajı eskiden %3 iken güncel olarak %5 uygulanır.'],
+    ['mutabakat_babs', 'Eskiden 5.000 TL sınırı ile verilen BA-BS formları 565 Sıra No.lu VUK Tebliği ile kaldırıldı; mutabakat 120/320 ile sürer.'],
+    ['diger_hesap_vergiler:parts:kredi', 'Uzun vadeli kredinin kısa vadeye inen kısmı 400/300 değil 400 (B) / 303 (A) ile virmanlanır.']
+  ];
+  for (const [sp, ans] of cleanValid) assert.deepStrictEqual(M.findForbidden(ans, [sp]), [], `${sp}: ${ans}`);
 });
 
 console.log(`\n${passed} geçti, ${failed} başarısız`);
