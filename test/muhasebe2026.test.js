@@ -158,9 +158,10 @@ test('Konaklama notu yalnızca konaklama sorusunda (damga sorusunda değil) — 
   assert.ok(/doldu/.test(M.formatReference(M.selectAccountingContext('Konaklama vergisi oranı nedir?', { now: at('2028-01-05') }))));
   assert.ok(!/doldu/.test(M.formatReference(M.selectAccountingContext('Damga vergisi ne zaman ödenir?', { now: at('2028-01-05') }))));
 });
-test('checkFreshness: bugün (12.12.2026) uyarı yok', () => {
-  const f = M.checkFreshness(at('2026-12-12'));
-  assert.deepStrictEqual([f.expired.length, f.soon.length, f.staleDays], [0, 0, 0]);
+test('checkFreshness: bugün (15.12.2026) yalnız binek 2026 tutarları yaklaşıyor', () => {
+  const f = M.checkFreshness(at('2026-12-15'));
+  assert.deepStrictEqual([f.expired.length, f.soon.map((r) => r.block), f.staleDays], [0, ['binek_gider_kisiti'], 0]);
+  assert.strictEqual(f.soon[0].daysLeft, 17);
 });
 test('checkFreshness: 10.01.2027 → İBKB 22 gün sonra bitiyor', () => {
   const f = M.checkFreshness(at('2027-01-10'));
@@ -169,7 +170,7 @@ test('checkFreshness: 10.01.2027 → İBKB 22 gün sonra bitiyor', () => {
 });
 test('checkFreshness: 01.02.2027 → İBKB süresi doldu', () => {
   const f = M.checkFreshness(at('2027-02-01'));
-  assert.deepStrictEqual(f.expired.map((r) => r.block), ['dis_ticaret']);
+  assert.deepStrictEqual(f.expired.map((r) => r.block), ['binek_gider_kisiti', 'dis_ticaret']);
 });
 test('checkFreshness: 6 aydan eski doğrulama gün sayısı', () => assert.ok(M.checkFreshness(at('2027-07-01')).staleDays > 180));
 
@@ -342,9 +343,9 @@ test('blockFullText parçaları satır sonuyla ayırır; iki parçaya yayılan i
 });
 test('Düzeltilen süreli kural artık "süresi doldu" uyarısı vermez', () => {
   const at = new Date('2027-02-01T12:00:00+03:00');
-  assert.strictEqual(M.checkFreshness(at).expired.length, 1);
+  assert.strictEqual(M.checkFreshness(at).expired.length, 2);
   M.setCorrections([{ block: 'dis_ticaret', eski: '31.01.2027', yeni: '31.01.2028' }]);
-  assert.strictEqual(M.checkFreshness(at).expired.length, 0);
+  assert.deepStrictEqual(M.checkFreshness(at).expired.map((r) => r.block), ['binek_gider_kisiti']);
   assert.ok(!/doldu/.test(M.formatReference(M.selectAccountingContext('İhracatta döviz bozdurma zorunlu mu?', { now: at }))));
   M.setCorrections([]);
 });
@@ -607,6 +608,8 @@ const FORBID_CASES = [
   ['kurumlar_vergisi', "193'ün 370'i aşan kısmı 371'e yazılır.", "193 > 370 ise aşan kısım 136'ya alınır."],
   ['kurumlar_vergisi', 'Kurumlar vergisi üç taksitte ödenir.', 'Kurumlar vergisi Nisan ayı sonuna kadar tek seferde ödenir.'],
   ['kurumlar_vergisi:note:enflasyon', '2026 yılında enflasyon düzeltmesi tüm mükelleflerde uygulanır.', "Enflasyon düzeltmesi 2025, 2026 ve 2027 hesap dönemlerinde uygulanmaz; 2028'de tekrar uygulanacak."],
+  ['kurumlar_vergisi:note:indirimli', '2026 yılında imalat kazancına %12,5 kurumlar vergisi uygulanır.', "İmalat kazancına 2026'da 1 puan indirim, 2027'den itibaren %12,5 oran uygulanır."],
+  ['kurumlar_vergisi:note:indirimli', 'İhracat indirimi 5 puan ile üretim indirimi 12,5 puan birlikte uygulanır.', 'Üretim kazancının ihracata isabet eden kısmında 5 puan ve 12,5 puan indirim birleşmez.'],
   ['gelir_vergisi', "Gelir vergisi Mart'ta 2 taksitte ödenir.", 'Mart ve Temmuz aylarında 2 eşit taksitte ödenir.'],
   ['gelir_vergisi', 'Şahıs işletmesinde 691 ve 370 karşılığı ayrılır.', 'Şahıs işletmesinde 691/370 karşılığı ayrılmaz.'],
   ['kapanis_aylik_3aylik_yillik', 'Net kâr 591 hesabına aktarılır.', 'Net kâr 590 Dönem Net Kârı hesabına aktarılır.'],
@@ -758,10 +761,10 @@ test('Regresyon 8 (mali müşavir denetimi): İngilizce/Türkçe sık sorular do
   assert.deepStrictEqual(ids('Şahıs şirketi mi limited mi daha avantajlı?'), ['gelir_vergisi', 'kurumlar_vergisi'], 'karşılaştırma iki bloğu da alır');
 });
 
-test('forbid: her kural kendi yanlış cümlesini yakalar, doğru cümlede alarm vermez (47 kural, 46 vaka)', () => {
+test('forbid: her kural kendi yanlış cümlesini yakalar, doğru cümlede alarm vermez (49 kural, 48 vaka)', () => {
   let rules = 0;
   M.BLOCKS.forEach((b) => { rules += (b.forbid || []).length; (b.parts || []).forEach((p) => { rules += (p.forbid || []).length; }); (b.notes || []).forEach((n) => { rules += (n.forbid || []).length; }); });
-  assert.strictEqual(rules, 47);
+  assert.strictEqual(rules, 49);
   for (const [spec, wrong, right] of FORBID_CASES) {
     assert.ok(M.findForbidden(wrong, [spec]).length > 0, `${spec} yakalamadı: ${wrong}`);
     assert.deepStrictEqual(M.findForbidden(right, [spec]), [], `${spec} yanlış alarm: ${right}`);
@@ -856,6 +859,39 @@ test('Mali Müşavir denetimi (P0/P1/P2): Kâr dağıtımı %15, Ortaklar adat 1
     ['diger_hesap_vergiler:parts:kredi', 'Uzun vadeli kredinin kısa vadeye inen kısmı 400/300 değil 400 (B) / 303 (A) ile virmanlanır.']
   ];
   for (const [sp, ans] of cleanValid) assert.deepStrictEqual(M.findForbidden(ans, [sp]), [], `${sp}: ${ans}`);
+});
+
+test('Regresyon 9 (güncellik 15.12.2026): 2027 değişiklikleri — e-Arşiv, DHV, KVK 32/8, binek süreli kural', () => {
+  // e-Arşiv: basit usul/işletme 3.000 TL kağıt istisnası 31.12.2026'da biter
+  const ea = ref('Basit usul mükellefi 2027de kağıt fatura kesebilir mi? e-Arşiv');
+  has(ea, ['basit usul/işletme hesabında 1.1.2027', '31.12.2026']);
+  lacks(ea, ['2026 sonuna dek']);
+  const eb = M.BLOCKS.find((b) => b.id === 'efatura_earsiv');
+  assert.ok(M.formatReference([{ ...eb, codesLabel: 'X', parts: [] }]).length <= 1000);
+  // DHV: 2026 %5, 2027 %2,5
+  has(ref('Dijital hizmet vergisi oranı nedir?'), ['%5;', '1.1.2027\'den %2,5']);
+  // KVK 32/7-8 notu: yalnız sorulunca; sade KV sorusunda dolgu yok
+  const n = sel('KVK 32/8 indirimi nedir?');
+  assert.deepStrictEqual(n.map((b) => b.spec), ['kurumlar_vergisi:note:indirimli']);
+  has(M.formatReference(n), ['5 puan indirimli (%20)', "2026'da 1 puan", '2027 ve sonrası kazançlarda %12,5', 'birleşmez', '7599']);
+  has(ref('İhracat kazancında indirimli kurumlar vergisi oranı nedir?'), ['32/7', '%12,5']);
+  lacks(ref('Kurumlar vergisi nasıl hesaplanır?'), ['%12,5', '7599']);
+  assert.deepStrictEqual(ids('İhracat bedelini döviz olarak bozdurmak zorunlu mu?'), ['dis_ticaret']);
+  const sp = ['kurumlar_vergisi:note:indirimli'];
+  assert.ok(M.findForbidden("2026 yılında üretim kazancına %12,5 oran uygulanır.", sp).length > 0);
+  assert.ok(M.findForbidden('İhracat indirimi 5 puan ile üretim indirimi 12,5 puan aynı kazançta birlikte uygulanır.', sp).length > 0);
+  assert.deepStrictEqual(M.findForbidden("Üretim kazancına 2026'da 1 puan indirim, 2027'den itibaren %12,5 oran uygulanır; ihracat indiriminin aynı kazançta birleşmez.", sp), []);
+  // Enflasyon yasağı KV oranı cümlesinde yanlış alarm vermez, enflasyon cümlesinde verir
+  assert.deepStrictEqual(M.findForbidden("2026'da genel kurumlar vergisi oranı %25 uygulanır.", ['kurumlar_vergisi']), []);
+  assert.ok(M.findForbidden('2026 yılında enflasyon düzeltmesi tüm mükelleflerde uygulanır.', ['kurumlar_vergisi']).length > 0);
+  // Ertelenmiş vergi: 2027 üretim kazancı oranı hatırlatması, blok ≤ 1000
+  has(ref('Ertelenmiş vergi nasıl hesaplanır?'), ['genel oran %25', "2027'den %12,5"]);
+  // Binek: 2026 tutarları 31.12.2026'dan sonra "süresi doldu" + Google doğrulaması alır; öncesinde almaz
+  assert.ok(!/doldu/.test(M.formatReference(M.selectAccountingContext('Binek araç kira gideri sınırı?', { now: at('2026-12-31') }))));
+  has(M.formatReference(M.selectAccountingContext('Binek araç kira gideri sınırı?', { now: at('2027-01-02') })), ['Binek araç 2026', '31.12.2026 tarihinde doldu', 'Google ile doğrula']);
+  M.setCorrections([{ block: 'binek_gider_kisiti', eski: '46.000', yeni: '58.801' }]);
+  assert.ok(!M.checkFreshness(at('2027-01-02')).expired.some((r) => r.block === 'binek_gider_kisiti'));
+  M.setCorrections([]);
 });
 
 console.log(`\n${passed} geçti, ${failed} başarısız`);

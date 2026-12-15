@@ -20,8 +20,8 @@
 }(typeof self !== 'undefined' ? self : this, function () {
   'use strict';
 
-  const VERSION = '2026.12-v16';
-  const VERIFIED_AT = '2026-12-12';   // içeriğin son doğrulandığı gün
+  const VERSION = '2026.12-v17';
+  const VERIFIED_AT = '2026-12-15';   // içeriğin son doğrulandığı gün
 
   /*
    * Süreli kurallar: bitiş tarihi geçince açılışta uyarı verilir, ilgili bloğa
@@ -29,6 +29,7 @@
    */
   const EXPIRING = [
     // key: onaylı bir düzeltme bu ifadeyi değiştirdiyse kural güncellenmiş sayılır ve uyarı kalkar
+    { block: 'binek_gider_kisiti', until: '2026-12-31', label: 'Binek araç 2026 gider/amortisman tutarları (2027 tutarları GVK tebliğiyle)', key: '46.000' },
     { block: 'dis_ticaret', until: '2027-01-31', label: 'İBKB %35 zorunlu döviz satışı', part: 'ihracat', key: '31.01.2027' },
     { block: 'diger_hesap_vergiler', until: '2027-12-31', label: 'Konaklama Vergisi %1 indirimli oran', part: 'konaklama', key: '31.12.2027' },
     { block: 'kurumlar_vergisi', until: '2027-12-31', label: 'VUK enflasyon düzeltmesi ertelemesi (2025-2027)', note: 'enflasyon', key: '2027' }
@@ -156,9 +157,17 @@
           strip: 'VUK Geçici md. 37 (7571 s.K.): 2025-2026-2027 enflasyon düzeltmesi ertelendi (altın/gümüş hariç)',
           text: '7571 sayılı Kanunla eklenen VUK Geçici md. 37 uyarınca VUK enflasyon düzeltmesi 2025, 2026 ve 2027 hesap dönemlerinde (geçici vergi dönemleri dahil) ertelendi; münhasıran sürekli işlenmiş altın/gümüş alım-satımı ve imali yapanlar (VUK mük. 298/A-9) hariç mali tablolar enflasyona göre düzeltilmez.',
           forbid: [
-            { label: '2026\'da genel VUK enflasyon düzeltmesi uygulanır deniyor (VUK Geçici 37 hatası)', re: /(2026|bu yıl)[^.]{0,40}(tüm mükelleflerde |genel olarak )?(uygulanır|uygulanacak|zorunludur)/i }
+            { label: '2026\'da genel VUK enflasyon düzeltmesi uygulanır deniyor (VUK Geçici 37 hatası)', re: /enflasyon[^.]{0,60}(2026|bu yıl)[^.]{0,40}(uygulanır|uygulanacak|zorunludur)|(2026|bu yıl)[^.]{0,40}enflasyon[^.]{0,40}(uygulanır|uygulanacak|zorunludur)/i } // yalnız enflasyon cümlesinde (KV oranı cümlesi yanlış alarm vermesin)
           ],
-          keys: [['enflasyon', 8], ['inflation', 7]] }
+          keys: [['enflasyon', 8], ['inflation', 7]] },
+        { id: 'indirimli', title: 'İndirimli Kurumlar Vergisi (KVK 32/7-8)',
+          strip: 'KVK 32/7 ihracat 5 puan (%20) · 32/8 üretim: 2026 1 puan, 2027+ %12,5 (7582) · aynı kazançta birleşmez',
+          text: 'KVK md. 32/7 uyarınca münhasıran ihracat kazancına oran 5 puan indirimli (%20) uygulanır. KVK md. 32/8: sanayi sicil belgeli ve fiilen üretim yapan kurumların münhasıran üretim kazancına 2026\'da 1 puan indirim, 7582 sayılı Kanunla 2027 ve sonrası kazançlarda %12,5 oran uygulanır; aynı kazanç için ihracat indirimiyle birleşmez. 7599 sayılı Kanunla 2027\'den kıymetli maden ve petrol rafinerileri, tütün mamulleri ve alkollü içki üreticileri kapsam dışıdır.',
+          forbid: [
+            { label: 'Üretim kazancına %12,5 oran 2026\'da uygulanır deniyor (7582 — 2027 ve sonrası kazançlar)', re: /2026[^.]{0,30}(üretim|imalat)[^.]{0,40}%\s?12,5|(üretim|imalat)[^.]{0,40}%\s?12,5[^.]{0,30}2026 (yılında|kazanç)/i },
+            { label: 'İhracat ve üretim indirimi aynı kazançta birlikte uygulanır deniyor (KVK 32/8 hatası)', re: /(ihracat|5 puan)[^.]{0,50}(üretim|imalat|12,5)[^.]{0,40}(birlikte|ayrıca|toplam(da)?) uygulan(ır|abilir)/i }
+          ],
+          keys: [['indirimli kurumlar', 9], ['ihracat kazanc', 8], ['uretim kazanc', 8], ['imalat kazanc', 8], ['reduced corporate', 8], ['32 8$', 7], ['32 7$', 7]] }
       ]
     },
     {
@@ -443,7 +452,7 @@
           ],
           keys: [['gekap', 8], ['geri kazanim', 7]] },
         { group: 'vergi', id: 'turizm', strip: 'Turizm Payı: kurumlar aylık, diğerleri 3 aylık — izleyen ay sonu', text: 'Turizm Payı (mükellefiyeti varsa): kurumlar aylık, diğerleri 3 aylık, izleyen ayın sonu.', keys: [['turizm payi', 8]] },
-        { group: 'vergi', id: 'dijital', strip: 'Dijital Hizmet Vergisi: izleyen ayın sonu beyan ve ödeme', text: 'Dijital Hizmet Vergisi izleyen ayın sonu.', keys: [['dijital hizmet', 8], ['digital service', 8]] },
+        { group: 'vergi', id: 'dijital', strip: 'Dijital Hizmet Vergisi: %5 (1.1.2027\'den %2,5) · izleyen ayın sonu beyan ve ödeme', text: 'Dijital Hizmet Vergisi (%5; 1.1.2027\'den %2,5) izleyen ayın sonu.', keys: [['dijital hizmet', 8], ['digital service', 8]] },
         { group: 'vergi', id: 'sanayi', strip: 'Sanayi Sicil Yıllık İşletme Cetveli: 30 Nisan', text: 'Sanayi Sicil 30 Nisan.', keys: [['sanayi sicil', 8]] },
         { group: 'vergi', id: 'mtv', strip: 'MTV: Ocak ve Temmuz (2 eşit taksit, binek araçta MTVK md. 14 KKEG)', text: 'MTV Ocak ve Temmuz (2 eşit taksit).', keys: [['mtv', 8], ['motorlu tasit', 8]] },
         { group: 'vergi', id: 'emlak', strip: 'Emlak Vergisi / ÇTV: Mayıs ve Kasım (2 taksit)', text: 'Emlak Vergisi/ÇTV Mayıs ve Kasım.', keys: [['emlak', 8], ['ctv', 8], ['cevre temizlik', 8], ['property tax', 8]] }
@@ -498,7 +507,7 @@
       steps: [
         'Varlık ve yükümlülüklerin TFRS defter değeri ile vergi değeri arasındaki geçici farklar belirlenir; kalıcı farklar (ör. KKEG) ertelenmiş vergi doğurmaz.',
         'Vergilendirilebilir geçici fark ertelenmiş vergi yükümlülüğü; indirilebilir geçici fark ve kullanılabilir mali zararlar ertelenmiş vergi varlığı doğurur; varlık ancak yeterli vergilendirilebilir kâr olasıysa kaydedilir.',
-        'Hesaplama, farkın kapanacağı dönemde geçerli olacak oranla yapılır (genel kurumlar vergisi oranı %25); örnek: kıdem tazminatı karşılığı indirilebilir geçici farktır, VUK ile TFRS amortisman farkı da geçici farktır.',
+        'Hesaplama, farkın kapanacağı dönemde geçerli olacak oranla yapılır (genel oran %25; KVK 32/8 üretim kazancında 2027\'den %12,5); örnek: kıdem tazminatı karşılığı indirilebilir geçici farktır, VUK ile TFRS amortisman farkı da geçici farktır.',
         'Ertelenmiş vergi gideri/geliri kâr veya zararda, ilgili kalem diğer kapsamlı gelirdeyse (ör. TMS 19 aktüeryal kayıp) orada gösterilir; toplam vergi gideri = dönem vergisi + ertelenmiş vergi.'
       ],
       keys: [
@@ -627,14 +636,14 @@
     {
       id: 'efatura_earsiv',
       title: 'e-Fatura, e-Arşiv ve e-İrsaliye',
-      strip: 'VUK 231/5: 7 gün düzenleme (ay sarkmaz) · Ticari ret: 8 gün · Temelde KEP · 2026 bilanço: 0 TL tümü e-Arşiv',
+      strip: 'VUK 231/5: 7 gün düzenleme (ay sarkmaz) · Ticari ret: 8 gün · Temelde KEP · Tutarsız e-Arşiv: bilanço 2026, işletme 2027',
       codesLabel: 'ZORUNLU BELGE VE SÜRELER',
       codes: '7 gün fatura süresi (VUK md. 231/5), Temel / Ticari e-Fatura (8 gün sistem içi kabul/ret), GİB İptal/İtiraz Portalı ve KEP, 2026 bilanço usulünde tutarsız e-Arşiv, e-İrsaliye',
       steps: [
         'VUK md. 231/5: fatura, teslim veya hizmet ifasından itibaren azami 7 gün içinde düzenlenir (KDV teslim ayına aittir); sevkten önce e-İrsaliye düzenlenip fiili sevk zamanı yazılır.',
         'Temel e-Fatura teknik hata yoksa alıcıya ulaştığı an kabul edilmiş sayılır ve sistem içinden reddedilemez; itiraz 8 gün içinde KEP, noter veya GİB İptal/İtiraz Portalı ile yapılır.',
         'Ticari e-Faturada alıcının sistem üzerinden 8 gün içinde kabul veya ret hakkı vardır; yanıt verilmezse kabul edilmiş sayılır, sonrasında iade faturası kesilir.',
-        '1 Ocak 2026\'dan itibaren bilanço esası mükelleflerinde tutar sınırı olmaksızın tüm faturalar e-Fatura/e-Arşiv olarak düzenlenir (işletme hesabında 2026 sonuna dek 3.000 TL sınırı); ihlalde VUK md. 353/1 özel usulsüzlük cezası kesilir.'
+        'Bilanço esasında 1.1.2026\'dan, basit usul/işletme hesabında 1.1.2027\'den (3.000 TL kağıt istisnası 31.12.2026\'da biter) tutar sınırı olmaksızın tüm faturalar e-Fatura/e-Arşiv düzenlenir; ihlalde VUK 353/1 özel usulsüzlük cezası.'
       ],
       forbid: [
         { label: 'Temel e-Fatura sistem içinden reddedilir deniyor (yanlış — yalnız Ticari reddedilir)', re: /temel (e-?)?fatura[^.]{0,45}sistem (üzerinden|içinden) reddedil(ir|ebilir)/i },
