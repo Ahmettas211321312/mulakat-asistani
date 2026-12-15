@@ -1179,10 +1179,126 @@ if (_hasDOM) (() => {
   renderSectorPanel();
 })();
 
+/* ---------------- 7) Sağ tık düzen menüsü (Kes / Kopyala / Yapıştır / Tümünü Seç) ----------------
+ * Yazı yazılabilen her alanda (input, textarea, contenteditable) sağ tık menüsü; seçili cevap metninde "Kopyala".
+ * Menü pencerenin İÇİNDE çizilir → gizlilik (setContentProtection) korunur, ekran paylaşımında görünmez.
+ * Komutlar main'de webContents.cut/copy/paste/selectAll ile yerel çalışır: yapıştırma normal yazım gibi
+ * 'input' olayı üretir (kayıt/otomatik kaydetme akışları aynen çalışır). Şifre alanında Kes/Kopyala kapalı.
+ */
+const EDIT_TEXT_TYPES = new Set(['text', 'search', 'url', 'email', 'password', 'tel', 'number']);
+
+// Saf model (test edilir): ctx { editable, readOnly, password, hasSelection, pageSelection } → menü öğeleri
+function editMenuModel(ctx) {
+  const c = ctx || {};
+  if (c.editable) {
+    const ro = !!c.readOnly;
+    const secret = !!c.password;
+    const sel = !!c.hasSelection;
+    return [
+      { cmd: 'cut', label: 'Kes', enabled: !ro && !secret && sel },
+      { cmd: 'copy', label: 'Kopyala', enabled: !secret && sel },
+      { cmd: 'paste', label: 'Yapıştır', enabled: !ro },
+      { sep: true },
+      { cmd: 'selectAll', label: 'Tümünü Seç', enabled: true }
+    ];
+  }
+  if (c.pageSelection) return [{ cmd: 'copy', label: 'Kopyala', enabled: true }];
+  return [];
+}
+
+function editableTarget(t) {
+  const el = t && typeof t.closest === 'function' ? t.closest('input, textarea, [contenteditable]') : null;
+  if (!el || el.disabled) return null;
+  if (el.tagName === 'INPUT' && !EDIT_TEXT_TYPES.has(String(el.type || 'text').toLowerCase())) return null;
+  if (el.tagName !== 'INPUT' && el.tagName !== 'TEXTAREA' && !el.isContentEditable) return null;
+  return el;
+}
+
+function fieldHasSelection(el) {
+  try {
+    if (typeof el.selectionStart === 'number' && typeof el.selectionEnd === 'number') return el.selectionStart !== el.selectionEnd;
+  } catch { /* number alanı seçim API'si desteklemez */ }
+  const s = window.getSelection ? window.getSelection() : null;
+  return !!(s && !s.isCollapsed && s.anchorNode && el.contains(s.anchorNode));
+}
+
+let editMenuEl = null;
+
+function closeEditMenu() {
+  if (!editMenuEl) return;
+  editMenuEl.remove();
+  editMenuEl = null;
+}
+
+function openEditMenu(x, y, items) {
+  closeEditMenu();
+  const m = document.createElement('div');
+  m.id = 'editMenu';
+  m.setAttribute('role', 'menu');
+  m.style.cssText = 'position:fixed; left:0; top:0; z-index:2147483647; min-width:150px; padding:4px 0; background:#1b1f27; border:1px solid #3a4150; border-radius:6px; box-shadow:0 6px 18px rgba(0,0,0,.5); font-size:12px; -webkit-app-region:no-drag; user-select:none;';
+  for (const it of items) {
+    if (it.sep) {
+      const hr = document.createElement('div');
+      hr.style.cssText = 'height:1px; margin:4px 0; background:#3a4150;';
+      m.appendChild(hr);
+      continue;
+    }
+    const b = document.createElement('div');
+    b.setAttribute('role', 'menuitem');
+    b.dataset.cmd = it.cmd;
+    b.textContent = it.label;
+    b.style.cssText = 'padding:5px 14px; cursor:default; white-space:nowrap; color:' + (it.enabled ? '#e5e7eb' : '#6b7280') + ';';
+    if (it.enabled) {
+      b.addEventListener('mouseenter', () => { b.style.background = '#2d3646'; });
+      b.addEventListener('mouseleave', () => { b.style.background = ''; });
+      b.addEventListener('click', () => {
+        closeEditMenu();
+        window.copilot.send('edit-cmd', it.cmd);
+      });
+    } else {
+      b.setAttribute('aria-disabled', 'true');
+    }
+    m.appendChild(b);
+  }
+  m.addEventListener('mousedown', (e) => e.preventDefault()); // odak ve seçim yazı alanında kalsın
+  m.addEventListener('contextmenu', (e) => e.preventDefault());
+  document.body.appendChild(m);
+  const r = m.getBoundingClientRect();
+  m.style.left = Math.max(2, Math.min(x, window.innerWidth - r.width - 2)) + 'px';
+  m.style.top = Math.max(2, Math.min(y, window.innerHeight - r.height - 2)) + 'px';
+  editMenuEl = m;
+}
+
+if (_hasDOM && window.copilot && typeof window.copilot.send === 'function') (() => {
+  document.addEventListener('contextmenu', (e) => {
+    if (editMenuEl && editMenuEl.contains(e.target)) return;
+    const el = editableTarget(e.target);
+    let items;
+    if (el) {
+      if (document.activeElement !== el) { try { el.focus(); } catch { /* yoksay */ } }
+      items = editMenuModel({ editable: true, readOnly: !!el.readOnly, password: el.tagName === 'INPUT' && el.type === 'password', hasSelection: fieldHasSelection(el) });
+    } else {
+      const s = window.getSelection ? String(window.getSelection()) : '';
+      items = editMenuModel({ pageSelection: !!s.trim() });
+    }
+    if (!items.length) { closeEditMenu(); return; }
+    e.preventDefault();
+    openEditMenu(e.clientX, e.clientY, items);
+  });
+  document.addEventListener('mousedown', (e) => { if (editMenuEl && !editMenuEl.contains(e.target)) closeEditMenu(); }, true);
+  document.addEventListener('keydown', (e) => {
+    if (e.key === 'Escape' && editMenuEl) { closeEditMenu(); e.stopPropagation(); e.preventDefault(); }
+  }, true);
+  window.addEventListener('blur', closeEditMenu);
+  window.addEventListener('resize', closeEditMenu);
+  document.addEventListener('scroll', closeEditMenu, true);
+})();
+
 if (typeof module === 'object' && module.exports) {
   module.exports = {
     trNumWordsToDigits, pickStarStory, summaryTechSection, shortQ, escapeText, provaFormat,
     mzParse, mzPrompt, latPct, latencyStats, latBottleneck, latFmt, updateStatusText,
-    sectorPrompt, sanitizeSectorBrief, parseSectorProfile, mergeSectorProfile, sectorContextOn, sectorContextBlock
+    sectorPrompt, sanitizeSectorBrief, parseSectorProfile, mergeSectorProfile, sectorContextOn, sectorContextBlock,
+    editMenuModel
   };
 }

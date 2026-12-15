@@ -438,6 +438,13 @@ safeOn('clipboard-write', (e, text) => {
   if (typeof text === 'string') clipboard.writeText(text);
 });
 
+// Sağ tık düzen menüsü (renderer içi menü → yerel düzen komutu). Yalnız ana pencere ve beyaz listedeki komutlar.
+const EDIT_CMDS = new Set(['cut', 'copy', 'paste', 'selectAll']);
+safeOn('edit-cmd', (e, cmd) => {
+  if (!winAlive() || e.sender !== win.webContents || !EDIT_CMDS.has(cmd)) return;
+  win.webContents[cmd]();
+});
+
 safeOn('set-opacity', (e, val) => {
   const num = parseFloat(val);
   if (winAlive() && Number.isFinite(num)) win.setOpacity(Math.min(1, Math.max(MIN_OPACITY, num)));

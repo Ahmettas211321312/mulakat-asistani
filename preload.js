@@ -8,7 +8,7 @@ const { contextBridge, ipcRenderer } = require('electron');
 
 const SEND = new Set([
   'db-set', 'db-merge', 'set-opacity', 'hide-window', 'quit-app', 'set-protection', 'toggle-cam-mode',
-  'clipboard-write', 'llm-start', 'llm-abort', 'net-warm', 'listening-state'
+  'clipboard-write', 'edit-cmd', 'llm-start', 'llm-abort', 'net-warm', 'listening-state'
 ]);
 const INVOKE = new Set(['db-path', 'capture-screen', 'export-log', 'app-info', 'web-fetch', 'update-status', 'update-install']);
 const RECEIVE = new Set([

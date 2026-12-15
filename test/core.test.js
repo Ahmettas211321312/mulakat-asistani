@@ -799,6 +799,93 @@ test('P1-5: trNumWordsToDigits Türkçe ekleri ve sıfırlı okumaları çevirir
   assert.strictEqual(OZ.trNumWordsToDigits('yüzde yirmi beş oran ve altın ile birebir ona dedim'), 'yüzde 25 oran ve altın ile birebir ona dedim');
 });
 
+console.log('\nTR+EN: çok dilli Nova-3 + TR/EN ipucu (İngilizce sorular yazıya doğru dökülsün), güvenli geri dönüş');
+test('TR+EN → nova-3&language=multi&language_hint=tr&language_hint=en; TR/EN/OTO değişmedi; açılamazsa Türkçe Nova-3', () => {
+  const mk = (val, flags = {}) => {
+    const code = [
+      `let multiBroken = ${!!flags.multiBroken}; let langHintsBroken = ${!!flags.hintsBroken};`,
+      "const TRAUTO_HINTS = ['tr', 'en'];",
+      "const PCM_SAMPLE_RATE = 16000;",
+      extractFn(appSrc, 'sttLang'), extractFn(appSrc, 'sttLangHints'), extractFn(appSrc, 'buildDeepgramUrl'),
+      'return { sttLang, sttLangHints, buildDeepgramUrl };'
+    ].join('\n');
+    return new Function('langSelect', 'getPace', 'getKeyterms', code)({ value: val }, () => ({ endpointing: 300, utteranceEndMs: 1000 }), () => ['IFRS 16']);
+  };
+  const u = (val, flags) => mk(val, flags).buildDeepgramUrl('pcm', true);
+  assert.ok(u('trauto').startsWith('wss://api.deepgram.com/v1/listen?model=nova-3&language=multi&language_hint=tr&language_hint=en&smart_format=true'), u('trauto'));
+  assert.ok(u('trauto').includes('keyterm=IFRS%2016'));
+  assert.strictEqual(mk('trauto').sttLang(), 'multi');
+  assert.ok(u('trauto', { hintsBroken: true }).includes('language=multi&smart_format') && !u('trauto', { hintsBroken: true }).includes('language_hint'));
+  assert.ok(u('trauto', { multiBroken: true }).includes('model=nova-3&language=tr&smart_format') && !u('trauto', { multiBroken: true }).includes('language_hint'));
+  assert.ok(u('tr').includes('language=tr&smart_format'));
+  assert.ok(u('en').includes('language=en&smart_format'));
+  assert.ok(u('multi').includes('language=multi&smart_format') && !u('multi').includes('language_hint'), 'OTO ipucusuz kalır');
+  assert.deepStrictEqual(mk('en').sttLangHints(), []);
+});
+test('TR+EN geri dönüş sırası: ipucu reddi → ipucusuz çok dilli → terimsiz → Türkçe Nova-3; Dinle/yeniden bağlanmada sıfırlanır', () => {
+  const close = extractFn(appSrc, 'connectChannel');
+  const iH = close.indexOf('handle.usedHints && navigator.onLine && !langHintsBroken');
+  const iT = close.indexOf('handle.usedTerms && navigator.onLine && !keytermsBroken');
+  const iM = close.indexOf('handle.trMulti && navigator.onLine && !multiBroken');
+  const iR = close.indexOf('scheduleReconnect(role, handle');
+  assert.ok(iH > 0 && iH < iT && iT < iM && iM < iR, `${iH} ${iT} ${iM} ${iR}`);
+  assert.ok(close.includes("const trMulti = !flux && langSelect.value === 'trauto' && sttLang() === 'multi';"));
+  assert.ok(close.includes('Çok dilli ses modeli açılamadı; bu oturum Türkçe modelle sürüyor'));
+  for (const fn of ['startListening', 'restartSocketsOnly']) {
+    const body = extractFn(appSrc, fn);
+    assert.ok(/multiBroken = false;\s*langHintsBroken = false;\s*multiWarnShown = false;/.test(body), fn);
+  }
+  assert.ok(appSrc.indexOf('let multiBroken') < appSrc.indexOf('function sttLang()'), 'TDZ yok: bayrak fonksiyondan önce tanımlı');
+  assert.ok(/return role === 'interviewer' && kind === 'pcm' && sttLang\(\) === 'en' && !fluxBroken;/.test(appSrc), 'Flux yalnız EN modunda');
+});
+test('İngilizce soru algılama: kesme işaretsiz/kıvrık yazım, "Talk about a time", "Is … your", "Why …", "Any questions" — ifadeler soru sayılmaz', () => {
+  for (const q of ['What s your notice period', 'Whats your biggest strength', 'What’s your notice period', 'I d like to know why you are leaving',
+    'Id like to hear about your audit experience', 'Talk about a time you disagreed with your manager', 'Is IFRS 9 relevant to your current job',
+    'Does your current company use IFRS', 'Why accounting', 'How come you left KPMG', 'Any questions for us', 'Take us through your reconciliation process']) {
+    assert.strictEqual(NLP.isRealQuestion(q), true, q);
+  }
+  for (const st of ['We are a fast growing company in construction', 'That s great', 'Its a hybrid role with three days in the office', 'Do take your time',
+    'Why we are hiring is because we are expanding', 'Give me a second', 'Your CV looks strong', 'We d like to move quickly', 'Theyre our main auditors', 'Let me tell you about the role']) {
+    assert.strictEqual(NLP.isRealQuestion(st), false, st);
+  }
+});
+test('Türkçe soru "?" gelmese de algılanır (çok dilli model noktalamayı atlayabilir); gömülü/şartlı soru kelimesi ifade kalır', () => {
+  for (const q of ['Kıdem tazminatı karşılığı nasıl ayrılır', 'KDV iadesi hangi durumlarda alınır', 'Kur farkı oluşursa nasıl kaydedilir',
+    'Yıllara sari inşaatta stopaj oranı kaçtır', 'Stok değerleme yöntemleri hangileridir', 'Ay sonu kapanışta hangi kontroller yapılır', 'Damga vergisi kim tarafından ödenir']) {
+    assert.strictEqual(NLP.isRealQuestion(q), true, q);
+  }
+  for (const st of ['Kimin ne yaptığı her ay raporlanır', 'Neyin nasıl yapılacağı prosedürde yazar', 'Size pozisyondan bahsedeyim, ekip nasıl çalışır',
+    'Hangi şirkette çalışırsanız çalışın mevzuat aynıdır', 'Kapanış her ay beşinci iş gününde yapılır', 'Biz süreci nasıl yönettiğimizi anlatalım', 'Ekip beş kişiden oluşur']) {
+    assert.strictEqual(NLP.isRealQuestion(st), false, st);
+  }
+});
+
+console.log('\nSağ tık düzen menüsü (Kes / Kopyala / Yapıştır / Tümünü Seç)');
+test('Sağ tık menüsü: yazı alanında 4 komut; şifre alanında Kes/Kopyala kapalı, Yapıştır açık; salt-okunurda Yapıştır kapalı', () => {
+  const m = (c) => OZ.editMenuModel(c).filter((x) => !x.sep).map((x) => `${x.cmd}:${x.enabled ? 1 : 0}`).join(' ');
+  assert.strictEqual(m({ editable: true }), 'cut:0 copy:0 paste:1 selectAll:1');
+  assert.strictEqual(m({ editable: true, hasSelection: true }), 'cut:1 copy:1 paste:1 selectAll:1');
+  assert.strictEqual(m({ editable: true, password: true, hasSelection: true }), 'cut:0 copy:0 paste:1 selectAll:1', 'API anahtarı alanı: kopyalanamaz ama yapıştırılabilir');
+  assert.strictEqual(m({ editable: true, readOnly: true, hasSelection: true }), 'cut:0 copy:1 paste:0 selectAll:1');
+  assert.strictEqual(m({ pageSelection: true }), 'copy:1', 'seçili cevap metni kopyalanabilir');
+  assert.deepStrictEqual(OZ.editMenuModel({}), [], 'boş alanda menü yok');
+  assert.deepStrictEqual(OZ.editMenuModel({ editable: true }).map((x) => x.label || '—'), ['Kes', 'Kopyala', 'Yapıştır', '—', 'Tümünü Seç']);
+});
+test('Sağ tık menüsü: pencere içi (gizlilik korunur), innerHTML yok; IPC beyaz liste + yalnız ana pencere', () => {
+  const oz = fs.readFileSync(path.join(__dirname, '..', 'renderer', 'ozellikler.js'), 'utf8');
+  const ui = oz.slice(oz.indexOf('7) Sağ tık düzen menüsü'), oz.indexOf("if (typeof module === 'object'"));
+  assert.ok(ui.length > 1000 && !/innerHTML|insertAdjacentHTML|outerHTML|document\.write/.test(ui));
+  assert.ok(ui.includes("window.copilot.send('edit-cmd', it.cmd)") && ui.includes("'input, textarea, [contenteditable]'"));
+  const pre = fs.readFileSync(path.join(__dirname, '..', 'preload.js'), 'utf8');
+  assert.ok(/const SEND = new Set\(\[[^\]]*'edit-cmd'/.test(pre), 'preload SEND kanalı');
+  assert.ok(!/const INVOKE = new Set\(\[[^\]]*'edit-cmd'/.test(pre));
+  const main = fs.readFileSync(path.join(__dirname, '..', 'index.js'), 'utf8');
+  assert.ok(main.includes("const EDIT_CMDS = new Set(['cut', 'copy', 'paste', 'selectAll']);"));
+  assert.ok(main.includes('e.sender !== win.webContents || !EDIT_CMDS.has(cmd)'), 'yalnız ana pencere + beyaz liste');
+  assert.ok(!/Menu\.buildFromTemplate|\.popup\(/.test(main), 'yerel (paylaşımda görünen) menü kullanılmaz');
+  assert.ok(main.includes('win.setContentProtection(true);'));
+});
+
 (async () => {
   for (const t of queue) {
     try {

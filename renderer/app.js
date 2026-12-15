@@ -227,12 +227,23 @@ function getPace() {
 
 /*
  * Dil menüsü iki şeyi ayrı belirler:
- *  - ses modeli dili (Deepgram): trauto/tr → Türkçe Nova-3, en → İngilizce Nova-3, multi → çok dilli Nova-3
+ *  - ses modeli dili (Deepgram): trauto → çok dilli Nova-3 + TR/EN ipucu (açılamazsa Türkçe Nova-3),
+ *    tr → Türkçe Nova-3, en → İngilizce (Flux/Nova-3), multi (OTO) → çok dilli Nova-3 (ipucusuz)
  *  - cevap dili: tr → hep Türkçe, en → hep İngilizce, trauto/multi → soruya göre otomatik
+ * Neden: Türkçe tek dilli model İngilizce soruyu bozuk yazıyor → soru algılanmıyor, cevap gelmiyordu.
  */
+let multiBroken = false;       // TR+EN çok dilli bağlantı açılamadı → bu oturum Türkçe Nova-3
+let langHintsBroken = false;   // language_hint reddedildi → çok dilli model ipucusuz
+let multiWarnShown = false;
 function sttLang() {
   const v = langSelect.value;
-  return v === 'trauto' ? 'tr' : (v === 'en' || v === 'tr' ? v : 'multi');
+  if (v === 'trauto') return multiBroken ? 'tr' : 'multi';
+  return v === 'en' || v === 'tr' ? v : 'multi';
+}
+// TR+EN: çok dilli modele Türkçe/İngilizce ipucu (yalnızca yönlendirir; başka dil de yazılır)
+const TRAUTO_HINTS = ['tr', 'en'];
+function sttLangHints() {
+  return langSelect.value === 'trauto' && !multiBroken && !langHintsBroken ? TRAUTO_HINTS.slice() : [];
 }
 function forcedAnswerLang() {
   return langSelect.value === 'en' || langSelect.value === 'tr' ? langSelect.value : '';
@@ -3902,6 +3913,7 @@ function buildDeepgramUrl(kind, withTerms) {
   const pace = getPace();
   const params = [
     `model=nova-3&language=${lang}`,
+    ...(lang === 'multi' ? sttLangHints().map((h) => `language_hint=${h}`) : []),
     'smart_format=true',
     'no_delay=true',
     'interim_results=true',
@@ -3997,10 +4009,12 @@ function connectChannel(role, dgKey, retryCount = 0) {
 
   const useTerms = !keytermsBroken;
   const flux = useFluxFor(role, pipeline.kind);
+  const trMulti = !flux && langSelect.value === 'trauto' && sttLang() === 'multi';
   const handle = {
     role, socket: null, recorder: null, reconnectTimer: null, keepAliveTimer: null, openedAt: 0,
     state: retryCount > 0 ? 'retrying' : 'connecting', retry: retryCount, usedTerms: useTerms,
-    flux, fluxLast: '', fluxBuf: [], fluxBytes: 0, lastAudioAt: 0
+    flux, fluxLast: '', fluxBuf: [], fluxBytes: 0, lastAudioAt: 0,
+    trMulti, usedHints: trMulti && sttLangHints().length > 0
   };
   channelHandles[role] = handle;
 
@@ -4031,6 +4045,10 @@ function connectChannel(role, dgKey, retryCount = 0) {
     if (role === 'interviewer' && !handle.flux && fluxBroken && sttLang() === 'en' && !fluxWarnShown) {
       fluxWarnShown = true;
       showToast('Deepgram Flux bağlantısı açılamadı; bu oturum Nova-3 İngilizce ile sürüyor. Dinle\'yi yeniden başlatınca Flux tekrar denenir.', 'err');
+    }
+    if (role === 'interviewer' && multiBroken && langSelect.value === 'trauto' && !multiWarnShown) {
+      multiWarnShown = true;
+      showToast('Çok dilli ses modeli açılamadı; bu oturum Türkçe modelle sürüyor (İngilizce sorular zayıf yazılabilir). Dinle\'yi yeniden başlatınca tekrar denenir.', 'err');
     }
     if (!handle.usedTerms && keytermsBroken && !keytermWarnShown) {
       keytermWarnShown = true;
@@ -4110,10 +4128,28 @@ function connectChannel(role, dgKey, retryCount = 0) {
       }, 100);
       return;
     }
+    // TR+EN: dil ipucu reddedildiyse (400) önce ipucusuz çok dilli model denenir
+    if (handle.openedAt === 0 && handle.usedHints && navigator.onLine && !langHintsBroken) {
+      langHintsBroken = true;
+      console.warn('Deepgram language_hint reddedildi; çok dilli model ipucusuz deneniyor.');
+      handle.reconnectTimer = setTimeout(() => {
+        if (isListening && channelHandles[role] === handle) connectChannel(role, dgKey, retryCount);
+      }, 100);
+      return;
+    }
     // Anahtar terim parametresi bu model/dilde desteklenmiyorsa bağlantı hiç açılmaz → terimsiz tekrar dene
     if (handle.openedAt === 0 && handle.usedTerms && navigator.onLine && !keytermsBroken) {
       keytermsBroken = true;
       console.warn('Deepgram keyterm/keywords reddedildi; terimsiz devam ediliyor.');
+      handle.reconnectTimer = setTimeout(() => {
+        if (isListening && channelHandles[role] === handle) connectChannel(role, dgKey, retryCount);
+      }, 100);
+      return;
+    }
+    // TR+EN: çok dilli model hiç açılmadıysa → bu oturum eski Türkçe Nova-3 ile devam (cevaplar kesilmesin)
+    if (handle.openedAt === 0 && handle.trMulti && navigator.onLine && !multiBroken) {
+      multiBroken = true;
+      console.warn('Deepgram çok dilli bağlantı açılmadı; Türkçe Nova-3 ile devam ediliyor.');
       handle.reconnectTimer = setTimeout(() => {
         if (isListening && channelHandles[role] === handle) connectChannel(role, dgKey, retryCount);
       }, 100);
@@ -4132,6 +4168,9 @@ function restartSocketsOnly() {
   keytermWarnShown = false;
   fluxBroken = false;
   fluxWarnShown = false;
+  multiBroken = false;
+  langHintsBroken = false;
+  multiWarnShown = false;
   Object.keys(pipelines).forEach((role) => {
     const p = pipelines[role];
     if (p && !p.closed && p.stream.active) connectChannel(role, dgKey, 0);
@@ -4178,6 +4217,9 @@ async function startListening() {
   keytermWarnShown = false;
   fluxBroken = false;
   fluxWarnShown = false;
+  multiBroken = false;
+  langHintsBroken = false;
+  multiWarnShown = false;
   slowRetryToastShown = false;
   listenBtn.disabled = true;
   listenBtn.textContent = 'Başlıyor...';

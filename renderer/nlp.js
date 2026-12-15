@@ -97,6 +97,19 @@
 
   const TR_INTERROGATIVE_RE = words('neden|niçin|niye|nasıl|hangi|hangisi|hangileri|kimlerle|kimle|kim|kime|kimin|kaç|neler|nerede|nereden|nereye|ne zaman|ne kadar|ne gibi');
 
+  // Soru işareti gelmese de (çok dilli ses modeli Türkçede "?" koymayabilir) edilgen/genel teknik sorular:
+  // "Kıdem tazminatı karşılığı nasıl ayrılır", "Stopaj oranı kaçtır", "Yöntemler hangileridir"
+  const TR_Q_COPULA_RE = words('kaçtır|kaçtir|kaçtı|hangileridir|hangisidir|ne demektir|nedir|nelerdir');
+  // "hangi projede olursa olsun", "hangi şirkette çalışırsanız çalışın": soru kelimesinden SONRA şart eki → soru değil
+  function trConcessiveAfterQ(t) {
+    const m = TR_INTERROGATIVE_RE.exec(t);
+    if (!m) return false;
+    const after = t.slice(m.index + m[0].length);
+    // şart (-sa/-se) ya da ad-fiil yan cümle ("kimin ne yaptığı", "nasıl yapılacağı") → gömülü soru kelimesi, soru değil
+    return /(?:^|\s)[a-zçğıöşü]{2,}(?:sa|se)(?:nız|niz|n|k)?(?=\s|$)/.test(after) || /olursa olsun/.test(t)
+      || /[a-zçğıöşü](?:dığ|diğ|duğ|düğ|tığ|tiğ|tuğ|tüğ|acağ|eceğ)[a-zçğıöşü]*/.test(after);
+  }
+  const TR_3RD_VERB_END_RE = /(?:ır|ir|ur|ür|ar|er|dır|dir|dur|dür|tır|tir|tur|tür)[.!…]*$/;
   const TR_2ND_PERSON_RE = new RegExp(
     `(?:${NB}(?:sen|siz|seni|sizi|sana|size|senin|sizin|sende|sizde|senden|sizden|kendin|kendiniz)${NA})` +
     `|(?:[${L}]{2,}(?:sın|sin|sun|sün|sınız|siniz|sunuz|sünüz|dın|din|dun|dün|tın|tin|tun|tün|dınız|diniz|dunuz|dünüz|yorsun|yorsunuz|acaksın|eceksin|abilir misin|ebilir misin|ın mı|in mi)${NA})`,
@@ -122,6 +135,21 @@
   const EN_AUX_RE = /^(?:(?:so|and|okay|ok|now|well|also|um|uh|then|alright|great)\s*,?\s+){0,3}(can|could|would|will|do|does|did|have|has|are|were|is|was|should|may|might)\s+(you|we|there|it|that|this|i)\b|[,.;:]\s+(can|could|would|will|do|does|did|have|has|are|were|is|was)\s+(you|we|there)\b/;
   const EN_2ND_RE = /\b(you|your|yours|yourself|you've|you're|you'd|you'll)\b/;
   const EN_1ST_PLURAL_RE = /\b(we|our|ours|us|we're|we've|we'll|we'd)\b/;
+  // Ses modeli kesme işaretini düşürebilir ya da kıvrık yazabilir: "whats", "what s", "i d like", "what’s" → standart biçim
+  function normalizeEnContractions(t) {
+    return t.replace(/[’‘`´]/g, "'")
+      .replace(/\b(what|how|who|where|when|why|that|there|here|it|let) ?s\b/g, "$1's")
+      .replace(/\bi ?d (like|love|want|be)\b/g, "i'd $1")
+      .replace(/\bi ?m (curious|interested|wondering|asking|trying|looking)\b/g, "i'm $1")
+      .replace(/\b(you|we|they) ?re\b/g, "$1're")
+      .replace(/\b(you|we|they|i) ?ve\b/g, "$1've")
+      .replace(/\b(don|doesn|didn|haven|hasn|isn|aren|wasn|weren|can|couldn|wouldn|won|shouldn) ?t\b/g, "$1't");
+  }
+  // Ek EN istek/soru kalıpları (noktalama gelmese de): "Talk about a time…", "Is IFRS 16 relevant to your job",
+  // "Why accounting", "Any questions for us"
+  const EN_DIRECT_EXTRA_RE = /\b(talk about a time|talk about when|talk about how|talk me about|tell about your|share your|share with us|go through your|guide me through|guide us through|take us through|run us through|give (?:me|us) (?:an overview|a brief|a quick|a short)|could you share|can you share|would you share)\b/;
+  const EN_AUX_YOUR_RE = new RegExp(`^${EN_FILLERS}(is|are|was|were|does|did|has|have|can|could|would|will|should)\\s+(?!(?:take|feel|let|keep)\\b)[^.!?]*\\b(you|your|yours|yourself)\\b`);
+  const EN_SHORT_Q_RE = new RegExp(`^${EN_FILLERS}(?:why(?:\\s+not)?\\s+[a-z]|how come\\b|any (?:questions|thoughts|comments|concerns)\\b)`);
   const QUESTION_PREFACE_RE = /(my question is|my next question|the question is|i'd like to ask|i want to ask|i wanted to ask|one more question|next question|sorum şu|sorum su|bir sorum var|şunu sormak istiyorum|sormak istediğim)/i;
 
   // Etiket soruları: "..., değil mi?", "..., okay?" — kendi başına soru sayılmaz
@@ -142,7 +170,7 @@
    */
   const Q_THRESHOLD = 3;
 
-  function questionScore(text, _noTag = false) {
+  function questionScore(text, _noTag = false, _strictTr = false) {
     const raw = String(text || '').trim();
     if (!raw || isNoise(raw)) return -10;
     const t = lower(raw);
@@ -153,7 +181,7 @@
       if (m && m.index > 0) {
         const rest = t.slice(0, m.index).trim();
         if (countWords(rest) >= 2) {
-          const restScore = questionScore(rest, true);
+          const restScore = questionScore(rest, true, _strictTr);
           if (restScore >= Q_THRESHOLD) return restScore;
           if (hasSecondPerson(rest) && !SELF_EXPLAIN_RE.test(rest) && !hasFirstPlural(rest)) return Q_THRESHOLD;
           return Math.min(restScore, 1);
@@ -172,11 +200,17 @@
     else if (TR_IMPERATIVE_RE.test(t) && wc >= 2) s += 3;
     if (TR_INDIRECT_RE.test(t) && wc >= 2) s += 3;
     if (TR_INTERROGATIVE_RE.test(t) && wc >= 3) {
-      s += (TR_2ND_PERSON_RE.test(t) || /(?:^|\s)ne$/.test(t)) ? 3 : 1;
+      if (TR_2ND_PERSON_RE.test(t) || /(?:^|\s)ne$/.test(t)) s += 3;
+      // Soru kelimesi + 3. tekil (geniş zaman/edilgen/-dır) ile biten ana cümle, 1. çoğul yoksa → soru
+      else if (!_strictTr && TR_3RD_VERB_END_RE.test(t) && !TR_1ST_PLURAL_RE.test(t) && !SELF_EXPLAIN_RE.test(t) && !trConcessiveAfterQ(t)) s += 3;
+      else s += 1;
     }
+    if (wc >= 2 && TR_Q_COPULA_RE.test(t) && !TR_INTERROGATIVE_RE.test(t) && !TR_PARTICLE_RE.test(t)) s += 3;
 
-    const en = t.replace(EN_FILLER_CLAUSES_RE, ' ');
-    if (wc >= 3 && EN_DIRECT_PROMPT_RE.test(en)) s += 3;
+    const en = normalizeEnContractions(t).replace(EN_FILLER_CLAUSES_RE, ' ');
+    if (wc >= 3 && (EN_DIRECT_PROMPT_RE.test(en) || EN_DIRECT_EXTRA_RE.test(en))) s += 3;
+    else if (wc >= 4 && EN_AUX_YOUR_RE.test(en)) s += 3;
+    else if (wc >= 2 && wc <= 8 && EN_SHORT_Q_RE.test(en)) s += /\bany (?:questions|thoughts|comments|concerns)\b/.test(en) ? 5 : 3; // "for us" (biz) cezası yemesin
     if (wc >= 4 && EN_INDIRECT_RE.test(en)) s += 3;
     if (wc >= 3 && (EN_WH_START_RE.test(en) || EN_WH_COMMA_RE.test(en) || EN_WH_YOU_RE.test(en) || EN_HOW_RE.test(en))) s += 3;
     if (wc >= 3 && EN_AUX_RE.test(en)) s += 3;
@@ -200,7 +234,7 @@
       const clauses = t.split(/[,;:]\s+|\s+(?:peki|ama|fakat|but|so|anyway|şimdi|now)\s+/).map((x) => x.trim()).filter(Boolean);
       const last = clauses[clauses.length - 1];
       if (!last || clauses.length < 2 || SELF_EXPLAIN_RE.test(last)) return false;
-      return questionScore(last) >= Q_THRESHOLD;
+      return questionScore(last, false, true) >= Q_THRESHOLD; // açıklama sonrası yan cümlede gevşek TR kuralı yok
     }
     return questionScore(raw) >= Q_THRESHOLD;
   }
