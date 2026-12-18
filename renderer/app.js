@@ -341,6 +341,7 @@ let echoDropped = 0;
 let keytermsBroken = false;
 let keytermWarnShown = false; // "terimsiz devam ediliyor" uyarısı oturum başına bir kez
 let fluxBroken = false;        // Flux bağlantısı açılamadı → bu oturum Nova-3 İngilizce
+let fluxV15Broken = false;     // Flux v1.5 açılamadı → bu oturum eski 'flux-general-en' (v1.0) takma adı
 let fluxWarnShown = false;
 let recoverPending = false;
 let recoverAttempts = [];
@@ -3858,11 +3859,14 @@ function getKeyterms() {
   }).slice(0, 60);
 }
 
-// Flux (v2) adresi: ham 16 kHz PCM, tur eşikleri hız menüsüne göre, terimler keyterm ile
+// Flux (v2) adresi: ham 16 kHz PCM, tur eşikleri hız menüsüne göre, terimler keyterm ile.
+// Model: Flux v1.5 (17.12.2026; turlar arası bağlam, daha doğru). Açılmazsa v1.0 takma adı, o da açılmazsa Nova-3.
+const FLUX_MODEL = 'flux-general-en-v1.5';
+const FLUX_MODEL_FALLBACK = 'flux-general-en';
 function buildFluxUrl(withTerms) {
   const f = getFluxPace();
   const params = [
-    'model=flux-general-en',
+    `model=${fluxV15Broken ? FLUX_MODEL_FALLBACK : FLUX_MODEL}`,
     `encoding=linear16&sample_rate=${PCM_SAMPLE_RATE}`,
     `eot_threshold=${f.eot}`,
     `eager_eot_threshold=${f.eager}`,
@@ -4014,7 +4018,8 @@ function connectChannel(role, dgKey, retryCount = 0) {
     role, socket: null, recorder: null, reconnectTimer: null, keepAliveTimer: null, openedAt: 0,
     state: retryCount > 0 ? 'retrying' : 'connecting', retry: retryCount, usedTerms: useTerms,
     flux, fluxLast: '', fluxBuf: [], fluxBytes: 0, lastAudioAt: 0,
-    trMulti, usedHints: trMulti && sttLangHints().length > 0
+    trMulti, usedHints: trMulti && sttLangHints().length > 0,
+    fluxV15: flux && !fluxV15Broken
   };
   channelHandles[role] = handle;
 
@@ -4119,6 +4124,15 @@ function connectChannel(role, dgKey, retryCount = 0) {
       handle.recorder = null;
     }
     if (!isListening || channelHandles[role] !== handle) return;
+    // Flux v1.5 hiç açılmadıysa → önce v1.0 takma adı (flux-general-en) denenir
+    if (handle.openedAt === 0 && handle.flux && handle.fluxV15 && navigator.onLine && !fluxV15Broken) {
+      fluxV15Broken = true;
+      console.warn('Deepgram Flux v1.5 açılmadı; flux-general-en (v1.0) deneniyor.');
+      handle.reconnectTimer = setTimeout(() => {
+        if (isListening && channelHandles[role] === handle) connectChannel(role, dgKey, retryCount);
+      }, 100);
+      return;
+    }
     // Flux hiç açılmadıysa (hesap erişimi/parametre) → bu oturum Nova-3 İngilizce ile devam et
     if (handle.openedAt === 0 && handle.flux && navigator.onLine && !fluxBroken) {
       fluxBroken = true;
@@ -4168,6 +4182,7 @@ function restartSocketsOnly() {
   keytermWarnShown = false;
   fluxBroken = false;
   fluxWarnShown = false;
+  fluxV15Broken = false;
   multiBroken = false;
   langHintsBroken = false;
   multiWarnShown = false;
@@ -4217,6 +4232,7 @@ async function startListening() {
   keytermWarnShown = false;
   fluxBroken = false;
   fluxWarnShown = false;
+  fluxV15Broken = false;
   multiBroken = false;
   langHintsBroken = false;
   multiWarnShown = false;

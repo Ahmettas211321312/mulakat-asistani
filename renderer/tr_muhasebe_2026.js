@@ -20,7 +20,7 @@
 }(typeof self !== 'undefined' ? self : this, function () {
   'use strict';
 
-  const VERSION = '2026.12-v17';
+  const VERSION = '2026.12-v18';
   const VERIFIED_AT = '2026-12-15';   // içeriğin son doğrulandığı gün
 
   /*
@@ -359,6 +359,86 @@
       keys: [
         ['gumruk', 5], ['dis ticaret', 8], ['customs', 6]
       ]
+    },
+    {
+      id: 'ithalat_detay',
+      title: 'İthalat Muhasebesi (Maliyet, Gümrük KDV Matrahı, KKDF, Hizmet İthalatı, DİR)',
+      strip: 'İthalat dosyası 159 (mal+navlun+sigorta+GV+KKDF+masraf) → 153 · Gümrük KDV 191 · Hizmet ithalatı KDV-2: 191/360',
+      codes: '',
+      steps: [],
+      // Genel ithalat sorusunda maliyet + KDV matrahı/KKDF; diğer parçalar yalnızca sorulunca
+      defaultParts: 'temel',
+      parts: [
+        { group: 'temel', id: 'maliyet',
+          strip: 'İthalat dosyası: mal, navlun, sigorta, GV/İGV, KKDF, gümrük müşaviri, ardiye 159 (B) → depoya girişte 153 (B) / 159 (A)',
+          mustCodes: ['159', '153', '191'],
+          text: 'Her sevkiyat için 159 altında ithalat dosyası açılır: mal bedeli, navlun, sigorta, gümrük vergisi ve ilave gümrük vergisi, vadeli ithalatta KKDF, gümrük müşaviri, ardiye ve banka masrafları 159 (B) / 102-320 (A) ile toplanır; mal depoya girince toplam maliyetle 153 (B) / 159 (A) kapatılır. Gümrükte ödenen KDV maliyete girmez, 191 İndirilecek KDV (B) / 102 (A) ile indirilir.',
+          forbid: [
+            { label: 'İthalatta gümrükte ödenen KDV maliyete eklenir deniyor (yanlış — 191 ile indirilir)', re: /(ithalat|gümrük)\w*[^.]{0,25}kdv'?(si|yi)?[^.]{0,25}maliyete (eklenir|dahil edilir)/i }
+          ],
+          keys: [['ithalat maliyet', 8], ['ithalatta maliyet', 8], ['ithalatta navlun', 7], ['ithal maliyet', 8], ['ithalat dosya', 8], ['ithal edilen mal', 6], ['gumruk vergisi', 7], ['ilave gumruk', 7], ['ardiye', 6], ['gumruk musavir', 6], ['navlun', 3], ['import cost', 8], ['landed cost', 8], ['customs duty', 8], ['import duties', 8]] },
+        { group: 'temel', id: 'matrah_kkdf',
+          strip: 'KDVK 21: CIF + vergi/harç/fon (KKDF) + beyannameye kadar gider/kur farkı · KKDF %6: kabul kredili, vadeli L/C, mal mukabili',
+          mustCodes: [],
+          text: 'KDVK md. 21: ithalatta KDV matrahı gümrük vergisi matrahı (CIF değer) ile ithalatta ödenen vergi, resim, harç ve fonların (KKDF dahil) ve gümrük beyannamesine kadar yapılan diğer gider ve kur farklarının toplamıdır; sonraki kur farkları matraha girmez. KKDF (%6) kabul kredili, vadeli akreditif ve mal mukabili ithalatta alınır; bedeli beyanname tescilinden önce ödenen peşin, akreditifli ve vesaik mukabili ithalatta alınmaz.',
+          forbid: [
+            { label: 'Peşin veya vesaik mukabili ithalatta KKDF alınır deniyor (yanlış — vadeli ithalatta alınır)', re: /(peşin|vesaik mukabili)[^.]{0,40}kkdf[^.]{0,20}(alınır|kesilir|ödenir)/i }
+          ],
+          keys: [['kkdf', 8], ['ithalat kdv matrah', 9], ['ithalatta kdv', 7], ['kdvk 21', 8], ['cif$', 4], ['vadeli ithalat', 7], ['kaynak kullanimini destekleme', 8]] },
+        { group: 'detay', id: 'odeme_sekli',
+          strip: 'Peşin: 159/102 · Akreditif teminat+komisyon 159, açılan L/C nazım · Mal mukabili 320 · Kur farkı stoka girişe kadar maliyete',
+          mustCodes: ['159', '320'],
+          text: 'Ödeme şekilleri: peşin ödemede bedel 159 (B) / 102 (A) ile avans olarak izlenir; akreditifte bankaya yatırılan teminat ve komisyonlar ithalat dosyasında (159) toplanır, açılan akreditif nazım hesapta izlenir; mal mukabili ve vadeli ithalatta borç 320 Satıcılar\'da izlenir. VUK\'ta mal stoka girene kadarki kur farkı maliyete eklenir, sonrası 646 Kambiyo Kârları / 656 Kambiyo Zararları\'na yazılır.',
+          keys: [['akreditif', 8], ['letter of credit', 8], ['vesaik mukabili', 7], ['mal mukabili', 7], ['kabul kredili', 6], ['cash against documents', 8], ['odeme sekil', 6], ['ithalat kur fark', 8]] },
+        { group: 'detay', id: 'hizmet_ithalati',
+          strip: 'Hizmet ithalatı (KDVK 9): sorumlu sıfatıyla 191 (B) / 360 (A) · KDV-2 ile 25\'i · ödenince KDV-1\'de indirim · KVK 30 stopajı',
+          mustCodes: ['191', '360'],
+          text: 'Hizmet ithalatı (KDVK md. 9): yurt dışından alınan hizmette KDV sorumlu sıfatıyla 191 (B) / 360 (A) ile hesaplanır, KDV-2 ile izleyen ayın 25\'inde beyan edilip ödenir, ödendikten sonra aynı dönemin KDV-1\'inde indirilir. Dar mükellef kuruma yapılan serbest meslek ve gayrimaddi hak (lisans, royalty) ödemelerinde KVK md. 30 stopajı da kesilir; çifte vergilendirmeyi önleme anlaşması oranı saklıdır.',
+          keys: [['hizmet ithalat', 9], ['yurt disindan alinan', 7], ['yurtdisindan alinan', 7], ['yurt disindan hizmet', 8], ['yurtdisindan hizmet', 8], ['royalty', 6], ['lisans bedeli', 5], ['service import', 8], ['kvk 30', 6]] },
+        { group: 'detay', id: 'dir',
+          strip: 'DİİB: şartlı muafiyetle GV+KDV teminatla ödenmez · teminat nazımda · yurt içi alım 11/1-c tecil-terkin (DİİB süresi)',
+          mustCodes: [],
+          text: 'Dahilde İşleme Rejimi (DİİB): ihraç edilecek ürünün girdisi şartlı muafiyet sistemiyle gümrük vergisi ve KDV ödenmeden, vergiler teminata bağlanarak ithal edilir; teminat mektupları nazım hesaplarda izlenir ve ihracat taahhüdü süresinde kapatılınca çözülür, kapatılmazsa teminattaki vergiler tahsil edilir. DİİB kapsamındaki yurt içi alımlar KDVK md. 11/1-c tecil-terkinle yapılır; ihracat süresi olarak DİİB süresi esas alınır.',
+          keys: [['dahilde isleme', 9], ['diib', 9], ['sartli muafiyet', 8], ['inward processing', 8]] }
+      ],
+      keys: [['ithalat', 3], ['import', 3], ['ithalat muhasebe', 8], ['import accounting', 8]]
+    },
+    {
+      id: 'ihracat_detay',
+      title: 'İhracat Muhasebesi (Teslim Şekli, Avans ve Kur, Ödeme, Belgeler, Hizmet İhracatı)',
+      strip: 'İhracat 120/601 fiili ihracat (GÇB) · Avans 340 (IFRIC 22) · Navlun/sigorta 760 · Kur farkı 646/656 · e-Fatura ihracat',
+      codes: '',
+      steps: [],
+      // Genel ihracat sorusunda teslim şekli + avans/kur; diğer parçalar yalnızca sorulunca
+      defaultParts: 'temel',
+      parts: [
+        { group: 'temel', id: 'teslim',
+          strip: 'Incoterms: EXW/FCA/FOB navlun alıcıda · CFR/CIF/DAP/DDP satıcıda (760) · TFRS 15 kontrol devri · VUK/KDV: fiili ihracat (GÇB)',
+          mustCodes: ['760'],
+          text: 'Teslim şekli (Incoterms) giderleri ve hasılat zamanını belirler: EXW, FCA ve FOB\'da ana navlun alıcıda; CFR, CIF, DAP ve DDP\'de satıcıdadır ve 760 Pazarlama Satış ve Dağıtım Giderleri\'ne yazılır. TFRS 15\'te hasılat kontrolün devrinde (FOB/CIF yüklemede, DAP/DDP varışta teslimde) alınır; VUK ve KDV istisnasında esas fiili ihracat (GÇB kapanış) tarihidir, aradaki dönem farkı TFRS düzeltmesiyle giderilir.',
+          keys: [['incoterms', 9], ['teslim sekli', 8], ['teslim sekil', 8], ['fob$', 7], ['exw$', 7], ['ddp$', 7], ['dap$', 6], ['cfr$', 6], ['fca$', 6], ['cif$', 5], ['navlun', 3], ['delivery terms', 8], ['navlun gider', 7], ['navlun kime', 7]] },
+        { group: 'temel', id: 'avans_kur',
+          strip: 'Döviz avans 102 (B) / 340 (A) · TFRS: avans değerlenmez (IFRIC 22) · 120 alacak VUK 280 değerleme · tahsilde 646/656',
+          mustCodes: ['340', '120', '646', '656'],
+          text: 'İhracattan önce alınan döviz avans 102 (B) / 340 Alınan Sipariş Avansları (A) ile kaydedilir, ihracatta 340 kapatılır. TFRS\'de avans parasal olmayan kalemdir (IFRIC 22): değerlenmez, hasılatın avansla karşılanan kısmı avans tarihindeki kurla ölçülür. 120 döviz alacağı dönem sonlarında TCMB döviz alış kuruyla değerlenir (VUK md. 280); tahsildeki kur farkı 646 Kambiyo Kârları (A) veya 656 Kambiyo Zararları (B)\'na yazılır.',
+          keys: [['ihracat avans', 9], ['siparis avans', 6], ['alinan avans', 6], ['doviz avans', 7], ['ifric 22', 9], ['ihracat kur fark', 8], ['ihracat alacag', 6], ['340$', 5]] },
+        { group: 'detay', id: 'odeme',
+          strip: 'Peşin: avans 340 · Mal/vesaik mukabili: alacak 120 · Akreditif (L/C): vesaik ibrazıyla tahsil · banka masrafı 760 · 180 gün',
+          mustCodes: ['340', '120'],
+          text: 'Ödeme şekilleri: peşin ödemede bedel avans (340) olarak izlenir; mal mukabili ve vesaik mukabilinde (CAD) alacak 120\'de izlenir, vesaik mukabilinde belgeler bedel ödenmeden alıcıya verilmez. Akreditifte (L/C) şartlara uygun vesaik bankaya ibraz edilince tahsil banka güvencesine girer; banka masrafları 760\'a yazılır. Bedel fiili ihracattan itibaren 180 gün içinde yurda getirilir.',
+          keys: [['akreditif', 8], ['letter of credit', 8], ['vesaik mukabili', 7], ['mal mukabili', 7], ['cash against documents', 8], ['odeme sekil', 6]] },
+        { group: 'detay', id: 'belge',
+          strip: 'e-Fatura ihracat senaryosu (GÇB eşleşmeli) · Mikro ihracat ETGB · İhracat kağıtları DVK ek 2 damga istisnası · Taşıma KDVK 14',
+          mustCodes: [],
+          text: 'Belgeler: e-Fatura mükellefi mal ihracatında faturayı e-Fatura ihracat senaryosuyla, GÇB ile eşleşecek şekilde düzenler; mikro ihracatta istisna ETGB ile tevsik edilir. İhracat ve ihracata ilişkin işlemlerle ilgili kağıtlar (gümrük beyannameleri dahil) Damga Vergisi Kanunu ek md. 2 ile damga vergisinden istisnadır; yurt dışına yapılan taşımacılık KDVK md. 14 ile KDV\'den istisnadır.',
+          keys: [['ihracat fatura', 8], ['e fatura ihracat', 9], ['ihracat e fatura', 9], ['etgb', 9], ['mikro ihracat', 9], ['ihracat damga', 9], ['ihracatta damga', 9], ['ihracat islemlerinde damga', 9], ['doviz kazandirici', 7]] },
+        { group: 'detay', id: 'hizmet_transit',
+          strip: 'Hizmet ihracatı KDVK 11/1-a + 12/2 (yurt dışında yararlanma) · KVK 10/1-ğ indirimi · Transit ticaret: KDV dışı, 601/621',
+          mustCodes: ['601'],
+          text: 'Hizmet ihracatı (KDVK md. 11/1-a, 12/2): hizmet yurt dışındaki müşteri için yapılır ve yurt dışında yararlanılırsa KDV\'siz istisna faturası kesilir, 601\'e kaydedilir; belirli hizmetlerde KVK md. 10/1-ğ kazanç indirimi beyanname üzerinde uygulanır. Transit ticarette mal Türkiye\'ye girmeden alınıp satılır: KDV\'nin konusuna girmez, satış 601 Yurt Dışı Satışlar\'a, maliyeti 621\'e yazılır.',
+          keys: [['hizmet ihracat', 9], ['service export', 8], ['transit ticaret', 9], ['transit trade', 8], ['10 1 g', 7]] }
+      ],
+      keys: [['ihracat', 3], ['export', 3], ['ihracat muhasebe', 8], ['export accounting', 8]]
     },
     {
       id: 'diger_hesap_vergiler',
@@ -910,6 +990,9 @@
   const PROD_COST_CTX = / (7 a |7a |uretim maliyet|maliyet hesaplari|uretim yansitma|yansitma hesap|yari mamul|711 |721 |731 |direkt ilk madde|direkt iscilik|genel uretim gider|production cost)/;
   const CLOSING_EXPLICIT = / (ay sonu|aylik|3 aylik|uc aylik|ceyrek|yil sonu|yillik|donem sonu) kapanis| month end| year end| closing entries/;
 
+  const IMPORT_CTX = / (ithalat\w*|ithal\w*|import\w*|gumruk giris\w*|yurt ?disindan (alinan|hizmet)\w*) /;
+  const EXPORT_CTX = / (ihracat\w*|ihrac\w*|export\w*|yurt ?disi satis\w*|hizmet ihracat\w*) /;
+
   function selectAccountingContext(question, opts = {}) {
     const now = opts.now;
     const n = norm(question);
@@ -954,6 +1037,13 @@
       }
       // Kredi vade virmanı (400→303) sorusu: "virman" kelimesi tüm kapanış bloğunu açmasın
       if (ranked.some((x) => x.id === 'diger_hesap_vergiler' && x.hitParts.some((pt) => pt.id === 'kredi'))) ranked = ranked.filter((x) => x.id !== KAP);
+    }
+    // Dış ticaret yönü: yalnız ihracat soruluyorsa ithalat ayrıntı bloğu (DİİB hariç), yalnız ithalat soruluyorsa ihracat ayrıntı bloğu açılmaz
+    {
+      const imp = IMPORT_CTX.test(n);
+      const exp = EXPORT_CTX.test(n);
+      if (exp && !imp) ranked = ranked.filter((x) => x.id !== 'ithalat_detay' || x.hitParts.some((pt) => pt.id === 'dir'));
+      if (imp && !exp) ranked = ranked.filter((x) => x.id !== 'ihracat_detay');
     }
     const byId = (id) => ranked.find((x) => x.id === id) || { id, score: 0, hitParts: [] };
 

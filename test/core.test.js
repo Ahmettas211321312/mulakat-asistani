@@ -838,6 +838,22 @@ test('TR+EN geri dönüş sırası: ipucu reddi → ipucusuz çok dilli → teri
   assert.ok(appSrc.indexOf('let multiBroken') < appSrc.indexOf('function sttLang()'), 'TDZ yok: bayrak fonksiyondan önce tanımlı');
   assert.ok(/return role === 'interviewer' && kind === 'pcm' && sttLang\(\) === 'en' && !fluxBroken;/.test(appSrc), 'Flux yalnız EN modunda');
 });
+test('Flux v1.5 (17.12.2026): EN mülakatçı kanalı flux-general-en-v1.5; açılmazsa v1.0 takma adı, o da açılmazsa Nova-3', () => {
+  const mk = (v15Broken) => new Function('getFluxPace', 'getKeyterms', [
+    `let fluxV15Broken = ${v15Broken};`, 'const PCM_SAMPLE_RATE = 16000;',
+    "const FLUX_MODEL = 'flux-general-en-v1.5';", "const FLUX_MODEL_FALLBACK = 'flux-general-en';",
+    extractFn(appSrc, 'buildFluxUrl'), 'return buildFluxUrl;'
+  ].join('\n'))(() => ({ eot: 0.7, eager: 0.5, timeoutMs: 5000 }), () => ['IFRS 16']);
+  assert.ok(mk(false)(true).startsWith('wss://api.deepgram.com/v2/listen?model=flux-general-en-v1.5&encoding=linear16&sample_rate=16000&eot_threshold=0.7'));
+  assert.ok(mk(false)(true).includes('keyterm=IFRS%2016') && !mk(false)(false).includes('keyterm'));
+  assert.ok(mk(true)(false).startsWith('wss://api.deepgram.com/v2/listen?model=flux-general-en&encoding'));
+  const close = extractFn(appSrc, 'connectChannel');
+  const iV = close.indexOf('handle.flux && handle.fluxV15 && navigator.onLine && !fluxV15Broken');
+  const iF = close.indexOf('handle.flux && navigator.onLine && !fluxBroken');
+  assert.ok(iV > 0 && iV < iF, `${iV} ${iF}`);
+  assert.ok(close.includes('fluxV15: flux && !fluxV15Broken'));
+  for (const fn of ['startListening', 'restartSocketsOnly']) assert.ok(/fluxWarnShown = false;\s*fluxV15Broken = false;/.test(extractFn(appSrc, fn)), fn);
+});
 test('İngilizce soru algılama: kesme işaretsiz/kıvrık yazım, "Talk about a time", "Is … your", "Why …", "Any questions" — ifadeler soru sayılmaz', () => {
   for (const q of ['What s your notice period', 'Whats your biggest strength', 'What’s your notice period', 'I d like to know why you are leaving',
     'Id like to hear about your audit experience', 'Talk about a time you disagreed with your manager', 'Is IFRS 9 relevant to your current job',

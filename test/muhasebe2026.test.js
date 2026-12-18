@@ -91,7 +91,7 @@ console.log('\nKonu sızıntısı (ikinci blok yalnızca kendi güçlü terimiyl
   ['Kurumlar vergisinde geçmiş yıl zararları nasıl mahsup edilir?', ['kurumlar_vergisi']],
   ['Kurumlar vergisi oranı ve beyan zamanı nedir?', ['kurumlar_vergisi']],
   ['Geçici vergide 193 mü 371 mi kullanılır?', ['gecici_vergi']],
-  ['İthalatta KDV nasıl takip edilir?', ['dis_ticaret']],
+  ['İthalatta KDV nasıl takip edilir?', ['ithalat_detay', 'dis_ticaret']],
   ['Aylık kapanışta neler yaparsın?', ['kapanis_aylik_3aylik_yillik']],
   ['Cari mutabakat nasıl yapılır?', ['mutabakat_babs']],
   ['Reeskont kaydı nasıl yapılır?', ['diger_hesap_vergiler']],
@@ -360,8 +360,8 @@ test('missingCodes: cevapta geçmeyen zorunlu kodlar', () => {
 
 console.log('\nOrtak kalite ölçütleri (kalite.js)');
 const K = require('../renderer/kalite.js');
-test('28 altın soru, her birinde konu etiketi ve tüm 25 blok kapsanır; eval_gold aynı modülü kullanır', () => {
-  assert.strictEqual(K.GOLD.length, 28);
+test('30 altın soru, her birinde konu etiketi ve tüm 27 blok kapsanır; eval_gold aynı modülü kullanır', () => {
+  assert.strictEqual(K.GOLD.length, 30);
   assert.ok(K.GOLD.every((g) => g.id && g.konu && g.q && Object.keys(g.must).length));
   assert.strictEqual(require('./eval_gold.js'), K);
   const covered = new Set();
@@ -378,9 +378,9 @@ test('SAP sorusunda ERP adı cezası yok, diğerlerinde var', () => {
 });
 
 console.log('\nYapı');
-test('25 izole blok, benzersiz id', () => {
+test('27 izole blok, benzersiz id', () => {
   assert.deepStrictEqual(M.BLOCKS.map((b) => b.id), ['kdv1', 'kdv2_tevkifat', 'bordro_muhsgk', 'gecici_vergi', 'kurumlar_vergisi', 'gelir_vergisi',
-    'kapanis_aylik_3aylik_yillik', 'yillara_sari_insaat', 'edefter_etds', 'aylik_4_hafta', 'mutabakat_babs', 'dis_ticaret', 'diger_hesap_vergiler',
+    'kapanis_aylik_3aylik_yillik', 'yillara_sari_insaat', 'edefter_etds', 'aylik_4_hafta', 'mutabakat_babs', 'dis_ticaret', 'ithalat_detay', 'ihracat_detay', 'diger_hesap_vergiler',
     'ufrs_vuk', 'kidem_izin', 'ertelenmis_vergi', 'sap_fi', 'tfrs16', 'tfrs15', 'tms36', 'excel',
     'stok_tms2', 'efatura_earsiv', 'binek_gider_kisiti', 'sabit_kiymet_yenileme']);
 });
@@ -516,7 +516,7 @@ test('Takip sorusunda alt-parça ve not bağlamı korunur (Şüpheli alacak taki
 });
 
 console.log('\nÖ2 (0 ms Yevmiye Şeridi), Ö4 (Canlı Zorunlu Kod Kontrolü) ve İ8 (kalite.js kuralları)');
-test('Ö2 quickJournalStrip: tüm 25 blok, alt parça ve notlarda ≤ 125 karakter, İK sorusunda boş', () => {
+test('Ö2 quickJournalStrip: tüm 27 blok, alt parça ve notlarda ≤ 125 karakter, İK sorusunda boş', () => {
   M.BLOCKS.forEach((b) => {
     assert.ok(b.strip && b.strip.length >= 20 && b.strip.length <= 125, `${b.id} strip (${b.strip && b.strip.length}): ${b.strip}`);
     (b.parts || []).forEach((p) => { if (p.strip) assert.ok(p.strip.length <= 125, `${b.id}:parts:${p.id} strip (${p.strip.length})`); });
@@ -608,6 +608,8 @@ const FORBID_CASES = [
   ['kurumlar_vergisi', "193'ün 370'i aşan kısmı 371'e yazılır.", "193 > 370 ise aşan kısım 136'ya alınır."],
   ['kurumlar_vergisi', 'Kurumlar vergisi üç taksitte ödenir.', 'Kurumlar vergisi Nisan ayı sonuna kadar tek seferde ödenir.'],
   ['kurumlar_vergisi:note:enflasyon', '2026 yılında enflasyon düzeltmesi tüm mükelleflerde uygulanır.', "Enflasyon düzeltmesi 2025, 2026 ve 2027 hesap dönemlerinde uygulanmaz; 2028'de tekrar uygulanacak."],
+  ['ithalat_detay:parts:maliyet', 'İthalatta gümrükte ödenen KDV maliyete eklenir.', 'Gümrükte ödenen KDV maliyete eklenmez, 191 ile indirilir.'],
+  ['ithalat_detay:parts:matrah_kkdf', 'Peşin ithalatta KKDF yüzde 6 olarak kesilir.', 'Peşin ithalatta KKDF alınmaz; kabul kredili ithalatta alınır.'],
   ['kurumlar_vergisi:note:indirimli', '2026 yılında imalat kazancına %12,5 kurumlar vergisi uygulanır.', "İmalat kazancına 2026'da 1 puan indirim, 2027'den itibaren %12,5 oran uygulanır."],
   ['kurumlar_vergisi:note:indirimli', 'İhracat indirimi 5 puan ile üretim indirimi 12,5 puan birlikte uygulanır.', 'Üretim kazancının ihracata isabet eden kısmında 5 puan ve 12,5 puan indirim birleşmez.'],
   ['gelir_vergisi', "Gelir vergisi Mart'ta 2 taksitte ödenir.", 'Mart ve Temmuz aylarında 2 eşit taksitte ödenir.'],
@@ -761,10 +763,10 @@ test('Regresyon 8 (mali müşavir denetimi): İngilizce/Türkçe sık sorular do
   assert.deepStrictEqual(ids('Şahıs şirketi mi limited mi daha avantajlı?'), ['gelir_vergisi', 'kurumlar_vergisi'], 'karşılaştırma iki bloğu da alır');
 });
 
-test('forbid: her kural kendi yanlış cümlesini yakalar, doğru cümlede alarm vermez (49 kural, 48 vaka)', () => {
+test('forbid: her kural kendi yanlış cümlesini yakalar, doğru cümlede alarm vermez (51 kural, 50 vaka)', () => {
   let rules = 0;
   M.BLOCKS.forEach((b) => { rules += (b.forbid || []).length; (b.parts || []).forEach((p) => { rules += (p.forbid || []).length; }); (b.notes || []).forEach((n) => { rules += (n.forbid || []).length; }); });
-  assert.strictEqual(rules, 49);
+  assert.strictEqual(rules, 51);
   for (const [spec, wrong, right] of FORBID_CASES) {
     assert.ok(M.findForbidden(wrong, [spec]).length > 0, `${spec} yakalamadı: ${wrong}`);
     assert.deepStrictEqual(M.findForbidden(right, [spec]), [], `${spec} yanlış alarm: ${right}`);
@@ -892,6 +894,45 @@ test('Regresyon 9 (güncellik 15.12.2026): 2027 değişiklikleri — e-Arşiv, D
   M.setCorrections([{ block: 'binek_gider_kisiti', eski: '46.000', yeni: '58.801' }]);
   assert.ok(!M.checkFreshness(at('2027-01-02')).expired.some((r) => r.block === 'binek_gider_kisiti'));
   M.setCorrections([]);
+});
+
+test('Regresyon 10 (dış ticaret ayrıntısı): ithalat/ihracat soruları doğru parçaya, yön karışmaz, içerik doğru', () => {
+  const sp = (q) => M.selectAccountingContext(q).map((b) => b.spec);
+  assert.deepStrictEqual(sp('İthalat muhasebesi nasıl yapılır?'), ['ithalat_detay', 'dis_ticaret:parts:ithalat']);
+  assert.deepStrictEqual(sp('İhracat muhasebesi nasıl yapılır?'), ['ihracat_detay', 'dis_ticaret:parts:ihracat']);
+  assert.deepStrictEqual(sp('KKDF hangi ithalatlarda alınır?')[0], 'ithalat_detay:parts:matrah_kkdf');
+  assert.deepStrictEqual(sp('Akreditifli ithalat nasıl muhasebeleştirilir?')[0], 'ithalat_detay:parts:odeme_sekli');
+  assert.deepStrictEqual(sp('İhracatta akreditif nasıl işler?')[0], 'ihracat_detay:parts:odeme');
+  assert.ok(!sp('İhracatta akreditif nasıl işler?').some((x) => x.startsWith('ithalat_detay')), 'ihracat sorusunda ithalat ayrıntısı yok');
+  assert.ok(!sp('Akreditifli ithalat nasıl muhasebeleştirilir?').some((x) => x.startsWith('ihracat_detay')), 'ithalat sorusunda ihracat ayrıntısı yok');
+  assert.deepStrictEqual(sp('Yurt dışından alınan yazılım lisansında KDV nasıl beyan edilir?'), ['ithalat_detay:parts:hizmet_ithalati']);
+  assert.deepStrictEqual(sp('DİİB kapsamında ihracat taahhüdü nasıl kapatılır?')[0], 'ithalat_detay:parts:dir');
+  assert.deepStrictEqual(sp('Incoterms nedir?'), ['ihracat_detay:parts:teslim']);
+  assert.deepStrictEqual(sp('Mikro ihracat ETGB nedir?'), ['ihracat_detay:parts:belge']);
+  assert.deepStrictEqual(sp('Transit ticaret nasıl muhasebeleştirilir?'), ['ihracat_detay:parts:hizmet_transit']);
+  assert.deepStrictEqual(sp('İhracatta KDV iadesi nasıl alınır, döviz bozdurma zorunluluğu var mı?'), ['dis_ticaret:parts:ihracat,kdv_iade']);
+  assert.deepStrictEqual(sp('İhraç kayıtlı satış nasıl yapılır?'), ['dis_ticaret:parts:ihrac_kayitli']);
+  assert.deepStrictEqual(sp('Dövizli hesaplarda kur değerlemesini nasıl yaparsın?'), ['kapanis_aylik_3aylik_yillik:note:kur']);
+  // İçerik
+  has(ref('İthalatta KDV matrahı nasıl hesaplanır?'), ['KDVK md. 21', 'CIF', 'KKDF dahil', 'sonraki kur farkları matraha girmez']);
+  has(ref('KKDF hangi ithalatlarda alınır?'), ['kabul kredili, vadeli akreditif ve mal mukabili', 'peşin, akreditifli ve vesaik mukabili ithalatta alınmaz']);
+  has(ref('İthalat muhasebesi nasıl yapılır?'), ['159', '153', '191 İndirilecek KDV', 'maliyete girmez']);
+  has(ref('Hizmet ithalatında KDV nasıl hesaplanır?'), ['KDVK md. 9', '191 (B) / 360 (A)', "25'inde", 'ödendikten sonra', 'KVK md. 30']);
+  has(ref('FOB ve CIF teslimde navlun kime aittir?'), ['EXW, FCA ve FOB', 'CFR, CIF, DAP ve DDP', '760', 'TFRS 15', 'fiili ihracat']);
+  has(ref('İhracat için alınan avans nasıl kaydedilir?'), ['340 Alınan Sipariş Avansları', 'IFRIC 22', 'avans tarihindeki kurla', 'VUK md. 280']);
+  has(ref('İhracatta damga vergisi var mı?'), ['ek md. 2', 'damga vergisinden istisnadır']);
+  has(ref('Hizmet ihracatında KDV istisnası şartları nelerdir?'), ['12/2', 'yurt dışında yararlanılırsa', '10/1-ğ']);
+  lacks(ref('Akreditifli ithalat nasıl muhasebeleştirilir?'), ['IFRIC 22', '601']);
+  // Boyut: varsayılan ve tek parça ≤ 1000; şeritler ≤ 125
+  for (const id of ['ithalat_detay', 'ihracat_detay']) {
+    const b = M.BLOCKS.find((x) => x.id === id);
+    const def = b.parts.filter((p) => p.group === b.defaultParts).map((p) => p.text);
+    assert.ok(M.formatReference([{ ...b, codesLabel: 'X', parts: def }]).length <= 1000, id);
+    b.parts.forEach((p) => assert.ok(p.strip.length <= 125 && p.text.length <= 450, `${id}:${p.id}`));
+  }
+  // Yanlış kalıplar
+  assert.ok(M.findForbidden('İthalatta gümrükte ödenen KDV maliyete eklenir.', ['ithalat_detay']).length > 0);
+  assert.deepStrictEqual(M.findForbidden('Gümrükte ödenen KDV maliyete eklenmez, 191 ile indirilir.', ['ithalat_detay']), []);
 });
 
 console.log(`\n${passed} geçti, ${failed} başarısız`);
