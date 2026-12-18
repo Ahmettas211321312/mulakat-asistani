@@ -20,7 +20,7 @@
 }(typeof self !== 'undefined' ? self : this, function () {
   'use strict';
 
-  const VERSION = '2026.12-v18';
+  const VERSION = '2026.12-v19';
   const VERIFIED_AT = '2026-12-15';   // içeriğin son doğrulandığı gün
 
   /*
@@ -199,13 +199,14 @@
       mustCodes: ['120', '340', '320', '159', '180|380|381', '646|656', '193', '360', '691', '370', '690|692', '590|591'],
       codes: '120→340, 320→159 ters bakiye; 180→7xx, 380→6xx, 7xx/381; 391/191; 646/656; 770/257; 710-720-730→711/721/731→151→152→620; 770→771→632; 193/360; 691/370; 371/193; 690→691→692→590 (zararda 591)',
       steps: [
-        'Aylık: banka/kasa/POS/cari mutabakat, ters bakiye 120→340 ve 320→159, dönemsellik 180→7xx, 380→6xx, 7xx/381, KDV mahsubu 391/191.',
-        '3 aylık ek: TCMB kuruyla değerleme 646/656, amortisman 770/257, 7/A üretim 711/721/731→151→152→620, GYG yansıtma 770→771→632, Geçici Vergi 193 (B) / 360 (A).',
-        'Yıl sonu vergi: 400→303 vade virmanı, 691 (B) / 370 (A) karşılık, ödenen geçici vergide 371 (B) / 193 (A) virmanı.',
+        'Aylık: banka/kasa/POS/cari mutabakat, ters bakiye 120→340, 320→159, dönemsellik 180→7xx, 380→6xx, 7xx/381, KDV mahsubu 391/191; MUHSGK 26\'sı, KDV-1 28\'i.',
+        '3 aylık: TCMB kur değerlemesi 646/656, amortisman 770/257, 7/A üretim 711/721/731→151→152→620, GYG yansıtma 770→771→632, Geçici Vergi 193 (B) / 360 (A).',
+        'Yıl sonu: 400→303 vade virmanı, 691 (B) / 370 (A) karşılık, geçici vergi mahsubu 371 (B) / 193 (A).',
         'Kâr/zarar kapatma: 6xx→690→691→692→590 (zararda 591 B / 692 A).'
       ],
       forbid: [
-        { label: 'Kârda 591 / zararda 590 ters kullanımı (TDHP hatası)', re: /net k[aâ]r[^.]{0,25}\b591\b|net zarar[^.]{0,25}\b590\b/i }
+        { label: 'Kârda 591 / zararda 590 ters kullanımı (TDHP hatası)', re: /net k[aâ]r[^.]{0,25}\b591\b|net zarar[^.]{0,25}\b590\b/i },
+        { label: '"Muhtasar" deniyor (doğru ad: MUHSGK — Muhtasar ve Prim Hizmet Beyannamesi)', re: /muhtasar(?!\s+ve\s+prim)/i }
       ],
       keys: [
         ['kapanis', 7], ['ay sonu', 4], ['yil sonu', 3], ['donem sonu', 4], ['3 aylik', 4], ['uc aylik', 4], ['ceyrek', 3],
@@ -321,6 +322,27 @@
       ]
     },
     {
+      id: 'uclu_eslestirme',
+      title: 'Satın Alma Kontrolü: Sipariş-İrsaliye-Fatura (3\'lü Eşleştirme)',
+      strip: '3\'lü eşleştirme · fark varsa ödeme blokajı · yurt içi fiyat farkı/iade faturası 320/153 · ithalatta Credit/Debit Note',
+      mustCodes: ['153', '320', '191'],
+      codes: '153 Ticari Mallar, 320 Satıcılar, 191 İndirilecek KDV; ithalatta 159',
+      steps: [
+        'Sipariş (fiyat, miktar), depo giriş irsaliyesi (teslim alınan miktar) ve fatura birebir eşleştirilir; tolerans dışı farkta fatura onaylanmaz, ödeme blokajı konur.',
+        'Fark satın alma (sipariş fiyatı, iskonto) ve depo (teslim tutanağı) ile teyit edilir; eksik, hasarlı veya fazla mal tutanakla belgelenir, 153 yalnız teslim alınan miktarla kaydedilir.',
+        'Yurt içinde lehimize fiyat farkında fiyat farkı faturası, iade edilen mal için iade faturası düzenlenip 320 (B) / 153 (A) ile borç ve stok düşülür, KDV düzeltilir; aleyhimize farkta satıcının ek faturası 153 + 191 (B) / 320 (A).',
+        'İthalatta fark Credit Note (lehimize) veya Debit Note (aleyhimize) ve tutanakla belgelenip 320 ve 159 ithalat dosyası düzeltilir; kıymet veya miktar değişiyorsa gümrük müşaviriyle gümrük beyannamesi düzeltilir.'
+      ],
+      forbid: [
+        { label: 'Farklı fatura önce ödenip sonra düzeltilir deniyor (esas: ödeme blokajı)', re: /fark[^.]{0,60}(önce|hemen) öde(nir|rim|riz|yip)/i }
+      ],
+      keys: [
+        ['siparis irsaliye', 9], ['irsaliye fatura', 8], ['irsaliye ve fatura', 8], ['irsaliye', 3], ['uclu eslestirme', 9], ['3 lu eslestirme', 9],
+        ['uc lu eslestirme', 9], ['uc yonlu eslestirme', 9], ['three way match', 9], ['3 way match', 9], ['miktar farki', 7], ['fiyat farki', 3],
+        ['muhasebe kontrol', 5], ['fatura kontrol', 6], ['odeme blokaj', 8], ['credit note', 7], ['debit note', 7], ['purchase order', 6], ['goods receipt', 6]
+      ]
+    },
+    {
       id: 'dis_ticaret',
       title: 'Dış Ticaret ve KDV İadesi',
       strip: 'İhracat: 120(B)/601(A) GÇB intaç · %35 İBKB · İthalat: 159→153 + 191 · İhraç kayıtlı: 192/392 · İade: 136',
@@ -388,8 +410,18 @@
         { group: 'detay', id: 'odeme_sekli',
           strip: 'Peşin: 159/102 · Akreditif teminat+komisyon 159, açılan L/C nazım · Mal mukabili 320 · Kur farkı stoka girişe kadar maliyete',
           mustCodes: ['159', '320'],
-          text: 'Ödeme şekilleri: peşin ödemede bedel 159 (B) / 102 (A) ile avans olarak izlenir; akreditifte bankaya yatırılan teminat ve komisyonlar ithalat dosyasında (159) toplanır, açılan akreditif nazım hesapta izlenir; mal mukabili ve vadeli ithalatta borç 320 Satıcılar\'da izlenir. VUK\'ta mal stoka girene kadarki kur farkı maliyete eklenir, sonrası 646 Kambiyo Kârları / 656 Kambiyo Zararları\'na yazılır.',
-          keys: [['akreditif', 8], ['letter of credit', 8], ['vesaik mukabili', 7], ['mal mukabili', 7], ['kabul kredili', 6], ['cash against documents', 8], ['odeme sekil', 6], ['ithalat kur fark', 8]] },
+          text: 'Ödeme şekilleri: peşin ödemede bedel 159 (B) / 102 (A) ile avans olarak izlenir; akreditifte bankaya yatırılan teminat ve komisyonlar ithalat dosyasında (159) toplanır, açılan akreditif nazım hesapta izlenir; mal mukabili ve vadeli ithalatta borç 320 Satıcılar\'da izlenir. Kur farkı 238 Sıra No.lu VUK Genel Tebliğine göre: stoka girişe kadar maliyete zorunlu, sonrası 646/656 (stokta kalana isabet eden kısım ihtiyari maliyete).',
+          keys: [['akreditif', 8], ['letter of credit', 8], ['vesaik mukabili', 7], ['mal mukabili', 7], ['kabul kredili', 6], ['cash against documents', 8], ['odeme sekil', 6]] },
+        { group: 'detay', id: 'kur_stok',
+          strip: '238 S.No. VUK GT: stoka girişe kadar kur farkı maliyete zorunlu · sonrası 646/656, stokta kalana ihtiyari · TMS 2: 646/656',
+          mustCodes: ['646', '656', '320'],
+          text: 'Emtiada kur farkı (238 Sıra No.lu VUK Genel Tebliği, VUK md. 262): stoka girene kadar oluşan kur farkı maliyete eklenmek zorundadır. Stoka girişten sonra ödemede oluşan fark 646 Kambiyo Kârları / 656 Kambiyo Zararları\'na yazılır; dönem sonu stokta kalan emtiaya isabet eden kısmı VUK\'ta ihtiyari olarak maliyete eklenebilir, TMS 2/TMS 21\'de her zaman 646/656\'dır. Fark, 320\'deki borcun kayıtlı kuru (ithalat kaydı veya son değerleme kuru) ile ödeme günü kuru arasındadır.',
+          forbid: [
+            { label: 'VUK\'ta stok girişinden sonraki kur farkı maliyete eklenemez deniyor (238 S.No. VUK GT: stokta kalana isabet eden kısım ihtiyari eklenebilir)', re: /(vuk|238)[^.]{0,80}(stok\w*\s+giri\w*|stoka gir\w*|stoklara gir\w*)[^.]{0,40}sonra\w*[^.]{0,60}maliyete (eklenmez|eklenemez|ilave edilmez|dahil edilmez)/i },
+            { label: 'Kur farkı ödeme kuru ile fatura tarihi arasında hesaplanır deniyor (esas: borcun kayıtlı/son değerleme kuru ile ödeme kuru)', re: /(ödeme|tahsil)\w*[^.]{0,30}kur\w*[^.]{0,20}(ile|ve) fatura tarih\w*[^.]{0,30}arasında|fatura tarih\w*[^.]{0,25}(ile|ve)[^.]{0,25}ödeme\w*[^.]{0,30}arasında/i }
+          ],
+          keys: [['stoka girdikten sonra', 8], ['stok girisinden sonra', 8], ['stoka giristen sonra', 8], ['stoklara girdikten sonra', 8], ['stoka girene kadar', 8],
+            ['yabanci tedarikci', 5], ['ithalat kur fark', 8], ['238 sira', 8], ['238 seri', 8], ['vuk 238', 8], ['stok kur fark', 8]] },
         { group: 'detay', id: 'hizmet_ithalati',
           strip: 'Hizmet ithalatı (KDVK 9): sorumlu sıfatıyla 191 (B) / 360 (A) · KDV-2 ile 25\'i · ödenince KDV-1\'de indirim · KVK 30 stopajı',
           mustCodes: ['191', '360'],
@@ -797,14 +829,41 @@
   const FOLD = { 'ç': 'c', 'ğ': 'g', 'ı': 'i', 'ö': 'o', 'ş': 's', 'ü': 'u', 'â': 'a', 'î': 'i', 'û': 'u' };
 
   function norm(text) {
-    return ' ' + String(text || '')
+    return fixClosingTypos(' ' + String(text || '')
       .replace(/İ/g, 'i').replace(/I/g, 'ı')
       .toLowerCase()
       .replace(/[çğıöşüâîû]/g, (c) => FOLD[c])
       .normalize('NFKD').replace(/[̀-ͯ]/g, '')
       .replace(/[^a-z0-9%]+/g, ' ')
       .replace(/\s+/g, ' ')
-      .trim() + ' ';
+      .trim() + ' ');
+  }
+
+  /*
+   * "Ay sonu kapnışı" gibi tek harf yazım/STT hatası: yalnızca ay/dönem/yıl sonu bağlamında, "kapanis" kökünden
+   * 1 düzenleme uzaklığındaki ve "s" ile biten kök "kapanis" olarak düzeltilir ("kapanir" gibi fiiller ve İK soruları etkilenmez).
+   */
+  const CLOSE_CTX_FUZZY = / (ay|donem|yil|ceyrek) sonu| aysonu| yilsonu/;
+  function lev1(a, b) {
+    if (a === b) return true;
+    const la = a.length;
+    const lb = b.length;
+    if (Math.abs(la - lb) > 1) return false;
+    let i = 0;
+    while (i < la && i < lb && a[i] === b[i]) i++;
+    if (la === lb) return a.slice(i + 1) === b.slice(i + 1) || (a[i] === b[i + 1] && a[i + 1] === b[i] && a.slice(i + 2) === b.slice(i + 2));
+    return la > lb ? a.slice(i + 1) === b.slice(i) : a.slice(i) === b.slice(i + 1);
+  }
+  function fixClosingTypos(n) {
+    if (!CLOSE_CTX_FUZZY.test(n)) return n;
+    return n.replace(/ ([a-z]{5,})(?= )/g, (m, tok) => {
+      if (tok.startsWith('kapanis')) return m;
+      for (const L of [6, 7, 8]) {
+        const pre = tok.slice(0, L);
+        if (pre.length === L && pre.endsWith('s') && lev1(pre, 'kapanis')) return ' kapanis' + tok.slice(L);
+      }
+      return m;
+    });
   }
 
   function compileKeys(keys) {

@@ -2481,6 +2481,8 @@ function buildAnswerBody(job) {
   const isStar = job.cfg.cardType === 'star' && (!techQ || personalStar || !!job.cfg.forced);
   const isTech = !isStar && (job.cfg.cardType === 'tech' || techQ);
   if (isTech && job.cfg.cardType === 'star') job.cfg = { ...job.cfg, cardType: 'tech', badge: 'TEKNİK' };
+  // Referans/teknik sinyal varsa (ör. yazım hatalı "kapnış", "sipariş-irsaliye-fatura") kart da TEKNİK görünsün; DOĞAL rozeti kalmasın
+  if (isTech && job.cfg.cardType === 'personal') job.cfg = { ...job.cfg, cardType: 'tech', badge: 'TEKNİK' };
   const acc = isStar ? { blocks: [], ref: '', strip: '', live: false } : rawAcc;
   if (!isStar && !job.speculative && acc.blocks.length) {
     lastAccIds = acc.blocks.map((b) => b.spec || b.id);

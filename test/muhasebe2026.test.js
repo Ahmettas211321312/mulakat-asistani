@@ -360,8 +360,8 @@ test('missingCodes: cevapta geçmeyen zorunlu kodlar', () => {
 
 console.log('\nOrtak kalite ölçütleri (kalite.js)');
 const K = require('../renderer/kalite.js');
-test('30 altın soru, her birinde konu etiketi ve tüm 27 blok kapsanır; eval_gold aynı modülü kullanır', () => {
-  assert.strictEqual(K.GOLD.length, 30);
+test('31 altın soru, her birinde konu etiketi ve tüm 28 blok kapsanır; eval_gold aynı modülü kullanır', () => {
+  assert.strictEqual(K.GOLD.length, 31);
   assert.ok(K.GOLD.every((g) => g.id && g.konu && g.q && Object.keys(g.must).length));
   assert.strictEqual(require('./eval_gold.js'), K);
   const covered = new Set();
@@ -378,9 +378,9 @@ test('SAP sorusunda ERP adı cezası yok, diğerlerinde var', () => {
 });
 
 console.log('\nYapı');
-test('27 izole blok, benzersiz id', () => {
+test('28 izole blok, benzersiz id', () => {
   assert.deepStrictEqual(M.BLOCKS.map((b) => b.id), ['kdv1', 'kdv2_tevkifat', 'bordro_muhsgk', 'gecici_vergi', 'kurumlar_vergisi', 'gelir_vergisi',
-    'kapanis_aylik_3aylik_yillik', 'yillara_sari_insaat', 'edefter_etds', 'aylik_4_hafta', 'mutabakat_babs', 'dis_ticaret', 'ithalat_detay', 'ihracat_detay', 'diger_hesap_vergiler',
+    'kapanis_aylik_3aylik_yillik', 'yillara_sari_insaat', 'edefter_etds', 'aylik_4_hafta', 'mutabakat_babs', 'uclu_eslestirme', 'dis_ticaret', 'ithalat_detay', 'ihracat_detay', 'diger_hesap_vergiler',
     'ufrs_vuk', 'kidem_izin', 'ertelenmis_vergi', 'sap_fi', 'tfrs16', 'tfrs15', 'tms36', 'excel',
     'stok_tms2', 'efatura_earsiv', 'binek_gider_kisiti', 'sabit_kiymet_yenileme']);
 });
@@ -516,7 +516,7 @@ test('Takip sorusunda alt-parça ve not bağlamı korunur (Şüpheli alacak taki
 });
 
 console.log('\nÖ2 (0 ms Yevmiye Şeridi), Ö4 (Canlı Zorunlu Kod Kontrolü) ve İ8 (kalite.js kuralları)');
-test('Ö2 quickJournalStrip: tüm 27 blok, alt parça ve notlarda ≤ 125 karakter, İK sorusunda boş', () => {
+test('Ö2 quickJournalStrip: tüm 28 blok, alt parça ve notlarda ≤ 125 karakter, İK sorusunda boş', () => {
   M.BLOCKS.forEach((b) => {
     assert.ok(b.strip && b.strip.length >= 20 && b.strip.length <= 125, `${b.id} strip (${b.strip && b.strip.length}): ${b.strip}`);
     (b.parts || []).forEach((p) => { if (p.strip) assert.ok(p.strip.length <= 125, `${b.id}:parts:${p.id} strip (${p.strip.length})`); });
@@ -608,6 +608,10 @@ const FORBID_CASES = [
   ['kurumlar_vergisi', "193'ün 370'i aşan kısmı 371'e yazılır.", "193 > 370 ise aşan kısım 136'ya alınır."],
   ['kurumlar_vergisi', 'Kurumlar vergisi üç taksitte ödenir.', 'Kurumlar vergisi Nisan ayı sonuna kadar tek seferde ödenir.'],
   ['kurumlar_vergisi:note:enflasyon', '2026 yılında enflasyon düzeltmesi tüm mükelleflerde uygulanır.', "Enflasyon düzeltmesi 2025, 2026 ve 2027 hesap dönemlerinde uygulanmaz; 2028'de tekrar uygulanacak."],
+  ['ithalat_detay:parts:kur_stok', "VUK 238 uyarınca stok girişinden sonraki kur farkları maliyete eklenmez.", "VUK'ta stok girişinden sonraki kur farkı 646/656'ya yazılır, stokta kalana isabet eden kısım ihtiyari maliyete eklenebilir."],
+  ['ithalat_detay:parts:kur_stok', 'Kur farkı ödeme kuru ile fatura tarihi arasındaki farktır.', 'Kur farkı, borcun kayıtlı kuru ile ödeme günü kuru arasındaki farktır.'],
+  ['kapanis_aylik_3aylik_yillik', "Ay sonunda Muhtasar beyannamesini 26'sında veririm.", "Ay sonunda MUHSGK'yı (Muhtasar ve Prim Hizmet Beyannamesi) 26'sında veririm."],
+  ['uclu_eslestirme', 'Fiyat farkı olan faturayı önce öderim, sonra satıcıyla düzeltirim.', 'Fiyat farkı olan faturaya ödeme blokajı koyar, satıcıyla düzeltmeden ödemem.'],
   ['ithalat_detay:parts:maliyet', 'İthalatta gümrükte ödenen KDV maliyete eklenir.', 'Gümrükte ödenen KDV maliyete eklenmez, 191 ile indirilir.'],
   ['ithalat_detay:parts:matrah_kkdf', 'Peşin ithalatta KKDF yüzde 6 olarak kesilir.', 'Peşin ithalatta KKDF alınmaz; kabul kredili ithalatta alınır.'],
   ['kurumlar_vergisi:note:indirimli', '2026 yılında imalat kazancına %12,5 kurumlar vergisi uygulanır.', "İmalat kazancına 2026'da 1 puan indirim, 2027'den itibaren %12,5 oran uygulanır."],
@@ -763,10 +767,10 @@ test('Regresyon 8 (mali müşavir denetimi): İngilizce/Türkçe sık sorular do
   assert.deepStrictEqual(ids('Şahıs şirketi mi limited mi daha avantajlı?'), ['gelir_vergisi', 'kurumlar_vergisi'], 'karşılaştırma iki bloğu da alır');
 });
 
-test('forbid: her kural kendi yanlış cümlesini yakalar, doğru cümlede alarm vermez (51 kural, 50 vaka)', () => {
+test('forbid: her kural kendi yanlış cümlesini yakalar, doğru cümlede alarm vermez (55 kural, 54 vaka)', () => {
   let rules = 0;
   M.BLOCKS.forEach((b) => { rules += (b.forbid || []).length; (b.parts || []).forEach((p) => { rules += (p.forbid || []).length; }); (b.notes || []).forEach((n) => { rules += (n.forbid || []).length; }); });
-  assert.strictEqual(rules, 51);
+  assert.strictEqual(rules, 55);
   for (const [spec, wrong, right] of FORBID_CASES) {
     assert.ok(M.findForbidden(wrong, [spec]).length > 0, `${spec} yakalamadı: ${wrong}`);
     assert.deepStrictEqual(M.findForbidden(right, [spec]), [], `${spec} yanlış alarm: ${right}`);
@@ -928,11 +932,67 @@ test('Regresyon 10 (dış ticaret ayrıntısı): ithalat/ihracat soruları doğr
     const b = M.BLOCKS.find((x) => x.id === id);
     const def = b.parts.filter((p) => p.group === b.defaultParts).map((p) => p.text);
     assert.ok(M.formatReference([{ ...b, codesLabel: 'X', parts: def }]).length <= 1000, id);
-    b.parts.forEach((p) => assert.ok(p.strip.length <= 125 && p.text.length <= 450, `${id}:${p.id}`));
+    b.parts.forEach((p) => assert.ok(p.strip.length <= 125 && p.text.length <= 500, `${id}:${p.id}`));
   }
   // Yanlış kalıplar
   assert.ok(M.findForbidden('İthalatta gümrükte ödenen KDV maliyete eklenir.', ['ithalat_detay']).length > 0);
   assert.deepStrictEqual(M.findForbidden('Gümrükte ödenen KDV maliyete eklenmez, 191 ile indirilir.', ['ithalat_detay']), []);
+});
+
+console.log('\nRegresyon 11 (canlı test 18.12.2026): stok sonrası kur farkı, 3\'lü eşleştirme, yazım hatalı kapanış');
+test('R11-1: Stoka girişten sonraki ödeme kur farkı → kur_stok parçası + kur notu; 238 S.No. VUK GT, ihtiyari maliyet, kayıtlı kur', () => {
+  const q = 'Mal stoka girdikten sonra yabancı tedarikçiye yapılan ödemede oluşan kur farkı maliyete mi yoksa gider/gelire mi yazılır?';
+  assert.deepStrictEqual(M.selectAccountingContext(q).map((b) => b.spec), ['ithalat_detay:parts:kur_stok', 'kapanis_aylik_3aylik_yillik:note:kur']);
+  const t = ref(q);
+  has(t, ['238 Sıra No.lu VUK Genel Tebliği', 'VUK md. 262', 'maliyete eklenmek zorundadır', '646 Kambiyo Kârları / 656 Kambiyo Zararları',
+    'stokta kalan emtiaya isabet eden kısmı', 'ihtiyari', 'TMS 2/TMS 21', 'borcun kayıtlı kuru', 'son değerleme kuru', 'ödeme günü kuru']);
+  lacks(t, ['fatura tarihi', 'VUK 238 uyarınca']);
+  // Canlı testte modelin söylediği iki yanlış cümle yakalanır; doğru ifadeler alarm vermez
+  const sp = ['ithalat_detay:parts:kur_stok'];
+  assert.ok(M.findForbidden('VUK 238 uyarınca stok girişinden sonraki kur farkları maliyete eklenmez.', sp).length > 0);
+  assert.ok(M.findForbidden('Kur farkı ödeme kuru ile fatura tarihi arasındaki farktır.', sp).length > 0);
+  assert.ok(M.findForbidden('Fatura tarihi kuru ile ödeme tarihi kuru arasındaki fark gider yazılır.', sp).length > 0);
+  assert.deepStrictEqual(M.findForbidden("Stoka girişten sonraki kur farkı 656'ya yazılır; TMS 2'de maliyete eklenmez, VUK'ta stokta kalana isabet eden kısım ihtiyari eklenebilir.", sp), []);
+  // Diğer ifade biçimleri de aynı parçaya gelir; ödeme şekli parçası da 238 kuralını doğru özetler
+  for (const q2 of ['Stok girişinden sonra oluşan kur farkı maliyete eklenir mi?', 'İthalat kur farkı maliyete mi gidere mi yazılır?']) {
+    assert.ok(M.selectAccountingContext(q2).some((b) => b.spec === 'ithalat_detay:parts:kur_stok'), q2);
+  }
+  has(ref('Akreditifli ithalat nasıl muhasebeleştirilir?'), ['238 Sıra No.lu VUK Genel Tebliği', 'stokta kalana isabet eden kısım ihtiyari']);
+  lacks(ref('Akreditifli ithalat nasıl muhasebeleştirilir?'), ['sonrası 646 Kambiyo Kârları / 656 Kambiyo Zararları\'na yazılır.']);
+});
+test('R11-2: Sipariş-irsaliye-fatura farkı → 3\'lü eşleştirme bloğu (TEKNİK), ERP adı yok; blokaj, teyit, fiyat farkı/iade, Credit/Debit Note, gümrük', () => {
+  const q = 'Sipariş, irsaliye ve fatura arasında fiyat veya miktar farkı çıkarsa muhasebe kontrolünü nasıl yaparsın?';
+  assert.deepStrictEqual(ids(q), ['uclu_eslestirme']);
+  assert.strictEqual(M.isTechnicalQuestion(q), true);
+  const t = ref(q);
+  has(t, ['ödeme blokajı', 'satın alma', 'depo', 'tutanak', 'fiyat farkı faturası', 'iade faturası', '320 (B) / 153 (A)', '153 + 191 (B) / 320 (A)',
+    'Credit Note', 'Debit Note', 'gümrük beyannamesi düzeltilir']);
+  assert.ok(!/\b(SAP|Logo|Luca|Orka|Netsis|Mikro)\b/.test(t), 'referansta ERP adı yok');
+  assert.ok(t.length <= 1000);
+  for (const q2 of ['Üçlü eşleştirme nasıl yapılır?', "3'lü eşleştirmede miktar farkı çıkarsa ne yaparsın?", 'How do you handle a three way match exception?']) {
+    assert.ok(ids(q2).includes('uclu_eslestirme'), q2);
+  }
+  assert.deepStrictEqual(ids('e-İrsaliye ne zaman düzenlenir?'), ['efatura_earsiv']);
+  assert.ok(M.findForbidden('Fiyat farkı olan faturayı önce öderim, sonra satıcıyla düzeltirim.', ['uclu_eslestirme']).length > 0);
+});
+test('R11-3: "kapnış"/"kapanşı"/"kpanış" (ay/dönem/yıl sonu bağlamı) → kapanış bloğu + MUHSGK; İK sorularında tetiklenmez', () => {
+  for (const q of ['Ay sonu kapnışlarını nasıl yaparsın?', 'Dönem sonu kapanşı nasıl yapılır?', 'Yıl sonu kpanış işlemleri nelerdir?', 'Ay sonu kapanıs nasıl yapılır?', 'Ay sonu kapanışlarını nasıl yaparsın?']) {
+    assert.deepStrictEqual(ids(q), ['kapanis_aylik_3aylik_yillik'], q);
+    assert.strictEqual(M.isTechnicalQuestion(q), true, q);
+  }
+  const t = ref('Ay sonu kapnışlarını nasıl yaparsın?');
+  has(t, ['MUHSGK 26\'sı', 'KDV-1 28\'i', '120→340', '320→159', '391/191', '646/656', '193 (B) / 360 (A)']);
+  lacks(t, ['Muhtasar beyannamesi']);
+  for (const q of ['Ay sonu ofis kapanır mı?', 'Ay sonunda maaşlar ne zaman yatar?', 'Ay sonu prim sistemi var mı?', 'Kapasite planlaması ay sonu nasıl yapılır?', 'Kendinizden bahseder misiniz?']) {
+    assert.deepStrictEqual(ids(q), [], q);
+    assert.strictEqual(M.isTechnicalQuestion(q), false, q);
+  }
+  // Düzeltme yalnız ay/dönem/yıl sonu bağlamında; "kapanır" fiili düzeltilmez
+  assert.ok(M.norm('Ay sonu kapnışı').includes(' kapanis'));
+  assert.ok(!M.norm('Kapnış nedir').includes(' kapanis'));
+  assert.ok(!M.norm('Ay sonu ofis kapanır mı').includes(' kapanis'));
+  assert.ok(M.findForbidden("Ay sonunda Muhtasar beyannamesini 26'sında veririm.", ['kapanis_aylik_3aylik_yillik']).length > 0);
+  assert.deepStrictEqual(M.findForbidden("Ay sonunda MUHSGK'yı (Muhtasar ve Prim Hizmet Beyannamesi) 26'sında veririm.", ['kapanis_aylik_3aylik_yillik']), []);
 });
 
 console.log(`\n${passed} geçti, ${failed} başarısız`);

@@ -249,6 +249,48 @@ test('buildAnswerBody: İK sorusunda MUH_RULES eklenmez, teknik soruda eklenir v
   assert.strictEqual(forcedStar.isTech, false);
 });
 
+console.log('\nRegresyon (canlı test 18.12.2026): DOĞAL moda düşen teknik sorular TEKNİK olur, ERP yasağı ve referans eklenir');
+test('3\'lü eşleştirme ve yazım hatalı "kapnış" soruları: NLP tech, buildAnswerBody TEKNİK rozet + MUH_RULES (ERP yasağı) + referans', () => {
+  const storeStub = { get: (_k, d) => d };
+  const code = [
+    'const DEFAULT_CV = "CV: SAP FI/MM, Logo, Luca"; const PROMPT_CV_CHARS = 700; const PROMPT_JD_CHARS = 350; const PROMPT_NOTES_CHARS = 300; const MAX_PENDING_CHARS = 600;',
+    'const activeCompanyKey = "Genel"; const MUH_RULES = MUH.PROMPT_RULES;',
+    'let lastAccIds = []; let lastAccAt = 0; const ACC_FOLLOWUP_MS = 180000; const MIN_OUTPUT_TOKENS = 1024;',
+    'function buildRecentContext() { return ""; }',
+    'function getCompanyProfile() { return {}; }',
+    extractFn(appSrc, 'accountingContextFor'),
+    extractFn(appSrc, 'buildAnswerBody'),
+    'return { buildAnswerBody };'
+  ].join('\n');
+  const { buildAnswerBody } = new Function('store', 'NLP', 'MUH', code)(storeStub, NLP, MUH);
+  const cases = [
+    ['Sipariş, irsaliye ve fatura arasında fiyat veya miktar farkı çıkarsa muhasebe kontrolünü nasıl yaparsın?', ['ödeme blokajı', 'Credit Note']],
+    ['Ay sonu kapnışlarını nasıl yaparsın?', ["MUHSGK 26'sı", '120→340']]
+  ];
+  for (const [q, mustRef] of cases) {
+    assert.strictEqual(NLP.detectQuestionType(q), 'tech', q);
+    // Eski davranış: DOĞAL (personal) kartla gelse bile TEKNİK'e çekilir
+    const job = { q, isEn: false, isManual: false, speculative: false, cfg: { cardType: 'personal', badge: 'DOĞAL', trRule: '2 akıcı cümle.' } };
+    const body = buildAnswerBody(job);
+    const sys = body.systemInstruction.parts[0].text;
+    const user = body.contents[0].parts[0].text;
+    assert.strictEqual(job.isTech, true, q);
+    assert.strictEqual(job.cfg.cardType, 'tech', q);
+    assert.strictEqual(job.cfg.badge, 'TEKNİK', q);
+    assert.ok(sys.includes('TEKNİK SORU KALİTE KURALLARI') && sys.includes('sorulmadıkça SAP/Logo/Orka gibi ERP adı verme'), q);
+    assert.ok(!user.includes('2 akıcı cümle.'), 'DOĞAL biçim kuralı kullanılmaz');
+    mustRef.forEach((m) => assert.ok(user.includes(m), `${q}: ${m}`));
+    assert.ok(body.generationConfig.maxOutputTokens >= 1024 && body.generationConfig.temperature === 0.1);
+  }
+  // İK sorusu DOĞAL kalır
+  const hr = { q: 'Kendinizden bahseder misiniz?', isEn: false, isManual: false, speculative: false, cfg: { cardType: 'personal', badge: 'DOĞAL', trRule: '2 akıcı cümle.' } };
+  buildAnswerBody(hr);
+  assert.strictEqual(hr.isTech, false);
+  assert.strictEqual(hr.cfg.badge, 'DOĞAL');
+  assert.strictEqual(NLP.detectQuestionType('Maaş beklentiniz nedir?'), 'personal');
+  assert.strictEqual(NLP.detectQuestionType('Ay sonunda maaşlar ne zaman yatar?'), 'personal');
+});
+
 console.log('\nİ5 (P1-6): Deepgram Flux TurnResumed ve 80 ms (2560 B) tampon çerçeveleme');
 test('fluxToResult TurnResumed döndürür; flushPipelineRing 4×640B parçayı tek 2560B çerçevede yollar', () => {
   const code = [

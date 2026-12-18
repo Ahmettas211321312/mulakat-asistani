@@ -68,6 +68,8 @@
     { id: 'ihracat_teslim', konu: 'İhracat Muhasebesi', q: 'İhracatta teslim şekli hasılatı nasıl etkiler, alınan döviz avans ve kur farkı nasıl kaydedilir?',
       must: { 'FOB/CIF': /fob|cif/i, '340': /340/, '646/656': /646|656/, 'fiili ihracat/GÇB': /fiili ihracat|gçb|gümrük çıkış/i, 'avans kuru (IFRIC 22)': /ifric 22|avans tarihindeki kur/i },
       off: { 'ithalat dolgusu': /ithalat|\b159\b|kkdf/i } },
+    { id: 'uclu', konu: '3\'lü Eşleştirme', q: 'Sipariş, irsaliye ve fatura arasında fiyat veya miktar farkı çıkarsa muhasebe kontrolünü nasıl yaparsın?',
+      must: { 'ödeme blokajı': /ödeme blokaj|blokaj|bloke/i, 'satın alma/depo teyidi': /satın alma|depo/i, 'fiyat farkı/iade faturası': /fiyat farkı faturası|iade faturası/i, 'Credit/Debit Note': /credit note|debit note/i, '320': /320/, '153': /153/ } },
     { id: 'supheli', konu: 'Şüpheli Alacak', q: 'Şüpheli alacak karşılığı nasıl ayrılır?',
       must: { '128': /128/, '129': /129/, '654': /654/, 'dava/icra': /dava|icra/i },
       off: { 'Turizm/GEKAP/MTV': /turizm|gekap|mtv/i } },
