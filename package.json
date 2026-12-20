@@ -7,7 +7,7 @@
   "scripts": {
     "start": "electron .",
     "dev": "electron . --enable-logging",
-    "test": "node test/nlp.test.js && node test/muhasebe2026.test.js && node test/hesap.test.js && node test/core.test.js && node test/guncelle.test.js",
+    "test": "node test/nlp.test.js && node test/muhasebe2026.test.js && node test/hesap.test.js && node test/duzeltme.test.js && node test/core.test.js && node test/guncelle.test.js",
     "guncelle": "node scripts/guncelle.js",
     "eval": "electron test/eval-electron.js",
     "eval:node": "node test/eval.js",

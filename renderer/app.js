@@ -1243,6 +1243,11 @@ function loadCompanyHistory(targetKey = null) {
       attachActions(card, item.q, ansEl, false, item);
       updateCodeTracker(card, item.mevzuat, item.spoken);
       updateForbidWarning(card, item.a || '', item.mevzuat, item.cal);
+      if (item.edited) {
+        markCardEdited(card);
+        const se = findSavedEdit(item.q);
+        if (se && typeof card._refreshEditBtns === 'function') { card._editId = se.id; card._refreshEditBtns(); }
+      }
       frag.appendChild(card);
     });
     answerBox.appendChild(frag);
@@ -2261,6 +2266,43 @@ function attachActions(card, questionText, ansEl, simpleCopyOnly = false, histor
     actions.appendChild(exBtn);
     actions.appendChild(shBtn);
     actions.appendChild(trBtn);
+    // Cevap Düzenle & Hatırla: yerinde düzenle → kaydet; kayıtlı düzeltme kartında "Yeniden Üret"; kayıt varsa "Kaydı Sil"
+    const editBtn = document.createElement('button');
+    editBtn.textContent = 'Düzenle';
+    editBtn.title = 'Cevabı yerinde düzelt; kaydedince bu soru tekrar gelince düzeltilmiş hali anında gelir';
+    editBtn.onclick = () => startInlineEdit(card, questionText, ansEl, historyEntry, busyGroup);
+    busyGroup.push(editBtn);
+    actions.appendChild(editBtn);
+    const regenBtn = document.createElement('button');
+    regenBtn.textContent = 'Yeniden Üret';
+    regenBtn.title = 'Kayıtlı düzeltmeyi kullanmadan sıfırdan yapay zekâ cevabı al';
+    regenBtn.onclick = () => { generateAnswer(questionText, true, '', false, { skipEdits: true }); };
+    actions.appendChild(regenBtn);
+    const delEditBtn = document.createElement('button');
+    delEditBtn.textContent = 'Kaydı Sil';
+    delEditBtn.title = 'Bu sorunun kayıtlı düzeltmesini kalıcı hafızadan sil (2 tık)';
+    let delArmed = null;
+    delEditBtn.onclick = () => {
+      if (!delArmed) {
+        delEditBtn.textContent = 'Emin misin?';
+        delArmed = setTimeout(() => { delArmed = null; delEditBtn.textContent = 'Kaydı Sil'; }, 2500);
+        return;
+      }
+      clearTimeout(delArmed);
+      delArmed = null;
+      deleteSavedEdit(card._editId);
+      card._editId = null;
+      showToast('Kayıtlı düzeltme silindi; bu soru artık yapay zekâyla cevaplanır.', 'ok');
+      card._refreshEditBtns();
+    };
+    actions.appendChild(delEditBtn);
+    card._refreshEditBtns = () => {
+      const has = !!card._editId && getSavedEdits().some((x) => x.id === card._editId);
+      delEditBtn.style.display = has ? '' : 'none';
+      delEditBtn.textContent = 'Kaydı Sil';
+      regenBtn.style.display = card._editedHit ? '' : 'none';
+    };
+    card._refreshEditBtns();
   } else {
     card._refineTrigger = null;
   }
@@ -2283,6 +2325,201 @@ function attachActions(card, questionText, ansEl, simpleCopyOnly = false, histor
   };
   actions.appendChild(delBtn);
   card.appendChild(actions);
+}
+
+/* ---------- Cevap Düzenle & Hatırla ---------- */
+function getSavedEdits() {
+  if (!DUZ) return [];
+  try { return DUZ.sanitizeList(store.get(EDITS_KEY, [])); } catch { return []; }
+}
+function setSavedEdits(list) {
+  store.set(EDITS_KEY, DUZ ? DUZ.sanitizeList(list) : []);
+  renderEditsList();
+}
+function deleteSavedEdit(id) {
+  if (!DUZ || !id) return;
+  setSavedEdits(DUZ.remove(getSavedEdits(), id));
+}
+// Güvenlik kilidiyle eşleşen kayıt (sayı/tutar/oran/yıl/dönem ya da hesap/takvim sonucu farklıysa null)
+function findSavedEdit(q) {
+  if (!DUZ) return null;
+  try { return DUZ.find(getSavedEdits(), q, { H: HESAP, now: new Date() }); } catch (err) { console.warn('[Düzeltme]', err); return null; }
+}
+function markCardEdited(card) {
+  const meta = card && card.querySelector('.qa-meta');
+  if (!meta || meta.querySelector('.badge.edit-b')) return;
+  const b = document.createElement('span');
+  b.className = 'badge edit-b';
+  b.textContent = '✎ Kayıtlı Düzeltme';
+  meta.appendChild(b);
+}
+// Düzenlenmiş/kayıtlı metin üzerinde kod rozeti + mevzuat/kod-ad/takvim uyarılarını yeniden çalıştırır
+function recheckAnswer(card, q, text, entry) {
+  let specs = (entry && Array.isArray(entry.mevzuat) && entry.mevzuat) || card._mevzuatSpecs || null;
+  if (!specs) {
+    try { specs = MUH && MUH.selectAccountingContext ? MUH.selectAccountingContext(q).map((b) => b.spec || b.id) : []; } catch { specs = []; }
+  }
+  let cal = entry && entry.cal;
+  if (!cal && HESAP && typeof HESAP.deadlineFor === 'function') {
+    try {
+      const r = HESAP.deadlineFor(q, new Date(), isEnglishText(q, '', false));
+      cal = r && r.shifted ? { final: r.final, raw: r.raw, shifted: true, finalSpoken: r.finalSpoken } : null;
+    } catch { cal = null; }
+  }
+  updateCodeTracker(card, specs, entry ? entry.spoken : '');
+  updateForbidWarning(card, text, specs, cal);
+}
+function startInlineEdit(card, questionText, ansEl, historyEntry, btns = []) {
+  if (!card || card.classList.contains('editing') || card.classList.contains('busy')) return;
+  card.classList.add('editing');
+  btns.forEach((b) => { b.disabled = true; });
+  const box = document.createElement('div');
+  box.className = 'edit-box';
+  const ta = document.createElement('textarea');
+  ta.className = 'edit-ta';
+  ta.spellcheck = false;
+  ta.value = getRaw(ansEl);
+  ta.rows = Math.min(14, Math.max(4, Math.ceil(ta.value.length / 55)));
+  const bar = document.createElement('div');
+  bar.className = 'edit-bar';
+  const saveBtn = document.createElement('button');
+  saveBtn.className = 'primary';
+  saveBtn.textContent = 'Kaydet';
+  const cancelBtn = document.createElement('button');
+  cancelBtn.textContent = 'İptal';
+  const hint = document.createElement('span');
+  hint.className = 'hint';
+  hint.textContent = 'Ctrl+Enter kaydet · Esc iptal — kaydedilen cevap bu soru tekrar gelince anında gelir';
+  bar.appendChild(saveBtn);
+  bar.appendChild(cancelBtn);
+  bar.appendChild(hint);
+  box.appendChild(ta);
+  box.appendChild(bar);
+  ansEl.style.display = 'none';
+  card.insertBefore(box, ansEl.nextSibling);
+  const close = () => {
+    box.remove();
+    ansEl.style.display = '';
+    card.classList.remove('editing');
+    btns.forEach((b) => { b.disabled = false; });
+  };
+  cancelBtn.onclick = close;
+  saveBtn.onclick = () => {
+    const text = ta.value.replace(/\r/g, '').trim();
+    if (!text) { showToast('Boş cevap kaydedilemez.', 'err'); return; }
+    close();
+    applyEditedAnswer(card, questionText, ansEl, historyEntry, text);
+  };
+  ta.addEventListener('keydown', (e) => {
+    if (e.key === 'Escape') { e.preventDefault(); e.stopPropagation(); close(); }
+    else if (e.key === 'Enter' && (e.ctrlKey || e.metaKey)) { e.preventDefault(); saveBtn.onclick(); }
+  });
+  ta.focus();
+}
+function applyEditedAnswer(card, questionText, ansEl, historyEntry, text) {
+  card._tpDoneIdx = -1;
+  setAnswerText(ansEl, text);
+  if (historyEntry && sessionHistory.includes(historyEntry)) {
+    historyEntry.a = text;
+    historyEntry.edited = true;
+    saveCompanyHistory();
+  }
+  let saved = false;
+  if (DUZ) {
+    try {
+      const entry = DUZ.makeEntry(questionText, text, {
+        id: card._editId || undefined,
+        isEn: isEnglishText(questionText, '', false),
+        cardType: (historyEntry && historyEntry.cardType) || 'tech',
+        badge: (historyEntry && historyEntry.badge) || ''
+      }, HESAP, new Date());
+      if (entry) {
+        const list = DUZ.upsert(getSavedEdits(), entry);
+        setSavedEdits(list);
+        card._editId = list[0].id;
+        saved = true;
+      }
+    } catch (err) { console.warn('[Düzeltme kaydı]', err); }
+  }
+  markCardEdited(card);
+  recheckAnswer(card, questionText, text, historyEntry);
+  if (typeof card._refreshEditBtns === 'function') card._refreshEditBtns();
+  showToast(saved ? 'Düzeltme kaydedildi — bu soru tekrar gelince bu cevap anında gelir.' : 'Cevap güncellendi.', 'ok');
+}
+// Kayıtlı düzeltmeyi Gemini'yi beklemeden kart olarak gösterir
+function showSavedEdit(q, saved) {
+  const { card, ansEl, entry } = showCard(q, saved.a, 'edited', '✎ Kayıtlı Düzeltme', 'full');
+  card._editId = saved.id;
+  card._editedHit = true;
+  if (entry) entry.edited = true;
+  if (typeof card._refreshEditBtns === 'function') card._refreshEditBtns();
+  recheckAnswer(card, q, saved.a, entry);
+  try {
+    const list = getSavedEdits().map((x) => (x.id === saved.id ? { ...x, uses: (x.uses || 0) + 1, lastUsed: Date.now() } : x));
+    store.set(EDITS_KEY, list);
+  } catch { /* sayaç kritik değil */ }
+  return { card, ansEl, entry };
+}
+// Ayarlar → Kayıtlı Düzeltmeler listesi (yalnız createElement/textContent)
+function renderEditsList() {
+  const countEl = $('editsCount');
+  const listEl = $('editsList');
+  const items = getSavedEdits();
+  if (countEl) countEl.textContent = String(items.length);
+  if (!listEl || listEl.style.display === 'none') return;
+  listEl.textContent = '';
+  if (!items.length) {
+    const empty = document.createElement('div');
+    empty.className = 'hint';
+    empty.textContent = 'Henüz kayıtlı düzeltme yok. Bir cevap kartında "Düzenle" → "Kaydet" ile ekleyebilirsin.';
+    listEl.appendChild(empty);
+    return;
+  }
+  items.forEach((it) => {
+    const row = document.createElement('div');
+    row.className = 'edit-item';
+    const qEl = document.createElement('div');
+    qEl.className = 'edit-item-q';
+    qEl.textContent = it.q;
+    const aEl = document.createElement('div');
+    aEl.className = 'edit-item-a';
+    aEl.textContent = it.a.length > 220 ? it.a.slice(0, 219) + '…' : it.a;
+    const meta = document.createElement('div');
+    meta.className = 'edit-item-meta';
+    const info = document.createElement('span');
+    info.className = 'hint';
+    info.textContent = `${new Date(it.ts || Date.now()).toLocaleString('tr-TR')} · ${it.uses || 0} kez kullanıldı`;
+    const del = document.createElement('button');
+    del.className = 'warn';
+    del.textContent = 'Sil';
+    let armed = null;
+    del.onclick = () => {
+      if (!armed) { del.textContent = 'Emin misin?'; armed = setTimeout(() => { armed = null; del.textContent = 'Sil'; }, 2500); return; }
+      clearTimeout(armed);
+      deleteSavedEdit(it.id);
+      answerBox.querySelectorAll('.qa-card').forEach((c) => { if (c._editId === it.id) { c._editId = null; if (typeof c._refreshEditBtns === 'function') c._refreshEditBtns(); } });
+      showToast('Kayıtlı düzeltme silindi.', 'ok');
+    };
+    meta.appendChild(info);
+    meta.appendChild(del);
+    row.appendChild(qEl);
+    row.appendChild(aEl);
+    row.appendChild(meta);
+    listEl.appendChild(row);
+  });
+}
+function initEditsUi() {
+  const toggle = $('editsToggleBtn');
+  const listEl = $('editsList');
+  if (toggle && listEl) {
+    toggle.onclick = () => {
+      const open = listEl.style.display === 'none';
+      listEl.style.display = open ? 'flex' : 'none';
+      toggle.textContent = open ? 'Gizle' : 'Göster';
+      renderEditsList();
+    };
+  }
+  renderEditsList();
 }
 
 // Ö3: Fareye dokunmadan son cevap kartını kısalt (Ctrl+Shift+1) veya somut örnek/kayıt ekle (Ctrl+Shift+2)
@@ -2312,7 +2549,7 @@ function createCardDOM(questionText, replyText, type, badgeText, stripText = '')
   const latEl = document.createElement('span');
   latEl.className = 'lat';
   const badge = document.createElement('span');
-  const badgeClass = type === 'instant' ? 'instant-b' : (type === 'screen' ? 'screen-b' : (type === 'star' ? 'star-b' : ''));
+  const badgeClass = type === 'instant' ? 'instant-b' : (type === 'screen' ? 'screen-b' : (type === 'star' ? 'star-b' : (type === 'edited' ? 'edit-b' : '')));
   badge.className = `badge ${badgeClass}`.trim();
   badge.textContent = badgeText;
   meta.appendChild(latEl);
@@ -2345,7 +2582,7 @@ function addCalcLine(card, ansEl, text) {
 }
 
 function trimDomCards() {
-  const cards = answerBox.querySelectorAll('.qa-card:not(.pinned)');
+  const cards = answerBox.querySelectorAll('.qa-card:not(.pinned):not(.editing)');
   const excess = cards.length - MAX_DOM_CARDS;
   for (let i = 0; i < excess; i++) cards[i].remove();
 }
@@ -2356,7 +2593,7 @@ function prepareAnswerContainer() {
     firstAnswer = false;
   }
   if (camBtn.classList.contains('auto-on')) {
-    answerBox.querySelectorAll('.qa-card:not(.pinned)').forEach((el) => el.remove());
+    answerBox.querySelectorAll('.qa-card:not(.pinned):not(.editing)').forEach((el) => el.remove());
   }
   trimDomCards();
 }
@@ -2380,7 +2617,7 @@ function showCard(questionText, replyText, type = 'instant', badgeText = '0ms AN
   else if (actionMode === 'simple') attachActions(card, String(questionText).trim(), ansEl, true, null);
   appendCard(card);
   scrollCardIntoView(card);
-  return { card, ansEl };
+  return { card, ansEl, entry };
 }
 
 /* ============================================================
@@ -2442,6 +2679,9 @@ const PROMPT_NOTES_CHARS = 300;
 const MUH = (typeof window !== 'undefined' && window.TR_MUHASEBE_2026) || null;
 // Ö3/Ö4/Ö12: deterministik hesap motoru + beyan takvimi (renderer/hesap.js); yoksa özellik sessizce kapalı
 const HESAP = (typeof window !== 'undefined' && window.HESAP) || null;
+// "Cevap Düzenle & Hatırla": kayıtlı soru → düzeltilmiş cevap çiftleri (renderer/duzeltme.js; kalıcı DB anahtarı answerEdits)
+const DUZ = (typeof window !== 'undefined' && window.DUZELTME) || null;
+const EDITS_KEY = 'answerEdits';
 // 4 kalite kuralı ve referans başlığı modülde tek kaynakta durur (npm run eval aynı metni kullanır)
 const MUH_RULES = (MUH && MUH.PROMPT_RULES) || { tr: [], en: [], refHeader: { tr: 'MEVZUAT REFERANSI:', en: 'MEVZUAT REFERANSI:' } };
 try { if (MUH && MUH.setCorrections) MUH.setCorrections(store.get('mevzuatDuzeltmeleri', [])); } catch (err) { console.warn('[Mevzuat] düzeltmeler yüklenemedi:', err); }
@@ -2869,6 +3109,7 @@ function scheduleSpeculation(text, hint, immediate = false) {
     return;
   }
   if (modeSelect.value !== 'star' && matchPool(q, hint, true)) return; // havuz zaten 0ms
+  if (findSavedEdit(q)) return; // kayıtlı düzeltme zaten 0ms → boşuna Gemini çağrısı yok
   const merged = compoundWithPrevious(q); // birleşik soruysa spekülasyon da birleşik metinle yapılır
   const norm = normalizeText(merged);
   if (merged === q && isDuplicateQuestion(norm, Date.now())) return;
@@ -2900,7 +3141,7 @@ function takeSpeculation(q) {
 }
 
 /* ---------- Canlı cevap üretimi ---------- */
-async function generateAnswer(textToAnswer, isManual = false, capturedHint = '', compound = false) {
+async function generateAnswer(textToAnswer, isManual = false, capturedHint = '', compound = false, opts = null) {
   const cleanQ = String(textToAnswer || '').trim();
   if (!cleanQ) return;
   const triggerAt = performance.now();
@@ -2912,6 +3153,19 @@ async function generateAnswer(textToAnswer, isManual = false, capturedHint = '',
     return;
   }
   markAnswered(cleanQ);
+
+  // Kayıtlı düzeltme: aynı/çok benzer soru + aynı sayı/dönem kilidi → Gemini'yi beklemeden anında
+  if (!compound && !(opts && opts.skipEdits)) {
+    const saved = findSavedEdit(cleanQ);
+    if (saved) {
+      lastAutoJob = null;
+      cancelSpeculation();
+      abortVisibleJob();
+      showSavedEdit(cleanQ, saved);
+      setLatencyStatus(0, 'kayıtlı düzeltme');
+      return;
+    }
+  }
 
   if (modeSelect.value !== 'star' && !compound) {
     const instantReply = matchPool(cleanQ, capturedHint, false);
@@ -4479,3 +4733,6 @@ resetVu();
   });
   box.addEventListener('blur', () => { if (!box.innerText.trim()) { window.__manualTypedQ = ''; box.textContent = PH; } if (!String(window.__manualTypedQ || '').trim()) renderTranscript(); });
 })();
+
+// Kayıtlı düzeltmeler paneli: tüm sabitler (DUZ, store) tanımlandıktan sonra başlatılır
+initEditsUi();

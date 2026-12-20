@@ -1089,6 +1089,124 @@ test('R12: takvim kaydırması — sert kural istemin sonunda (aramadan sonra), 
   assert.ok(!/innerHTML/.test(fw));
 });
 
+console.log('\nCevap Düzenle & Hatırla: kart içi düzenleme, kalıcı kayıt, anında getirme, güvenlik kilidi (app.js bağlantıları)');
+const DUZ = require('../renderer/duzeltme.js');
+// Küçük sahte DOM (yalnız bu testler için)
+class FakeEl {
+  constructor(tag = 'div') { this.tagName = tag.toUpperCase(); this.children = []; this.className = ''; this.style = {}; this.textContent = ''; this.dataset = {}; this.parentNode = null;
+    const self = this;
+    this.classList = { add: (c) => { if (!self.classList.contains(c)) self.className = `${self.className} ${c}`.trim(); }, remove: (c) => { self.className = self.className.split(/\s+/).filter((x) => x !== c).join(' '); },
+      contains: (c) => self.className.split(/\s+/).includes(c), toggle: (c, on) => (on === false || (on === undefined && self.classList.contains(c)) ? self.classList.remove(c) : self.classList.add(c)) }; }
+  appendChild(c) { if (c.parentNode) c.remove(); c.parentNode = this; this.children.push(c); return c; }
+  insertBefore(c, ref) { if (c.parentNode) c.remove(); c.parentNode = this; const i = ref ? this.children.indexOf(ref) : -1; if (i < 0) this.children.push(c); else this.children.splice(i, 0, c); return c; }
+  remove() { if (this.parentNode) { const p = this.parentNode; p.children = p.children.filter((x) => x !== this); this.parentNode = null; } }
+  get firstChild() { return this.children[0] || null; }
+  _all() { return this.children.flatMap((c) => [c, ...c._all()]); }
+  querySelector(sel) { return this.querySelectorAll(sel)[0] || null; }
+  querySelectorAll(sel) { const cls = sel.split('.').filter(Boolean); return this._all().filter((e) => cls.every((c) => e.className.split(/\s+/).includes(c))); }
+}
+const fakeDoc = { createElement: (t) => new FakeEl(t) };
+function editHarness() {
+  const db = {};
+  const storeStub = { get: (k, d) => (db[k] !== undefined ? db[k] : d), set: (k, v) => { db[k] = JSON.parse(JSON.stringify(v)); } };
+  const calls = { save: 0, toast: [], tracker: 0 };
+  const hist = [];
+  const code = [
+    ['getSavedEdits', 'setSavedEdits', 'deleteSavedEdit', 'findSavedEdit', 'markCardEdited', 'recheckAnswer', 'applyEditedAnswer', 'updateForbidWarning'].map((n) => extractFn(appSrc, n)).join('\n'),
+    'return { getSavedEdits, setSavedEdits, findSavedEdit, applyEditedAnswer, deleteSavedEdit, recheckAnswer };'
+  ].join('\n');
+  // eslint-disable-next-line no-new-func
+  const api = new Function('DUZ', 'HESAP', 'MUH', 'document', 'store', 'EDITS_KEY', 'sessionHistory', 'saveCompanyHistory', 'setAnswerText', 'updateCodeTracker', 'showToast', 'renderEditsList', 'isEnglishText', code)(
+    DUZ, HESAP, MUH, fakeDoc, storeStub, 'answerEdits', hist, () => { calls.save++; }, (el, t) => { el.dataset.raw = t; el.textContent = t; },
+    () => { calls.tracker++; }, (m) => calls.toast.push(m), () => {}, () => false);
+  const mkCard = (q) => {
+    const card = new FakeEl(); card.className = 'qa-card tech';
+    const head = card.appendChild(new FakeEl()); head.className = 'qa-q';
+    const meta = head.appendChild(new FakeEl()); meta.className = 'qa-meta';
+    const ansEl = card.appendChild(new FakeEl()); ansEl.className = 'qa-a';
+    const entry = { q, a: 'eski', cardType: 'tech', badge: 'TEKNİK · TR' };
+    hist.push(entry);
+    return { card, ansEl, entry };
+  };
+  return { api, db, calls, mkCard, hist };
+}
+test('Düzenle → Kaydet: kart metni güncellenir, geçmiş + kalıcı DB (answerEdits) yazılır, rozet eklenir, kod-ad kontrolü düzenlenmiş metinde çalışır', () => {
+  const h = editHarness();
+  const q = 'Mal alışında hangi hesapları kullanırsın?';
+  const { card, ansEl, entry } = h.mkCard(q);
+  h.api.applyEditedAnswer(card, q, ansEl, entry, 'Mal alışında 153 Satıcılar borç, 320 Satıcılar alacak yazarım.');
+  assert.strictEqual(ansEl.textContent, 'Mal alışında 153 Satıcılar borç, 320 Satıcılar alacak yazarım.');
+  assert.ok(entry.edited === true && entry.a.startsWith('Mal alışında 153') && h.calls.save === 1);
+  assert.strictEqual(h.db.answerEdits.length, 1);
+  assert.strictEqual(h.db.answerEdits[0].q, q);
+  assert.ok(card._editId && card._editId === h.db.answerEdits[0].id);
+  assert.ok(card.querySelector('.badge.edit-b') && card.querySelector('.badge.edit-b').textContent === '✎ Kayıtlı Düzeltme');
+  const warn = card.querySelector('.forbid-warn');
+  assert.ok(warn && warn.textContent.includes('Hesap kodu-adı: 153 = Ticari Mallar'), warn && warn.textContent);
+  assert.ok(h.calls.tracker >= 1, 'kod rozeti yeniden çalışır');
+  // Düzeltilmiş doğru metin → uyarı kalkar, aynı kayıt güncellenir (üzerine yazar)
+  h.api.applyEditedAnswer(card, q, ansEl, entry, 'Mal alışında 153 Ticari Mallar borç, 191 İndirilecek KDV borç, 320 Satıcılar alacak yazarım.');
+  assert.strictEqual(card.querySelector('.forbid-warn'), null);
+  assert.strictEqual(h.db.answerEdits.length, 1);
+  assert.ok(h.db.answerEdits[0].a.includes('153 Ticari Mallar'));
+  assert.strictEqual(card.querySelectorAll('.badge.edit-b').length, 1, 'rozet tek');
+});
+test('Takvim kontrolü düzenlenmiş metinde çalışır; kayıt aynı soruda gelir, dönem/tutar farkında gelmez; Kaydı Sil kalıcı siler', () => {
+  const h = editHarness();
+  const q = '2027 1. dönem geçici vergi son günü ne zaman?';
+  const { card, ansEl, entry } = h.mkCard(q);
+  h.api.applyEditedAnswer(card, q, ansEl, entry, 'Son gün 17 Mayıs Pazartesi, tatil yok.');
+  assert.ok(card.querySelector('.forbid-warn').textContent.includes('Takvim'), 'takvim uyarısı');
+  h.api.applyEditedAnswer(card, q, ansEl, entry, '20 Mayıs 2027 Perşembe; 17 Mayıs Kurban Bayramı ve 19 Mayıs nedeniyle kayar.');
+  assert.strictEqual(card.querySelector('.forbid-warn'), null);
+  assert.ok(h.api.findSavedEdit('Peki 2027 1. dönem geçici vergi son günü ne zaman'));
+  assert.strictEqual(h.api.findSavedEdit('2027 2. dönem geçici vergi son günü ne zaman?'), null);
+  const q2 = '100.000 TL + %20 KDV ile mal alışı kaydı nasıl?';
+  const c2 = h.mkCard(q2);
+  h.api.applyEditedAnswer(c2.card, q2, c2.ansEl, c2.entry, '153 (B) 100.000 + 191 (B) 20.000 / 320 (A) 120.000 TL');
+  assert.ok(h.api.findSavedEdit('100.000 TL + %20 KDV ile mal alışı kaydı nasıl'));
+  assert.strictEqual(h.api.findSavedEdit('250.000 TL + %20 KDV ile mal alışı kaydı nasıl?'), null);
+  assert.strictEqual(h.db.answerEdits.length, 2);
+  h.api.deleteSavedEdit(card._editId);
+  assert.strictEqual(h.db.answerEdits.length, 1);
+  assert.strictEqual(h.api.findSavedEdit(q), null, 'silinen kayıt artık gelmez');
+});
+test('Anında getirme: generateAnswer kayıtlı düzeltmeyi Gemini/havuzdan ÖNCE kontrol eder; Yeniden Üret atlar; spekülasyon başlamaz', () => {
+  const ga = extractFn(appSrc, 'generateAnswer');
+  assert.ok(ga.includes("function generateAnswer(textToAnswer, isManual = false, capturedHint = '', compound = false, opts = null)"));
+  const iMark = ga.indexOf('markAnswered(cleanQ);');
+  const iEdit = ga.indexOf('const saved = findSavedEdit(cleanQ);');
+  const iPool = ga.indexOf('matchPool(cleanQ');
+  const iKey = ga.indexOf("store.get('gmKey'");
+  assert.ok(iMark > 0 && iEdit > iMark && iEdit < iPool && iEdit < iKey, 'sıra: tekrar kontrolü → düzeltme → havuz → Gemini');
+  assert.ok(ga.includes('if (!compound && !(opts && opts.skipEdits)) {') && ga.includes('showSavedEdit(cleanQ, saved);') && ga.includes('cancelSpeculation();\n      abortVisibleJob();'));
+  assert.ok(extractFn(appSrc, 'scheduleSpeculation').includes('if (findSavedEdit(q)) return;'));
+  const aa = extractFn(appSrc, 'attachActions');
+  assert.ok(aa.includes("editBtn.textContent = 'Düzenle';") && aa.includes("regenBtn.textContent = 'Yeniden Üret';") && aa.includes("delEditBtn.textContent = 'Kaydı Sil';"));
+  assert.ok(aa.includes("generateAnswer(questionText, true, '', false, { skipEdits: true })"));
+  const sse = extractFn(appSrc, 'showSavedEdit');
+  assert.ok(sse.includes("showCard(q, saved.a, 'edited', '✎ Kayıtlı Düzeltme', 'full')") && sse.includes('card._editedHit = true;') && sse.includes('recheckAnswer(card, q, saved.a, entry);'));
+});
+test('Kırmızı çizgiler: innerHTML/inline JS yok, düzenlenen kart kamera/temizlikte silinmez, script sırası, Ayarlar listesi, init sırası', () => {
+  for (const n of ['attachActions', 'startInlineEdit', 'applyEditedAnswer', 'showSavedEdit', 'renderEditsList', 'markCardEdited', 'recheckAnswer', 'initEditsUi']) {
+    assert.ok(!/innerHTML|insertAdjacentHTML|outerHTML|eval\(|new Function/.test(extractFn(appSrc, n)), n);
+  }
+  const se = extractFn(appSrc, 'startInlineEdit');
+  assert.ok(se.includes("document.createElement('textarea')") && se.includes("saveBtn.textContent = 'Kaydet';") && se.includes("cancelBtn.textContent = 'İptal';") && se.includes('ta.value = getRaw(ansEl);'));
+  assert.ok(extractFn(appSrc, 'trimDomCards').includes(':not(.pinned):not(.editing)'));
+  const html = fs.readFileSync(path.join(__dirname, '..', 'index.html'), 'utf8');
+  assert.ok(html.indexOf('renderer/duzeltme.js') > html.indexOf('renderer/hesap.js') && html.indexOf('renderer/duzeltme.js') < html.indexOf('renderer/app.js'));
+  assert.ok(html.includes('id="editsList"') && html.includes('id="editsCount"') && html.includes('id="editsToggleBtn"'));
+  assert.ok(!/\son(click|load|error|keydown|input)\s*=/i.test(html), 'HTML içinde inline olay işleyici yok');
+  assert.ok(html.includes("script-src 'self' blob:;"));
+  assert.ok(appSrc.trimEnd().endsWith('initEditsUi();') && appSrc.indexOf('const DUZ = ') < appSrc.lastIndexOf('initEditsUi();'));
+  assert.ok(appSrc.includes("const EDITS_KEY = 'answerEdits';"));
+  const ds = fs.readFileSync(path.join(__dirname, '..', 'renderer', 'duzeltme.js'), 'utf8');
+  assert.ok(!/fetch\(|XMLHttpRequest|WebSocket|require\(|innerHTML|eval\(|document\./.test(ds), 'duzeltme.js saf');
+  const pkg = JSON.parse(fs.readFileSync(path.join(__dirname, '..', 'package.json'), 'utf8'));
+  assert.ok(pkg.scripts.test.includes('node test/duzeltme.test.js'));
+});
+
 (async () => {
   for (const t of queue) {
     try {
