@@ -45,7 +45,15 @@
   function splitSentences(text) {
     const clean = String(text || '').replace(/\s+/g, ' ').trim();
     if (!clean) return [];
-    return clean.split(/(?<=[.!?…])\s+/).map((s) => s.trim()).filter(Boolean);
+    const parts = clean.split(/(?<=[.!?…])\s+/).map((s) => s.trim()).filter(Boolean);
+    // Türkçe sıra sayısı ("2027 1. dönem", "3. çeyrek") cümle sonu değildir: rakam+nokta ve ardından küçük harf → birleştir
+    const out = [];
+    for (const p of parts) {
+      const prev = out[out.length - 1];
+      if (prev && /(?:^|\s)\d{1,3}\.$/.test(prev) && /^[a-zçğıöşü]/.test(p)) out[out.length - 1] = `${prev} ${p}`;
+      else out.push(p);
+    }
+    return out;
   }
 
   /* ---------- Gürültü / selamlaşma / ses testi ---------- */

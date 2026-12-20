@@ -143,5 +143,52 @@ test('isFigureQuestion: oran/tutar/had/tarih soruları true; kavram ve İK sorul
   for (const q of ['Stok değerleme nasıl yapılır?', 'Kendinizden bahseder misiniz?', 'Görevler ayrılığı nedir?']) assert.strictEqual(H.isFigureQuestion(q), false, q);
 });
 
+console.log('\nR12: Takvim kaydırması — tatil adı, sert kural, canlı cevap kontrolü');
+test('R12-1: kaydırma gerekçesinde tatil adı açıkça yazılır (Kurban Bayramı + 19 Mayıs / hafta sonu / Ramazan Bayramı)', () => {
+  const g = D('2027 1. dönem geçici vergi son günü ne zaman?');
+  assert.deepStrictEqual(g.reasons, ['Kurban Bayramı', '19 Mayıs']);
+  assert.ok(g.card.includes('Kurban Bayramı + 19 Mayıs nedeniyle 20.05.2027 Perşembe'), g.card);
+  assert.strictEqual(g.finalSpoken, '20 Mayıs 2027 Perşembe');
+  const w = D('Şubat 2027 KDV beyannamesi ne zaman verilir?');
+  assert.ok(w.card.includes('hafta sonu nedeniyle 29.03.2027 Pazartesi'), w.card);
+  // Şubat 2027 MUHSGK: 26 Mart Cuma → kaydırma yok
+  assert.strictEqual(D('Şubat 2027 MUHSGK ne zaman?').shifted, false);
+  // Mart 2026 Ramazan Bayramı (20-22 Mart) ile hafta sonu birlikte: Şubat 2026 MUHSGK 26 Mart → kaymaz; Şubat 2026 KDV-2 25 Mart → kaymaz
+  assert.strictEqual(D('Şubat 2026 KDV-2 ne zaman?').shifted, false);
+  const en = D('When is the 2027 Q1 provisional tax due?', true);
+  assert.ok(en && en.card.includes('because of Sacrifice Feast + 19 May holiday') && en.finalSpoken === 'Thursday, 20 May 2027', en && en.card);
+});
+test('R12-2: istemde sert kural — ilk cümlede kaydırılmış tarih, "tatil yok" ve kanuni gün yasak', () => {
+  const g = D('2027 1. dönem geçici vergi son günü ne zaman?');
+  assert.ok(g.prompt.startsWith('[TAKVİM — uygulama hesapladı; kesin]'));
+  assert.ok(g.prompt.includes('KESİN KURAL: Bu tarih uygulama tarafından kesin olarak hesaplanmıştır.'));
+  assert.ok(g.prompt.includes('Cevabın İLK cümlesinde kaydırılmış tarihi (20 Mayıs 2027 Perşembe)'));
+  assert.ok(g.prompt.includes('asla "tatil yok/çakışma yok" deme') && g.prompt.includes("17 Mayıs'ı son gün olarak verme"));
+  const en = D('When is the 2027 Q1 provisional tax due?', true);
+  assert.ok(en.prompt.includes('HARD RULE') && en.prompt.includes('FIRST sentence') && en.prompt.includes('NEVER say there is no holiday'));
+  const plain = D('Nisan 2027 KDV-2 son günü?');
+  assert.ok(plain.prompt.includes('son gün olarak 25 Mayıs 2027 Salı yaz') && !plain.prompt.includes('İLK cümlesinde'));
+  assert.ok(g.prompt.length < 600, 'istem girdisi kısa kalır');
+});
+test('R12-3: canlı kontrol — canlı testteki hatalı cevap ve kaydırılmış günü içermeyen cevap uyarılır; doğru cevaplar uyarılmaz', () => {
+  const g = D('2027 1. dönem geçici vergi son günü ne zaman?');
+  const bad = 'VUK 18 uyarınca herhangi bir resmi tatil çakışması bulunmadığından son gün 17 Mayıs Pazartesi.';
+  assert.ok(H.checkDeadlineAnswer(bad, g).includes('tatil yok'), 'canlı testteki cevap');
+  assert.ok(H.checkDeadlineAnswer('Son gün 17 Mayıs 2027.', g).includes('cevapta yok'));
+  assert.ok(H.checkDeadlineAnswer('Tatil yok, son gün 20 Mayıs.', g));
+  assert.ok(H.checkDeadlineAnswer('There is no holiday, so 17 May.', g));
+  assert.ok(H.checkDeadlineAnswer('Son gün 120 Mayıs', g), '120 Mayıs ≠ 20 Mayıs');
+  for (const ok of ['20 Mayıs 2027 Perşembe son gündür; 17 Mayıs Kurban Bayramı ve 19 Mayıs nedeniyle kayar.', 'Son gün 20.05.2027.',
+    "Kurban Bayramı nedeniyle 20 Mayıs'a kayar.", '17 Mayıs bayramla çakışması nedeniyle son gün 20 Mayıs 2027 Perşembe.',
+    '17 Mayıs tatile rastlamasından dolayı son gün 20 Mayıs.', '17 Mayıs Kurban Bayramına denk gelmesi nedeniyle 20 Mayıs.',
+    'The deadline moves to Thursday, 20 May 2027.', 'It is due May 20th.', 'Son gün 20/05/2027.']) assert.strictEqual(H.checkDeadlineAnswer(ok, g), '', ok);
+  // Kaydırma yoksa, takvim yoksa ya da cevap boşsa kontrol sessiz
+  assert.strictEqual(H.checkDeadlineAnswer('Son gün 25 Mayıs.', D('Nisan 2027 KDV-2 son günü?')), '');
+  assert.strictEqual(H.checkDeadlineAnswer('herhangi bir şey', null), '');
+  assert.strictEqual(H.checkDeadlineAnswer('', g), '');
+  // Geçmiş kaydındaki kısa biçim ({ final, shifted, finalSpoken }) da çalışır
+  assert.ok(H.checkDeadlineAnswer(bad, { final: '2027-05-20', raw: '2027-05-17', shifted: true, finalSpoken: '20 Mayıs 2027 Perşembe' }));
+});
+
 console.log(`\n${passed} geçti, ${failed} başarısız`);
 process.exit(failed ? 1 : 0);

@@ -1055,6 +1055,40 @@ test('Kırmızı çizgiler: hesap.js index.html\'de app.js\'den önce, CSP deği
   assert.deepStrictEqual(Object.keys(pkg.dependencies || {}).filter((k) => !['electron-updater'].includes(k)), [], 'harici paket eklenmedi');
 });
 
+test('R12: takvim kaydırması — sert kural istemin sonunda (aramadan sonra), job.cal ve canlı uyarı kutusu', () => {
+  const build = bodyBuilder(true);
+  const job = mkJob('2027 1. dönem geçici vergi son günü ne zaman?');
+  const user = build(job).contents[0].parts[0].text;
+  assert.ok(user.includes('Kurban Bayramı + 19 Mayıs nedeniyle 20.05.2027 Perşembe') && user.includes('KESİN KURAL'), user.slice(0, 600));
+  const qi = user.indexOf('Mülakatçı') >= 0 ? user.indexOf('Mülakatçı') : user.lastIndexOf(job.q);
+  assert.ok(user.indexOf('KESİN KURAL') < qi, 'kural sorudan önce');
+  if (user.includes('Google aramasıyla')) assert.ok(user.indexOf('KESİN KURAL') > user.indexOf('Google aramasıyla'), 'arama talimatından sonra (son söz takvimde)');
+  assert.deepStrictEqual(job.cal, { final: '2027-05-20', raw: '2027-05-17', shifted: true, finalSpoken: '20 Mayıs 2027 Perşembe' });
+  const plain = mkJob('Nisan 2027 KDV-2 son günü?');
+  build(plain);
+  assert.strictEqual(plain.cal, null, 'kaydırma yoksa kontrol yok');
+  // Canlı uyarı kutusu: hatalı cevapta kırmızı kutu, doğru cevapta yok; cal verilmezse eski davranış
+  const fw = extractFn(appSrc, 'updateForbidWarning');
+  const mk = () => ({ children: [], className: '', style: {}, textContent: '', querySelector() { return null; }, insertBefore(el) { this.children.push(el); }, appendChild(el) { this.children.push(el); } });
+  const fn = new Function('MUH', 'document', 'HESAP', fw + '\nreturn updateForbidWarning;')(MUH, { createElement: () => mk() }, HESAP);
+  const c1 = mk();
+  fn(c1, 'VUK 18 uyarınca herhangi bir resmi tatil çakışması bulunmadığından son gün 17 Mayıs Pazartesi.', [], job.cal);
+  assert.strictEqual(c1.children.length, 1);
+  assert.ok(c1.children[0].textContent.includes('Takvim: cevap "tatil yok" diyor ama son gün 20 Mayıs 2027 Perşembe'), c1.children[0].textContent);
+  const c2 = mk();
+  fn(c2, '20 Mayıs 2027 Perşembe son gündür; 17 Mayıs Kurban Bayramı nedeniyle kayar.', [], job.cal);
+  assert.strictEqual(c2.children.length, 0);
+  const c3 = mk();
+  fn(c3, 'Son gün 17 Mayıs Pazartesi.', []);
+  assert.strictEqual(c3.children.length, 0, 'cal yoksa takvim uyarısı yok');
+  // Bağlantılar: canlı cevap, geçmiş yeniden çizim ve düzeltme (refine) aynı kontrolü kullanır
+  const pj = extractFn(appSrc, 'presentJob');
+  assert.ok(pj.includes('if (job.cal) entry.cal = job.cal;') && pj.includes('updateForbidWarning(card, finalText, entry.mevzuat, entry.cal);'));
+  assert.ok(appSrc.includes("updateForbidWarning(card, item.a || '', item.mevzuat, item.cal);"));
+  assert.ok(appSrc.includes('updateForbidWarning(card, text, mevSpecs, historyEntry && historyEntry.cal);'));
+  assert.ok(!/innerHTML/.test(fw));
+});
+
 (async () => {
   for (const t of queue) {
     try {

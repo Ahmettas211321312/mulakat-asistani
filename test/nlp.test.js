@@ -325,5 +325,13 @@ check('teleprompter: kısaltma ve sıra sayısında cümle bölünmez (ör., A.�
   check('JD terim: büyük harfli başlıklar alınmaz, kısaltmalar alınır', N.extractJdTerms('GENEL NİTELİKLER: DENEYİM VE CV İLE BAŞVURU. BDDK, KKEG ve SGK bilgisi.').join('|'), 'BDDK|KKEG|SGK');
 }
 
+{
+  console.log('\nR12: sıra sayısı cümle sonu sayılmaz ("2027 1. dönem")');
+  check('sıra sayısı: soru bütün kalır', N.extractCandidateQuestion('2027 1. dönem geçici vergi son günü ne zaman?'), '2027 1. dönem geçici vergi son günü ne zaman?');
+  check('sıra sayısı: 3. çeyrek birleşir', N.splitSentences('Peki 3. çeyrek kapanışını nasıl yaparsın?').length, 1);
+  check('gerçek cümle sonu hâlâ bölünür', N.splitSentences('Bunu 2019. Sonra ne yaptın?').length, 2);
+  check('sayı sonrası büyük harf bölünür', N.splitSentences('Toplam 15. Peki kapanış nasıl?').length, 2);
+}
+
 console.log(`\n${pass} başarılı, ${fail} başarısız`);
 process.exit(fail ? 1 : 0);

@@ -1242,7 +1242,7 @@ function loadCompanyHistory(targetKey = null) {
       item._card = card;
       attachActions(card, item.q, ansEl, false, item);
       updateCodeTracker(card, item.mevzuat, item.spoken);
-      updateForbidWarning(card, item.a || '', item.mevzuat);
+      updateForbidWarning(card, item.a || '', item.mevzuat, item.cal);
       frag.appendChild(card);
     });
     answerBox.appendChild(frag);
@@ -2076,7 +2076,7 @@ function updateCodeTracker(card, mevzuatSpecs, spokenText = '') {
 }
 
 // Canlı mevzuat hata uyarısı (findForbidden — yalnız createElement/textContent, innerHTML yok)
-function updateForbidWarning(card, text, mevzuatSpecs) {
+function updateForbidWarning(card, text, mevzuatSpecs, cal) {
   if (!card) return [];
   const old = card.querySelector('.forbid-warn');
   if (old) old.remove();
@@ -2085,12 +2085,15 @@ function updateForbidWarning(card, text, mevzuatSpecs) {
   // Ö1: TDHP kod ↔ ad uyuşmazlığı ("153 Satıcılar") — her cevapta, referanstan bağımsız
   let codeHits = [];
   try { codeHits = typeof MUH.findCodeNameMismatches === 'function' ? MUH.findCodeNameMismatches(text) : []; } catch (err) { codeHits = []; console.warn('[Kod-ad]', err); }
-  if (!hits.length && !codeHits.length) return hits;
+  // Takvim: kaydırma varken cevap kaydırılmış günü içermiyor ya da "tatil yok" diyorsa (hesap.js)
+  let calHit = '';
+  try { calHit = cal && typeof HESAP !== 'undefined' && HESAP && typeof HESAP.checkDeadlineAnswer === 'function' ? HESAP.checkDeadlineAnswer(text, cal) : ''; } catch (err) { calHit = ''; console.warn('[Takvim kontrol]', err); }
+  if (!hits.length && !codeHits.length && !calHit) return hits;
   const box = document.createElement('div');
   box.className = 'forbid-warn';
   box.style.cssText = 'font-size:10px; line-height:1.35; color:#fecaca; background:rgba(127,29,29,0.55); border:1px solid #ef4444; border-radius:5px; padding:3px 6px; margin-top:5px; font-weight:600;';
   box.textContent = '⚠ ' + [hits.length ? 'Mevzuat uyarısı: ' + hits.map((h) => h.label).join(' · ') : '',
-    codeHits.length ? 'Hesap kodu-adı: ' + codeHits.map((h) => h.label).join(' · ') : ''].filter(Boolean).join('  |  ');
+    codeHits.length ? 'Hesap kodu-adı: ' + codeHits.map((h) => h.label).join(' · ') : '', calHit].filter(Boolean).join('  |  ');
   const actions = card.querySelector('.card-actions');
   if (actions) card.insertBefore(box, actions);
   else card.appendChild(box);
@@ -2191,7 +2194,7 @@ async function refineAnswer(q, action, ansEl, card, historyEntry, actionBtns) {
     setAnswerText(ansEl, text);
     const mevSpecs = (historyEntry && historyEntry.mevzuat) || (card && card._mevzuatSpecs)
       || (techQ && MUH && MUH.selectAccountingContext ? MUH.selectAccountingContext(q).map((b) => b.spec || b.id) : []);
-    updateForbidWarning(card, text, mevSpecs);
+    updateForbidWarning(card, text, mevSpecs, historyEntry && historyEntry.cal);
     if (historyEntry && sessionHistory.includes(historyEntry)) {
       historyEntry.a = text;
       saveCompanyHistory();
@@ -2526,6 +2529,7 @@ function buildAnswerBody(job) {
     try { cal = H.deadlineFor(job.q, new Date(), !!job.isEn); } catch (err) { cal = null; console.warn('[Takvim]', err); }
   }
   job.calc = [calc && calc.card, cal && cal.card].filter(Boolean).join('  |  ');
+  job.cal = cal && cal.shifted ? { final: cal.final, raw: cal.raw, shifted: true, finalSpoken: cal.finalSpoken } : null;
   const calcBlock = [calc && calc.prompt, cal && cal.prompt].filter(Boolean).map((x) => x + '\n').join('');
   // Ö12: referans yok + güncel rakam/oran/tarih soruluyorsa uydurma yasağı (tek satır, yalnız teknik sorularda)
   // Vergi/harç/istisna gibi terim geçip DOĞAL'a düşen sorular (ör. "Veraset vergisi istisna tutarı ne kadar?") da kapsanır
@@ -2556,7 +2560,7 @@ function buildAnswerBody(job) {
     const liveLine = useSearch ? 'Current threshold/rate/penalty question: verify the 2026 value with Google Search; for fixed rules rely on the reference.\n' : '';
     const unsureLine = unsure ? `No reference for this figure: never invent an exact amount/rate/date${useSearch ? ' unless the search clearly confirms it' : ''}; give the general rule and say "I would confirm the current figure".\n` : '';
     const fmt = !isTech ? job.cfg.enRule : (shortRef ? '2-3 punchy sentences, 35-55 words; no padding.' : wideRef ? '85-95 words (never exceed 95), 4 punchy sentences; do not drop any ZORUNLU code.' : '70-80 words (never exceed 85), 4 punchy sentences; complete every sentence.');
-    user = `${memory ? 'Memory:\n' + memory + '\n' : ''}${notes ? 'Notes:\n' + notes + '\n' : ''}${refBlock}${calcBlock}${sectorBlock}${liveLine}${unsureLine}${storyBlock}${companyBlock}Interviewer: "${q}"\n${job.isManual ? '' : 'If NOT a question/request to the candidate, reply ONLY: SKIP\n'}Format: ${fmt}${compound ? '\nCompound question: Answer ALL parts of the compound question concisely in order, do not skip the first part. You may use up to ~1.6x the word limit; finish every sentence.' : ''}`;
+    user = `${memory ? 'Memory:\n' + memory + '\n' : ''}${notes ? 'Notes:\n' + notes + '\n' : ''}${refBlock}${sectorBlock}${liveLine}${unsureLine}${calcBlock}${storyBlock}${companyBlock}Interviewer: "${q}"\n${job.isManual ? '' : 'If NOT a question/request to the candidate, reply ONLY: SKIP\n'}Format: ${fmt}${compound ? '\nCompound question: Answer ALL parts of the compound question concisely in order, do not skip the first part. You may use up to ~1.6x the word limit; finish every sentence.' : ''}`;
   } else {
     sys = [
       'Canlı mülakat asistanı. Adayın yüksek sesle söyleyeceği cevabı birinci tekil şahısla, SADECE Türkçe AYNEN yaz.',
@@ -2574,7 +2578,7 @@ function buildAnswerBody(job) {
     const liveLine = useSearch ? 'Güncel had/oran/ceza sorusu: 2026 değerini Google aramasıyla doğrula; sabit kurallarda referansa dayan.\n' : '';
     const unsureLine = unsure ? `Bu rakam için referans yok: kesin tutar/oran/tarih UYDURMA${useSearch ? ' (arama net doğrulamıyorsa)' : ''}; genel kuralı söyle ve "güncel tutarı teyit ederim" de.\n` : '';
     const fmt = !isTech ? job.cfg.trRule : (shortRef ? '2-3 vurucu cümle, 35-55 kelime; dolgu yok.' : wideRef ? '85-95 kelime (95\'i asla aşma), 4 vurucu cümle; hiçbir ZORUNLU kodu atlama.' : '70-80 kelime (85\'i asla aşma), tek ekrana sığan 4 vurucu cümle; cümleyi asla yarım bırakma.');
-    user = `${memory ? 'Hafıza:\n' + memory + '\n' : ''}${notes ? 'Notlar:\n' + notes + '\n' : ''}${refBlock}${calcBlock}${sectorBlock}${liveLine}${unsureLine}${storyBlock}${companyBlock}Görüşmeci: "${q}"\n${job.isManual ? '' : 'Adaya yöneltilen soru/istek değilse SADECE SKIP yaz.\n'}Biçim: ${fmt}${compound ? '\nBirleşik soru: Birleşik sorunun TÜM kısımlarını sırasıyla kısa ve net cevapla, ilk kısmı asla atlama. Kelime sınırını ~1,6 katına kadar aşabilirsin; her cümleyi tamamla.' : ''}`;
+    user = `${memory ? 'Hafıza:\n' + memory + '\n' : ''}${notes ? 'Notlar:\n' + notes + '\n' : ''}${refBlock}${sectorBlock}${liveLine}${unsureLine}${calcBlock}${storyBlock}${companyBlock}Görüşmeci: "${q}"\n${job.isManual ? '' : 'Adaya yöneltilen soru/istek değilse SADECE SKIP yaz.\n'}Biçim: ${fmt}${compound ? '\nBirleşik soru: Birleşik sorunun TÜM kısımlarını sırasıyla kısa ve net cevapla, ilk kısmı asla atlama. Kelime sınırını ~1,6 katına kadar aşabilirsin; her cümleyi tamamla.' : ''}`;
   }
   // Uzunluk istemdeki kelime sınırıyla denetlenir; tavan yalnızca güvenlik (düşünme + cevap ortak kota)
   const maxOut = Math.max(MIN_OUTPUT_TOKENS, compound ? 1280 : 0);
@@ -2768,6 +2772,7 @@ function presentJob(job, displayQ, triggerAt, sttMs = null) {
           }
           const entry = { q: displayQ, a: finalText, spoken: '', cardType: job.cfg.cardType, badge: badgeLabel, ts: Date.now() };
           if (job.strip) entry.strip = job.strip;
+          if (job.cal) entry.cal = job.cal; // takvim kaydırması kontrolü (yeni anahtar; eski kayıtlarda yok)
           if (Array.isArray(job.mevzuat) && job.mevzuat.length) entry.mevzuat = job.mevzuat.slice();
           entry._card = card;
           pushHistory(entry);
@@ -2778,7 +2783,7 @@ function presentJob(job, displayQ, triggerAt, sttMs = null) {
           job.entry = entry;
           attachActions(card, displayQ, ansEl, false, entry);
           updateCodeTracker(card, entry.mevzuat, entry.spoken);
-          updateForbidWarning(card, finalText, entry.mevzuat);
+          updateForbidWarning(card, finalText, entry.mevzuat, entry.cal);
           scrollCardIntoView(card);
           break;
         }

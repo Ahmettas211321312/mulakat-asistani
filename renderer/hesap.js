@@ -278,6 +278,37 @@
     '2027-07-15', '2027-08-30', '2027-10-29'
   ]);
   // Arife ve 28 Ekim: öğleden sonra yarım gün → kaydırma yok, yalnız not
+  // Kaydırma gerekçesinde kullanılan tatil adları (TR / EN)
+  const HOLIDAY_NAMES = {
+    '01-01': ['Yılbaşı', "New Year's Day"], '04-23': ['23 Nisan', '23 April holiday'], '05-01': ['1 Mayıs', 'Labour Day'],
+    '05-19': ['19 Mayıs', '19 May holiday'], '07-15': ['15 Temmuz', '15 July holiday'], '08-30': ['30 Ağustos', '30 August holiday'],
+    '10-29': ['29 Ekim', 'Republic Day'],
+    '2026-03-20': ['Ramazan Bayramı', 'Ramadan Feast'], '2026-03-21': ['Ramazan Bayramı', 'Ramadan Feast'], '2026-03-22': ['Ramazan Bayramı', 'Ramadan Feast'],
+    '2026-05-27': ['Kurban Bayramı', 'Sacrifice Feast'], '2026-05-28': ['Kurban Bayramı', 'Sacrifice Feast'], '2026-05-29': ['Kurban Bayramı', 'Sacrifice Feast'],
+    '2026-05-30': ['Kurban Bayramı', 'Sacrifice Feast'],
+    '2027-03-09': ['Ramazan Bayramı', 'Ramadan Feast'], '2027-03-10': ['Ramazan Bayramı', 'Ramadan Feast'], '2027-03-11': ['Ramazan Bayramı', 'Ramadan Feast'],
+    '2027-05-16': ['Kurban Bayramı', 'Sacrifice Feast'], '2027-05-17': ['Kurban Bayramı', 'Sacrifice Feast'], '2027-05-18': ['Kurban Bayramı', 'Sacrifice Feast'],
+    '2027-05-19': ['Kurban Bayramı', 'Sacrifice Feast']
+  };
+  // Bir günün tatil adları (bayram + sabit gün çakışabilir: 19.05.2027 = Kurban Bayramı + 19 Mayıs)
+  function holidayNames(d, isEn) {
+    const k = ymd(d);
+    const i = isEn ? 1 : 0;
+    const out = [];
+    if (HOLIDAY_NAMES[k]) out.push(HOLIDAY_NAMES[k][i]);
+    if (HOLIDAYS.has(k) && HOLIDAY_NAMES[k.slice(5)]) out.push(HOLIDAY_NAMES[k.slice(5)][i]);
+    return out;
+  }
+  // Kanuni günden kaydırılmış güne kadar atlanan günlerin gerekçesi: ["Kurban Bayramı", "19 Mayıs"] / ["hafta sonu"]
+  function shiftReasons(raw, final, isEn) {
+    const out = [];
+    for (let x = new Date(raw.getTime()); x < final; x = new Date(x.getTime() + 86400000)) {
+      const names = holidayNames(x, isEn);
+      if (names.length) names.forEach((n) => { if (!out.includes(n)) out.push(n); });
+      else if (x.getUTCDay() === 0 || x.getUTCDay() === 6) { const w = isEn ? 'weekend' : 'hafta sonu'; if (!out.includes(w)) out.push(w); }
+    }
+    return out;
+  }
   const HALF_DAYS = new Set(['2026-03-19', '2026-05-26', '2026-10-28', '2027-03-08', '2027-05-15', '2027-10-28']);
   const CAL_YEARS = [2026, 2027];
   const MONTHS_TR = ['ocak', 'subat', 'mart', 'nisan', 'mayis', 'haziran', 'temmuz', 'agustos', 'eylul', 'ekim', 'kasim', 'aralik'];
@@ -333,6 +364,7 @@
     let periodIdx;
     if (type.id === 'gecici') {
       const pm = [...n.matchAll(/ ([1-4])\.? ?(donem|ceyrek|quarter) /g)].map((x) => Number(x[1]));
+      [...n.matchAll(/ q([1-4]) /g)].forEach((x) => pm.push(Number(x[1]))); // İngilizce "2027 Q1"
       const words = [[/ (birinci|ilk) donem /, 1], [/ ikinci donem /, 2], [/ ucuncu donem /, 3], [/ (dorduncu|son) donem /, 4]].filter(([re]) => re.test(n)).map(([, v]) => v);
       const all = [...new Set([...pm, ...words])];
       if (all.length !== 1) return null;
@@ -368,20 +400,65 @@
     const fm = final.getUTCMonth();
     const fd = final.getUTCDate();
     if (fm === 6 && fd <= 20) notes.push(isEn ? 'inside the 1-20 July fiscal holiday: Law 5604 may extend it' : '1-20 Temmuz mali tatiline denk geliyor: 5604 s.K. uzatmasını teyit ederim');
+    const reasons = shifted ? shiftReasons(raw, final, isEn) : [];
+    const why = reasons.join(' + ');
+    // Söylenecek biçim: "20 Mayıs 2027 Perşembe" / "Thursday, 20 May 2027"
+    const finalSpoken = isEn
+      ? `${D[final.getUTCDay()]}, ${final.getUTCDate()} ${MONTHS_EN[final.getUTCMonth()][0].toUpperCase()}${MONTHS_EN[final.getUTCMonth()].slice(1)} ${final.getUTCFullYear()}`
+      : `${final.getUTCDate()} ${MONTH_LABEL[final.getUTCMonth()]} ${final.getUTCFullYear()} ${D[final.getUTCDay()]}`;
+    const rawSpoken = isEn
+      ? `${raw.getUTCDate()} ${MONTHS_EN[raw.getUTCMonth()][0].toUpperCase()}${MONTHS_EN[raw.getUTCMonth()].slice(1)}`
+      : `${raw.getUTCDate()} ${MONTH_LABEL[raw.getUTCMonth()]}`;
     const main = isEn
-      ? `${period} ${type.label}: statutory day ${dmy(raw)} ${D[raw.getUTCDay()]}${shifted ? ` → moves to ${dmy(final)} ${D[final.getUTCDay()]} (weekend/holiday, VUK art. 18)` : ''}`
-      : `${period} ${type.label}: kanuni son gün ${dmy(raw)} ${D[raw.getUTCDay()]}${shifted ? ` → hafta sonu/tatil nedeniyle ${dmy(final)} ${D[final.getUTCDay()]} (VUK md. 18)` : ''}`;
+      ? `${period} ${type.label}: statutory day ${dmy(raw)} ${D[raw.getUTCDay()]}${shifted ? ` → moves to ${dmy(final)} ${D[final.getUTCDay()]} because of ${why} (VUK art. 18)` : ''}`
+      : `${period} ${type.label}: kanuni son gün ${dmy(raw)} ${D[raw.getUTCDay()]}${shifted ? ` → ${why} nedeniyle ${dmy(final)} ${D[final.getUTCDay()]} (VUK md. 18)` : ''}`;
     const line = main + (notes.length ? '; ' + notes.join('; ') : '') + (isEn ? '; unless GİB announces an extension.' : '; GİB süre uzatımı yoksa.');
+    // Sert kural: model tatili görmezden gelip kanuni günü söylemesin
+    const rule = shifted
+      ? (isEn
+        ? `HARD RULE: this date is computed exactly by the app. Your FIRST sentence must state the shifted deadline (${finalSpoken}) and that ${rawSpoken} is moved because of ${why}. NEVER say there is no holiday, and never give ${rawSpoken} as the last day.`
+        : `KESİN KURAL: Bu tarih uygulama tarafından kesin olarak hesaplanmıştır. Cevabın İLK cümlesinde kaydırılmış tarihi (${finalSpoken}) ve ${rawSpoken}'ın ${why} nedeniyle kaydığını yaz; asla "tatil yok/çakışma yok" deme, ${rawSpoken}'ı son gün olarak verme.`)
+      : (isEn ? `HARD RULE: this date is computed exactly by the app; state ${finalSpoken} as the deadline.` : `KESİN KURAL: Bu tarih uygulama tarafından kesin olarak hesaplanmıştır; son gün olarak ${finalSpoken} yaz.`);
     return {
-      type: type.id, period, raw: ymd(raw), final: ymd(final), shifted, notes,
-      prompt: (isEn ? '[CALENDAR — computed by the app; use this date]\n' : '[TAKVİM — uygulama hesapladı; bu tarihi kullan]\n') + line,
+      type: type.id, period, raw: ymd(raw), final: ymd(final), shifted, notes, reasons, finalSpoken,
+      prompt: (isEn ? '[CALENDAR — computed by the app; definitive]\n' : '[TAKVİM — uygulama hesapladı; kesin]\n') + line + '\n' + rule,
       card: '📅 ' + line
     };
+  }
+
+  /*
+   * Canlı kontrol: takvim kaydırması varken cevap kaydırılmış günü içermiyor ya da "tatil yok" diyorsa uyarı etiketi döner.
+   * cal: deadlineFor sonucu (ya da { final, shifted, finalSpoken } taşıyan geçmiş kaydı). Sorun yoksa ''.
+   */
+  const MONTH_FORMS_TR = ['ocak', 'şubat|subat', 'mart', 'nisan', 'mayıs|mayis', 'haziran', 'temmuz', 'ağustos|agustos', 'eylül|eylul', 'ekim', 'kasım|kasim', 'aralık|aralik'];
+  const MONTH_FORMS_EN = ['jan(?:uary)?', 'feb(?:ruary)?', 'mar(?:ch)?', 'apr(?:il)?', 'may', 'june?', 'july?', 'aug(?:ust)?', 'sep(?:t(?:ember)?)?', 'oct(?:ober)?', 'nov(?:ember)?', 'dec(?:ember)?'];
+  const NO_HOLIDAY_RE = /(tatil|bayram|çakışma|cakisma)[^.!?\n]{0,45}(yok|bulunmad|bulunmuyor|bulunmamakta|rastlamad|rastlamıyor|rastlamiyor|rastlamaz|denk gelmed|denk gelmiyor|denk gelmez|olmadığ|olmadig)|no (public )?holiday|not (a|on a) (public )?holiday|does not fall on a holiday/i;
+  function checkDeadlineAnswer(answer, cal) {
+    if (!cal || !cal.shifted || !/^\d{4}-\d{2}-\d{2}$/.test(String(cal.final || ''))) return '';
+    const t = String(answer || '');
+    if (!t.trim()) return '';
+    const [y, m, d] = cal.final.split('-').map(Number);
+    const dd = String(d);
+    const d2 = String(d).padStart(2, '0');
+    const m2 = String(m).padStart(2, '0');
+    const forms = [
+      new RegExp(`(?<![\\d.])(?:${dd}|${d2})\\s*(?:${MONTH_FORMS_TR[m - 1]})`, 'i'),
+      new RegExp(`(?<![\\d.])(?:${dd}|${d2})(?:st|nd|rd|th)?\\s+(?:of\\s+)?(?:${MONTH_FORMS_EN[m - 1]})\\b`, 'i'),
+      new RegExp(`\\b(?:${MONTH_FORMS_EN[m - 1]})\\s+(?:${dd}|${d2})(?:st|nd|rd|th)?(?!\\d)`, 'i'),
+      new RegExp(`(?<![\\d.])(?:${dd}|${d2})[./](?:${m}|${m2})(?:[./](?:${y}|${String(y).slice(2)}))?(?![\\d])`)
+    ];
+    const hasFinal = forms.some((re) => re.test(t));
+    const denies = NO_HOLIDAY_RE.test(t);
+    if (hasFinal && !denies) return '';
+    const label = cal.finalSpoken || cal.final;
+    return denies
+      ? `Takvim: cevap "tatil yok" diyor ama son gün ${label} (tatil kaydırması)`
+      : `Takvim: kaydırılmış son gün (${label}) cevapta yok`;
   }
 
   /* ---------- Ö12: güncel rakam/oran/tarih soran soru ---------- */
   const FIGURE_RE = / (oran|orani|oranlari|yuzde|%|tutar|tutari|kac|kac tl|ne kadar|had|haddi|esik|esigi|sinir|siniri|limit|limiti|tavan|tavani|taban|tabani|ne zaman|son gun|son gunu|kacinda|tarih|tarihi|vade|rate|rates|amount|how much|how many|threshold|cap|ceiling|limit|deadline|due date|when is) /;
   function isFigureQuestion(question) { return FIGURE_RE.test(nq(question).replace(/%(\S)/g, '% $1')); }
 
-  return { parseNum, extractMoney, extractPercents, compute, deadlineFor, nextBusinessDay, isFigureQuestion, HOLIDAYS, HALF_DAYS };
+  return { parseNum, extractMoney, extractPercents, compute, deadlineFor, nextBusinessDay, isFigureQuestion, checkDeadlineAnswer, HOLIDAYS, HALF_DAYS };
 }));
