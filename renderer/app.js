@@ -2080,13 +2080,17 @@ function updateForbidWarning(card, text, mevzuatSpecs) {
   if (!card) return [];
   const old = card.querySelector('.forbid-warn');
   if (old) old.remove();
-  if (!MUH || typeof MUH.findForbidden !== 'function' || !Array.isArray(mevzuatSpecs) || !mevzuatSpecs.length) return [];
-  const hits = MUH.findForbidden(text, mevzuatSpecs);
-  if (!hits.length) return [];
+  if (!MUH) return [];
+  const hits = typeof MUH.findForbidden === 'function' && Array.isArray(mevzuatSpecs) && mevzuatSpecs.length ? MUH.findForbidden(text, mevzuatSpecs) : [];
+  // Ö1: TDHP kod ↔ ad uyuşmazlığı ("153 Satıcılar") — her cevapta, referanstan bağımsız
+  let codeHits = [];
+  try { codeHits = typeof MUH.findCodeNameMismatches === 'function' ? MUH.findCodeNameMismatches(text) : []; } catch (err) { codeHits = []; console.warn('[Kod-ad]', err); }
+  if (!hits.length && !codeHits.length) return hits;
   const box = document.createElement('div');
   box.className = 'forbid-warn';
   box.style.cssText = 'font-size:10px; line-height:1.35; color:#fecaca; background:rgba(127,29,29,0.55); border:1px solid #ef4444; border-radius:5px; padding:3px 6px; margin-top:5px; font-weight:600;';
-  box.textContent = '⚠ Mevzuat uyarısı: ' + hits.map((h) => h.label).join(' · ');
+  box.textContent = '⚠ ' + [hits.length ? 'Mevzuat uyarısı: ' + hits.map((h) => h.label).join(' · ') : '',
+    codeHits.length ? 'Hesap kodu-adı: ' + codeHits.map((h) => h.label).join(' · ') : ''].filter(Boolean).join('  |  ');
   const actions = card.querySelector('.card-actions');
   if (actions) card.insertBefore(box, actions);
   else card.appendChild(box);
@@ -2326,6 +2330,17 @@ function createCardDOM(questionText, replyText, type, badgeText, stripText = '')
   return { card, ansEl, latEl };
 }
 
+// Ö3/Ö4: uygulamanın hesapladığı rakam/tarih satırı (yalnız createElement/textContent)
+function addCalcLine(card, ansEl, text) {
+  if (!card || !text) return;
+  const el = document.createElement('div');
+  el.className = 'qa-strip qa-calc';
+  el.style.cssText = 'color:#a7f3d0; border-color:rgba(16,185,129,0.45);';
+  el.textContent = /^📅/.test(text) ? text : `🧮 ${text}`;
+  if (ansEl && ansEl.parentNode === card) card.insertBefore(el, ansEl);
+  else card.appendChild(el);
+}
+
 function trimDomCards() {
   const cards = answerBox.querySelectorAll('.qa-card:not(.pinned)');
   const excess = cards.length - MAX_DOM_CARDS;
@@ -2422,6 +2437,8 @@ const PROMPT_NOTES_CHARS = 300;
  * değişebilen güncel had/oran/ceza sorularında açılır (gecikmeyi ve maliyeti düşürür).
  */
 const MUH = (typeof window !== 'undefined' && window.TR_MUHASEBE_2026) || null;
+// Ö3/Ö4/Ö12: deterministik hesap motoru + beyan takvimi (renderer/hesap.js); yoksa özellik sessizce kapalı
+const HESAP = (typeof window !== 'undefined' && window.HESAP) || null;
 // 4 kalite kuralı ve referans başlığı modülde tek kaynakta durur (npm run eval aynı metni kullanır)
 const MUH_RULES = (MUH && MUH.PROMPT_RULES) || { tr: [], en: [], refHeader: { tr: 'MEVZUAT REFERANSI:', en: 'MEVZUAT REFERANSI:' } };
 try { if (MUH && MUH.setCorrections) MUH.setCorrections(store.get('mevzuatDuzeltmeleri', [])); } catch (err) { console.warn('[Mevzuat] düzeltmeler yüklenemedi:', err); }
@@ -2499,6 +2516,21 @@ function buildAnswerBody(job) {
   job.isTech = isTech;
   job.mevzuat = acc.blocks.map((b) => b.spec || b.id);
   job.strip = acc.strip || '';
+  job.accBlocks = acc.blocks;
+  // Ö3 + Ö4: yalnızca soruda net tutar/oran (ya da net dönem) varsa uygulama hesaplar; istem GİRDİsine eklenir (çıktı tavanı 1024 aynı)
+  let calc = null;
+  let cal = null;
+  const H = typeof HESAP !== 'undefined' ? HESAP : null;
+  if (!isStar && H) {
+    try { calc = H.compute(job.q, { isEn: !!job.isEn }); } catch (err) { calc = null; console.warn('[Hesap]', err); }
+    try { cal = H.deadlineFor(job.q, new Date(), !!job.isEn); } catch (err) { cal = null; console.warn('[Takvim]', err); }
+  }
+  job.calc = [calc && calc.card, cal && cal.card].filter(Boolean).join('  |  ');
+  const calcBlock = [calc && calc.prompt, cal && cal.prompt].filter(Boolean).map((x) => x + '\n').join('');
+  // Ö12: referans yok + güncel rakam/oran/tarih soruluyorsa uydurma yasağı (tek satır, yalnız teknik sorularda)
+  // Vergi/harç/istisna gibi terim geçip DOĞAL'a düşen sorular (ör. "Veraset vergisi istisna tutarı ne kadar?") da kapsanır
+  const taxy = /(vergi|harç|harc|istisna|muafiyet|sgk primi|asgari|kdv|ötv|stopaj|tevkifat|amortisman|reeskont|gecikme zammı|ceza|\btax|\bvat\b|duty|withholding|exemption|penalt)/i.test(job.q);
+  const unsure = !isStar && (isTech || taxy) && !acc.ref && !calcBlock && !!H && H.isFigureQuestion(job.q);
   // STAR hikâye bankası (renderer/ozellikler.js): deneyim/STAR sorularında en uygun hikâye
   let story = '';
   try { story = typeof pickStarStory === 'function' && (isStar || NLP.isExperienceQuestion(job.q)) ? pickStarStory(job.q) : ''; } catch { story = ''; }
@@ -2522,8 +2554,9 @@ function buildAnswerBody(job) {
     const refBlock = acc.ref ? `${MUH_RULES.refHeader.en}\n${acc.ref}\n${glossary ? glossary + '\n' : ''}` : '';
     const storyBlock = story ? `Candidate's own story (use the same facts and numbers; add nothing invented): ${story}\n` : '';
     const liveLine = useSearch ? 'Current threshold/rate/penalty question: verify the 2026 value with Google Search; for fixed rules rely on the reference.\n' : '';
+    const unsureLine = unsure ? `No reference for this figure: never invent an exact amount/rate/date${useSearch ? ' unless the search clearly confirms it' : ''}; give the general rule and say "I would confirm the current figure".\n` : '';
     const fmt = !isTech ? job.cfg.enRule : (shortRef ? '2-3 punchy sentences, 35-55 words; no padding.' : wideRef ? '85-95 words (never exceed 95), 4 punchy sentences; do not drop any ZORUNLU code.' : '70-80 words (never exceed 85), 4 punchy sentences; complete every sentence.');
-    user = `${memory ? 'Memory:\n' + memory + '\n' : ''}${notes ? 'Notes:\n' + notes + '\n' : ''}${refBlock}${sectorBlock}${liveLine}${storyBlock}${companyBlock}Interviewer: "${q}"\n${job.isManual ? '' : 'If NOT a question/request to the candidate, reply ONLY: SKIP\n'}Format: ${fmt}${compound ? '\nCompound question: Answer ALL parts of the compound question concisely in order, do not skip the first part. You may use up to ~1.6x the word limit; finish every sentence.' : ''}`;
+    user = `${memory ? 'Memory:\n' + memory + '\n' : ''}${notes ? 'Notes:\n' + notes + '\n' : ''}${refBlock}${calcBlock}${sectorBlock}${liveLine}${unsureLine}${storyBlock}${companyBlock}Interviewer: "${q}"\n${job.isManual ? '' : 'If NOT a question/request to the candidate, reply ONLY: SKIP\n'}Format: ${fmt}${compound ? '\nCompound question: Answer ALL parts of the compound question concisely in order, do not skip the first part. You may use up to ~1.6x the word limit; finish every sentence.' : ''}`;
   } else {
     sys = [
       'Canlı mülakat asistanı. Adayın yüksek sesle söyleyeceği cevabı birinci tekil şahısla, SADECE Türkçe AYNEN yaz.',
@@ -2539,8 +2572,9 @@ function buildAnswerBody(job) {
     const refBlock = acc.ref ? `${MUH_RULES.refHeader.tr}\n${acc.ref}\n` : '';
     const storyBlock = story ? `Adayın kendi hikâyesi (aynı olgu ve rakamları kullan, uydurma ekleme): ${story}\n` : '';
     const liveLine = useSearch ? 'Güncel had/oran/ceza sorusu: 2026 değerini Google aramasıyla doğrula; sabit kurallarda referansa dayan.\n' : '';
+    const unsureLine = unsure ? `Bu rakam için referans yok: kesin tutar/oran/tarih UYDURMA${useSearch ? ' (arama net doğrulamıyorsa)' : ''}; genel kuralı söyle ve "güncel tutarı teyit ederim" de.\n` : '';
     const fmt = !isTech ? job.cfg.trRule : (shortRef ? '2-3 vurucu cümle, 35-55 kelime; dolgu yok.' : wideRef ? '85-95 kelime (95\'i asla aşma), 4 vurucu cümle; hiçbir ZORUNLU kodu atlama.' : '70-80 kelime (85\'i asla aşma), tek ekrana sığan 4 vurucu cümle; cümleyi asla yarım bırakma.');
-    user = `${memory ? 'Hafıza:\n' + memory + '\n' : ''}${notes ? 'Notlar:\n' + notes + '\n' : ''}${refBlock}${sectorBlock}${liveLine}${storyBlock}${companyBlock}Görüşmeci: "${q}"\n${job.isManual ? '' : 'Adaya yöneltilen soru/istek değilse SADECE SKIP yaz.\n'}Biçim: ${fmt}${compound ? '\nBirleşik soru: Birleşik sorunun TÜM kısımlarını sırasıyla kısa ve net cevapla, ilk kısmı asla atlama. Kelime sınırını ~1,6 katına kadar aşabilirsin; her cümleyi tamamla.' : ''}`;
+    user = `${memory ? 'Hafıza:\n' + memory + '\n' : ''}${notes ? 'Notlar:\n' + notes + '\n' : ''}${refBlock}${calcBlock}${sectorBlock}${liveLine}${unsureLine}${storyBlock}${companyBlock}Görüşmeci: "${q}"\n${job.isManual ? '' : 'Adaya yöneltilen soru/istek değilse SADECE SKIP yaz.\n'}Biçim: ${fmt}${compound ? '\nBirleşik soru: Birleşik sorunun TÜM kısımlarını sırasıyla kısa ve net cevapla, ilk kısmı asla atlama. Kelime sınırını ~1,6 katına kadar aşabilirsin; her cümleyi tamamla.' : ''}`;
   }
   // Uzunluk istemdeki kelime sınırıyla denetlenir; tavan yalnızca güvenlik (düşünme + cevap ortak kota)
   const maxOut = Math.max(MIN_OUTPUT_TOKENS, compound ? 1280 : 0);
@@ -2584,6 +2618,10 @@ const GROUNDED_ANSWER_TIMEOUT_MS = 32000;
 async function runAnswerJob(job) {
   let body;
   try { body = buildAnswerBody(job); } catch (err) { job.state = 'error'; job.error = err; emitJob(job); return; }
+  // Ö13: ağ yoksa Gemini'yi zaman aşımına kadar bekleme; kart çevrimdışı referansı hemen gösterir
+  if (typeof navigator !== 'undefined' && navigator.onLine === false) {
+    job.state = 'error'; job.error = new Error('İnternet bağlantısı yok (çevrimdışı)'); emitJob(job); return;
+  }
   const grounded = Array.isArray(body.tools) && body.tools.length > 0;
   const timer = setTimeout(() => { job.timedOut = true; job.ctrl.abort(); }, grounded ? GROUNDED_ANSWER_TIMEOUT_MS : ANSWER_TIMEOUT_MS);
   try {
@@ -2636,6 +2674,7 @@ function friendlyError(err) {
 function presentJob(job, displayQ, triggerAt, sttMs = null) {
   const badgeLabel = `${job.cfg.badge} · ${job.isEn ? 'EN' : 'TR'}`;
   const { card, ansEl, latEl } = createCardDOM(displayQ, '...', job.cfg.cardType, badgeLabel, job.strip || '');
+  if (job.calc) addCalcLine(card, ansEl, job.calc);
   let cardAdded = false;
   let finished = false;
   let firstPaint = true;
@@ -2678,11 +2717,17 @@ function presentJob(job, displayQ, triggerAt, sttMs = null) {
     setAnswerText(ansEl, cleanResponseText(job.text));
     scrollCardIntoView(card);
   });
-  const showError = (msg) => {
+  const showError = (msg, allowFallback = false) => {
     if (job.historyRef !== sessionHistory) { removeCard(); return; }
     addCard();
     const partial = cleanResponseText(job.text);
-    setAnswerText(ansEl, partial ? `${partial}\n[${msg}]` : msg);
+    // Ö13: cevap hiç gelmediyse (ağ/Gemini hatası, zaman aşımı) referans şeridi + ilk adımlar çevrimdışı kart olarak gösterilir
+    let fb = '';
+    if (allowFallback && !partial && MUH && typeof MUH.offlineFallback === 'function') {
+      try { fb = MUH.offlineFallback(job.accBlocks || [], !!job.isEn, job.calc || ''); } catch (err) { fb = ''; console.warn('[Çevrimdışı]', err); }
+    }
+    if (fb) { card.classList.add('offline-fb'); ansEl.style.whiteSpace = 'pre-line'; }
+    setAnswerText(ansEl, partial ? `${partial}\n[${msg}]` : (fb ? `${fb}\n[${msg}]` : msg));
     attachActions(card, displayQ, ansEl, true, null);
     scrollCardIntoView(card);
   };
@@ -2743,12 +2788,12 @@ function presentJob(job, displayQ, triggerAt, sttMs = null) {
           break;
         case 'timeout': {
           const tSec = Math.round((job.grounded ? GROUNDED_ANSWER_TIMEOUT_MS : ANSWER_TIMEOUT_MS) / 1000);
-          showError(`Zaman aşımı (${tSec} sn). Ctrl+Shift+A ile tekrar dene.`);
+          showError(`Zaman aşımı (${tSec} sn). Ctrl+Shift+A ile tekrar dene.`, true);
           if (job.historyRef === sessionHistory) logLatency({ failed: 'timeout' });
           break;
         }
         case 'error':
-          showError(friendlyError(job.error));
+          showError(friendlyError(job.error), true);
           if (job.historyRef === sessionHistory) logLatency({ failed: 'error' });
           break;
         case 'empty':
@@ -2765,7 +2810,7 @@ function presentJob(job, displayQ, triggerAt, sttMs = null) {
 
   job.listeners.add(onUpdate);
   // Ö2: Mevzuat başlık şeridi varsa Gemini'yi beklemeden 0 ms'de kartı ve yevmiye/kural şeridini göster
-  if (job.isManual || job.strip) {
+  if (job.isManual || job.strip || job.calc) {
     addCard();
     scrollCardIntoView(card);
   }

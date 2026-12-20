@@ -944,6 +944,117 @@ test('Sağ tık menüsü: pencere içi (gizlilik korunur), innerHTML yok; IPC be
   assert.ok(main.includes('win.setContentProtection(true);'));
 });
 
+console.log('\nÖ1/Ö3/Ö4/Ö12/Ö13: hesap motoru, takvim, emin-değilim kuralı, çevrimdışı kart ve kod-ad uyarısı (app.js bağlantıları)');
+const HESAP = require('../renderer/hesap.js');
+function bodyBuilder(withHesap) {
+  const storeStub = { get: (_k, d) => d };
+  const code = [
+    'const DEFAULT_CV = "CV"; const PROMPT_CV_CHARS = 700; const PROMPT_JD_CHARS = 350; const PROMPT_NOTES_CHARS = 300; const MAX_PENDING_CHARS = 600;',
+    'const activeCompanyKey = "Genel"; const MUH_RULES = MUH.PROMPT_RULES;',
+    'let lastAccIds = []; let lastAccAt = 0; const ACC_FOLLOWUP_MS = 180000; const MIN_OUTPUT_TOKENS = 1024;',
+    'function buildRecentContext() { return ""; }',
+    'function getCompanyProfile() { return {}; }',
+    withHesap ? 'const HESAP = HESAP_IN;' : '',
+    extractFn(appSrc, 'accountingContextFor'),
+    extractFn(appSrc, 'buildAnswerBody'),
+    'return { buildAnswerBody };'
+  ].join('\n');
+  // eslint-disable-next-line no-new-func
+  return new Function('store', 'NLP', 'MUH', 'HESAP_IN', code)(storeStub, NLP, MUH, HESAP).buildAnswerBody;
+}
+const mkJob = (q, isEn = false) => ({ q, isEn, isManual: false, speculative: false, cfg: { cardType: 'tech', badge: 'TEKNİK', trRule: 't', enRule: 't' } });
+test('Ö3: net tutar/oranlı soruda [HESAP] istem GİRDİSİNE eklenir, kartta job.calc; çıktı tavanı 1024 ve sıcaklık 0.1 değişmez', () => {
+  const build = bodyBuilder(true);
+  const job = mkJob('KDV hariç 100.000 TL danışmanlık hizmeti aldık, %20 KDV ve 9/10 tevkifat var. Kaydı nasıl atarsın?');
+  const body = build(job);
+  const user = body.contents[0].parts[0].text;
+  assert.ok(user.includes('[HESAP — uygulama hesapladı') && user.includes('360 (A) 18.000,00 TL'), user.slice(0, 400));
+  assert.ok(user.indexOf('[HESAP') > user.indexOf('MEVZUAT') || !user.includes('MEVZUAT'), 'referanstan sonra');
+  assert.ok(job.calc.includes('18.000,00 TL'));
+  assert.strictEqual(body.generationConfig.maxOutputTokens, 1024);
+  assert.strictEqual(body.generationConfig.temperature, 0.1);
+  // Rakamsız soru: hesap yok
+  const plain = mkJob('KDV-2 nedir, tevkifatlı işlemlerde indirimi ne zaman yaparsın?');
+  const pu = build(plain).contents[0].parts[0].text;
+  assert.ok(!pu.includes('[HESAP') && plain.calc === '');
+  // hesap.js yüklenmemişse (eski kurulum) sessizce kapalı, hata yok
+  const noH = mkJob('100.000 TL + %20 KDV ile mal alışı yaptık, kaydı nasıl?');
+  assert.ok(!bodyBuilder(false)(noH).contents[0].parts[0].text.includes('[HESAP') && noH.calc === '');
+});
+test('Ö4: net dönemli son gün sorusunda [TAKVİM] satırı; kişisel STAR sorusunda hesap/takvim yok', () => {
+  const build = bodyBuilder(true);
+  const job = mkJob('Şubat 2027 KDV beyannamesi ne zaman verilir?');
+  const user = build(job).contents[0].parts[0].text;
+  assert.ok(user.includes('[TAKVİM — uygulama hesapladı') && user.includes('29.03.2027 Pazartesi'), user.slice(0, 500));
+  assert.ok(job.calc.startsWith('📅'));
+  const star = { q: 'KPMG\'de 100.000 TL farkı yakaladığın bir durumu anlatır mısın?', isEn: false, isManual: false, speculative: false, cfg: { cardType: 'star', badge: 'STAR', trRule: 'STAR' } };
+  build(star);
+  assert.strictEqual(star.calc, '');
+});
+test('Ö12: referans yok + güncel rakam sorusu → uydurma yasağı satırı; referanslı/hesaplı/İK sorusunda yok', () => {
+  const build = bodyBuilder(true);
+  const q1 = mkJob('Veraset ve intikal vergisi istisna tutarı ne kadar?');
+  const u1 = build(q1).contents[0].parts[0].text;
+  assert.strictEqual(q1.mevzuat.length, 0, 'bu soru referanssız olmalı');
+  assert.ok(u1.includes('Bu rakam için referans yok') && u1.includes('güncel tutarı teyit ederim') && !u1.includes('arama net'), u1.slice(-400));
+  const live = mkJob('Yeniden değerleme oranı nedir?');
+  const lb = build(live);
+  assert.ok(lb.tools && lb.contents[0].parts[0].text.includes('(arama net doğrulamıyorsa)'), 'aramalı soruda yumuşak sürüm');
+  const e1 = mkJob('What is the inheritance tax exemption amount?', true);
+  assert.ok(build(e1).contents[0].parts[0].text.includes('never invent an exact amount'));
+  const ref = mkJob('Damga vergisi oranı nedir?'); // referanslı (damga parçası) → satır yok
+  assert.ok(!build(ref).contents[0].parts[0].text.includes('Bu rakam için referans yok'));
+  const hr = { q: 'Maaş beklentiniz ne kadar?', isEn: false, isManual: false, speculative: false, cfg: { cardType: 'personal', badge: 'DOĞAL', trRule: '2 akıcı cümle.' } };
+  assert.ok(!build(hr).contents[0].parts[0].text.includes('Bu rakam için referans yok'));
+  // DOĞAL'a düşen vergi terimli rakam sorusu da kapsanır; STAR hikâyesi kapsanmaz
+  const viv = { q: 'Veraset ve intikal vergisi istisna tutarı ne kadar?', isEn: false, isManual: false, speculative: false, cfg: { cardType: 'personal', badge: 'DOĞAL', trRule: '2 akıcı cümle.' } };
+  assert.ok(build(viv).contents[0].parts[0].text.includes('Bu rakam için referans yok'));
+  const st = { q: 'Vergi incelemesinde ne kadar fark bulduğun bir durumu anlatır mısın?', isEn: false, isManual: false, speculative: false, cfg: { cardType: 'star', badge: 'STAR', trRule: 'STAR', forced: true } };
+  assert.ok(!build(st).contents[0].parts[0].text.includes('Bu rakam için referans yok'));
+});
+test('Ö13: hata/zaman aşımında çevrimdışı referans kartı; navigator.onLine=false hızlı hata; innerHTML yok', () => {
+  const pj = extractFn(appSrc, 'presentJob');
+  assert.ok(pj.includes('MUH.offlineFallback(job.accBlocks || [], !!job.isEn, job.calc || \'\')'));
+  assert.ok(pj.includes("showError(`Zaman aşımı (${tSec} sn). Ctrl+Shift+A ile tekrar dene.`, true);"));
+  assert.ok(pj.includes('showError(friendlyError(job.error), true);'));
+  assert.ok(pj.includes("if (job.isManual || job.strip || job.calc) {"));
+  assert.ok(pj.includes("ansEl.style.whiteSpace = 'pre-line';"), 'çevrimdışı kart satır satır okunur');
+  assert.ok(!/innerHTML|insertAdjacentHTML|outerHTML/.test(pj + extractFn(appSrc, 'addCalcLine') + extractFn(appSrc, 'updateForbidWarning')));
+  const rj = extractFn(appSrc, 'runAnswerJob');
+  assert.ok(rj.includes("navigator.onLine === false") && rj.indexOf('navigator.onLine') < rj.indexOf('streamWithFallback'));
+  // Çalışma: hata kartı metni referans + adım içerir
+  const blocks = MUH.selectAccountingContext('KDV-2 nedir?');
+  const fb = MUH.offlineFallback(blocks, false, '');
+  assert.ok(fb.includes('ÇEVRİMDIŞI REFERANS') && fb.includes('360'));
+});
+test('Ö1: canlı uyarı kutusu kod-ad hatasını referanstan bağımsız gösterir (createElement/textContent)', () => {
+  const fw = extractFn(appSrc, 'updateForbidWarning');
+  assert.ok(fw.includes('MUH.findCodeNameMismatches(text)') && fw.includes("'Hesap kodu-adı: '") && fw.includes('box.textContent'));
+  // Basit DOM taklidiyle çalıştır
+  const mk = () => ({ children: [], className: '', style: {}, textContent: '', querySelector() { return null; }, insertBefore(el) { this.children.push(el); }, appendChild(el) { this.children.push(el); } });
+  const card = mk();
+  const documentStub = { createElement: () => mk() };
+  const fn = new Function('MUH', 'document', fw + '\nreturn updateForbidWarning;')(MUH, documentStub);
+  fn(card, 'Alışı 153 Satıcılar hesabına alırım.', []);
+  assert.strictEqual(card.children.length, 1);
+  assert.ok(card.children[0].textContent.includes('Hesap kodu-adı: 153 = Ticari Mallar'));
+  const card2 = mk();
+  fn(card2, '153 Ticari Mallar (B) / 320 Satıcılar (A)', []);
+  assert.strictEqual(card2.children.length, 0);
+});
+test('Kırmızı çizgiler: hesap.js index.html\'de app.js\'den önce, CSP değişmedi (yalnız self), varsayılan model aynı', () => {
+  const html = fs.readFileSync(path.join(__dirname, '..', 'index.html'), 'utf8');
+  assert.ok(html.indexOf('renderer/hesap.js') > html.indexOf('renderer/kalite.js') && html.indexOf('renderer/hesap.js') < html.indexOf('renderer/app.js'));
+  assert.ok(html.includes("script-src 'self' blob:;") && html.includes("connect-src https://generativelanguage.googleapis.com https://api.deepgram.com wss://api.deepgram.com;"));
+  const hs = fs.readFileSync(path.join(__dirname, '..', 'renderer', 'hesap.js'), 'utf8');
+  assert.ok(!/fetch\(|XMLHttpRequest|WebSocket|require\(|innerHTML|eval\(/.test(hs), 'hesap.js saf: ağ/DOM/eval yok');
+  assert.ok(appSrc.includes("const DEFAULT_MODEL = 'gemini-3-flash-preview';"));
+  assert.ok(appSrc.includes('const MIN_OUTPUT_TOKENS = 1024;'));
+  const pkg = JSON.parse(fs.readFileSync(path.join(__dirname, '..', 'package.json'), 'utf8'));
+  assert.ok(pkg.scripts.test.includes('node test/hesap.test.js'));
+  assert.deepStrictEqual(Object.keys(pkg.dependencies || {}).filter((k) => !['electron-updater'].includes(k)), [], 'harici paket eklenmedi');
+});
+
 (async () => {
   for (const t of queue) {
     try {

@@ -811,6 +811,47 @@
         ['demirbas satis', 9], ['tasit satis', 8], ['arac satis', 8], ['binek arac satis', 9], ['254 ve 257', 7], ['maddi duran varlik satis', 9], ['255$', 5], ['679$', 6],
         ['fixed asset disposal', 8], ['replacement fund', 9]
       ]
+    },
+    {
+      id: 'finansal_analiz',
+      title: 'Finansal Tablo Analizi ve Nakit Akış',
+      noCheck: true, // mevzuat değil: Google aramalı mevzuat kontrolüne girmez
+      strip: 'Cari oran ~1,5-2 · Asit-test ~1 · Nakit dönüşüm = DSO + DIO − DPO · NAT: dolaylı yöntem · Bütçe-fiili sapma',
+      codesLabel: 'ZORUNLU KAVRAMLAR',
+      codes: 'Cari oran, asit-test, borç/özkaynak, kâr ve FAVÖK marjı, DSO/DIO/DPO, nakit dönüşüm süresi, nakit akış tablosu (TMS 7)',
+      steps: [
+        'Likidite: cari oran (dönen varlıklar / KVYK) genelde 1,5-2, asit-test (dönen varlıklar − stoklar) / KVYK 1 civarı aranır; oran sektör ve önceki dönemle kıyaslanır.',
+        'Nakit dönüşüm süresi = alacak tahsil süresi (DSO) + stok devir süresi (DIO) − borç ödeme süresi (DPO); DSO = ticari alacak / net satış × 365, süre kısaldıkça işletme sermayesi ihtiyacı azalır.',
+        'Kârlılık ve kaldıraç: brüt/net kâr ve FAVÖK marjı, borç/özkaynak, net borç/FAVÖK izlenir; kâr var nakit yoksa alacak ve stok şişmesine bakılır.',
+        'Nakit akış tablosu (TMS 7) işletme, yatırım ve finansman faaliyetlerine ayrılır; işletme nakdi dolaylı yöntemle net kâr, amortisman, karşılık ve işletme sermayesi değişimiyle düzeltilir. Bütçe-fiili sapma fiyat ve miktar etkisine ayrılıp eşik üstü fark açıklanır.'
+      ],
+      keys: [
+        ['cari oran', 9], ['asit test', 9], ['likidite oran', 9], ['finansal oran', 9], ['oran analizi', 9], ['rasyo', 8], ['nakit donusum', 9],
+        ['nakit dongusu', 9], ['cash conversion', 9], ['alacak devir', 8], ['stok devir', 8], ['borc odeme suresi', 8], ['alacak tahsil suresi', 8],
+        ['nakit akis tablosu', 9], ['nakit akim tablosu', 9], ['cash flow statement', 9], ['tms 7', 8], ['ias 7', 8], ['dolayli yontem', 7],
+        ['butce sapma', 9], ['butce fiili', 9], ['butce ile fiili', 9], ['butce gerceklesen', 9], ['variance analysis', 9], ['budget variance', 9], ['finansal tablo analizi', 9],
+        ['mali tablo analizi', 9], ['financial ratio', 9], ['current ratio', 9], ['quick ratio', 9], ['borc ozkaynak', 8], ['kar marji', 7],
+        ['working capital', 6], ['isletme sermayesi', 6]
+      ]
+    },
+    {
+      id: 'ic_kontrol',
+      title: 'İç Kontrol ve Görevler Ayrılığı',
+      noCheck: true, // mevzuat değil: Google aramalı mevzuat kontrolüne girmez
+      strip: 'Görevler ayrılığı · Tutar limitli onay matrisi · Dört göz ilkesi · Mutabakat · Rol bazlı erişim · COSO',
+      codesLabel: 'ZORUNLU KAVRAMLAR',
+      codes: 'Görevler ayrılığı, onay/yetki matrisi, dört göz ilkesi, önleyici ve tespit edici kontroller, mutabakat, COSO',
+      steps: [
+        'Görevler ayrılığı: satın alma talebi, onay, mal kabul, kayıt ve ödeme farklı kişilerde olur; aynı kişi hem cari kart açıp hem ödeme yapamaz, kasa ile kayıt ayrılır.',
+        'Önleyici kontroller: tutar limitli onay matrisi, dört göz ilkesi, sistemde rol bazlı erişim ve banka talimatında çift imza; tespit edici kontroller: banka, cari ve stok mutabakatı, yevmiye fişi onayı ve istisna raporları.',
+        'COSO çerçevesi: kontrol ortamı, risk değerlendirmesi, kontrol faaliyetleri, bilgi-iletişim ve izleme; kontroller belgelenip periyodik test edilir, denetim izi saklanır.',
+        'Eksiklik bulunursa etkisi değerlendirilir, telafi edici kontrol (ek gözden geçirme) konur, sorumlu ve tarih atanıp yönetime raporlanır.'
+      ],
+      keys: [
+        ['gorevler ayriligi', 9], ['gorev ayriligi', 9], ['segregation of duties', 9], ['ic kontrol', 9], ['internal control', 9], ['dort goz', 8],
+        ['four eyes', 8], ['yetki matrisi', 9], ['onay matrisi', 9], ['approval matrix', 8], ['coso', 9], ['kontrol ortami', 7], ['onleyici kontrol', 8],
+        ['tespit edici kontrol', 8], ['preventive control', 8], ['detective control', 8], ['suiistimal', 6], ['sox', 7], ['kontrol zaafi', 7]
+      ]
     }
   ];
 
@@ -1438,8 +1479,139 @@
     }
   };
 
+  /*
+   * TDHP hesap kodu ↔ adı kontrolü (Ö1): "153 Satıcılar" gibi kodla adın uyuşmadığı ifadeleri yakalar.
+   * Kesinlik öncelikli: yalnızca kodun hemen ardından gelen kelimeler BAŞKA bir hesabın adıyla (ilk 3 kelimeye kadar)
+   * tam örtüşür ve kodun KENDİ adıyla örtüşmezse uyarır. Kanun/madde/tebliğ numaraları, büyük sayıların parçaları,
+   * alt hesaplar (320.01) ve gider alt hesap adları ("770 taşıt giderleri") uyarı üretmez.
+   */
+  const TDHP_RAW = '100 Kasa|101 Alınan Çekler|102 Bankalar|103 Verilen Çekler ve Ödeme Emirleri|108 Diğer Hazır Değerler|110 Hisse Senetleri|' +
+    '111 Özel Kesim Tahvil Senet ve Bonoları|112 Kamu Kesimi Tahvil Senet ve Bonoları|118 Diğer Menkul Kıymetler|119 Menkul Kıymetler Değer Düşüklüğü Karşılığı|' +
+    '120 Alıcılar|121 Alacak Senetleri|122 Alacak Senetleri Reeskontu|126 Verilen Depozito ve Teminatlar|127 Diğer Ticari Alacaklar|128 Şüpheli Ticari Alacaklar|' +
+    '129 Şüpheli Ticari Alacaklar Karşılığı|131 Ortaklardan Alacaklar|132 İştiraklerden Alacaklar|133 Bağlı Ortaklıklardan Alacaklar|135 Personelden Alacaklar|' +
+    '136 Diğer Çeşitli Alacaklar|137 Diğer Alacak Senetleri Reeskontu|138 Şüpheli Diğer Alacaklar|139 Şüpheli Diğer Alacaklar Karşılığı|150 İlk Madde ve Malzeme|' +
+    '151 Yarı Mamuller|152 Mamuller|153 Ticari Mallar|157 Diğer Stoklar|158 Stok Değer Düşüklüğü Karşılığı|159 Verilen Sipariş Avansları|' +
+    '170 Yıllara Yaygın İnşaat ve Onarım Maliyetleri|179 Taşeronlara Verilen Avanslar|180 Gelecek Aylara Ait Giderler|181 Gelir Tahakkukları|190 Devreden KDV|' +
+    '191 İndirilecek KDV|192 Diğer KDV|193 Peşin Ödenen Vergiler ve Fonlar|195 İş Avansları|196 Personel Avansları|197 Sayım ve Tesellüm Noksanları|' +
+    '198 Diğer Çeşitli Dönen Varlıklar|199 Diğer Dönen Varlıklar Karşılığı|220 Alıcılar|221 Alacak Senetleri|222 Alacak Senetleri Reeskontu|' +
+    '226 Verilen Depozito ve Teminatlar|231 Ortaklardan Alacaklar|235 Personelden Alacaklar|236 Diğer Çeşitli Alacaklar|240 Bağlı Menkul Kıymetler|242 İştirakler|' +
+    '245 Bağlı Ortaklıklar|250 Arazi ve Arsalar|251 Yeraltı ve Yerüstü Düzenleri|252 Binalar|253 Tesis Makine ve Cihazlar|254 Taşıtlar|255 Demirbaşlar|' +
+    '256 Diğer Maddi Duran Varlıklar|257 Birikmiş Amortismanlar|258 Yapılmakta Olan Yatırımlar|259 Verilen Avanslar|260 Haklar|261 Şerefiye|' +
+    '262 Kuruluş ve Örgütlenme Giderleri|263 Araştırma ve Geliştirme Giderleri|264 Özel Maliyetler|267 Diğer Maddi Olmayan Duran Varlıklar|' +
+    '268 Birikmiş Amortismanlar|269 Verilen Avanslar|280 Gelecek Yıllara Ait Giderler|281 Gelir Tahakkukları|291 Gelecek Yıllarda İndirilecek KDV|292 Diğer KDV|' +
+    '293 Gelecek Yıllar İhtiyacı Stoklar|294 Elden Çıkarılacak Stoklar ve Maddi Duran Varlıklar|295 Peşin Ödenen Vergiler ve Fonlar|' +
+    '297 Diğer Çeşitli Duran Varlıklar|300 Banka Kredileri|301 Finansal Kiralama İşlemlerinden Borçlar|302 Ertelenmiş Finansal Kiralama Borçlanma Maliyetleri|' +
+    '303 Uzun Vadeli Kredilerin Anapara Taksitleri ve Faizleri|309 Diğer Mali Borçlar|320 Satıcılar|321 Borç Senetleri|322 Borç Senetleri Reeskontu|' +
+    '326 Alınan Depozito ve Teminatlar|329 Diğer Ticari Borçlar|331 Ortaklara Borçlar|335 Personele Borçlar|336 Diğer Çeşitli Borçlar|' +
+    '340 Alınan Sipariş Avansları|349 Alınan Diğer Avanslar|350 Yıllara Yaygın İnşaat ve Onarım Hakedişleri|360 Ödenecek Vergi ve Fonlar|' +
+    '361 Ödenecek Sosyal Güvenlik Kesintileri|368 Vadesi Geçmiş Ertelenmiş veya Taksitlendirilmiş Vergi ve Diğer Yükümlülükler|369 Ödenecek Diğer Yükümlülükler|' +
+    '370 Dönem Kârı Vergi ve Diğer Yasal Yükümlülük Karşılıkları|371 Dönem Kârının Peşin Ödenen Vergi ve Diğer Yükümlülükleri|372 Kıdem Tazminatı Karşılığı|' +
+    '373 Maliyet Giderleri Karşılığı|379 Diğer Borç ve Gider Karşılıkları|380 Gelecek Aylara Ait Gelirler|381 Gider Tahakkukları|391 Hesaplanan KDV|392 Diğer KDV|' +
+    '393 Merkez ve Şubeler Cari Hesabı|397 Sayım ve Tesellüm Fazlaları|399 Diğer Çeşitli Yabancı Kaynaklar|400 Banka Kredileri|420 Satıcılar|421 Borç Senetleri|' +
+    '426 Alınan Depozito ve Teminatlar|431 Ortaklara Borçlar|436 Diğer Çeşitli Borçlar|440 Alınan Sipariş Avansları|472 Kıdem Tazminatı Karşılığı|' +
+    '479 Diğer Borç ve Gider Karşılıkları|480 Gelecek Yıllara Ait Gelirler|481 Gider Tahakkukları|500 Sermaye|501 Ödenmemiş Sermaye|' +
+    '502 Sermaye Düzeltmesi Olumlu Farkları|503 Sermaye Düzeltmesi Olumsuz Farkları|520 Hisse Senedi İhraç Primleri|522 MDV Yeniden Değerleme Artışları|' +
+    '540 Yasal Yedekler|541 Statü Yedekleri|542 Olağanüstü Yedekler|548 Diğer Kâr Yedekleri|549 Özel Fonlar|570 Geçmiş Yıllar Kârları|' +
+    '580 Geçmiş Yıllar Zararları|590 Dönem Net Kârı|591 Dönem Net Zararı|600 Yurt İçi Satışlar|601 Yurt Dışı Satışlar|602 Diğer Gelirler|' +
+    '610 Satıştan İadeler|611 Satış İskontoları|612 Diğer İndirimler|620 Satılan Mamuller Maliyeti|621 Satılan Ticari Mallar Maliyeti|' +
+    '622 Satılan Hizmet Maliyeti|623 Diğer Satışların Maliyeti|630 Araştırma ve Geliştirme Giderleri|631 Pazarlama Satış ve Dağıtım Giderleri|' +
+    '632 Genel Yönetim Giderleri|640 İştiraklerden Temettü Gelirleri|641 Bağlı Ortaklıklardan Temettü Gelirleri|642 Faiz Gelirleri|643 Komisyon Gelirleri|' +
+    '644 Konusu Kalmayan Karşılıklar|645 Menkul Kıymet Satış Kârları|646 Kambiyo Kârları|647 Reeskont Faiz Gelirleri|648 Enflasyon Düzeltmesi Kârları|' +
+    '649 Diğer Olağan Gelir ve Kârlar|653 Komisyon Giderleri|654 Karşılık Giderleri|655 Menkul Kıymet Satış Zararları|656 Kambiyo Zararları|' +
+    '657 Reeskont Faiz Giderleri|658 Enflasyon Düzeltmesi Zararları|659 Diğer Olağan Gider ve Zararlar|660 Kısa Vadeli Borçlanma Giderleri|' +
+    '661 Uzun Vadeli Borçlanma Giderleri|671 Önceki Dönem Gelir ve Kârları|679 Diğer Olağandışı Gelir ve Kârlar|680 Çalışmayan Kısım Gider ve Zararları|' +
+    '681 Önceki Dönem Gider ve Zararları|689 Diğer Olağandışı Gider ve Zararlar|690 Dönem Kârı veya Zararı|' +
+    '691 Dönem Kârı Vergi ve Diğer Yasal Yükümlülük Karşılıkları|692 Dönem Net Kârı veya Zararı|698 Enflasyon Düzeltme Hesabı|' +
+    '710 Direkt İlk Madde ve Malzeme Giderleri|720 Direkt İşçilik Giderleri|730 Genel Üretim Giderleri|740 Hizmet Üretim Maliyeti|' +
+    '750 Araştırma ve Geliştirme Giderleri|760 Pazarlama Satış ve Dağıtım Giderleri|770 Genel Yönetim Giderleri|780 Finansman Giderleri';
+  const TR_FOLD = { 'ç': 'c', 'ğ': 'g', 'ı': 'i', 'ö': 'o', 'ş': 's', 'ü': 'u', 'â': 'a', 'î': 'i', 'û': 'u' };
+  function foldTr(s) { return String(s || '').toLocaleLowerCase('tr-TR').replace(/[çğıöşüâîû]/g, (c) => TR_FOLD[c]); }
+  function wordTokens(s) { return foldTr(s).split(/[^a-z0-9]+/).filter(Boolean); }
+  const TDHP = {};
+  TDHP_RAW.split('|').forEach((row) => {
+    const m = /^(\d{3}) (.+)$/.exec(row);
+    if (m) TDHP[m[1]] = { name: m[2], toks: wordTokens(m[2]) };
+  });
+  const TDHP_CODES = Object.keys(TDHP);
+  // Kelime eşleşmesi: ad kelimesinin ilk 5 harfi (kısa kelimede tamamı) aynı olmalı — "satıcılara" ~ "satıcılar", "bin" ≁ "binalar"
+  function tokMatch(t, n) { const k = Math.min(5, n.length); return t.length >= k && t.slice(0, k) === n.slice(0, k); }
+  function toksMatch(text, name, need) {
+    if (need <= 0 || text.length < need) return false;
+    for (let i = 0; i < need; i++) if (!tokMatch(text[i], name[i])) return false;
+    return true;
+  }
+  const CODE_LAW_BEFORE = /(?:vuk|kdvk|gvk|kvk|ggk|ötv|ötvk|aatuhk|sgk|tms|tfrs|ias|ifrs|md|mad|madde(?:si)?|sıra|sira|seri|no|nolu|no'lu|no\.lu|numaralı|tebliğ(?:i)?|teblig(?:i)?|sirküler(?:i)?|kanun(?:u)?|sayılı|sayili|karar(?:ı)?|bkk|cbk|rg)\s*[.:]?\s*$/i;
+  const SUBACCOUNT_WORD = /^(gider|masra|amort|kira|bakim|sigor|yakit|onari|tamir|haber|elekt|akary|kirta|tems|temsi|seyah|danis|dava|nakli|aidat)/;
+  const MAX_TEXT_TOKS = 4;
+
+  // [{ code, said, correct, others: ['320','420'], label }]
+  function findCodeNameMismatches(text) {
+    const s = String(text || '');
+    const out = [];
+    const re = /(\d{3})(?![\d])/g;
+    let m;
+    while ((m = re.exec(s))) {
+      const code = m[1];
+      const own = TDHP[code];
+      if (!own) continue;
+      const before = s.slice(Math.max(0, m.index - 18), m.index);
+      if (/[\d.,%/]$/.test(before) || /[\d][.,]?\s?$/.test(before)) continue; // daha büyük sayının parçası (1.200.000) veya 770/153 dizisi
+      if (CODE_LAW_BEFORE.test(before)) continue; // VUK md. 274, 565 Sıra No, 213 sayılı …
+      let after = s.slice(m.index + 3, m.index + 3 + 80);
+      if (/^[.,]\d/.test(after)) continue; // alt hesap 320.01 / ondalık
+      after = after.replace(/^['’][a-zçğıöşü]+/i, ''); // 191'e, 320'ye
+      const seg = after.split(/[.,;:()/+\-–—\n\r\d%=|&→←]/)[0];
+      const toks = wordTokens(seg).slice(0, MAX_TEXT_TOKS);
+      if (!toks.length) continue;
+      if (/^(nolu|numarali|kodlu|no|hesap|hesabi|hesabina|hesabindan|hesapta|hesabin|hesaba)$/.test(toks[0])) continue;
+      const ownNeed = Math.min(2, own.toks.length, toks.length);
+      if (toksMatch(toks, own.toks, ownNeed)) continue;
+      const ownExpense = /^[67]/.test(code);
+      const others = TDHP_CODES.filter((c) => {
+        if (c === code) return false;
+        const o = TDHP[c];
+        if (o.name === own.name) return false;
+        const need = Math.min(3, o.toks.length);
+        if (!toksMatch(toks, o.toks, need)) return false;
+        if (o.toks.length === 1 && (ownExpense || toks.slice(1).some((t) => SUBACCOUNT_WORD.test(t)))) return false;
+        return true;
+      });
+      if (!others.length) continue;
+      if (out.some((x) => x.code === code)) continue;
+      const otherName = TDHP[others[0]].name;
+      const said = seg.trim().split(/\s+/).slice(0, Math.max(1, Math.min(3, TDHP[others[0]].toks.length))).join(' ');
+      out.push({ code, said, correct: own.name, others: others.slice(0, 2),
+        label: `${code} = ${own.name}; "${said}" ${others.slice(0, 2).join('/')} (${otherName})` });
+    }
+    return out;
+  }
+  function tdhpName(code) { const r = TDHP[String(code)]; return r ? r.name : ''; }
+
+  /*
+   * Ö13: Gemini/ağ hatasında gösterilecek çevrimdışı referans kartı. Seçili blokların şeridi ve ilk 2 adımı/parçası;
+   * yapay zekâ cevabı olmadığını açıkça belirtir. Toplam ≤ 900 karakter.
+   */
+  function clipText(s, n) { const t = String(s || '').replace(/\s+/g, ' ').trim(); return t.length > n ? t.slice(0, n - 1).replace(/\s+\S*$/, '') + '…' : t; }
+  function offlineFallback(blocks, isEn, extra) {
+    const list = (Array.isArray(blocks) ? blocks : []).filter(Boolean).slice(0, 2);
+    const ex = String(extra || '').trim();
+    if (!list.length && !ex) return '';
+    const out = [isEn ? 'OFFLINE REFERENCE (no AI answer — read the rule below):' : 'ÇEVRİMDIŞI REFERANS (yapay zekâ cevabı yok — kuralı buradan söyle):'];
+    if (ex) out.push(clipText(ex, 260));
+    for (const b of list) {
+      const strip = String(b.strip || '').trim();
+      if (strip) out.push(strip);
+      const src = (Array.isArray(b.parts) && b.parts.length ? b.parts : (b.steps || []))
+        .map((x) => (typeof x === 'string' ? x : (x && x.text) || '')).filter(Boolean);
+      src.slice(0, 2).forEach((t, i) => out.push(`${i + 1}) ${clipText(t, 220)}`));
+    }
+    const txt = out.join('\n');
+    return txt.length > 900 ? txt.slice(0, 899) + '…' : txt;
+  }
+
   return { VERSION, VERIFIED_AT, BLOCKS, EXPIRING, MIN_SCORE, norm, scoreBlocks, selectAccountingContext, formatReference,
     needsLiveCheck, checkFreshness, isAccountingFollowUp, isTechnicalQuestion, isShortReference, isWideReference, stripTrailingFiller, PROMPT_RULES,
     glossaryFor, missingCodes, checkSpokenCodes, quickJournalStrip, extractTdhpCodes, setCorrections, blockFullText,
-    requiredCodeGroups, codeGroupSatisfied, codeGroupLabel, forbidRulesFor, findForbidden };
+    requiredCodeGroups, codeGroupSatisfied, codeGroupLabel, forbidRulesFor, findForbidden,
+    findCodeNameMismatches, tdhpName, offlineFallback };
 }));

@@ -305,6 +305,7 @@ function provaRenderResult(g, text) {
   if (r.missing.length) lines.push(`<span class="bad">✗ Eksik:</span> ${escapeText(r.missing.join(', '))}`);
   if (r.wrong.length) lines.push(`<span class="bad">⚠ Yanlış/eski bilgi:</span> ${escapeText(r.wrong.join(', '))}`);
   if (r.forbidden && r.forbidden.length) lines.push(`<span class="bad">⚠ Mevzuat hatası:</span> ${escapeText(r.forbidden.join(', '))}`);
+  if (r.codeName && r.codeName.length) lines.push(`<span class="bad">⚠ Hesap kodu-adı uyuşmuyor:</span> ${escapeText(r.codeName.join(', '))}`);
   if (r.codesMissingLabels && r.codesMissingLabels.length) lines.push(`<span class="bad">✗ Söylenmeyen zorunlu kod:</span> ${escapeText(r.codesMissingLabels.join(', '))}`);
   if (r.off.length) lines.push(`<span class="bad">• Konu dışı:</span> ${escapeText(r.off.join(', '))}`);
   if (r.vague || filler) lines.push('<span class="bad">• Yuvarlak/dolgu ifade var</span> — son cümlede somut kod, tarih veya risk söyle.');

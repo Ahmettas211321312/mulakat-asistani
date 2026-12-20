@@ -109,7 +109,11 @@
     { id: 'binek', konu: 'Binek Araç Kısıtı', q: 'Binek araç gider ve KDV kısıtlaması ile kıst amortisman nasıl muhasebeleştirilir?',
       must: { '%70 / %30': /%\s?70[^.]{0,50}%\s?30|%\s?30/i, '950/951': /950|951/, '191': /191/, '254/257': /254[^.]{0,60}257|257[^.]{0,60}254/, 'kıst amortisman / 5. yıl': /kıst|5\.? yıl/i } },
     { id: 'yenileme', konu: 'Sabit Kıymet ve 549', q: 'Sabit kıymet satışı ve yenileme fonu (549) nasıl muhasebeleştirilir?',
-      must: { '257': /257/, '254/255': /254|255/, '391': /391/, '549': /549/, '3. takvim yılı / 3 yıl': /3\.? takvim yılı|3 yıl|üç yıl/i, '679/689': /679|689/ } }
+      must: { '257': /257/, '254/255': /254|255/, '391': /391/, '549': /549/, '3. takvim yılı / 3 yıl': /3\.? takvim yılı|3 yıl|üç yıl/i, '679/689': /679|689/ } },
+    { id: 'finansal_analiz', konu: 'Finansal Tablo Analizi', q: 'Finansal tablo analizinde cari oran, nakit dönüşüm süresi ve nakit akış tablosunu nasıl yorumlarsın?',
+      must: { 'cari oran': /cari oran|current ratio/i, 'asit-test / likidite': /asit|likidite|quick ratio/i, 'nakit dönüşüm (DSO+DIO−DPO)': /dso|alacak tahsil|nakit dönüşüm|cash conversion/i, 'nakit akış tablosu / dolaylı yöntem': /nakit akış|dolaylı|cash flow/i } },
+    { id: 'ic_kontrol', konu: 'İç Kontrol', q: 'İç kontrol ve görevler ayrılığını satın alma-ödeme sürecinde nasıl kurarsın?',
+      must: { 'görevler ayrılığı': /görevler? ayrılığı|segregation/i, 'onay matrisi / dört göz': /matris|dört göz|four eyes/i, 'mutabakat / tespit edici kontrol': /mutabakat|tespit edici|reconcil/i, 'COSO / izleme': /coso|izleme|monitor/i } }
   ];
 
   const VAGUE = /doğru hesap kodlar|gerekli virman|yasal mevzuat|ilgili hesaplar(a|ı)|mevzuata uygun|(güncel |yürürlükteki )?mevzuata göre (yürüt|yönet|takip|tamamla)|mevzuat çerçeves|vergi uyum süreçlerini|yasal kayıt düzen|yasal çerçeve|hükümleri çerçeves|dengeyi sağlarım|eksiksiz sunarak|süreci [^.]{0,25}(eksiksiz|sorunsuz) (yönet|yürüt)|gerekli kayıtlar(ı)? yap|hatasız (kapat|tamamla|sonlandır|yönet)|sorunsuz (kapat|tamamla|sonlandır)|titizlikle/i;
@@ -151,8 +155,11 @@
     const codesMissing = codeGroups.filter((grp) => !M.codeGroupSatisfied(t, grp));
     const forbidden = lockOk && t.trim() ? M.findForbidden(t, specs).map((f) => f.label) : [];
     const codeRatio = codeGroups.length ? (codeGroups.length - codesMissing.length) / codeGroups.length : 1;
+    // Ö1: TDHP kod ↔ ad uyuşmazlığı ("153 Satıcılar") — her biri -15 (en çok -30) ve geçmez
+    const codeName = M && M.findCodeNameMismatches && t.trim() ? M.findCodeNameMismatches(t).map((x) => x.label) : [];
     let s = Math.round(facts * 100) - off.length * 10 - (vague ? 15 : 0) - (erp ? 15 : 0) - (markdown ? 10 : 0);
     s -= Math.min(30, codesMissing.length * 5);
+    s -= Math.min(30, codeName.length * 15);
     const maxW = opts.short ? 55 : opts.wide ? 95 : 85;
     const minW = opts.short ? 30 : opts.wide ? 75 : 65;
     const minSent = opts.short ? 2 : 3;
@@ -167,9 +174,9 @@
     s = Math.max(0, s);
     const lengthOk = !opts.checkLength || !long;
     return {
-      pass: !!t.trim() && !wrong.length && !forbidden.length && facts >= 0.8 && codeRatio >= 0.8 && !off.length && !vague && !erp && lengthOk,
+      pass: !!t.trim() && !wrong.length && !forbidden.length && !codeName.length && facts >= 0.8 && codeRatio >= 0.8 && !off.length && !vague && !erp && lengthOk,
       score: s, facts, missing, wrong, off, vague, erp, markdown, words, sentences, badSentences, long, shortAns,
-      codeGroups, codesMissing, codeRatio, forbidden,
+      codeGroups, codesMissing, codeRatio, forbidden, codeName,
       codesMissingLabels: codesMissing.map((grp) => (M && M.codeGroupLabel ? M.codeGroupLabel(grp) : String(grp).split('|').join('/')))
     };
   }

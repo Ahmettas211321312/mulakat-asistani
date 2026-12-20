@@ -294,7 +294,7 @@ console.log('\nYeni bloklar: UFRS/TFRS, kıdem/izin, ertelenmiş vergi, SAP FI')
   ["SAP'de F110 ne işe yarar?", ['sap_fi']],
   ['MIRO ile MIGO arasındaki fark ne?', ['sap_fi']],
   ['UFRS de kıdem tazminatı nasıl muhasebeleştirilir?', ['ufrs_vuk', 'kidem_izin']],
-  ['Bütçe sapma analizi nasıl yapılır?', []],
+  ['Bütçe sapma analizi nasıl yapılır?', ['finansal_analiz']], // Ö9: bütçe-fiili sapma artık finansal analiz bloğunda
   ['Sapma olursa ne yaparsın?', []]
 ].forEach(([q, exp]) => test(`"${q}" → [${exp.join(', ')}]`, () => assert.deepStrictEqual(ids(q), exp)));
 test('Kıdem bloğu: 30 günlük ücret, tavan doğrulama, 472→372, KKEG, TMS 19 aktüeryal, 379 izin', () => {
@@ -306,7 +306,10 @@ test('Ertelenmiş vergi: VUK/TDHP\'de tanınmaz, geçici/kalıcı fark, %25', ()
 test('SAP FI: MIGO/MIRO/F110/F.13/FAGL_FCV/OB52/FB08', () => {
   has(ref("SAP'de ay sonu kapanışında hangi işlem kodlarını kullanırsın?"), ['MIGO', 'MIRO', 'F110', 'F.13', 'FAGL_FCV', 'OB52', 'FB08']);
 });
-test('"sapma" kelimesi SAP sanılmaz (kelime sonu eşleşmesi)', () => assert.deepStrictEqual(ids('Bütçe ile fiili arasındaki sapmayı nasıl açıklarsın?'), []));
+test('"sapma" kelimesi SAP sanılmaz (kelime sonu eşleşmesi); bütçe-fiili sapma Ö9 finansal analiz bloğuna gider', () => {
+  assert.deepStrictEqual(ids('Bütçe ile fiili arasındaki sapmayı nasıl açıklarsın?'), ['finansal_analiz']);
+  assert.ok(!ids('Sapma olursa ne yaparsın?').includes('sap_fi'));
+});
 
 console.log('\nİngilizce sözlük');
 test('glossaryFor: referanstaki terimlerin İngilizcesi, en çok 14', () => {
@@ -360,8 +363,8 @@ test('missingCodes: cevapta geçmeyen zorunlu kodlar', () => {
 
 console.log('\nOrtak kalite ölçütleri (kalite.js)');
 const K = require('../renderer/kalite.js');
-test('31 altın soru, her birinde konu etiketi ve tüm 28 blok kapsanır; eval_gold aynı modülü kullanır', () => {
-  assert.strictEqual(K.GOLD.length, 31);
+test('33 altın soru, her birinde konu etiketi ve tüm 30 blok kapsanır; eval_gold aynı modülü kullanır', () => {
+  assert.strictEqual(K.GOLD.length, 33);
   assert.ok(K.GOLD.every((g) => g.id && g.konu && g.q && Object.keys(g.must).length));
   assert.strictEqual(require('./eval_gold.js'), K);
   const covered = new Set();
@@ -378,11 +381,11 @@ test('SAP sorusunda ERP adı cezası yok, diğerlerinde var', () => {
 });
 
 console.log('\nYapı');
-test('28 izole blok, benzersiz id', () => {
+test('30 izole blok, benzersiz id', () => {
   assert.deepStrictEqual(M.BLOCKS.map((b) => b.id), ['kdv1', 'kdv2_tevkifat', 'bordro_muhsgk', 'gecici_vergi', 'kurumlar_vergisi', 'gelir_vergisi',
     'kapanis_aylik_3aylik_yillik', 'yillara_sari_insaat', 'edefter_etds', 'aylik_4_hafta', 'mutabakat_babs', 'uclu_eslestirme', 'dis_ticaret', 'ithalat_detay', 'ihracat_detay', 'diger_hesap_vergiler',
     'ufrs_vuk', 'kidem_izin', 'ertelenmis_vergi', 'sap_fi', 'tfrs16', 'tfrs15', 'tms36', 'excel',
-    'stok_tms2', 'efatura_earsiv', 'binek_gider_kisiti', 'sabit_kiymet_yenileme']);
+    'stok_tms2', 'efatura_earsiv', 'binek_gider_kisiti', 'sabit_kiymet_yenileme', 'finansal_analiz', 'ic_kontrol']);
 });
 
 console.log('\nYeni bloklar: TFRS 16, TFRS 15, TMS 36, Excel');
@@ -516,7 +519,7 @@ test('Takip sorusunda alt-parça ve not bağlamı korunur (Şüpheli alacak taki
 });
 
 console.log('\nÖ2 (0 ms Yevmiye Şeridi), Ö4 (Canlı Zorunlu Kod Kontrolü) ve İ8 (kalite.js kuralları)');
-test('Ö2 quickJournalStrip: tüm 28 blok, alt parça ve notlarda ≤ 125 karakter, İK sorusunda boş', () => {
+test('Ö2 quickJournalStrip: tüm 30 blok, alt parça ve notlarda ≤ 125 karakter, İK sorusunda boş', () => {
   M.BLOCKS.forEach((b) => {
     assert.ok(b.strip && b.strip.length >= 20 && b.strip.length <= 125, `${b.id} strip (${b.strip && b.strip.length}): ${b.strip}`);
     (b.parts || []).forEach((p) => { if (p.strip) assert.ok(p.strip.length <= 125, `${b.id}:parts:${p.id} strip (${p.strip.length})`); });
@@ -993,6 +996,82 @@ test('R11-3: "kapnış"/"kapanşı"/"kpanış" (ay/dönem/yıl sonu bağlamı) �
   assert.ok(!M.norm('Ay sonu ofis kapanır mı').includes(' kapanis'));
   assert.ok(M.findForbidden("Ay sonunda Muhtasar beyannamesini 26'sında veririm.", ['kapanis_aylik_3aylik_yillik']).length > 0);
   assert.deepStrictEqual(M.findForbidden("Ay sonunda MUHSGK'yı (Muhtasar ve Prim Hizmet Beyannamesi) 26'sında veririm.", ['kapanis_aylik_3aylik_yillik']), []);
+});
+
+console.log('\nÖ1: TDHP hesap kodu ↔ adı kontrolü');
+test('Ö1: yanlış kod-ad eşleşmesi yakalanır (153 Satıcılar, 391 İndirilecek, 646 Kambiyo Zararları, 340 Verilen Avans, 300 Bankalar)', () => {
+  const C = (t) => M.findCodeNameMismatches(t).map((x) => `${x.code}>${x.others.join('/')}`);
+  assert.deepStrictEqual(C('Mal alışında 153 Satıcılar hesabına alacak yazarım.'), ['153>320/420']);
+  assert.deepStrictEqual(C("Faturayı 391 İndirilecek KDV'ye alırım."), ['391>191']);
+  assert.deepStrictEqual(C('191 Hesaplanan KDV'), ['191>391']);
+  assert.deepStrictEqual(C('Lehe farkı 646 Kambiyo Zararları hesabına yazarım.'), ['646>656']);
+  assert.deepStrictEqual(C('770 Genel Üretim Giderleri'), ['770>730']);
+  assert.deepStrictEqual(C('340 Verilen Sipariş Avansları'), ['340>159']);
+  assert.deepStrictEqual(C('300 Bankalar hesabından ödedim'), ['300>102']);
+  assert.deepStrictEqual(C('600 Yurt Dışı Satışlar'), ['600>601']);
+  const lab = M.findCodeNameMismatches('153 Satıcılar')[0].label;
+  assert.ok(lab.includes('153 = Ticari Mallar') && lab.includes('320/420'), lab);
+  assert.strictEqual(M.tdhpName('153'), 'Ticari Mallar');
+});
+test('Ö1: yanlış alarm yok — doğru adlar, kanun/madde/tebliğ numaraları, büyük sayılar, alt hesap, gider alt adı, İngilizce', () => {
+  const ok = ['153 Ticari Mallar (B) / 320 Satıcılar (A)', '191 İndirilecek KDV ve 391 Hesaplanan KDV', '632 Genel Yönetim Giderleri', '770 taşıt giderleri',
+    '770 demirbaş amortismanı', 'VUK md. 274 uyarınca', '565 Sıra No.lu VUK Genel Tebliği', '213 sayılı VUK', '1.200.000 TL', '320.01 Satıcılar', '100 bin TL bankaya',
+    '102 banka kredisi', '136 diğer alacaklar', '120 gün vade', '360 Sorumlu KDV', 'Hesap 120 alıcılar', 'I booked it to 153 Trade Goods', '102 Bankalar',
+    '257 Birikmiş Amortismanlar', '159 Verilen Sipariş Avansları', '220 Alıcılar', '770/740/153 + 191 (B)', '689 KKEG', '120→340', '193 (B) / 360 (A)'];
+  for (const t of ok) assert.deepStrictEqual(M.findCodeNameMismatches(t), [], t);
+  // Hiçbir bloğun (parçalar dahil) kendi referansı ve hiçbir altın sorunun referansı alarm üretmez
+  M.BLOCKS.forEach((b) => assert.deepStrictEqual(M.findCodeNameMismatches(M.blockFullText(b.id)), [], b.id));
+  K.GOLD.forEach((g) => assert.deepStrictEqual(M.findCodeNameMismatches(ref(g.q)), [], g.id));
+});
+test('Ö1 kalite: kod-ad hatası puanı düşürür ve geçirmez; doğru cevap etkilenmez', () => {
+  const g = K.GOLD.find((x) => x.id === 'kdv1');
+  const good = "Ay sonunda mizandaki 191 İndirilecek KDV ve 391 Hesaplanan KDV bakiyelerini e-Fatura listeleriyle mutabık kılarım. Tahakkukta 391 borç, 191 alacak çalıştırıp 191 büyükse farkı 190 Devreden KDV, 391 büyükse 360 Ödenecek Vergi hesabına alırım. KDV-1 beyannamesini izleyen ayın 28'inde verip ödemesini aynı gün yaparım. KKEG'ye ait KDV ile ödenmemiş KDV-2 tutarlarını indirim konusu yapmam.";
+  const r1 = K.score(g, good);
+  assert.deepStrictEqual(r1.codeName, []);
+  const r2 = K.score(g, good.replace('191 İndirilecek KDV ve 391 Hesaplanan KDV', '191 Hesaplanan KDV ve 391 Hesaplanan KDV'));
+  assert.strictEqual(r2.pass, false);
+  assert.strictEqual(r2.codeName.length, 1);
+  assert.ok(r2.score <= r1.score - 15, `${r1.score} → ${r2.score}`);
+});
+
+console.log('\nÖ9: Finansal tablo analizi ve iç kontrol blokları');
+test('Ö9: oran/nakit döngüsü/NAT/bütçe-sapma → finansal_analiz; görevler ayrılığı/COSO → ic_kontrol; İK ve mutabakat karışmaz', () => {
+  for (const q of ['Cari oran nedir, nasıl yorumlanır?', 'Nakit dönüşüm süresi nasıl hesaplanır?', 'Nakit akış tablosu nasıl hazırlanır?', 'Bütçe sapma analizi nasıl yapılır?',
+    'Stok devir hızı nasıl hesaplanır?', 'How do you read a cash flow statement?', 'What is a good current ratio?']) assert.deepStrictEqual(ids(q), ['finansal_analiz'], q);
+  for (const q of ['Görevler ayrılığı nedir?', 'İç kontrol sistemini nasıl kurarsın?', 'COSO bileşenleri nelerdir?', 'How do you ensure segregation of duties?', 'Onay matrisi nasıl olmalı?']) {
+    assert.deepStrictEqual(ids(q), ['ic_kontrol'], q);
+  }
+  assert.deepStrictEqual(ids('Cari hesap mutabakatı nasıl yapılır?'), ['mutabakat_babs']);
+  assert.deepStrictEqual(ids('Kendinizden bahseder misiniz?'), []);
+  assert.deepStrictEqual(ids('Maaş beklentiniz nedir?'), []);
+});
+test('Ö9: yeni bloklar ≤ 1000 karakter, şerit 20-125, ERP adı yok, mevzuat araması tetiklemez, kendi forbid/kod-ad alarmı yok', () => {
+  for (const id of ['finansal_analiz', 'ic_kontrol']) {
+    const b = M.BLOCKS.find((x) => x.id === id);
+    const t = M.formatReference([{ ...b }]);
+    assert.ok(t.length <= 1000, `${id}: ${t.length}`);
+    assert.ok(b.strip.length >= 20 && b.strip.length <= 125, id);
+    assert.ok(!K.ERP.test(t), id);
+    assert.strictEqual(b.noCheck, true, id);
+    assert.deepStrictEqual(M.findForbidden(t, [id]), []);
+  }
+  has(ref('Nakit dönüşüm süresi nedir?'), ['DSO', 'DIO', 'DPO', 'TMS 7', 'dolaylı yöntem', 'Asit-test'.toLowerCase()]);
+  has(ref('Görevler ayrılığı nedir?'), ['Görevler ayrılığı', 'dört göz', 'COSO', 'mutabakat']);
+});
+
+console.log('\nÖ13: Çevrimdışı / LLM hata kartı');
+test('Ö13 offlineFallback: başlık + şerit + ilk 2 adım, ≤ 900 karakter; blok yoksa boş; hesap satırı eklenebilir', () => {
+  const blocks = sel('KDV-2 nedir, tevkifatlı işlemlerde indirimi ne zaman yaparsın?');
+  const t = M.offlineFallback(blocks, false);
+  assert.ok(t.startsWith('ÇEVRİMDIŞI REFERANS'), t);
+  assert.ok(t.includes(blocks[0].strip) && t.includes('1) ') && t.includes('2) ') && !t.includes('3) '));
+  assert.ok(t.length <= 900);
+  assert.strictEqual(M.offlineFallback([], false), '');
+  assert.ok(M.offlineFallback([], true, '🧮 Base 100 TL').startsWith('OFFLINE REFERENCE'));
+  const dt = M.offlineFallback(sel('İthalatta kur farkı stok sonrası nasıl?'), false);
+  assert.ok(dt.includes('1) ') && dt.length <= 900, dt);
+  // İki blokta da en çok 2 blok × 2 adım
+  assert.ok((dt.match(/^\d\) /gm) || []).length <= 4);
 });
 
 console.log(`\n${passed} geçti, ${failed} başarısız`);
