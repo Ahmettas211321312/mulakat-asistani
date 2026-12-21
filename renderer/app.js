@@ -1473,6 +1473,7 @@ function closeProvaPanel() {
 }
 
 function closePanels() {
+  maskApiKeys();
   settingsDiv.style.display = 'none';
   notesPanel.style.display = 'none';
   notesBtn.classList.remove('auto-on');
@@ -1818,8 +1819,41 @@ $('settingsBtn').onclick = () => {
     try { if (typeof onSettingsOpen === 'function') onSettingsOpen(); } catch (err) { console.warn('[Ayarlar]', err); }
     refreshModelNotice();
   }
+  maskApiKeys(); // açılışta da kapanışta da anahtarlar gizli başlar
   settingsDiv.style.display = open ? 'none' : 'flex';
 };
+
+/*
+ * API anahtarı göster/gizle (göz simgesi). Ekran paylaşımı koruması: Ayarlar hangi yoldan kapanırsa kapansın
+ * (düğme, Kaydet, Esc, Notlar/Prova açılışı) ve her açılışta tüm anahtar kutuları yeniden type="password" olur.
+ */
+function setKeyVisible(btn, input, show) {
+  input.type = show ? 'text' : 'password';
+  btn.setAttribute('aria-pressed', show ? 'true' : 'false');
+  btn.setAttribute('aria-label', `${btn.dataset.label || 'Anahtarı'} ${show ? 'gizle' : 'göster'}`);
+  btn.title = show ? 'Anahtarı gizle' : 'Anahtarı göster';
+  btn.textContent = show ? '🙈' : '👁';
+}
+function maskApiKeys() {
+  settingsDiv.querySelectorAll('.key-eye').forEach((btn) => {
+    const input = $(btn.dataset.target);
+    if (input) setKeyVisible(btn, input, false);
+  });
+}
+function initKeyToggles() {
+  settingsDiv.querySelectorAll('.key-eye').forEach((btn) => {
+    const input = $(btn.dataset.target);
+    if (!input) return;
+    setKeyVisible(btn, input, false);
+    btn.addEventListener('mousedown', (e) => e.preventDefault()); // odak ve imleç yazı kutusunda kalsın
+    btn.addEventListener('click', () => setKeyVisible(btn, input, input.type === 'password'));
+  });
+  if (typeof MutationObserver === 'function') {
+    new MutationObserver(() => { if (settingsDiv.style.display !== 'flex') maskApiKeys(); })
+      .observe(settingsDiv, { attributes: true, attributeFilter: ['style'] });
+  }
+}
+initKeyToggles();
 
 $('saveSettings').onclick = () => {
   const newComp = companyNameInput.value.trim();
@@ -1854,6 +1888,7 @@ $('saveSettings').onclick = () => {
     loadProfiles();
   }
   if (isListening && (changed || prevTerms !== getKeyterms().join('|'))) restartSocketsOnly(); // anahtar terimler (elle + ilandan) güncellensin
+  maskApiKeys();
   settingsDiv.style.display = 'none';
   let starTodo = 0;
   try { if (typeof starPlaceholderCount === 'function') starTodo = starPlaceholderCount(); } catch {}

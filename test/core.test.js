@@ -1376,6 +1376,85 @@ test('Sağ tık menüsü: kısmen görünen alana odaklanırken oluşan kayma me
   assert.ok(oz.includes('editMenuOpenedAt = Date.now();'));
 });
 
+console.log('\nAPI anahtarı göster/gizle (göz simgesi) ve Ayarlar kapanınca otomatik gizleme');
+test('HTML: iki anahtar kutusu password + data-secret; yanında type=button göz düğmesi (aria-label, aria-pressed, aria-controls); inline JS yok', () => {
+  const html = fs.readFileSync(path.join(__dirname, '..', 'index.html'), 'utf8');
+  for (const [id, label] of [['dgKey', 'Deepgram'], ['gmKey', 'Gemini']]) {
+    assert.ok(new RegExp(`<input id="${id}" type="password"[^>]*data-secret="1"`).test(html), id);
+    const btn = html.match(new RegExp(`<button type="button" class="key-eye" data-target="${id}"[^>]*>`));
+    assert.ok(btn, `${id} düğmesi`);
+    assert.ok(/aria-pressed="false"/.test(btn[0]) && new RegExp(`aria-label="${label} anahtarını göster"`).test(btn[0]) && new RegExp(`aria-controls="${id}"`).test(btn[0]), btn[0]);
+  }
+  assert.ok(!/\son(click|mousedown|change|input|load)\s*=/i.test(html), 'inline olay işleyici yok');
+  assert.ok(html.includes("script-src 'self' blob:;"), 'CSP aynı');
+});
+function keyHarness() {
+  const mk = (extra = {}) => {
+    const el = { attrs: {}, dataset: {}, listeners: {}, style: {}, textContent: '', title: '', ...extra };
+    el.setAttribute = (k, v) => { el.attrs[k] = String(v); };
+    el.getAttribute = (k) => (k in el.attrs ? el.attrs[k] : null);
+    el.addEventListener = (t, fn) => { (el.listeners[t] = el.listeners[t] || []).push(fn); };
+    el.fire = (t, ev = {}) => (el.listeners[t] || []).forEach((fn) => fn({ preventDefault() { ev.prevented = true; }, ...ev }));
+    return el;
+  };
+  const inputs = { dgKey: mk({ type: 'password', value: 'dg-gizli' }), gmKey: mk({ type: 'password', value: 'gm-gizli' }) };
+  const btns = [mk({ dataset: { target: 'dgKey', label: 'Deepgram anahtarını' } }), mk({ dataset: { target: 'gmKey', label: 'Gemini anahtarını' } })];
+  const settingsDiv = mk({ style: { display: 'flex' } });
+  settingsDiv.querySelectorAll = (sel) => (sel === '.key-eye' ? btns : []);
+  let observerCb = null;
+  let observed = null;
+  class FakeMO { constructor(cb) { observerCb = cb; } observe(t, o) { observed = [t, o]; } }
+  const code = ['setKeyVisible', 'maskApiKeys', 'initKeyToggles'].map((f) => extractFn(appSrc, f)).join('\n') + '\nreturn { setKeyVisible, maskApiKeys, initKeyToggles };';
+  const api = new Function('settingsDiv', '$', 'MutationObserver', code)(settingsDiv, (id) => inputs[id] || null, FakeMO);
+  api.initKeyToggles();
+  return { api, inputs, btns, settingsDiv, mo: () => observerCb, observed: () => observed };
+}
+test('Göz düğmesi: tıklayınca password ↔ text; aria-pressed / aria-label / simge güncellenir; mousedown odağı kutuda tutar; değer değişmez', () => {
+  const h = keyHarness();
+  const [dgBtn, gmBtn] = h.btns;
+  assert.deepStrictEqual([h.inputs.dgKey.type, dgBtn.attrs['aria-pressed'], dgBtn.attrs['aria-label'], dgBtn.textContent], ['password', 'false', 'Deepgram anahtarını göster', '👁']);
+  dgBtn.fire('click');
+  assert.deepStrictEqual([h.inputs.dgKey.type, dgBtn.attrs['aria-pressed'], dgBtn.attrs['aria-label'], dgBtn.title], ['text', 'true', 'Deepgram anahtarını gizle', 'Anahtarı gizle']);
+  assert.strictEqual(h.inputs.gmKey.type, 'password', 'diğer kutu etkilenmez');
+  dgBtn.fire('click');
+  assert.deepStrictEqual([h.inputs.dgKey.type, dgBtn.attrs['aria-pressed']], ['password', 'false']);
+  const ev = {};
+  gmBtn.fire('mousedown', ev);
+  assert.strictEqual(ev.prevented, true, 'odak yazı kutusundan kaçmaz (sağ tık / imleç düzeltmesi korunur)');
+  assert.strictEqual(h.inputs.dgKey.value, 'dg-gizli');
+});
+test('Ekran paylaşımı koruması: Ayarlar kapanınca (gözlemci) ya da maskApiKeys ile TÜM anahtarlar password olur; açıkken dokunulmaz', () => {
+  const h = keyHarness();
+  h.btns.forEach((b) => b.fire('click'));
+  assert.deepStrictEqual([h.inputs.dgKey.type, h.inputs.gmKey.type], ['text', 'text']);
+  assert.ok(h.observed()[0] === h.settingsDiv && h.observed()[1].attributeFilter[0] === 'style');
+  h.mo()(); // panel hâlâ açık (flex) → dokunma
+  assert.deepStrictEqual([h.inputs.dgKey.type, h.inputs.gmKey.type], ['text', 'text']);
+  h.settingsDiv.style.display = 'none';
+  h.mo()();
+  assert.deepStrictEqual([h.inputs.dgKey.type, h.inputs.gmKey.type, h.btns[0].attrs['aria-pressed'], h.btns[1].textContent], ['password', 'password', 'false', '👁']);
+  h.btns[1].fire('click');
+  h.api.maskApiKeys();
+  assert.strictEqual(h.inputs.gmKey.type, 'password');
+});
+test('Tüm kapanış yolları maskeler: Ayarlar düğmesi, Kaydet, Esc/closePanels; Notlar/Prova açılışı gözlemciyle; sağ tık menüsü açık kutuda da Kes/Kopyala kapalı', () => {
+  const btnSrc = appSrc.slice(appSrc.indexOf("$('settingsBtn').onclick"), appSrc.indexOf('/*\n * API anahtarı göster/gizle'));
+  assert.ok(btnSrc.indexOf('maskApiKeys();') !== -1 && btnSrc.indexOf('maskApiKeys();') < btnSrc.indexOf("settingsDiv.style.display = open ? 'none' : 'flex';"));
+  const saveSrc = appSrc.slice(appSrc.indexOf("$('saveSettings').onclick"), appSrc.indexOf('testApiBtn.onclick'));
+  assert.ok(/maskApiKeys\(\);\n  settingsDiv\.style\.display = 'none';/.test(saveSrc));
+  assert.ok(/function closePanels\(\) \{\n  maskApiKeys\(\);/.test(appSrc));
+  assert.ok(appSrc.includes('initKeyToggles();'));
+  assert.ok(!/innerHTML/.test(['setKeyVisible', 'maskApiKeys', 'initKeyToggles'].map((f) => extractFn(appSrc, f)).join('')));
+  const oz = fs.readFileSync(path.join(__dirname, '..', 'renderer', 'ozellikler.js'), 'utf8');
+  assert.ok(oz.includes("const secret = el.tagName === 'INPUT' && (el.type === 'password' || (el.dataset && el.dataset.secret === '1'));"));
+  const OZ = require('../renderer/ozellikler.js');
+  if (typeof OZ.editMenuModel === 'function') {
+    const items = OZ.editMenuModel({ editable: true, readOnly: false, password: true, hasSelection: true });
+    const st = Object.fromEntries(items.filter((x) => !x.sep).map((x) => [x.cmd, x.enabled]));
+    assert.deepStrictEqual([st.cut, st.copy, st.paste], [false, false, true]);
+  }
+});
+
 (async () => {
   for (const t of queue) {
     try {

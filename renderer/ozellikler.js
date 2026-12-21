@@ -1280,7 +1280,9 @@ if (_hasDOM && window.copilot && typeof window.copilot.send === 'function') (() 
     if (el) {
       // preventScroll: kısmen görünen alana odaklanınca sayfa kaymasın (kayma 'scroll' ile menüyü hemen kapatıyordu)
       if (document.activeElement !== el) { try { el.focus({ preventScroll: true }); } catch { /* yoksay */ } }
-      items = editMenuModel({ editable: true, readOnly: !!el.readOnly, password: el.tagName === 'INPUT' && el.type === 'password', hasSelection: fieldHasSelection(el) });
+      // API anahtarı kutusu göz simgesiyle açılmış olsa da (type=text) Kes/Kopyala kapalı kalır; Yapıştır açık
+      const secret = el.tagName === 'INPUT' && (el.type === 'password' || (el.dataset && el.dataset.secret === '1'));
+      items = editMenuModel({ editable: true, readOnly: !!el.readOnly, password: secret, hasSelection: fieldHasSelection(el) });
     } else {
       const s = window.getSelection ? String(window.getSelection()) : '';
       items = editMenuModel({ pageSelection: !!s.trim() });

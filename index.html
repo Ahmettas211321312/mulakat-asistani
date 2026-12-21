@@ -34,6 +34,10 @@
     #settings { max-height: 75vh; }
     #settings > * { flex-shrink: 0; }
     #settings > .row:first-child { flex-direction: column; gap: 6px; }
+    .key-field { display: flex; gap: 4px; align-items: stretch; width: 100%; }
+    .key-field input { flex: 1; min-width: 0; }
+    .key-eye { flex: 0 0 34px; padding: 0; font-size: 14px; line-height: 1; background: #262b35; border: 1px solid #3a4150; border-radius: 6px; cursor: pointer; }
+    .key-eye[aria-pressed="true"] { background: #7c2d12; border-color: #f97316; }
     #settings input, #settings select { padding: 6px 8px; font-size: 12px; min-height: 30px; }
     #settings textarea { min-height: 92px; max-height: 220px; padding: 7px 8px; font-size: 12px; line-height: 1.45; resize: vertical; }
     #notesPanel { border-color: #f59e0b; background: #1f1b14; max-height: 55vh; }
@@ -213,8 +217,14 @@
 
     <div id="settings">
       <div class="row">
-        <input id="dgKey" type="password" placeholder="Deepgram API Key">
-        <input id="gmKey" type="password" placeholder="Gemini API Key">
+        <div class="key-field">
+          <input id="dgKey" type="password" placeholder="Deepgram API Key" data-secret="1" autocomplete="off" spellcheck="false">
+          <button type="button" class="key-eye" data-target="dgKey" data-label="Deepgram anahtarını" aria-controls="dgKey" aria-pressed="false" aria-label="Deepgram anahtarını göster" title="Anahtarı göster">👁</button>
+        </div>
+        <div class="key-field">
+          <input id="gmKey" type="password" placeholder="Gemini API Key" data-secret="1" autocomplete="off" spellcheck="false">
+          <button type="button" class="key-eye" data-target="gmKey" data-label="Gemini anahtarını" aria-controls="gmKey" aria-pressed="false" aria-label="Gemini anahtarını göster" title="Anahtarı göster">👁</button>
+        </div>
       </div>
       <div class="row">
         <span class="hint" style="flex:0 0 auto;">Model:</span>
