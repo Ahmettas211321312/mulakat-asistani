@@ -2320,9 +2320,11 @@ async function refineAnswer(q, action, ansEl, card, historyEntry, actionBtns) {
   const isEn = (forced || ansLang) === 'en';
   const erpRe = (window.KALITE && window.KALITE.ERP) || /\b(SAP|Logo|Orka|Luca|Netsis|Mikro|Tiger|Eta|Zirve|Paraşüt|Navision|Oracle|NetSuite)\b/i;
   const techQ = !!(MUH && MUH.isTechnicalQuestion && MUH.isTechnicalQuestion(q));
-  const techNoErp = techQ && !erpRe.test(q);
-  const refText = techQ && action !== 'translate' && MUH && MUH.formatReference && MUH.selectAccountingContext
-    ? MUH.formatReference(MUH.selectAccountingContext(q)) : '';
+  const refCtx = techQ && action !== 'translate' && MUH && MUH.formatReference && MUH.selectAccountingContext
+    ? MUH.selectAccountingContext(q) : [];
+  // NetSuite / ERP geçişi sorusunda ERP adı cevabın konusudur; yasak yalnız diğer teknik sorularda
+  const techNoErp = techQ && !erpRe.test(q) && !refCtx.some((b) => b && b.spec === 'netsuite_erp');
+  const refText = refCtx.length ? MUH.formatReference(refCtx) : '';
   const lockEn = refText ? ' Follow the Ref block rates, dates, and Debit/Credit codes strictly.' : '';
   const lockTr = refText ? ' Referanstaki oran, tarih ve Borç/Alacak kodlarının dışına çıkma.' : '';
 

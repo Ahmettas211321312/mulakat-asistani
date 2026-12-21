@@ -1473,6 +1473,21 @@ test('R13: canlı arama satırı kesinleşmemiş had kuralını taşır (TR+EN);
   assert.strictEqual(sb.generationConfig.maxOutputTokens, 1024);
 });
 
+test('R14: yeni blok şeritleri canlı işte (kart/masraf, ödeme listesi, NetSuite); refine ERP yasağı NetSuite/ERP geçişi bloğunda kalkar', () => {
+  const build = bodyBuilder(true);
+  const kk = mkJob('Şirket kredi kartı ekstresini nasıl mutabık ederim?');
+  build(kk);
+  assert.deepStrictEqual(kk.mevzuat, ['kredi_karti_masraf']);
+  assert.ok(kk.strip.includes('309 (B) / 102 (A)'), kk.strip);
+  const ap = mkJob('Tedarikçi ödeme listesi nasıl hazırlanır?');
+  build(ap);
+  assert.deepStrictEqual(ap.mevzuat, ['ap_odeme']);
+  const ns = mkJob('ERP geçişinde neye dikkat edersin?');
+  build(ns);
+  assert.deepStrictEqual(ns.mevzuat, ['netsuite_erp']);
+  assert.ok(/const techNoErp = techQ && !erpRe\.test\(q\) && !refCtx\.some\(\(b\) => b && b\.spec === 'netsuite_erp'\);/.test(appSrc));
+});
+
 (async () => {
   for (const t of queue) {
     try {

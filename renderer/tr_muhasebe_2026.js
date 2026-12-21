@@ -118,7 +118,7 @@
       steps: [
         'GVK mük. md. 120 ve KVK md. 32 uyarınca yılda 4 dönem beyan ve ödeme: 17 Mayıs, 17 Ağustos, 17 Kasım, 17 Şubat (KV oranı %25, finans %30).',
         'Dönem sonu TCMB kuruyla kur değerlemesi (646/656), amortisman (770/257), SMM (621/153 veya 620/152) ve 700→600 yansıtma (770→771→632) yapılır.',
-        'Kümülatif ticari kâra KKEG eklenip istisnalar ve geçmiş yıl zararları düşülerek mali kâr bulunur; önceki dönem hesaplanan en yüksek geçici vergi mahsup edilir.',
+        'Kümülatif ticari kâra KKEG (950/951) eklenip istisnalar ve geçmiş yıl zararları düşülerek mali kâr bulunur; önceki dönem hesaplanan en yüksek geçici vergi mahsup edilir.',
         'Tahakkuk SADECE 193 (B) / 360 (A) yapılır (370-371 asla 3 aylıkta kullanılmaz); yalnızca 360 (B) / 102 (A) ile fiilen ödenen 193 yıl sonunda 371\'e devredilebilir.'
       ],
       forbid: [
@@ -137,10 +137,10 @@
       mustCodes: ['691', '370', '371', '193', '360'],
       codes: '691 Dönem Kârı Vergi ve Diğer Yasal Yükümlülük Karşılıkları, 370 Dönem Kârı Vergi ve Diğer Yasal Yükümlülük Karşılıkları, 371 Dönem Kârının Peşin Ödenen Vergi ve Diğer Yükümlülükleri (-), 193 Peşin Ödenen Vergiler ve Fonlar, 360 Ödenecek Vergi ve Fonlar (iade fazlada 136)',
       steps: [
-        'Ticari kâr + KKEG - istisnalar - geçmiş yıl zararları (son 5 yıl, KVK md. 9) = mali kâr.',
+        'Ticari kâr + KKEG (950/951) - istisnalar - geçmiş yıl zararları (son 5 yıl, KVK md. 9) - indirimler = mali kâr.',
         'KVK md. 32 genel oran %25, finans kuruluşlarında %30; KVK md. 32/C uyarınca vergi, indirim ve istisnalar öncesi kazancın %10 yurt içi asgari kurumlar vergisinden az olamaz.',
         '31 Aralık\'ta 691 (B) / 370 (A) vergi karşılığı ve fiilen ödenen ilk 3 dönem geçici verginin 370\'i aşmayan kısmı 371 (B) / 193 (A) virmanlanır (193 > 370 fazlalığı 136\'ya alınır); 17 Şubat\'ta ödenen 4. dönem dahil 4 dönem geçici vergi Nisan\'da mahsup edilir.',
-        '1-30 Nisan (Nisan ayı sonuna kadar) beyan ve tek seferde ödeme; kapatma kaydı 370 (B) / 371 (A) / 360 (A) farkı.'
+        'Nisan ayı sonuna kadar beyan ve tek seferde ödeme; kapatma kaydı 370 (B) / 371 (A) / 360 (A) farkı.'
       ],
       forbid: [
         { label: '193 > 370 fazlalığı 371\'e yazılır deniyor (TDHP hatası — 136 olmalı)', re: /(aşan|fazla)[^.]{0,40}\b371'?e (yazılır|aktarılır|virmanlanır)\b/i },
@@ -148,8 +148,8 @@
       ],
       keys: [
         ['kurumlar vergisi', 8], ['kurumlar', 4], ['corporate tax', 8], ['corporate income tax', 8], ['mali kar', 6],
-        ['ticari kar', 4], ['kkeg', 6], ['kanunen kabul edilmeyen', 6], ['gecmis yil zarar', 7], ['zarar mahsub', 6],
-        ['vergi karsilig', 6], ['tax provision', 6], ['asgari kurumlar', 8], ['691$', 6], ['370$', 6], ['371$', 6]
+        ['ticari kar', 5], ['mali kar ticari kar', 8], ['kkeg', 6], ['kanunen kabul edilmeyen', 6], ['gecmis yil zarar', 7], ['zarar mahsub', 6],
+        ['vergi karsilig', 6], ['tax provision', 6], ['asgari kurumlar', 8], ['691$', 6], ['370$', 6], ['371$', 6], ['371 193', 7], ['691 370', 7]
       ],
       // Not: yalnızca enflasyon sorulursa bloğun kalanı (KV adımları) dolgu olmasın diye tek başına gider
       notes: [
@@ -871,6 +871,62 @@
         ['skt', 9], ['son kullanma', 10], ['son tuketim', 10], ['miat', 10], ['miad', 10], ['imha', 9], ['deger dusen', 10], ['degeri dusen', 10],
         ['kiymeti dusen', 10], ['vuk 278', 10], ['278$', 7], ['bozulan', 7], ['bozulma', 7], ['curume', 7], ['curuyen', 7], ['bozuk urun', 8],
         ['ngd', 6], ['expired', 9], ['expiry', 9], ['obsolete', 7], ['damaged stock', 8]
+      ]
+    },
+    {
+      // Yüksek öncelikli: şirket kredi kartı ekstresi, personel masraf formu, iş avansı (195), kart borcu (309), personel borcu (335)
+      id: 'kredi_karti_masraf',
+      title: 'Şirket Kredi Kartı ve Personel Masraf Mutabakatı',
+      strip: 'Kart: gider+191 (B) / 309 (A) · Ekstre: 309 (B) / 102 (A) · Avans 195 · Personel 335 · Sarkan 381 · KKEG KDV 30/d',
+      mustCodes: ['309', '195', '335', '191'],
+      codes: '309 Diğer Mali Borçlar (kart borcu), 195 İş Avansları, 335 Personele Borçlar, 191 İndirilecek KDV, 770/760 gider, 381 Gider Tahakkukları, 102 Bankalar',
+      steps: [
+        'Şirket kartı harcaması belgeyle gider (770/760) + 191 (B) / 309 Diğer Mali Borçlar (A) kaydedilir (ya da 300/329 alt hesabı); ekstre ödemesinde 309 (B) / 102 (A).',
+        'İş avansı 195 (B) / 102 (A) verilir; belgeler gelince gider + 191 (B) / 195 (A), artan 102 (B) / 195 (A); personel kendi ödediyse gider + 191 (B) / 335 Personele Borçlar (A), ödemede 335 (B) / 102 (A).',
+        "Masraf formunda VUK md. 227 belge (fatura/ÖKC fişi) ve onay kontrol edilir; belgesiz veya işle ilgisiz harcama KKEG'dir (950/951), KKEG giderin KDV'si KDVK md. 30/d gereği 191'e alınmaz.",
+        'Ay sonunda ekstre kalemleri eşleştirilip 309 bakiyesi ekstreyle mutabık kılınır; belgesi gelmemiş veya döneme ait sarkan harcama gider (B) / 381 Gider Tahakkukları (A) ile tahakkuk edilir.'
+      ],
+      keys: [
+        ['kredi karti', 9], ['sirket karti', 10], ['sirket kredi', 10], ['kurumsal kart', 9], ['kart ekstre', 10], ['kredi karti ekstre', 10],
+        ['personel masraf', 10], ['masraf formu', 10], ['masraf beyan', 9], ['harcama formu', 9], ['masraf mutabakat', 9], ['is avans', 10],
+        ['195$', 7], ['309$', 7], ['335$', 6], ['expense report', 10], ['expense claim', 9], ['corporate card', 10], ['credit card statement', 10]
+      ]
+    },
+    {
+      id: 'ap_odeme',
+      title: 'Tedarikçi Ödemeleri, Ödeme Listesi ve AP Süreci',
+      strip: "Alım faturası: 3'lü eşleştirme + e-Fatura/tevkifat · 320 yaşlandırma · Ödeme listesi → çift onay → 320 (B) / 102 (A)",
+      mustCodes: ['320', '102', '191'],
+      codes: '320 Satıcılar, 102 Bankalar, 153/7xx + 191 İndirilecek KDV (alım), 360 Ödenecek Vergi ve Fonlar (tevkifat KDV-2)',
+      steps: [
+        'Alım faturası sipariş-irsaliye-fatura üçlü eşleştirmesinden sonra 153/7xx + 191 (B) / 320 (A) kaydedilir; e-Fatura/e-Arşiv geçerliliği, VKN, tutar ve tevkifat (KDV-2, 360) kontrol edilir.',
+        '320 cari yaşlandırma raporu (vade dilimleri) ve dönemsel cari mutabakatla açık kalemler, avanslar ve ters bakiyeler temizlenir.',
+        'Ödeme listesi vadesi gelen ve onaylı faturalardan, nakit akışı ve banka bakiyesine göre önceliklendirilerek hazırlanır; tedarikçi IBAN değişikliği teyitsiz uygulanmaz.',
+        'Çift onay (hazırlayan/onaylayan) sonrası banka talimatıyla 320 (B) / 102 (A) ödeme kaydedilir; banka hareketleri günlük olarak ekstreyle mutabık kılınır, eşleşmeyen kalem bekletilmez.'
+      ],
+      keys: [
+        ['odeme listesi', 10], ['tedarikci odeme', 10], ['tedarikci banka', 9], ['satici odeme', 9], ['odeme plani', 7], ['odeme talimat', 7],
+        ['alim fatura', 7], ['payment run', 10], ['payment proposal', 9], ['accounts payable', 9], ['ap sureci', 9], ['ap tarafi', 8], ['ap ekib', 8],
+        ['cari yaslandirma', 9], ['yaslandirma', 7], ['vendor payment', 9], ['banka kayit', 8], ['3 way match', 7], ['three way match', 7]
+      ]
+    },
+    {
+      // ERP adı yalnız bu blok seçildiğinde (soru NetSuite/ERP geçişi sorduğunda) referansa girer
+      id: 'netsuite_erp',
+      title: 'NetSuite ERP ve Muhasebe Altyapısı Geçişi',
+      strip: 'OneWorld/Subsidiary · Vendor Bill → Bill Payment · Expense Report · Currency Revaluation · Period Close · TDHP↔CoA',
+      codesLabel: 'ZORUNLU KAVRAMLAR',
+      codes: 'OneWorld/Subsidiary, Vendor Bill → Bill Payment, Expense Report, Fixed Assets, Currency Revaluation, Period Close Checklist, Saved Search, CSV Import, TDHP–CoA mapping',
+      steps: [
+        "NetSuite OneWorld'de her şirket bir Subsidiary'dir; satın almada Vendor Bill → Bill Payment, personel harcamasında Expense Report, sabit kıymette Fixed Assets, dönem sonunda Currency Revaluation ve Period Close Checklist kullanılır.",
+        'Raporlama ve kontrol Saved Search ile, toplu veri yükleme CSV Import ile yapılır; yerel defter için TDHP hesapları global hesap planına (CoA) eşlenir (mapping).',
+        'Geçişte cari, sabit kıymet ve vergi kodu ana verisi temizlenir, açılış fişi ve mizan devredilir; eski sistemle paralel çalışılıp mizan, cari ve KDV farkları mutabık kılınır.',
+        'NetSuite ekranlarını biliyormuş gibi anlatma; SAP FI/MM, Logo, Luca ve ERP veri geçişi deneyiminden gelen süreç mantığına hakim olduğunu ve hızla adapte olacağını söyle.'
+      ],
+      keys: [
+        ['netsuite', 10], ['net suite', 10], ['oracle netsuite', 10], ['oneworld', 9], ['erp gecis', 10], ['erp degisik', 9], ['yeni erp', 8],
+        ['sistem gecis', 8], ['altyapi kurulum', 9], ['muhasebe altyapi', 9], ['migration', 8], ['veri aktarim', 9], ['veri gecis', 9],
+        ['paralel calisma', 9], ['hesap plani eslestir', 9], ['saved search', 9], ['csv import', 9], ['vendor bill', 8], ['bill payment', 8]
       ]
     }
   ];

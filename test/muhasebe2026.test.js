@@ -363,8 +363,8 @@ test('missingCodes: cevapta geçmeyen zorunlu kodlar', () => {
 
 console.log('\nOrtak kalite ölçütleri (kalite.js)');
 const K = require('../renderer/kalite.js');
-test('34 altın soru, her birinde konu etiketi ve tüm 31 blok kapsanır; eval_gold aynı modülü kullanır', () => {
-  assert.strictEqual(K.GOLD.length, 34);
+test('37 altın soru, her birinde konu etiketi ve tüm 34 blok kapsanır; eval_gold aynı modülü kullanır', () => {
+  assert.strictEqual(K.GOLD.length, 37);
   assert.ok(K.GOLD.every((g) => g.id && g.konu && g.q && Object.keys(g.must).length));
   assert.strictEqual(require('./eval_gold.js'), K);
   const covered = new Set();
@@ -381,11 +381,11 @@ test('SAP sorusunda ERP adı cezası yok, diğerlerinde var', () => {
 });
 
 console.log('\nYapı');
-test('31 izole blok, benzersiz id', () => {
+test('34 izole blok, benzersiz id', () => {
   assert.deepStrictEqual(M.BLOCKS.map((b) => b.id), ['kdv1', 'kdv2_tevkifat', 'bordro_muhsgk', 'gecici_vergi', 'kurumlar_vergisi', 'gelir_vergisi',
     'kapanis_aylik_3aylik_yillik', 'yillara_sari_insaat', 'edefter_etds', 'aylik_4_hafta', 'mutabakat_babs', 'uclu_eslestirme', 'dis_ticaret', 'ithalat_detay', 'ihracat_detay', 'diger_hesap_vergiler',
     'ufrs_vuk', 'kidem_izin', 'ertelenmis_vergi', 'sap_fi', 'tfrs16', 'tfrs15', 'tms36', 'excel',
-    'stok_tms2', 'efatura_earsiv', 'binek_gider_kisiti', 'sabit_kiymet_yenileme', 'finansal_analiz', 'ic_kontrol', 'stok_deger_dusen']);
+    'stok_tms2', 'efatura_earsiv', 'binek_gider_kisiti', 'sabit_kiymet_yenileme', 'finansal_analiz', 'ic_kontrol', 'stok_deger_dusen', 'kredi_karti_masraf', 'ap_odeme', 'netsuite_erp']);
 });
 
 console.log('\nYeni bloklar: TFRS 16, TFRS 15, TMS 36, Excel');
@@ -521,7 +521,7 @@ test('Takip sorusunda alt-parça ve not bağlamı korunur (Şüpheli alacak taki
 });
 
 console.log('\nÖ2 (0 ms Yevmiye Şeridi), Ö4 (Canlı Zorunlu Kod Kontrolü) ve İ8 (kalite.js kuralları)');
-test('Ö2 quickJournalStrip: tüm 31 blok, alt parça ve notlarda ≤ 125 karakter, İK sorusunda boş', () => {
+test('Ö2 quickJournalStrip: tüm 34 blok, alt parça ve notlarda ≤ 125 karakter, İK sorusunda boş', () => {
   M.BLOCKS.forEach((b) => {
     assert.ok(b.strip && b.strip.length >= 20 && b.strip.length <= 125, `${b.id} strip (${b.strip && b.strip.length}): ${b.strip}`);
     (b.parts || []).forEach((p) => { if (p.strip) assert.ok(p.strip.length <= 125, `${b.id}:parts:${p.id} strip (${p.strip.length})`); });
@@ -1114,6 +1114,58 @@ test('R13-4: binek şeridi %30 KKEG kısmına düşen KDV\'nin KDVK 30/d ile ind
   has(strip, ['191 yalnız %70', '%30 KDV indirilmez', 'KDVK 30/d', '%30 KKEG', 'GVK 40/1', '950/951']);
   assert.ok(M.BLOCKS.find((b) => b.id === 'binek_gider_kisiti').strip.length <= 125);
   has(ref('Binek araç gider kısıtlaması nedir?'), ["KDVK md. 30/d: %30 KKEG ve tavan aşımı KDV'si 191'de indirilmez"]);
+});
+
+console.log('\nR14: İş ilanı uyumu — şirket kartı/masraf, AP ödeme listesi, NetSuite/ERP geçişi, geçici/kurumlar vergisi');
+test('R14-1: şirket kartı / masraf / iş avansı soruları kredi_karti_masraf bloğuna; 309-195-335-191-381 ve KDVK 30/d referansta', () => {
+  for (const q of ['Şirket kredi kartı ekstresini nasıl mutabık ederim?', 'Personel masraf formlarını nasıl kontrol edersin?', 'İş avansı nasıl kapatılır?',
+    'Expense report nasıl onaylanır?', 'Kredi kartı ekstresi ay sonu nasıl kapatılır?', 'How do you reconcile the corporate card statement?', '195 iş avansları hesabı nasıl çalışır?']) {
+    assert.deepStrictEqual(ids(q), ['kredi_karti_masraf'], q);
+  }
+  const r = ref('Şirket kredi kartı ekstresini nasıl mutabık ederim?');
+  has(r, ['191 (B) / 309 Diğer Mali Borçlar (A)', '300/329 alt hesabı', '309 (B) / 102 (A)', '195 (B) / 102 (A)', 'gider + 191 (B) / 195 (A)', '335 Personele Borçlar (A)',
+    'VUK md. 227', "KKEG'dir (950/951)", 'KDVK md. 30/d', '381 Gider Tahakkukları (A)']);
+  assert.ok(r.length <= 1000, String(r.length));
+});
+test('R14-2: ödeme listesi / tedarikçi banka / AP / payment run → ap_odeme; 3-way match iki bloğu birlikte getirir; banka/cari mutabakatı yerinde', () => {
+  for (const q of ['Tedarikçi ödeme listesi nasıl hazırlanır?', 'Payment run nasıl yapılır?', 'Tedarikçi banka kayıtlarını nasıl tutarsın?', 'AP sürecini anlatır mısın?', 'Accounts payable sürecinde nelere dikkat edersin?']) {
+    assert.deepStrictEqual(ids(q), ['ap_odeme'], q);
+  }
+  assert.deepStrictEqual(ids('3-way match nedir?'), ['uclu_eslestirme', 'ap_odeme']);
+  assert.deepStrictEqual(ids('Sipariş irsaliye fatura farkı olursa ne yaparsın?'), ['uclu_eslestirme']);
+  assert.deepStrictEqual(ids('Banka mutabakatı nasıl yapılır?'), ['mutabakat_babs']);
+  has(ref('Tedarikçi ödeme listesi nasıl hazırlanır?'), ['sipariş-irsaliye-fatura üçlü eşleştirmesinden', 'e-Fatura/e-Arşiv', 'tevkifat (KDV-2, 360)', '320 cari yaşlandırma', 'nakit akışı', 'Çift onay', '320 (B) / 102 (A)', 'günlük olarak ekstreyle mutabık']);
+});
+test('R14-3: NetSuite / ERP geçişi → netsuite_erp; OneWorld, Vendor Bill→Bill Payment, CoA mapping, paralel çalışma ve "uydurma, hızlı adapte" aday notu; SAP sorusu sap_fi\'de kalır', () => {
+  for (const q of ['NetSuite deneyiminiz var mı?', 'ERP geçişinde neye dikkat edersin?', 'Muhasebe altyapısı kurulumunda nasıl bir yol izlersin?', 'Yeni ERP sistemine veri aktarımı nasıl yapılır?', 'Have you used Oracle NetSuite?']) {
+    assert.deepStrictEqual(ids(q), ['netsuite_erp'], q);
+  }
+  assert.deepStrictEqual(ids('SAP de satın alma süreci nasıl?'), ['sap_fi']);
+  const r = ref('NetSuite deneyiminiz var mı?');
+  has(r, ['OneWorld', 'Subsidiary', 'Vendor Bill → Bill Payment', 'Expense Report', 'Fixed Assets', 'Currency Revaluation', 'Period Close Checklist', 'Saved Search', 'CSV Import',
+    'global hesap planına (CoA) eşlenir', 'ana verisi temizlenir', 'açılış fişi ve mizan devredilir', 'paralel çalışılıp', 'biliyormuş gibi anlatma', 'SAP FI/MM, Logo, Luca', 'hızla adapte']);
+  assert.ok(r.length <= 1000);
+  // ERP adı yalnız bu blokta; diğer yeni bloklarda yok
+  for (const q of ['Şirket kredi kartı ekstresini nasıl mutabık ederim?', 'Tedarikçi ödeme listesi nasıl hazırlanır?']) assert.ok(!K.ERP.test(ref(q)), q);
+  assert.strictEqual(K.score(K.GOLD.find((g) => g.id === 'netsuite_erp'), r).erp, false);
+});
+test('R14-4: geçici/kurumlar vergisi — mali kâr formülü (KKEG 950/951, istisna, geçmiş yıl zararı, indirim), 691/370 ve 371/193; 370/371/193/691 tetikler', () => {
+  has(ref('Kurumlar vergisi karşılığı nasıl ayrılır?'), ['Ticari kâr + KKEG (950/951) - istisnalar - geçmiş yıl zararları (son 5 yıl, KVK md. 9) - indirimler = mali kâr', '691 (B) / 370 (A)', '371 (B) / 193 (A)', 'Nisan ayı sonuna kadar']);
+  has(ref('Geçici vergi hesaplaması nasıl yapılır?'), ['KKEG (950/951)', '193 (B) / 360 (A)', "371'e devredilebilir"]);
+  assert.deepStrictEqual(ids('Mali kâr ticari kâr farkı nedir?'), ['kurumlar_vergisi']);
+  assert.ok(ids('371 ve 193 mahsubu nasıl yapılır?')[0] === 'kurumlar_vergisi');
+  assert.ok(ids('691 ve 370 kaydı nedir?').includes('kurumlar_vergisi'));
+  assert.ok(M.formatReference(sel('Kurumlar vergisi karşılığı nasıl ayrılır?')).length <= 1000);
+});
+test('R14-5: yeni bloklar şerit 20-125, kod-ad uyuşmazlığı ve yanlış alarm yok; önceki öncelikler (SKT, binek, İK) bozulmadı', () => {
+  for (const id of ['kredi_karti_masraf', 'ap_odeme', 'netsuite_erp']) {
+    const b = M.BLOCKS.find((x) => x.id === id);
+    assert.ok(b.strip.length >= 20 && b.strip.length <= 125, id);
+    assert.deepStrictEqual(M.findCodeNameMismatches(M.blockFullText(id)), [], id);
+  }
+  assert.deepStrictEqual(ids('Gıda ithalatında SKT yaklaşan/değeri düşen stok VUK ve TFRS'), ['stok_deger_dusen']);
+  assert.deepStrictEqual(ids('Binek araç gider kısıtlaması nedir?'), ['binek_gider_kisiti']);
+  for (const q of ['Kendinizden bahseder misiniz?', 'Maaş beklentiniz nedir?', 'Neden bu pozisyona başvurdunuz?']) assert.deepStrictEqual(ids(q), [], q);
 });
 
 console.log(`\n${passed} geçti, ${failed} başarısız`);

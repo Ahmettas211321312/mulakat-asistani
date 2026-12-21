@@ -115,7 +115,13 @@
     { id: 'ic_kontrol', konu: 'İç Kontrol', q: 'İç kontrol ve görevler ayrılığını satın alma-ödeme sürecinde nasıl kurarsın?',
       must: { 'görevler ayrılığı': /görevler? ayrılığı|segregation/i, 'onay matrisi / dört göz': /matris|dört göz|four eyes/i, 'mutabakat / tespit edici kontrol': /mutabakat|tespit edici|reconcil/i, 'COSO / izleme': /coso|izleme|monitor/i } },
     { id: 'stok_deger_dusen', konu: 'Değeri Düşen / SKT Stok', q: 'Gıda ithalatında SKT yaklaşan ve değeri düşen stoku VUK ve TFRS açısından nasıl değerlersin?',
-      must: { 'VUK 278 / Takdir Komisyonu': /278|takdir komisyon/i, '157 Diğer Stoklar': /\b157\b/, '654 (B) / 158 (A)': /654[^.]{0,40}158/, 'TMS 2 net gerçekleşebilir değer': /net gerçekleşebilir|ngd|tms 2/i } }
+      must: { 'VUK 278 / Takdir Komisyonu': /278|takdir komisyon/i, '157 Diğer Stoklar': /\b157\b/, '654 (B) / 158 (A)': /654[^.]{0,40}158/, 'TMS 2 net gerçekleşebilir değer': /net gerçekleşebilir|ngd|tms 2/i } },
+    { id: 'kredi_karti_masraf', konu: 'Şirket Kartı ve Masraf', q: 'Şirket kredi kartı ekstresini ve personel masraf formlarını ay sonunda nasıl mutabık edersin?',
+      must: { '309 kart borcu': /\b309\b/, 'iş avansı 195': /\b195\b/, 'personel 335': /\b335\b/, 'KKEG / KDVK 30-d': /kkeg|30\/d/i, 'sarkan harcama 381': /\b381\b/ } },
+    { id: 'ap_odeme', konu: 'Tedarikçi Ödemeleri (AP)', q: 'Tedarikçi ödeme listesini nasıl hazırlar, banka kayıtlarını nasıl kontrol edersin?',
+      must: { 'üçlü eşleştirme': /eşleştirme|3'lü|three.way/i, 'e-Fatura / tevkifat': /e-fatura|tevkifat/i, '320 yaşlandırma': /yaşlandırma|aging/i, 'çift onay + 320 (B) / 102 (A)': /320 \(B\) \/ 102 \(A\)/, 'banka mutabakatı': /mutabık|mutabakat|reconcil/i } },
+    { id: 'netsuite_erp', konu: 'NetSuite ve ERP Geçişi', allowErp: true, q: 'NetSuite deneyiminiz var mı, muhasebe altyapısı geçişinde nasıl çalışırsınız?',
+      must: { 'OneWorld/Subsidiary': /oneworld|subsidiary/i, 'Vendor Bill → Bill Payment': /vendor bill|bill payment/i, 'TDHP–CoA eşleme': /coa|hesap plan/i, 'paralel çalışma / mutabakat': /paralel/i, 'hızlı adaptasyon': /adapte/i } }
   ];
 
   const VAGUE = /doğru hesap kodlar|gerekli virman|yasal mevzuat|ilgili hesaplar(a|ı)|mevzuata uygun|(güncel |yürürlükteki )?mevzuata göre (yürüt|yönet|takip|tamamla)|mevzuat çerçeves|vergi uyum süreçlerini|yasal kayıt düzen|yasal çerçeve|hükümleri çerçeves|dengeyi sağlarım|eksiksiz sunarak|süreci [^.]{0,25}(eksiksiz|sorunsuz) (yönet|yürüt)|gerekli kayıtlar(ı)? yap|hatasız (kapat|tamamla|sonlandır|yönet)|sorunsuz (kapat|tamamla|sonlandır)|titizlikle/i;
