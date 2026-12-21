@@ -42,7 +42,7 @@ function buildBody(q, cv, withReference) {
     'CV, notlar ve önceki cevaplarla tutarlı kal; aynı hikâye ve rakamları kullan. Yeni işveren/unvan uydurma.',
     `CV: ${cv}`
   ].join('\n');
-  const user = `${ref ? M.PROMPT_RULES.refHeader.tr + '\n' + ref + '\n' : ''}${live ? 'Güncel had/oran/ceza sorusu: 2026 değerini Google aramasıyla doğrula; sabit kurallarda referansa dayan.\n' : ''}Görüşmeci: "${q}"\nBiçim: ${short ? '2-3 vurucu cümle, 35-55 kelime; dolgu yok.' : wide ? '85-95 kelime (95\'i asla aşma), 4 vurucu cümle; hiçbir ZORUNLU kodu atlama.' : '70-80 kelime (85\'i asla aşma), tek ekrana sığan 4 vurucu cümle; cümleyi asla yarım bırakma.'}`;
+  const user = `${ref ? M.PROMPT_RULES.refHeader.tr + '\n' + ref + '\n' : ''}${live ? 'Güncel had/oran/ceza sorusu: 2026 değerini Google aramasıyla doğrula; sabit kurallarda referansa dayan. Yeni yılın Resmî Gazete tebliği henüz yayımlanmadıysa YDO ile hesaplanmış tahmini/küsuratlı rakamı ASLA kesin kanuni had gibi sunma; son kesinleşmiş yılın tutarını ver, yeni hadlerin Resmî Gazete tebliğiyle (GVK mük. md. 123 yuvarlaması) kesinleşeceğini söyle.\n' : ''}Görüşmeci: "${q}"\nBiçim: ${short ? '2-3 vurucu cümle, 35-55 kelime; dolgu yok.' : wide ? '85-95 kelime (95\'i asla aşma), 4 vurucu cümle; hiçbir ZORUNLU kodu atlama.' : '70-80 kelime (85\'i asla aşma), tek ekrana sığan 4 vurucu cümle; cümleyi asla yarım bırakma.'}`;
   return {
     short,
     wide,

@@ -113,7 +113,9 @@
     { id: 'finansal_analiz', konu: 'Finansal Tablo Analizi', q: 'Finansal tablo analizinde cari oran, nakit dönüşüm süresi ve nakit akış tablosunu nasıl yorumlarsın?',
       must: { 'cari oran': /cari oran|current ratio/i, 'asit-test / likidite': /asit|likidite|quick ratio/i, 'nakit dönüşüm (DSO+DIO−DPO)': /dso|alacak tahsil|nakit dönüşüm|cash conversion/i, 'nakit akış tablosu / dolaylı yöntem': /nakit akış|dolaylı|cash flow/i } },
     { id: 'ic_kontrol', konu: 'İç Kontrol', q: 'İç kontrol ve görevler ayrılığını satın alma-ödeme sürecinde nasıl kurarsın?',
-      must: { 'görevler ayrılığı': /görevler? ayrılığı|segregation/i, 'onay matrisi / dört göz': /matris|dört göz|four eyes/i, 'mutabakat / tespit edici kontrol': /mutabakat|tespit edici|reconcil/i, 'COSO / izleme': /coso|izleme|monitor/i } }
+      must: { 'görevler ayrılığı': /görevler? ayrılığı|segregation/i, 'onay matrisi / dört göz': /matris|dört göz|four eyes/i, 'mutabakat / tespit edici kontrol': /mutabakat|tespit edici|reconcil/i, 'COSO / izleme': /coso|izleme|monitor/i } },
+    { id: 'stok_deger_dusen', konu: 'Değeri Düşen / SKT Stok', q: 'Gıda ithalatında SKT yaklaşan ve değeri düşen stoku VUK ve TFRS açısından nasıl değerlersin?',
+      must: { 'VUK 278 / Takdir Komisyonu': /278|takdir komisyon/i, '157 Diğer Stoklar': /\b157\b/, '654 (B) / 158 (A)': /654[^.]{0,40}158/, 'TMS 2 net gerçekleşebilir değer': /net gerçekleşebilir|ngd|tms 2/i } }
   ];
 
   const VAGUE = /doğru hesap kodlar|gerekli virman|yasal mevzuat|ilgili hesaplar(a|ı)|mevzuata uygun|(güncel |yürürlükteki )?mevzuata göre (yürüt|yönet|takip|tamamla)|mevzuat çerçeves|vergi uyum süreçlerini|yasal kayıt düzen|yasal çerçeve|hükümleri çerçeves|dengeyi sağlarım|eksiksiz sunarak|süreci [^.]{0,25}(eksiksiz|sorunsuz) (yönet|yürüt)|gerekli kayıtlar(ı)? yap|hatasız (kapat|tamamla|sonlandır|yönet)|sorunsuz (kapat|tamamla|sonlandır)|titizlikle/i;

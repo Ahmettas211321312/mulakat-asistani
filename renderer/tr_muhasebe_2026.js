@@ -771,7 +771,7 @@
     {
       id: 'binek_gider_kisiti',
       title: 'Binek Araç Gider ve KDV Kısıtlaması',
-      strip: 'GVK 40/5: 770/760 (%70+%30 KKEG) + 191 (%70) / 320-102 · 950/951 · GVK 40/1 kira 46B · GVK 40/7 254/257 kıst',
+      strip: 'GVK 40/5: 770/760 %70+%30 KKEG · 191 yalnız %70, %30 KDV indirilmez (KDVK 30/d) · 950/951 · GVK 40/1 kira 46B',
       mustCodes: ['770|760', '191', '254', '257', '950|951'], // 320/102 karşı bacak metinde var, zorunlu değil
       codes: '770/760 (%70 + %30 KKEG alt hesabı) ve 191 (%70 KDV) (B), 320/102 (A); 254 Taşıtlar, 257 Birikmiş Amortismanlar, 950/951 KKEG nazım',
       steps: [
@@ -852,12 +852,36 @@
         ['four eyes', 8], ['yetki matrisi', 9], ['onay matrisi', 9], ['approval matrix', 8], ['coso', 9], ['kontrol ortami', 7], ['onleyici kontrol', 8],
         ['tespit edici kontrol', 8], ['preventive control', 8], ['detective control', 8], ['suiistimal', 6], ['sox', 7], ['kontrol zaafi', 7]
       ]
+    },
+    {
+      // Yüksek öncelikli alt konu: SKT / miat / bozulma / imha / değeri düşen stok. Seçilince genel ithalat,
+      // genel VUK-TFRS, TMS 36 ve genel stok şeritlerini bastırır (selectAccountingContext → DEGER_DUSEN_SUPPRESS)
+      id: 'stok_deger_dusen',
+      title: 'Değeri Düşen / SKT Stok (VUK 278, TMS 2)',
+      strip: 'VUK 278: emsal bedel Takdir Kom. · 157 ayır · 654(B)/158(A), kararsız KKEG · TMS 2: maliyet/NGD düşüğü · TMS 12',
+      mustCodes: ['157', '158', '654'],
+      codes: '153 Ticari Mallar, 157 Diğer Stoklar, 158 Stok Değer Düşüklüğü Karşılığı, 654 Karşılık Giderleri, 689/391 (imha KDV), 950/951',
+      steps: [
+        'VUK md. 278: bozulma, çürüme, SKT dolması gibi nedenlerle değeri önemli düşen mal emsal bedelle değerlenir; emsal bedeli Takdir Komisyonu belirler, mal 157 Diğer Stoklar (B) / 153 (A) ile ayrılır.',
+        'Komisyon kararıyla fark 654 Karşılık Giderleri (B) / 158 Stok Değer Düşüklüğü Karşılığı (A) yazılır; Takdir Komisyonu kararı olmadan ayrılan karşılık KKEG\'dir (950/951 nazım).',
+        'İmha Takdir Komisyonu ya da ilgili Bakanlık/kurum komisyonu tutanağıyla yapılır (süreklilikte VUK md. 278/A oranı); imha edilen mal zayi sayılır, KDV KDVK md. 30/c ile düzeltilir (689 B / 391 A).',
+        'TMS 2: stok maliyet ile net gerçekleşebilir değerin (NGD) düşüğüyle ölçülür; düşüş 654 (B) / 158 (A) ile dönem gideri olur, vergide kabul edilmeyen fark TMS 12 ertelenmiş vergi varlığı doğurur.'
+      ],
+      keys: [
+        ['skt', 9], ['son kullanma', 10], ['son tuketim', 10], ['miat', 10], ['miad', 10], ['imha', 9], ['deger dusen', 10], ['degeri dusen', 10],
+        ['kiymeti dusen', 10], ['vuk 278', 10], ['278$', 7], ['bozulan', 7], ['bozulma', 7], ['curume', 7], ['curuyen', 7], ['bozuk urun', 8],
+        ['ngd', 6], ['expired', 9], ['expiry', 9], ['obsolete', 7], ['damaged stock', 8]
+      ]
     }
   ];
 
   // Belirli bir standart (TFRS 15/16, TMS 36, TMS 2) sorulduğunda genel UFRS-VUK bloğu ikinci blok olarak cevabı
   // sulandırmasın; soru VUK karşılaştırması/fark içeriyorsa genel blok yine aday olur.
-  const SPECIFIC_STD = ['tfrs16', 'tfrs15', 'tms36', 'stok_tms2'];
+  const SPECIFIC_STD = ['tfrs16', 'tfrs15', 'tms36', 'stok_tms2', 'stok_deger_dusen'];
+  // SKT/değeri düşen stok seçildiğinde bastırılan genel bloklar
+  const FIXED_ASSET_CTX = / (sabit kiymet|demirbas|tasit|makine|duran varlik|fixed asset|arac)/;
+  const GOODS_CTX = / (stok|emtia|urun|mal |mallar|gida|ilac|inventory|goods|ticari mal)/;
+  const DEGER_DUSEN_SUPPRESS = ['ufrs_vuk', 'dis_ticaret', 'ithalat_detay', 'ihracat_detay', 'tms36', 'stok_tms2'];
   const VUK_CMP = / (vuk|vergi usul|fark|difference|bobi|karsilastir|kiyasla|compare)/;
   const STOCK_RE = / (stok|emtia|inventory|inventories)/;
 
@@ -1099,6 +1123,13 @@
     let ranked = scoreBlocks(question);
     if (ranked.some((x) => SPECIFIC_STD.includes(x.id) && x.score >= MIN_SCORE) && !VUK_CMP.test(n)) {
       ranked = ranked.filter((x) => x.id !== 'ufrs_vuk');
+    }
+    // SKT / değeri düşen / imha alt konusu: daha genel ithalat, VUK-TFRS, TMS 36 ve genel stok şeritlerini bastırır ve başa geçer
+    // Sabit kıymet (demirbaş/taşıt/makine) imhası stok konusu değildir: stok/mal bağlamı yoksa blok açılmaz
+    if (FIXED_ASSET_CTX.test(n) && !GOODS_CTX.test(n)) ranked = ranked.filter((x) => x.id !== 'stok_deger_dusen');
+    if (ranked.some((x) => x.id === 'stok_deger_dusen' && x.score >= MIN_SCORE)) {
+      ranked = ranked.filter((x) => !DEGER_DUSEN_SUPPRESS.includes(x.id));
+      ranked = [...ranked.filter((x) => x.id === 'stok_deger_dusen'), ...ranked.filter((x) => x.id !== 'stok_deger_dusen')];
     }
     // Stok değer düşüklüğü TMS 2 (net gerçekleşebilir değer) konusudur, TMS 36 değil
     if (STOCK_RE.test(n) && !/ (tms ?36|ias ?36) /.test(n)) ranked = ranked.filter((x) => x.id !== 'tms36');
@@ -1462,7 +1493,9 @@
       '3) BİREBİR SADAKAT: Tarih, oran, taksit ve dosya kurallarını çarpıtma veya kısaltarak anlamını bozma ("Mart ve Temmuz 2 taksit" asla "Mart\'ta 2 taksit" olmaz); referanstaki tarih listelerini (ör. 25\'i KDV-2, 26\'sı MUHSGK, 28\'i KDV-1) eksiksiz yaz, hiçbir maddeyi atlama; resmi defter/beyanname adlarını referanstaki gibi yaz; kod, oran veya tarih uydurma; sorulmadıkça SAP/Logo/Orka gibi ERP adı verme.',
       '4) FORMAT: Markdown/madde işareti/giriş yok; 70-80 kelime hedefle, 85 kelimeyi ASLA aşma; birden fazla blok (karşılaştırma) veya kapanış bloğu geldiyse 95 kelimeye kadar çık ama hiçbir ZORUNLU kodu atlama; 4 vurucu ve tek ekrana sığan uzman cümlesi. Referans tek bir not ise (ZORUNLU ADIMLAR yoksa) 2-3 cümle, 35-55 kelime yeter; uzatmak için dolgu yazma.',
       '5) REFERANS KİLİDİ: Referans bloktaki kanun adı, oran, beyan günü ve Borç/Alacak kodlarının dışına çıkma; zorunlu kod listesindeki her kodu metinde doğal biçimde kullan ("770/740/153" gibi eğik çizgili gruplarda uygun olan biri yeterli).',
-      '6) SES DÜZELTME VE TAHMİN YASAĞI: Ses tanımadaki bozuk terimleri (ör. "te de he pe"→TDHP, "te fe re se on beş"→TFRS 15, "muh sgk"→MUHSGK) cevaba yansıtmadan sessizce düzelt. Referansta veya aramada yer almayan güncel had, tavan, oran ya da tebliğ numarasını ezberden uydurma; emin değilsen doğal biçimde "güncel tutar/oran teyit edilmelidir" de.'
+      '6) SES DÜZELTME VE TAHMİN YASAĞI: Ses tanımadaki bozuk terimleri (ör. "te de he pe"→TDHP, "te fe re se on beş"→TFRS 15, "muh sgk"→MUHSGK) cevaba yansıtmadan sessizce düzelt. Referansta veya aramada yer almayan güncel had, tavan, oran ya da tebliğ numarasını ezberden uydurma; emin değilsen doğal biçimde "güncel tutar/oran teyit edilmelidir" de.',
+      `7) KONU ÖNCELİĞİ: Referans şeridi ve zorunlu kodlar yalnızca sorunun ana konusuna doğrudan uyuyorsa kullanılır. Soru daha spesifik bir alt konuyu soruyorsa (ör. soruda 'ithalat' veya 'VUK/TFRS' geçse bile asıl konu SKT/değeri düşen stok ise) genel şeridi ezberden okuma; doğrudan sorunun kendi mevzuatı ve hesap kodlarıyla cevap ver.`,
+      '8) KESİNLEŞMEMİŞ HAD: Yeni yıl tutar/had sorularında (binek oto, fatura/amortisman sınırı vb.) ilgili yılın Resmî Gazete tebliği kesin olarak yayımlanmadıysa, YDO oranıyla hesaplanmış tahmini/küsuratlı rakamları ASLA kesinleşmiş kanuni had gibi sunma; son kesinleşmiş yılın tutarını ver ve yeni yıl hadlerinin Resmî Gazete tebliğiyle (GVK mükerrer md. 123 yuvarlaması) kesinleşeceğini belirt.'
     ],
     en: [
       'TECHNICAL QUALITY RULES (all accounting/tax questions):',
@@ -1471,7 +1504,9 @@
       '3) FIDELITY: never distort or shorten dates, rates, instalments or filing rules; list every date in a reference date list (e.g. 25th KDV-2, 26th MUHSGK, 28th KDV-1) without skipping any; use official ledger/return names exactly as in the reference; never invent codes, rates or dates; never name ERP/software (SAP, Logo, Orka) unless asked.',
       '4) FORMAT: no markdown, bullets or preamble; aim for 70-80 words and NEVER exceed 85; if several blocks (comparison) or the closing block are given, go up to 95 words but never drop a ZORUNLU code; 4 punchy expert sentences that fit one screen; the FIRST sentence answers directly. If the reference is a single note (no ZORUNLU ADIMLAR), 2-3 sentences / 35-55 words is enough; never pad to reach length.',
       '5) REFERENCE LOCK: never go beyond the law names, rates, filing days and debit/credit codes in the reference block; use every code in the mandatory code list naturally in the text (for slash groups such as "770/740/153" the fitting one is enough).',
-      '6) STT CLEANUP & NO GUESSING: silently fix speech-recognition errors in accounting terms (e.g. "te de he pe"->TDHP, "TFRS 15", "MUHSGK") without mentioning them. Never invent current thresholds, ceilings, rates or communique numbers missing from the reference or search; if unsure, state naturally that the current figure should be verified.'
+      '6) STT CLEANUP & NO GUESSING: silently fix speech-recognition errors in accounting terms (e.g. "te de he pe"->TDHP, "TFRS 15", "MUHSGK") without mentioning them. Never invent current thresholds, ceilings, rates or communique numbers missing from the reference or search; if unsure, state naturally that the current figure should be verified.',
+      "7) TOPIC PRIORITY: use the reference strip and mandatory codes only when they directly fit the question's main topic. If the question asks about a more specific sub-topic (e.g. it mentions 'import' or 'VUK/TFRS' but is really about expired/impaired inventory), do not recite the general strip; answer with that sub-topic's own rules and account codes.",
+      "8) UNCONFIRMED THRESHOLDS: for new-year amounts/thresholds (company car limits, invoice/depreciation limits, etc.), if that year's Official Gazette communique has not been definitively published, NEVER present projected or decimal figures computed with the revaluation rate (YDO) as final legal thresholds; give the last confirmed year's amount and say the new-year figures become final with the Official Gazette communique (rounding under GVK repeated art. 123)."
     ],
     refHeader: {
       tr: 'MEVZUAT REFERANSI (Türkiye 2026, birebir sadık kal; ZORUNLU kodları ve adımları somut yaz, sorulmayan yan konuyu ekleme):',

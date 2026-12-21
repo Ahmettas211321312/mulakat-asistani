@@ -363,8 +363,8 @@ test('missingCodes: cevapta geçmeyen zorunlu kodlar', () => {
 
 console.log('\nOrtak kalite ölçütleri (kalite.js)');
 const K = require('../renderer/kalite.js');
-test('33 altın soru, her birinde konu etiketi ve tüm 30 blok kapsanır; eval_gold aynı modülü kullanır', () => {
-  assert.strictEqual(K.GOLD.length, 33);
+test('34 altın soru, her birinde konu etiketi ve tüm 31 blok kapsanır; eval_gold aynı modülü kullanır', () => {
+  assert.strictEqual(K.GOLD.length, 34);
   assert.ok(K.GOLD.every((g) => g.id && g.konu && g.q && Object.keys(g.must).length));
   assert.strictEqual(require('./eval_gold.js'), K);
   const covered = new Set();
@@ -381,11 +381,11 @@ test('SAP sorusunda ERP adı cezası yok, diğerlerinde var', () => {
 });
 
 console.log('\nYapı');
-test('30 izole blok, benzersiz id', () => {
+test('31 izole blok, benzersiz id', () => {
   assert.deepStrictEqual(M.BLOCKS.map((b) => b.id), ['kdv1', 'kdv2_tevkifat', 'bordro_muhsgk', 'gecici_vergi', 'kurumlar_vergisi', 'gelir_vergisi',
     'kapanis_aylik_3aylik_yillik', 'yillara_sari_insaat', 'edefter_etds', 'aylik_4_hafta', 'mutabakat_babs', 'uclu_eslestirme', 'dis_ticaret', 'ithalat_detay', 'ihracat_detay', 'diger_hesap_vergiler',
     'ufrs_vuk', 'kidem_izin', 'ertelenmis_vergi', 'sap_fi', 'tfrs16', 'tfrs15', 'tms36', 'excel',
-    'stok_tms2', 'efatura_earsiv', 'binek_gider_kisiti', 'sabit_kiymet_yenileme', 'finansal_analiz', 'ic_kontrol']);
+    'stok_tms2', 'efatura_earsiv', 'binek_gider_kisiti', 'sabit_kiymet_yenileme', 'finansal_analiz', 'ic_kontrol', 'stok_deger_dusen']);
 });
 
 console.log('\nYeni bloklar: TFRS 16, TFRS 15, TMS 36, Excel');
@@ -454,9 +454,11 @@ test('Stok değerleme ve TMS 2 soruları stok_tms2 bloğuna gider (LIFO yasak, 1
   has(ref('Stok değerleme yöntemleri nelerdir?'), ['FIFO', 'LIFO', '158', '621', '197', '397']);
 });
 test('Zayi mal: 689 (B) / 153 + 391 (A); belgeli zayi gider (KDVK 58), çalınma/belgesiz KKEG (+950/951), mücbir sebepte KDV düzeltilmez', () => {
-  for (const q of ['Zayi olan mal nasıl kaydedilir?', 'Depodan çalınan mal nasıl muhasebeleştirilir?', 'Hırsızlık sonucu kaybolan stokun KDV\'si ne olur?', 'İmha tutanağıyla imha edilen ürünler gider yazılır mı?', 'Depremde zayi olan malın KDV\'si düzeltilir mi?']) {
+  for (const q of ['Zayi olan mal nasıl kaydedilir?', 'Depodan çalınan mal nasıl muhasebeleştirilir?', 'Hırsızlık sonucu kaybolan stokun KDV\'si ne olur?', 'Depremde zayi olan malın KDV\'si düzeltilir mi?']) {
     assert.deepStrictEqual(ids(q), ['stok_tms2'], q);
   }
+  // İmha (SKT/bozulma) artık daha özel "değeri düşen / SKT stok" bloğunda: Takdir Komisyonu + KDVK 30/c düzeltmesi
+  assert.deepStrictEqual(ids('İmha tutanağıyla imha edilen ürünler gider yazılır mı?'), ['stok_deger_dusen']);
   const z = ref('Zayi olan mal nasıl kaydedilir?');
   has(z, ['689 (B) / 153 + 391 İlave Edilecek KDV (A)', 'Takdir Komisyonu/imha tutanağıyla belgeli zayide mal ve düzeltilen KDV gider (KDVK md. 58)',
     'çalınma/belgesiz zayide ikisi de KKEG (+ 950/951)', 'deprem/sel/mücbir sebep yangında KDV düzeltilmez']);
@@ -519,7 +521,7 @@ test('Takip sorusunda alt-parça ve not bağlamı korunur (Şüpheli alacak taki
 });
 
 console.log('\nÖ2 (0 ms Yevmiye Şeridi), Ö4 (Canlı Zorunlu Kod Kontrolü) ve İ8 (kalite.js kuralları)');
-test('Ö2 quickJournalStrip: tüm 30 blok, alt parça ve notlarda ≤ 125 karakter, İK sorusunda boş', () => {
+test('Ö2 quickJournalStrip: tüm 31 blok, alt parça ve notlarda ≤ 125 karakter, İK sorusunda boş', () => {
   M.BLOCKS.forEach((b) => {
     assert.ok(b.strip && b.strip.length >= 20 && b.strip.length <= 125, `${b.id} strip (${b.strip && b.strip.length}): ${b.strip}`);
     (b.parts || []).forEach((p) => { if (p.strip) assert.ok(p.strip.length <= 125, `${b.id}:parts:${p.id} strip (${p.strip.length})`); });
@@ -1072,6 +1074,46 @@ test('Ö13 offlineFallback: başlık + şerit + ilk 2 adım, ≤ 900 karakter; b
   assert.ok(dt.includes('1) ') && dt.length <= 900, dt);
   // İki blokta da en çok 2 blok × 2 adım
   assert.ok((dt.match(/^\d\) /gm) || []).length <= 4);
+});
+
+console.log('\nR13: SKT / değeri düşen stok önceliği, konu önceliği ve kesinleşmemiş had kuralları');
+test('R13-1: "Gıda ithalatında SKT yaklaşan/değeri düşen stok VUK ve TFRS" → yalnız stok_deger_dusen; ithalat ve genel VUK-TFRS şeridi bastırılır', () => {
+  const q = 'Gıda ithalatında SKT yaklaşan/değeri düşen stok VUK ve TFRS';
+  assert.deepStrictEqual(ids(q), ['stok_deger_dusen']);
+  const strip = M.quickJournalStrip(sel(q));
+  has(strip, ['VUK 278', 'Takdir Kom.', '157', '654(B)/158(A)', 'KKEG', 'TMS 2', 'NGD', 'TMS 12']);
+  lacks(strip, ['159', 'Gümrük KDV', 'gerçeğe uygun sunum']);
+  const r = ref(q);
+  has(r, ['VUK md. 278', 'emsal bedel', 'Takdir Komisyonu', '157 Diğer Stoklar (B) / 153 (A)', '654 Karşılık Giderleri (B) / 158 Stok Değer Düşüklüğü Karşılığı (A)',
+    "Takdir Komisyonu kararı olmadan ayrılan karşılık KKEG'dir", 'net gerçekleşebilir değerin (NGD)', 'TMS 12 ertelenmiş vergi', 'KDVK md. 30/c']);
+  assert.ok(r.length <= 1000, String(r.length));
+  for (const x of ['Son kullanma tarihi geçen ürünleri nasıl imha edersin?', 'Miadı dolan ilaçlar nasıl gider yazılır?', 'Kıymeti düşen mallar nasıl değerlenir?',
+    'Bozulan mallar için ne yaparsın?', 'İthalat edilen gıdanın SKT si yaklaşırsa ne yaparsın?', 'How do you handle expired inventory under IFRS?']) assert.deepStrictEqual(ids(x), ['stok_deger_dusen'], x);
+});
+test('R13-2: genel sorular yerinde kalır (ithalat, VUK-TFRS farkı, genel stok/NGD, write-down, zayi/çalınma); sabit kıymet imhası stok bloğunu açmaz', () => {
+  assert.ok(ids('İthalat muhasebesi nasıl yapılır?').includes('ithalat_detay'));
+  assert.deepStrictEqual(ids('VUK ile TFRS farkları nelerdir?'), ['ufrs_vuk']);
+  assert.deepStrictEqual(ids('Stok değer düşüklüğü karşılığı nasıl ayrılır?'), ['stok_tms2']);
+  assert.deepStrictEqual(ids('Net gerçekleşebilir değer nedir?'), ['stok_tms2']);
+  assert.deepStrictEqual(ids('How do you account for inventory write-down?'), ['stok_tms2']);
+  assert.deepStrictEqual(ids('Depodan çalınan mal nasıl muhasebeleştirilir?'), ['stok_tms2']);
+  assert.ok(!ids('Sabit kıymet imha nasıl yapılır?').includes('stok_deger_dusen'));
+  assert.ok(!ids('Demirbaş hurdaya çıkarma ve imha').includes('stok_deger_dusen'));
+  assert.deepStrictEqual(ids('Kendinizden bahseder misiniz?'), []);
+});
+test('R13-3: istem kuralları — 7) konu önceliği (şeridi ezberden okuma) ve 8) kesinleşmemiş had (YDO tahmini ≠ resmî had, GVK mük. 123) TR+EN', () => {
+  const tr = M.PROMPT_RULES.tr.join(' ');
+  has(tr, ['7) KONU ÖNCELİĞİ', 'yalnızca sorunun ana konusuna doğrudan uyuyorsa', 'genel şeridi ezberden okuma', 'SKT/değeri düşen stok',
+    '8) KESİNLEŞMEMİŞ HAD', 'Resmî Gazete tebliği', 'YDO oranıyla hesaplanmış tahmini/küsuratlı', 'ASLA kesinleşmiş kanuni had gibi sunma', 'son kesinleşmiş yılın tutarını', 'GVK mükerrer md. 123']);
+  const en = M.PROMPT_RULES.en.join(' ');
+  has(en, ['7) TOPIC PRIORITY', 'do not recite the general strip', '8) UNCONFIRMED THRESHOLDS', 'NEVER present projected', 'last confirmed year', 'GVK repeated art. 123']);
+  assert.strictEqual(M.PROMPT_RULES.tr.length, M.PROMPT_RULES.en.length);
+});
+test('R13-4: binek şeridi %30 KKEG kısmına düşen KDV\'nin KDVK 30/d ile indirilemeyeceğini (191 yalnız %70) açıkça gösterir', () => {
+  const strip = M.quickJournalStrip(sel('Binek araç gider kısıtlaması nedir?'));
+  has(strip, ['191 yalnız %70', '%30 KDV indirilmez', 'KDVK 30/d', '%30 KKEG', 'GVK 40/1', '950/951']);
+  assert.ok(M.BLOCKS.find((b) => b.id === 'binek_gider_kisiti').strip.length <= 125);
+  has(ref('Binek araç gider kısıtlaması nedir?'), ["KDVK md. 30/d: %30 KKEG ve tavan aşımı KDV'si 191'de indirilmez"]);
 });
 
 console.log(`\n${passed} geçti, ${failed} başarısız`);

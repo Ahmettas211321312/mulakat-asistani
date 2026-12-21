@@ -1455,6 +1455,24 @@ test('Tüm kapanış yolları maskeler: Ayarlar düğmesi, Kaydet, Esc/closePane
   }
 });
 
+test('R13: canlı arama satırı kesinleşmemiş had kuralını taşır (TR+EN); teknik soruda sistem kuralları 7 ve 8 gider; SKT sorusunda yalnız SKT şeridi', () => {
+  const build = bodyBuilder(true);
+  const live = mkJob('2027 binek araç amortisman sınırı ne kadar?');
+  const lb = build(live);
+  const u = lb.contents[0].parts[0].text;
+  assert.ok(lb.tools && u.includes('YDO ile hesaplanmış tahmini/küsuratlı rakamı ASLA kesin kanuni had gibi sunma') && u.includes('GVK mük. md. 123'), u.slice(0, 600));
+  const sys = lb.systemInstruction.parts[0].text;
+  assert.ok(sys.includes('7) KONU ÖNCELİĞİ') && sys.includes('8) KESİNLEŞMEMİŞ HAD'));
+  const en = mkJob('What is the 2027 company car depreciation limit?', true);
+  const eb = build(en);
+  if (eb.tools) assert.ok(eb.contents[0].parts[0].text.includes('never present YDO-projected'));
+  const skt = mkJob('Gıda ithalatında SKT yaklaşan/değeri düşen stok VUK ve TFRS');
+  const sb = build(skt);
+  assert.deepStrictEqual(skt.mevzuat, ['stok_deger_dusen']);
+  assert.ok(skt.strip.startsWith('VUK 278') && !skt.strip.includes('159'));
+  assert.strictEqual(sb.generationConfig.maxOutputTokens, 1024);
+});
+
 (async () => {
   for (const t of queue) {
     try {
