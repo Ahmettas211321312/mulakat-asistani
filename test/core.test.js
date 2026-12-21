@@ -273,7 +273,7 @@ test('3\'lü eşleştirme ve yazım hatalı "kapnış" soruları: NLP tech, buil
   ].join('\n');
   const { buildAnswerBody } = new Function('store', 'NLP', 'MUH', code)(storeStub, NLP, MUH);
   const cases = [
-    ['Sipariş, irsaliye ve fatura arasında fiyat veya miktar farkı çıkarsa muhasebe kontrolünü nasıl yaparsın?', ['ödeme blokajı', 'Credit Note']],
+    ['Sipariş, irsaliye ve fatura arasında fiyat veya miktar farkı çıkarsa muhasebe kontrolünü nasıl yaparsın?', ['ödeme blokajı', 'alacak dekontu']],
     ['Ay sonu kapnışlarını nasıl yaparsın?', ["MUHSGK 26'sı", '120→340']]
   ];
   for (const [q, mustRef] of cases) {
@@ -421,6 +421,7 @@ test('refineAnswer: teknik soruda ERP adı dayatmaz; refineLatestCard en son me�
     'const sessionHistory = [];',
     'const teleprompter = false;',
     'const window = { KALITE: require("../renderer/kalite.js") };',
+    'const MUH_RULES = MUH.PROMPT_RULES;',
     'function showToast() {}',
     'function getRaw(el) { return el.textContent || ""; }',
     'function setAnswerText(el, t) { el.textContent = t; }',
@@ -1486,6 +1487,62 @@ test('R14: yeni blok şeritleri canlı işte (kart/masraf, ödeme listesi, NetSu
   build(ns);
   assert.deepStrictEqual(ns.mevzuat, ['netsuite_erp']);
   assert.ok(/const techNoErp = techQ && !erpRe\.test\(q\) && !refCtx\.some\(\(b\) => b && b\.spec === 'netsuite_erp'\);/.test(appSrc));
+});
+
+console.log('\nR15: Genel dil saflığı kuralı tüm cevap yollarında');
+test('R15-2: ana sistem istemi (TR/EN, teknik + kişisel), Google aramalı istem, Kısalt, + STAR/Rakam, Çevir, ekran analizi ve soru önerisi dil saflığı kuralını taşır', async () => {
+  const L = MUH.PROMPT_RULES.lang;
+  // Kural içeriği: yasak terim örnekleri + izinli istisnalar
+  for (const x of ['%100 akıcı ve sade Türkçe', 'payment run→ödeme listesi', '3-way match→üçlü eşleştirme', 'expense report→masraf formu', 'write-down→', 'cutoff→', 'aging→', 'migration→', 'accrual→', 'reconciliation→',
+    'ERP', 'SAP', 'NetSuite', 'Logo', 'Luca', 'VUK', 'TFRS', 'TMS', 'KDV', 'GVK', 'KVK', 'TDHP', 'KKEG', 'IBAN', 'FIFO', 'e-Fatura', 'e-Arşiv', 'Excel', 'CSV']) assert.ok(L.tr.full.includes(x), x);
+  assert.ok(L.en.full.includes('100% fluent English') && L.en.full.includes('Turkish legislation'));
+
+  // Ana istem: teknik, kişisel ve aramalı sorular
+  const build = bodyBuilder(true);
+  const sysOf = (b) => b.systemInstruction.parts[0].text;
+  for (const q of ['Payment run nasıl yapılır?', '3-way match nedir?', 'En büyük zayıf yönün nedir?', 'NetSuite deneyiminiz var mı?']) {
+    const t = sysOf(build(mkJob(q)));
+    assert.ok(t.includes(L.tr.full) && !t.includes(L.en.full), q);
+  }
+  for (const q of ['What is a payment run?', 'What is your greatest weakness?']) {
+    const t = sysOf(build(mkJob(q, true)));
+    assert.ok(t.includes(L.en.full) && !t.includes(L.tr.full), q);
+  }
+  const live = build(mkJob('2027 binek araç amortisman sınırı ne kadar?'));
+  assert.ok(live.tools && sysOf(live).includes(L.tr.full) && live.contents[0].parts[0].text.includes(L.tr.search.trim()), 'aramalı istem');
+  assert.strictEqual(live.generationConfig.maxOutputTokens, 1024);
+
+  // Yardımcı düğmeler: refineAnswer gerçekten çalıştırılır
+  const run = async (lang, q, action, ans) => {
+    let prompt = '';
+    const code = [
+      'const store = { get: () => "k" }; const langSelect = { value: LANG }; const lastDetectedLang = "tr"; const sessionHistory = [];',
+      'const window = { KALITE: require("../renderer/kalite.js") }; const MUH_RULES = MUH.PROMPT_RULES;',
+      'function showToast(m) { throw new Error(m); } function getRaw(el) { return el.textContent; } function setAnswerText(el, t) { el.textContent = t; } function updateForbidWarning() {}',
+      'async function geminiGenerateText(o) { onPrompt(o.body.contents[0].parts[0].text); return { text: "ok" }; }',
+      extractFn(appSrc, 'refineAnswer'), 'return refineAnswer;'
+    ].join('\n');
+    // eslint-disable-next-line no-new-func
+    const fn = new Function('require', 'NLP', 'MUH', 'LANG', 'onPrompt', code)(require, NLP, MUH, lang, (p) => { prompt = p; });
+    await fn(q, action, { textContent: ans }, { classList: { contains: () => false, add() {}, remove() {} } }, null, []);
+    return prompt;
+  };
+  const trAns = 'Ödeme listesini vadesi gelen faturalardan hazırlar, çift onaydan sonra bankaya iletirim.';
+  const enAns = 'I prepare the payment list from approved invoices and release it after dual approval.';
+  for (const action of ['shorten', 'example']) {
+    for (const q of ['Payment run nasıl yapılır?', 'NetSuite deneyiminiz var mı?', 'Zor bir durumu nasıl çözdün?']) {
+      const p = await run('tr', q, action, trAns);
+      assert.ok(p.endsWith(L.tr.short) && !p.includes(L.en.short), `${action}: ${q}`);
+    }
+    const p = await run('en', 'How do you prepare a payment run?', action, enAns);
+    assert.ok(p.endsWith(L.en.short) && !p.includes(L.tr.short), `${action} EN`);
+  }
+  assert.ok((await run('tr', 'Payment run nasıl yapılır?', 'translate', trAns)).endsWith(L.en.short), 'TR→EN çeviri');
+  assert.ok((await run('en', 'How do you prepare a payment run?', 'translate', enAns)).endsWith(L.tr.short), 'EN→TR çeviri');
+
+  // Ekran analizi ve görüşmeciye soru önerisi
+  assert.ok(appSrc.includes("langInstruction = 'SADECE Türkçe yaz.' + MUH_RULES.lang.tr.short") && appSrc.includes("langInstruction = 'STRICTLY IN ENGLISH ONLY.' + MUH_RULES.lang.en.short"));
+  assert.ok(appSrc.includes("'STRICTLY ENGLISH.' + MUH_RULES.lang.en.short : 'Türkçe.' + MUH_RULES.lang.tr.short"));
 });
 
 (async () => {

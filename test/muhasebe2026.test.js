@@ -928,10 +928,10 @@ test('Regresyon 10 (dış ticaret ayrıntısı): ithalat/ihracat soruları doğr
   has(ref('İthalat muhasebesi nasıl yapılır?'), ['159', '153', '191 İndirilecek KDV', 'maliyete girmez']);
   has(ref('Hizmet ithalatında KDV nasıl hesaplanır?'), ['KDVK md. 9', '191 (B) / 360 (A)', "25'inde", 'ödendikten sonra', 'KVK md. 30']);
   has(ref('FOB ve CIF teslimde navlun kime aittir?'), ['EXW, FCA ve FOB', 'CFR, CIF, DAP ve DDP', '760', 'TFRS 15', 'fiili ihracat']);
-  has(ref('İhracat için alınan avans nasıl kaydedilir?'), ['340 Alınan Sipariş Avansları', 'IFRIC 22', 'avans tarihindeki kurla', 'VUK md. 280']);
+  has(ref('İhracat için alınan avans nasıl kaydedilir?'), ['340 Alınan Sipariş Avansları', 'TFRS Yorum 22', 'avans tarihindeki kurla', 'VUK md. 280']);
   has(ref('İhracatta damga vergisi var mı?'), ['ek md. 2', 'damga vergisinden istisnadır']);
   has(ref('Hizmet ihracatında KDV istisnası şartları nelerdir?'), ['12/2', 'yurt dışında yararlanılırsa', '10/1-ğ']);
-  lacks(ref('Akreditifli ithalat nasıl muhasebeleştirilir?'), ['IFRIC 22', '601']);
+  lacks(ref('Akreditifli ithalat nasıl muhasebeleştirilir?'), ['Yorum 22', '601']);
   // Boyut: varsayılan ve tek parça ≤ 1000; şeritler ≤ 125
   for (const id of ['ithalat_detay', 'ihracat_detay']) {
     const b = M.BLOCKS.find((x) => x.id === id);
@@ -965,13 +965,13 @@ test('R11-1: Stoka girişten sonraki ödeme kur farkı → kur_stok parçası + 
   has(ref('Akreditifli ithalat nasıl muhasebeleştirilir?'), ['238 Sıra No.lu VUK Genel Tebliği', 'stokta kalana isabet eden kısım ihtiyari']);
   lacks(ref('Akreditifli ithalat nasıl muhasebeleştirilir?'), ['sonrası 646 Kambiyo Kârları / 656 Kambiyo Zararları\'na yazılır.']);
 });
-test('R11-2: Sipariş-irsaliye-fatura farkı → 3\'lü eşleştirme bloğu (TEKNİK), ERP adı yok; blokaj, teyit, fiyat farkı/iade, Credit/Debit Note, gümrük', () => {
+test('R11-2: Sipariş-irsaliye-fatura farkı → 3\'lü eşleştirme bloğu (TEKNİK), ERP adı yok; blokaj, teyit, fiyat farkı/iade, alacak/borç dekontu, gümrük', () => {
   const q = 'Sipariş, irsaliye ve fatura arasında fiyat veya miktar farkı çıkarsa muhasebe kontrolünü nasıl yaparsın?';
   assert.deepStrictEqual(ids(q), ['uclu_eslestirme']);
   assert.strictEqual(M.isTechnicalQuestion(q), true);
   const t = ref(q);
   has(t, ['ödeme blokajı', 'satın alma', 'depo', 'tutanak', 'fiyat farkı faturası', 'iade faturası', '320 (B) / 153 (A)', '153 + 191 (B) / 320 (A)',
-    'Credit Note', 'Debit Note', 'gümrük beyannamesi düzeltilir']);
+    'alacak dekontu', 'borç dekontu', 'gümrük beyannamesi düzeltilir']);
   assert.ok(!/\b(SAP|Logo|Luca|Orka|Netsis|Mikro)\b/.test(t), 'referansta ERP adı yok');
   assert.ok(t.length <= 1000);
   for (const q2 of ['Üçlü eşleştirme nasıl yapılır?', "3'lü eşleştirmede miktar farkı çıkarsa ne yaparsın?", 'How do you handle a three way match exception?']) {
@@ -1057,7 +1057,7 @@ test('Ö9: yeni bloklar ≤ 1000 karakter, şerit 20-125, ERP adı yok, mevzuat 
     assert.strictEqual(b.noCheck, true, id);
     assert.deepStrictEqual(M.findForbidden(t, [id]), []);
   }
-  has(ref('Nakit dönüşüm süresi nedir?'), ['DSO', 'DIO', 'DPO', 'TMS 7', 'dolaylı yöntem', 'Asit-test'.toLowerCase()]);
+  has(ref('Nakit dönüşüm süresi nedir?'), ['alacak tahsil süresi', 'stok devir süresi', 'borç ödeme süresi', 'TMS 7', 'dolaylı yöntem', 'Asit-test'.toLowerCase()]);
   has(ref('Görevler ayrılığı nedir?'), ['Görevler ayrılığı', 'dört göz', 'COSO', 'mutabakat']);
 });
 
@@ -1136,14 +1136,15 @@ test('R14-2: ödeme listesi / tedarikçi banka / AP / payment run → ap_odeme; 
   assert.deepStrictEqual(ids('Banka mutabakatı nasıl yapılır?'), ['mutabakat_babs']);
   has(ref('Tedarikçi ödeme listesi nasıl hazırlanır?'), ['sipariş-irsaliye-fatura üçlü eşleştirmesinden', 'e-Fatura/e-Arşiv', 'tevkifat (KDV-2, 360)', '320 cari yaşlandırma', 'nakit akışı', 'Çift onay', '320 (B) / 102 (A)', 'günlük olarak ekstreyle mutabık']);
 });
-test('R14-3: NetSuite / ERP geçişi → netsuite_erp; OneWorld, Vendor Bill→Bill Payment, CoA mapping, paralel çalışma ve "uydurma, hızlı adapte" aday notu; SAP sorusu sap_fi\'de kalır', () => {
+test('R14-3: NetSuite / ERP geçişi → netsuite_erp; tamamen Türkçe: hesap planı eşleştirme, ana veri, açılış mizanı, paralel çalışma ve "uydurma, hızlı adapte" aday notu; SAP sorusu sap_fi\'de kalır', () => {
   for (const q of ['NetSuite deneyiminiz var mı?', 'ERP geçişinde neye dikkat edersin?', 'Muhasebe altyapısı kurulumunda nasıl bir yol izlersin?', 'Yeni ERP sistemine veri aktarımı nasıl yapılır?', 'Have you used Oracle NetSuite?']) {
     assert.deepStrictEqual(ids(q), ['netsuite_erp'], q);
   }
   assert.deepStrictEqual(ids('SAP de satın alma süreci nasıl?'), ['sap_fi']);
   const r = ref('NetSuite deneyiminiz var mı?');
-  has(r, ['OneWorld', 'Subsidiary', 'Vendor Bill → Bill Payment', 'Expense Report', 'Fixed Assets', 'Currency Revaluation', 'Period Close Checklist', 'Saved Search', 'CSV Import',
-    'global hesap planına (CoA) eşlenir', 'ana verisi temizlenir', 'açılış fişi ve mizan devredilir', 'paralel çalışılıp', 'biliyormuş gibi anlatma', 'SAP FI/MM, Logo, Luca', 'hızla adapte']);
+  has(r, ['TDHP–grup hesap planı eşleştirme', 'bağlı ortaklık yapısı', 'ana verisi temizlenir', 'Toplu veri aktarımıyla', 'açılış mizanı devredilir', 'paralel çalışılıp', 'mutabık kılınır',
+    'tedarikçi faturası ve ödeme akışı', 'personel masraf formu', 'kur değerleme', 'ay sonu kapanış kontrol listesi',
+    'doğrudan kullanmadığını dürüstçe söyle', 'özel modül veya ekran adı ASLA sayma', 'SAP FI/MM, Logo ve Luca', 'hızla adapte']);
   assert.ok(r.length <= 1000);
   // ERP adı yalnız bu blokta; diğer yeni bloklarda yok
   for (const q of ['Şirket kredi kartı ekstresini nasıl mutabık ederim?', 'Tedarikçi ödeme listesi nasıl hazırlanır?']) assert.ok(!K.ERP.test(ref(q)), q);
@@ -1166,6 +1167,47 @@ test('R14-5: yeni bloklar şerit 20-125, kod-ad uyuşmazlığı ve yanlış alar
   assert.deepStrictEqual(ids('Gıda ithalatında SKT yaklaşan/değeri düşen stok VUK ve TFRS'), ['stok_deger_dusen']);
   assert.deepStrictEqual(ids('Binek araç gider kısıtlaması nedir?'), ['binek_gider_kisiti']);
   for (const q of ['Kendinizden bahseder misiniz?', 'Maaş beklentiniz nedir?', 'Neden bu pozisyona başvurdunuz?']) assert.deepStrictEqual(ids(q), [], q);
+});
+
+console.log('\nR15: Dil saflığı — blok metinleri ve ⚡ şeritleri tamamen Türkçe, İngilizce tetikleyiciler çalışır');
+test('R15-1: hiçbir blok/parça/not metni, başlığı, şeridi veya uyarı etiketi İngilizce terim sızdırmaz; İngilizce tetikleyiciler doğru bloğa düşer', () => {
+  const EN = new RegExp('\\b(?:' + ['oneworld', 'subsidiar\\w*', 'vendor', 'bill', 'payment', 'expense', 'report', 'fixed', 'assets?', 'currency', 'revaluation', 'period', 'close', 'closing',
+    'check-?list', 'saved', 'search', 'import', 'export', 'coa', 'mapping', 'match(?:ing)?', 'run', 'way', 'write-?(?:down|off)', 'cut-?off', 'accruals?', 'reconciliation', 'aging', 'ageing', 'migration',
+    'credit', 'debit', 'note', 'invoice', 'ledger', 'journal', 'balance', 'statement', 'cash', 'flow', 'budget', 'variance', 'forecast', 'revenue', 'lease', 'inventory', 'impairment', 'goodwill',
+    'deferred', 'tax', 'payroll', 'accounts?', 'payable', 'receivable', 'royalty', 'incoterms', 'gr[/-]ir', 'l/c', 'cad', 'dso', 'dio', 'dpo', 'ap', 'ar', 'ecc', 'ifric', 'ifrs', 'ias', 'ebitda',
+    '[xv]lookup', 'sumifs?', 'iferror', 'index', 'pivot', 'table', 'append', 'merge', 'global', 'master', 'data', 'parallel', 'go-?live', 'workflow', 'dashboard', 'the', 'and', 'of', 'for', 'with'].join('|') + ')\\b', 'i');
+  // Türkçe harfler \b sınırını bozmasın ("AR" ↔ "artış" gibi): önce Türkçe karakterli harfler tek harfe katlanır
+  const fold = (t) => String(t).replace(/[çğıöşüâîûÇĞİÖŞÜÂÎÛ]/g, 'q');
+  let checked = 0;
+  for (const b of M.BLOCKS) {
+    for (const it of [b, ...(b.parts || []), ...(b.notes || [])]) {
+      const texts = [it.title, it.strip, it.codesLabel, it.codes, it.text, ...(it.steps || []), ...(it.forbid || []).map((f) => f.label)].filter(Boolean);
+      for (const t of texts) {
+        const m = fold(t).match(EN);
+        assert.ok(!m, `${b.id}${it.id !== b.id ? ':' + it.id : ''} → "${m && m[0]}" · ${t.slice(0, 90)}`);
+        checked++;
+      }
+    }
+  }
+  assert.ok(checked > 250, String(checked));
+  assert.ok(EN.test(fold('Vendor Bill → Bill Payment')) && EN.test('GR/IR') && EN.test('CoA'), 'tarama gerçekten yakalıyor');
+
+  // Tetikleyiciler İngilizce kalır; modele giden referans ve ekrandaki şerit Türkçedir
+  for (const [q, id] of [['Payment run nasıl yapılır?', 'ap_odeme'], ['Accounts payable sürecini anlatır mısın?', 'ap_odeme'], ['3-way match nedir?', 'uclu_eslestirme'],
+    ['Expense report nasıl onaylanır?', 'kredi_karti_masraf'], ['Oracle NetSuite kullandın mı?', 'netsuite_erp'], ['Migration sürecinde ne yaparsın?', 'netsuite_erp'],
+    ['Vendor bill ve bill payment akışı nasıl?', 'netsuite_erp'], ['XLOOKUP nedir?', 'excel'], ['Pivot table ile ne yaparsın?', 'excel'], ['Incoterms nedir?', 'ihracat_detay'],
+    ['How do you account for inventory write-down?', 'stok_tms2'], ['How do you ensure segregation of duties?', 'ic_kontrol']]) {
+    const sl = sel(q);
+    assert.ok(sl.length && sl[0].id === id, `${q} → ${sl.map((b) => b.id)}`);
+    for (const t of [M.formatReference(sl), M.quickJournalStrip(sl)]) assert.ok(t && !EN.test(fold(t)), `${q}: ${(fold(t).match(EN) || [])[0]}`);
+  }
+  // NetSuite cevabında ekran/modül adı sayılırsa kalite puanı sıfırlanır
+  const ns = K.GOLD.find((g) => g.id === 'netsuite_erp');
+  assert.strictEqual(K.score(ns, ref(ns.q)).score, 100);
+  assert.strictEqual(K.score(ns, ref(ns.q) + ' Vendor Bill ekranını açarım.').score, 0);
+  // İngilizce mülakatta doğru terim sözlükten gelir
+  has(M.glossaryFor(ref('XLOOKUP nedir?')), ['ÇAPRAZARA = XLOOKUP', 'Özet Tablo = PivotTable']);
+  has(M.glossaryFor(ref('3-way match nedir?')), ['üçlü eşleştirme = three-way match', 'alacak dekontu = credit note']);
 });
 
 console.log(`\n${passed} geçti, ${failed} başarısız`);

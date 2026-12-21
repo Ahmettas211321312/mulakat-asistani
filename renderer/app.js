@@ -2341,7 +2341,7 @@ async function refineAnswer(q, action, ansEl, card, historyEntry, actionBtns) {
     } else {
       task = isEn
         ? 'Rewrite in 3 crisp STAR sentences: concrete action, named stakeholders (Treasury/AP/auditors), and 1 measurable result (days saved, error prevented, or %). Keep any facts/numbers already in the answer. No markdown. STRICTLY ENGLISH.'
-        : '3 kısa STAR cümlesiyle yeniden yaz: somut adım, paydaş adı (Hazine/AP/denetçiler) ve 1 ölçülebilir sonuç (kazanılan gün, önlenen hata veya %). Cevaptaki mevcut olgu/rakamları koru. Markdown yok. SADECE Türkçe.';
+        : '3 kısa STAR cümlesiyle yeniden yaz: somut adım, paydaş adı (Hazine/satıcı borçları ekibi/denetçiler) ve 1 ölçülebilir sonuç (kazanılan gün, önlenen hata veya %). Cevaptaki mevcut olgu/rakamları koru. Markdown yok. SADECE Türkçe.';
     }
   } else {
     task = techNoErp
@@ -2352,6 +2352,10 @@ async function refineAnswer(q, action, ansEl, card, historyEntry, actionBtns) {
         ? 'Shorten to 1 punchy natural sentence (max 20 words) keeping tool/impact. No markdown. STRICTLY ENGLISH.'
         : 'Araç/etki vurgusunu koruyarak tek net cümleye (maks 20 kelime) kısalt. Markdown yok. SADECE Türkçe.');
   }
+
+  // Dil saflığı: Kısalt / + STAR/Rakam cevabın dilinde, Çevir hedef dilde
+  const outEn = action === 'translate' ? ansLang !== 'en' : isEn;
+  task += outEn ? MUH_RULES.lang.en.short : MUH_RULES.lang.tr.short;
 
   card.classList.add('busy');
   actionBtns.forEach((b) => { b.disabled = true; });
@@ -2803,7 +2807,7 @@ function getModeConfig(questionText) {
     return {
       cardType: 'star', badge: 'STAR', maxTokens: 340, forced: selected === 'star',
       enRule: '3-4 short STAR sentences (max 65 words): 1) Situation/task, 2) Exact SAP FI/MM or Excel action + named stakeholders/deliverable (Treasury, AP, auditors, workpapers), 3) Measurable outcome (days saved, error prevented, or %). Complete every sentence.',
-      trRule: '3-4 kısa STAR cümlesi (maks 65 kelime): 1) Durum, 2) SAP FI/MM veya Excel adımı + paydaş/çıktı (Hazine, AP, denetçiler, çalışma kağıdı), 3) Ölçülebilir sonuç (kazanılan gün, önlenen hata veya %). Cümleyi asla yarım bırakma.'
+      trRule: '3-4 kısa STAR cümlesi (maks 65 kelime): 1) Durum, 2) SAP FI/MM veya Excel adımı + paydaş/çıktı (Hazine, satıcı borçları ekibi, denetçiler, çalışma kağıdı), 3) Ölçülebilir sonuç (kazanılan gün, önlenen hata veya %). Cümleyi asla yarım bırakma.'
     };
   }
   if (activeMode === 'tech') {
@@ -2852,7 +2856,13 @@ const HESAP = (typeof window !== 'undefined' && window.HESAP) || null;
 const DUZ = (typeof window !== 'undefined' && window.DUZELTME) || null;
 const EDITS_KEY = 'answerEdits';
 // 4 kalite kuralı ve referans başlığı modülde tek kaynakta durur (npm run eval aynı metni kullanır)
-const MUH_RULES = (MUH && MUH.PROMPT_RULES) || { tr: [], en: [], refHeader: { tr: 'MEVZUAT REFERANSI:', en: 'MEVZUAT REFERANSI:' } };
+const MUH_RULES = (MUH && MUH.PROMPT_RULES) || {
+  tr: [], en: [], refHeader: { tr: 'MEVZUAT REFERANSI:', en: 'MEVZUAT REFERANSI:' },
+  lang: {
+    tr: { full: 'DİL SAFLIĞI: %100 sade Türkçe; İngilizce terim karıştırma.', short: ' DİL SAFLIĞI: %100 sade Türkçe.', search: '' },
+    en: { full: 'LANGUAGE PURITY: 100% English; no Turkish words.', short: ' LANGUAGE PURITY: 100% English.', search: '' }
+  }
+};
 try { if (MUH && MUH.setCorrections) MUH.setCorrections(store.get('mevzuatDuzeltmeleri', [])); } catch (err) { console.warn('[Mevzuat] düzeltmeler yüklenemedi:', err); }
 
 // Açılışta: süresi dolan/yaklaşan süreli kurallar ve 6 aydan eski doğrulama için uyarı
@@ -2955,6 +2965,7 @@ function buildAnswerBody(job) {
   if (job.isEn) {
     sys = [
       'Live interview copilot. Write EXACTLY what the candidate says out loud, first person, 100% ENGLISH ONLY.',
+      MUH_RULES.lang.en.full,
       'No markdown, bullets, preamble or labels; the FIRST sentence answers directly and punchily.',
       ...(isTech ? MUH_RULES.en : []),
       'Stay consistent with CV, notes and earlier answers; reuse the same stories and numbers. Never invent employers/titles.',
@@ -2966,13 +2977,14 @@ function buildAnswerBody(job) {
       : '';
     const refBlock = acc.ref ? `${MUH_RULES.refHeader.en}\n${acc.ref}\n${glossary ? glossary + '\n' : ''}` : '';
     const storyBlock = story ? `Candidate's own story (use the same facts and numbers; add nothing invented): ${story}\n` : '';
-    const liveLine = useSearch ? 'Current threshold/rate/penalty question: verify the 2026 value with Google Search; for fixed rules rely on the reference. If the new year\'s Official Gazette communique is not yet published, never present YDO-projected or decimal figures as final legal thresholds: give the last confirmed year\'s amount and say the new figures become final with the communique (GVK repeated art. 123 rounding).\n' : '';
+    const liveLine = useSearch ? 'Current threshold/rate/penalty question: verify the 2026 value with Google Search; for fixed rules rely on the reference. If the new year\'s Official Gazette communique is not yet published, never present YDO-projected or decimal figures as final legal thresholds: give the last confirmed year\'s amount and say the new figures become final with the communique (GVK repeated art. 123 rounding).\n' + MUH_RULES.lang.en.search : '';
     const unsureLine = unsure ? `No reference for this figure: never invent an exact amount/rate/date${useSearch ? ' unless the search clearly confirms it' : ''}; give the general rule and say "I would confirm the current figure".\n` : '';
     const fmt = !isTech ? job.cfg.enRule : (shortRef ? '2-3 punchy sentences, 35-55 words; no padding.' : wideRef ? '85-95 words (never exceed 95), 4 punchy sentences; do not drop any ZORUNLU code.' : '70-80 words (never exceed 85), 4 punchy sentences; complete every sentence.');
     user = `${memory ? 'Memory:\n' + memory + '\n' : ''}${notes ? 'Notes:\n' + notes + '\n' : ''}${refBlock}${sectorBlock}${liveLine}${unsureLine}${calcBlock}${storyBlock}${companyBlock}Interviewer: "${q}"\n${job.isManual ? '' : 'If NOT a question/request to the candidate, reply ONLY: SKIP\n'}Format: ${fmt}${compound ? '\nCompound question: Answer ALL parts of the compound question concisely in order, do not skip the first part. You may use up to ~1.6x the word limit; finish every sentence.' : ''}`;
   } else {
     sys = [
       'Canlı mülakat asistanı. Adayın yüksek sesle söyleyeceği cevabı birinci tekil şahısla, SADECE Türkçe AYNEN yaz.',
+      MUH_RULES.lang.tr.full,
       'Markdown, madde işareti, giriş cümlesi, etiket yok; ilk cümle doğrudan ve vurucu cevaplar.',
       ...(isTech ? MUH_RULES.tr : []),
       'CV, notlar ve önceki cevaplarla tutarlı kal; aynı hikâye ve rakamları kullan. Yeni işveren/unvan uydurma.',
@@ -2984,7 +2996,7 @@ function buildAnswerBody(job) {
       : '';
     const refBlock = acc.ref ? `${MUH_RULES.refHeader.tr}\n${acc.ref}\n` : '';
     const storyBlock = story ? `Adayın kendi hikâyesi (aynı olgu ve rakamları kullan, uydurma ekleme): ${story}\n` : '';
-    const liveLine = useSearch ? 'Güncel had/oran/ceza sorusu: 2026 değerini Google aramasıyla doğrula; sabit kurallarda referansa dayan. Yeni yılın Resmî Gazete tebliği henüz yayımlanmadıysa YDO ile hesaplanmış tahmini/küsuratlı rakamı ASLA kesin kanuni had gibi sunma; son kesinleşmiş yılın tutarını ver, yeni hadlerin Resmî Gazete tebliğiyle (GVK mük. md. 123 yuvarlaması) kesinleşeceğini söyle.\n' : '';
+    const liveLine = useSearch ? 'Güncel had/oran/ceza sorusu: 2026 değerini Google aramasıyla doğrula; sabit kurallarda referansa dayan. Yeni yılın Resmî Gazete tebliği henüz yayımlanmadıysa YDO ile hesaplanmış tahmini/küsuratlı rakamı ASLA kesin kanuni had gibi sunma; son kesinleşmiş yılın tutarını ver, yeni hadlerin Resmî Gazete tebliğiyle (GVK mük. md. 123 yuvarlaması) kesinleşeceğini söyle.\n' + MUH_RULES.lang.tr.search : '';
     const unsureLine = unsure ? `Bu rakam için referans yok: kesin tutar/oran/tarih UYDURMA${useSearch ? ' (arama net doğrulamıyorsa)' : ''}; genel kuralı söyle ve "güncel tutarı teyit ederim" de.\n` : '';
     const fmt = !isTech ? job.cfg.trRule : (shortRef ? '2-3 vurucu cümle, 35-55 kelime; dolgu yok.' : wideRef ? '85-95 kelime (95\'i asla aşma), 4 vurucu cümle; hiçbir ZORUNLU kodu atlama.' : '70-80 kelime (85\'i asla aşma), tek ekrana sığan 4 vurucu cümle; cümleyi asla yarım bırakma.');
     user = `${memory ? 'Hafıza:\n' + memory + '\n' : ''}${notes ? 'Notlar:\n' + notes + '\n' : ''}${refBlock}${sectorBlock}${liveLine}${unsureLine}${calcBlock}${storyBlock}${companyBlock}Görüşmeci: "${q}"\n${job.isManual ? '' : 'Adaya yöneltilen soru/istek değilse SADECE SKIP yaz.\n'}Biçim: ${fmt}${compound ? '\nBirleşik soru: Birleşik sorunun TÜM kısımlarını sırasıyla kısa ve net cevapla, ilk kısmı asla atlama. Kelime sınırını ~1,6 katına kadar aşabilirsin; her cümleyi tamamla.' : ''}`;
@@ -3382,7 +3394,7 @@ qGenBtn.onclick = async () => {
   try {
     const { text } = await geminiGenerateText({
       body: {
-        contents: [{ parts: [{ text: `İlan: ${jd}\nKonuşulanlar: ${context || '-'}\nGörev: Mülakat sonunda adayın sorabileceği stratejik 3 kısa soru yaz (kapanış takvimi, ekip öncelikleri ve başarı metrikleri odaklı). Markdown/yıldız kullanma. Dil: ${isEn ? 'STRICTLY ENGLISH' : 'Türkçe'}.` }] }],
+        contents: [{ parts: [{ text: `İlan: ${jd}\nKonuşulanlar: ${context || '-'}\nGörev: Mülakat sonunda adayın sorabileceği stratejik 3 kısa soru yaz (kapanış takvimi, ekip öncelikleri ve başarı metrikleri odaklı). Markdown/yıldız kullanma. Dil: ${isEn ? 'STRICTLY ENGLISH.' + MUH_RULES.lang.en.short : 'Türkçe.' + MUH_RULES.lang.tr.short}` }] }],
         generationConfig: { maxOutputTokens: 450, temperature: 0.3 }
       }
     });
@@ -3414,9 +3426,9 @@ async function solveScreen() {
     const mime = typeof shot === 'string' ? 'image/png' : (shot && shot.mime) || 'image/jpeg';
     const base64Data = typeof shot === 'string' ? shot.split(',')[1] : shot && shot.data;
     if (!base64Data) throw new Error('Ekran görüntüsü boş geldi.');
-    let langInstruction = 'Ekrandaki soru hangi dildeyse (İngilizce ise %100 İngilizce, Türkçe ise %100 Türkçe) o dilde yaz.';
-    if (langSelect.value === 'en') langInstruction = 'STRICTLY IN ENGLISH ONLY.';
-    else if (langSelect.value === 'tr') langInstruction = 'SADECE Türkçe yaz.';
+    let langInstruction = 'Ekrandaki soru hangi dildeyse (İngilizce ise %100 İngilizce, Türkçe ise %100 Türkçe) o dilde yaz.' + MUH_RULES.lang.tr.short.replace(' DİL SAFLIĞI:', ' Cevap Türkçeyse:') + MUH_RULES.lang.en.short.replace(' LANGUAGE PURITY:', ' If the answer is English:');
+    if (langSelect.value === 'en') langInstruction = 'STRICTLY IN ENGLISH ONLY.' + MUH_RULES.lang.en.short;
+    else if (langSelect.value === 'tr') langInstruction = 'SADECE Türkçe yaz.' + MUH_RULES.lang.tr.short;
     ansEl.textContent = 'Analiz ediliyor...';
 
     const meta = await streamWithFallback({

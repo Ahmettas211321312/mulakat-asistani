@@ -324,14 +324,14 @@
     {
       id: 'uclu_eslestirme',
       title: 'Satın Alma Kontrolü: Sipariş-İrsaliye-Fatura (3\'lü Eşleştirme)',
-      strip: '3\'lü eşleştirme · fark varsa ödeme blokajı · yurt içi fiyat farkı/iade faturası 320/153 · ithalatta Credit/Debit Note',
+      strip: '3\'lü eşleştirme · fark varsa ödeme blokajı · yurt içi fiyat farkı/iade faturası 320/153 · ithalatta alacak/borç dekontu',
       mustCodes: ['153', '320', '191'],
       codes: '153 Ticari Mallar, 320 Satıcılar, 191 İndirilecek KDV; ithalatta 159',
       steps: [
         'Sipariş (fiyat, miktar), depo giriş irsaliyesi (teslim alınan miktar) ve fatura birebir eşleştirilir; tolerans dışı farkta fatura onaylanmaz, ödeme blokajı konur.',
         'Fark satın alma (sipariş fiyatı, iskonto) ve depo (teslim tutanağı) ile teyit edilir; eksik, hasarlı veya fazla mal tutanakla belgelenir, 153 yalnız teslim alınan miktarla kaydedilir.',
         'Yurt içinde lehimize fiyat farkında fiyat farkı faturası, iade edilen mal için iade faturası düzenlenip 320 (B) / 153 (A) ile borç ve stok düşülür, KDV düzeltilir; aleyhimize farkta satıcının ek faturası 153 + 191 (B) / 320 (A).',
-        'İthalatta fark Credit Note (lehimize) veya Debit Note (aleyhimize) ve tutanakla belgelenip 320 ve 159 ithalat dosyası düzeltilir; kıymet veya miktar değişiyorsa gümrük müşaviriyle gümrük beyannamesi düzeltilir.'
+        'İthalatta fark satıcının alacak dekontu (lehimize) veya borç dekontu (aleyhimize) ve tutanakla belgelenip 320 ve 159 ithalat dosyası düzeltilir; kıymet veya miktar değişiyorsa gümrük müşaviriyle gümrük beyannamesi düzeltilir.'
       ],
       forbid: [
         { label: 'Farklı fatura önce ödenip sonra düzeltilir deniyor (esas: ödeme blokajı)', re: /fark[^.]{0,60}(önce|hemen) öde(nir|rim|riz|yip)/i }
@@ -400,7 +400,7 @@
           ],
           keys: [['ithalat maliyet', 8], ['ithalatta maliyet', 8], ['ithalatta navlun', 7], ['ithal maliyet', 8], ['ithalat dosya', 8], ['ithal edilen mal', 6], ['gumruk vergisi', 7], ['ilave gumruk', 7], ['ardiye', 6], ['gumruk musavir', 6], ['navlun', 3], ['import cost', 8], ['landed cost', 8], ['customs duty', 8], ['import duties', 8]] },
         { group: 'temel', id: 'matrah_kkdf',
-          strip: 'KDVK 21: CIF + vergi/harç/fon (KKDF) + beyannameye kadar gider/kur farkı · KKDF %6: kabul kredili, vadeli L/C, mal mukabili',
+          strip: 'KDVK 21: CIF + vergi/harç/fon (KKDF) + beyannameye kadar gider/kur farkı · KKDF %6: kabul kredili, vadeli akreditif, mal muk.',
           mustCodes: [],
           text: 'KDVK md. 21: ithalatta KDV matrahı gümrük vergisi matrahı (CIF değer) ile ithalatta ödenen vergi, resim, harç ve fonların (KKDF dahil) ve gümrük beyannamesine kadar yapılan diğer gider ve kur farklarının toplamıdır; sonraki kur farkları matraha girmez. KKDF (%6) kabul kredili, vadeli akreditif ve mal mukabili ithalatta alınır; bedeli beyanname tescilinden önce ödenen peşin, akreditifli ve vesaik mukabili ithalatta alınmaz.',
           forbid: [
@@ -408,7 +408,7 @@
           ],
           keys: [['kkdf', 8], ['ithalat kdv matrah', 9], ['ithalatta kdv', 7], ['kdvk 21', 8], ['cif$', 4], ['vadeli ithalat', 7], ['kaynak kullanimini destekleme', 8]] },
         { group: 'detay', id: 'odeme_sekli',
-          strip: 'Peşin: 159/102 · Akreditif teminat+komisyon 159, açılan L/C nazım · Mal mukabili 320 · Kur farkı stoka girişe kadar maliyete',
+          strip: 'Peşin: 159/102 · Akreditif teminat+komisyon 159, açılanı nazım · Mal mukabili 320 · Kur farkı stoka girişe kadar maliyete',
           mustCodes: ['159', '320'],
           text: 'Ödeme şekilleri: peşin ödemede bedel 159 (B) / 102 (A) ile avans olarak izlenir; akreditifte bankaya yatırılan teminat ve komisyonlar ithalat dosyasında (159) toplanır, açılan akreditif nazım hesapta izlenir; mal mukabili ve vadeli ithalatta borç 320 Satıcılar\'da izlenir. Kur farkı 238 Sıra No.lu VUK Genel Tebliğine göre: stoka girişe kadar maliyete zorunlu, sonrası 646/656 (stokta kalana isabet eden kısım ihtiyari maliyete).',
           keys: [['akreditif', 8], ['letter of credit', 8], ['vesaik mukabili', 7], ['mal mukabili', 7], ['kabul kredili', 6], ['cash against documents', 8], ['odeme sekil', 6]] },
@@ -425,7 +425,7 @@
         { group: 'detay', id: 'hizmet_ithalati',
           strip: 'Hizmet ithalatı (KDVK 9): sorumlu sıfatıyla 191 (B) / 360 (A) · KDV-2 ile 25\'i · ödenince KDV-1\'de indirim · KVK 30 stopajı',
           mustCodes: ['191', '360'],
-          text: 'Hizmet ithalatı (KDVK md. 9): yurt dışından alınan hizmette KDV sorumlu sıfatıyla 191 (B) / 360 (A) ile hesaplanır, KDV-2 ile izleyen ayın 25\'inde beyan edilip ödenir, ödendikten sonra aynı dönemin KDV-1\'inde indirilir. Dar mükellef kuruma yapılan serbest meslek ve gayrimaddi hak (lisans, royalty) ödemelerinde KVK md. 30 stopajı da kesilir; çifte vergilendirmeyi önleme anlaşması oranı saklıdır.',
+          text: 'Hizmet ithalatı (KDVK md. 9): yurt dışından alınan hizmette KDV sorumlu sıfatıyla 191 (B) / 360 (A) ile hesaplanır, KDV-2 ile izleyen ayın 25\'inde beyan edilip ödenir, ödendikten sonra aynı dönemin KDV-1\'inde indirilir. Dar mükellef kuruma yapılan serbest meslek ve gayrimaddi hak (lisans, marka) ödemelerinde KVK md. 30 stopajı da kesilir; çifte vergilendirmeyi önleme anlaşması oranı saklıdır.',
           keys: [['hizmet ithalat', 9], ['yurt disindan alinan', 7], ['yurtdisindan alinan', 7], ['yurt disindan hizmet', 8], ['yurtdisindan hizmet', 8], ['royalty', 6], ['lisans bedeli', 5], ['service import', 8], ['kvk 30', 6]] },
         { group: 'detay', id: 'dir',
           strip: 'DİİB: şartlı muafiyetle GV+KDV teminatla ödenmez · teminat nazımda · yurt içi alım 11/1-c tecil-terkin (DİİB süresi)',
@@ -438,26 +438,26 @@
     {
       id: 'ihracat_detay',
       title: 'İhracat Muhasebesi (Teslim Şekli, Avans ve Kur, Ödeme, Belgeler, Hizmet İhracatı)',
-      strip: 'İhracat 120/601 fiili ihracat (GÇB) · Avans 340 (IFRIC 22) · Navlun/sigorta 760 · Kur farkı 646/656 · e-Fatura ihracat',
+      strip: 'İhracat 120/601 fiili ihracat (GÇB) · Avans 340 (TFRS Yorum 22) · Navlun/sigorta 760 · Kur farkı 646/656 · e-Fatura ihracat',
       codes: '',
       steps: [],
       // Genel ihracat sorusunda teslim şekli + avans/kur; diğer parçalar yalnızca sorulunca
       defaultParts: 'temel',
       parts: [
         { group: 'temel', id: 'teslim',
-          strip: 'Incoterms: EXW/FCA/FOB navlun alıcıda · CFR/CIF/DAP/DDP satıcıda (760) · TFRS 15 kontrol devri · VUK/KDV: fiili ihracat (GÇB)',
+          strip: 'EXW/FCA/FOB navlun alıcıda · CFR/CIF/DAP/DDP satıcıda (760) · TFRS 15 kontrol devri · VUK/KDV: fiili ihracat (GÇB)',
           mustCodes: ['760'],
-          text: 'Teslim şekli (Incoterms) giderleri ve hasılat zamanını belirler: EXW, FCA ve FOB\'da ana navlun alıcıda; CFR, CIF, DAP ve DDP\'de satıcıdadır ve 760 Pazarlama Satış ve Dağıtım Giderleri\'ne yazılır. TFRS 15\'te hasılat kontrolün devrinde (FOB/CIF yüklemede, DAP/DDP varışta teslimde) alınır; VUK ve KDV istisnasında esas fiili ihracat (GÇB kapanış) tarihidir, aradaki dönem farkı TFRS düzeltmesiyle giderilir.',
+          text: 'Teslim şekli giderleri ve hasılat zamanını belirler: EXW, FCA ve FOB\'da ana navlun alıcıda; CFR, CIF, DAP ve DDP\'de satıcıdadır ve 760 Pazarlama Satış ve Dağıtım Giderleri\'ne yazılır. TFRS 15\'te hasılat kontrolün devrinde (FOB/CIF yüklemede, DAP/DDP varışta teslimde) alınır; VUK ve KDV istisnasında esas fiili ihracat (GÇB kapanış) tarihidir, aradaki dönem farkı TFRS düzeltmesiyle giderilir.',
           keys: [['incoterms', 9], ['teslim sekli', 8], ['teslim sekil', 8], ['fob$', 7], ['exw$', 7], ['ddp$', 7], ['dap$', 6], ['cfr$', 6], ['fca$', 6], ['cif$', 5], ['navlun', 3], ['delivery terms', 8], ['navlun gider', 7], ['navlun kime', 7]] },
         { group: 'temel', id: 'avans_kur',
-          strip: 'Döviz avans 102 (B) / 340 (A) · TFRS: avans değerlenmez (IFRIC 22) · 120 alacak VUK 280 değerleme · tahsilde 646/656',
+          strip: 'Döviz avans 102 (B) / 340 (A) · TFRS: avans değerlenmez (TFRS Yorum 22) · 120 alacak VUK 280 değerleme · tahsilde 646/656',
           mustCodes: ['340', '120', '646', '656'],
-          text: 'İhracattan önce alınan döviz avans 102 (B) / 340 Alınan Sipariş Avansları (A) ile kaydedilir, ihracatta 340 kapatılır. TFRS\'de avans parasal olmayan kalemdir (IFRIC 22): değerlenmez, hasılatın avansla karşılanan kısmı avans tarihindeki kurla ölçülür. 120 döviz alacağı dönem sonlarında TCMB döviz alış kuruyla değerlenir (VUK md. 280); tahsildeki kur farkı 646 Kambiyo Kârları (A) veya 656 Kambiyo Zararları (B)\'na yazılır.',
+          text: 'İhracattan önce alınan döviz avans 102 (B) / 340 Alınan Sipariş Avansları (A) ile kaydedilir, ihracatta 340 kapatılır. TFRS\'de avans parasal olmayan kalemdir (TFRS Yorum 22): değerlenmez, hasılatın avansla karşılanan kısmı avans tarihindeki kurla ölçülür. 120 döviz alacağı dönem sonlarında TCMB döviz alış kuruyla değerlenir (VUK md. 280); tahsildeki kur farkı 646 Kambiyo Kârları (A) veya 656 Kambiyo Zararları (B)\'na yazılır.',
           keys: [['ihracat avans', 9], ['siparis avans', 6], ['alinan avans', 6], ['doviz avans', 7], ['ifric 22', 9], ['ihracat kur fark', 8], ['ihracat alacag', 6], ['340$', 5]] },
         { group: 'detay', id: 'odeme',
-          strip: 'Peşin: avans 340 · Mal/vesaik mukabili: alacak 120 · Akreditif (L/C): vesaik ibrazıyla tahsil · banka masrafı 760 · 180 gün',
+          strip: 'Peşin: avans 340 · Mal/vesaik mukabili: alacak 120 · Akreditif: vesaik ibrazıyla tahsil · banka masrafı 760 · 180 gün',
           mustCodes: ['340', '120'],
-          text: 'Ödeme şekilleri: peşin ödemede bedel avans (340) olarak izlenir; mal mukabili ve vesaik mukabilinde (CAD) alacak 120\'de izlenir, vesaik mukabilinde belgeler bedel ödenmeden alıcıya verilmez. Akreditifte (L/C) şartlara uygun vesaik bankaya ibraz edilince tahsil banka güvencesine girer; banka masrafları 760\'a yazılır. Bedel fiili ihracattan itibaren 180 gün içinde yurda getirilir.',
+          text: 'Ödeme şekilleri: peşin ödemede bedel avans (340) olarak izlenir; mal mukabili ve vesaik mukabilinde alacak 120\'de izlenir, vesaik mukabilinde belgeler bedel ödenmeden alıcıya verilmez. Akreditifte şartlara uygun vesaik bankaya ibraz edilince tahsil banka güvencesine girer; banka masrafları 760\'a yazılır. Bedel fiili ihracattan itibaren 180 gün içinde yurda getirilir.',
           keys: [['akreditif', 8], ['letter of credit', 8], ['vesaik mukabili', 7], ['mal mukabili', 7], ['cash against documents', 8], ['odeme sekil', 6]] },
         { group: 'detay', id: 'belge',
           strip: 'e-Fatura ihracat senaryosu (GÇB eşleşmeli) · Mikro ihracat ETGB · İhracat kağıtları DVK ek 2 damga istisnası · Taşıma KDVK 14',
@@ -629,11 +629,11 @@
     {
       id: 'sap_fi',
       title: 'SAP FI İşlem Kodları',
-      strip: 'MIGO (mal) → MIRO (fatura) → F110 (ödeme) · F.13 (GR/IR) · FAGL_FCV (kur) · AFAB · OB52',
+      strip: 'MIGO (mal) → MIRO (fatura) → F110 (ödeme) · F.13 (mal/fatura ara hesabı) · FAGL_FCV (kur) · AFAB · OB52',
       codesLabel: 'ZORUNLU İŞLEM KODLARI',
-      codes: 'F-02/FB50 genel kayıt, FB60 satıcı faturası, FB70 müşteri faturası, MIGO mal girişi, MIRO fatura doğrulama, F-53 giden ödeme, F-28 gelen ödeme, F110 otomatik ödeme, FBL1N/FBL3N/FBL5N kalem raporları, F.13 otomatik denkleştirme (GR/IR), FAGL_FCV yabancı para değerleme (ECC\'de F.05), AFAB amortisman, OB52 dönem açma/kapama, FB08 kayıt ters çevirme',
+      codes: 'F-02/FB50 genel kayıt, FB60 satıcı faturası, FB70 müşteri faturası, MIGO mal girişi, MIRO fatura doğrulama, F-53 giden ödeme, F-28 gelen ödeme, F110 otomatik ödeme, FBL1N/FBL3N/FBL5N kalem raporları, F.13 otomatik denkleştirme (mal/fatura ara hesabı), FAGL_FCV yabancı para değerleme (eski sürümde F.05), AFAB amortisman, OB52 dönem açma/kapama, FB08 kayıt ters çevirme',
       steps: [
-        'Satın alma döngüsü: MIGO ile mal girişi (stok borç / GR-IR alacak), MIRO ile fatura doğrulama (GR-IR borç / satıcı alacak), F110 ile toplu ödeme; açık GR/IR kalemleri F.13 ile denkleştirilir.',
+        'Satın alma döngüsü: MIGO ile mal girişi (stok borç / ara hesap alacak), MIRO ile fatura doğrulama (ara hesap borç / satıcı alacak), F110 ile toplu ödeme; açık ara hesap kalemleri F.13 ile denkleştirilir.',
         'Satıcı ve müşteri: FB60/FB70 ile fatura, F-53/F-28 ile ödeme ve tahsilat, FBL1N/FBL5N ile açık kalem takibi ve cari mutabakat.',
         'Ay sonu: FAGL_FCV ile yabancı para değerleme, AFAB ile amortisman, FBL3N ve FS10N ile hesap kontrolü, OB52 ile dönem kapama.',
         'Hatalı kayıt FB08 ile ters çevrilir, düzeltme doğru dönemde F-02/FB50 ile yeniden kaydedilir.'
@@ -706,14 +706,14 @@
       id: 'excel',
       title: 'Excel Fonksiyonları ve Veri Analizi',
       noCheck: true, // mevzuat değil: Google aramalı mevzuat kontrolüne girmez
-      strip: 'ÇAPRAZARA/XLOOKUP (her yöne) · DÜŞEYARA (sağa) · ÇOKETOPLA · EĞERHATA · Pivot / Power Query',
+      strip: 'ÇAPRAZARA (her yöne) · DÜŞEYARA (sağa) · ÇOKETOPLA · EĞERHATA · Özet Tablo / Power Query',
       codesLabel: 'ZORUNLU FONKSİYONLAR',
-      codes: 'XLOOKUP (ÇAPRAZARA), VLOOKUP (DÜŞEYARA), INDEX/MATCH (İNDİS/KAÇINCI), SUMIFS (ÇOKETOPLA), IFERROR (EĞERHATA), Pivot Table (Özet Tablo), Power Query',
+      codes: 'ÇAPRAZARA, DÜŞEYARA, İNDİS/KAÇINCI, ÇOKETOPLA, EĞERHATA, Özet Tablo, Power Query',
       steps: [
-        'XLOOKUP (ÇAPRAZARA) her yöne arar, varsayılanı tam eşleşmedir, bulamazsa dönecek değer verilir; VLOOKUP (DÜŞEYARA) yalnızca sağa bakar, son bağımsız değişken YANLIŞ/0 değilse yaklaşık eşleşir; eski sürümde INDEX/MATCH (İNDİS/KAÇINCI).',
-        'Mutabakatta SUMIFS (ÇOKETOPLA) ile hesap/ay kırılımlı toplam alınır, iki liste XLOOKUP ile eşleştirilip fark sütunu açılır, IFERROR (EĞERHATA) ile #YOK hatası yönetilir.',
-        'Pivot Table (Özet Tablo): veri Ctrl+T ile tabloya çevrilir, hesap/ay/masraf merkezi kırılımında özetlenir, dilimleyiciyle filtrelenir, kaynak değişince Yenile.',
-        'Power Query: her ay gelen ekstre ve ERP dökümlerini ekleme (Append), birleştirme (Merge) ve temizleme adımları bir kez kaydedilir; sonraki ay yalnızca Yenile, elle kopyala-yapıştır hatası biter.'
+        'ÇAPRAZARA her yöne arar, varsayılanı tam eşleşmedir, bulamazsa dönecek değer verilir; DÜŞEYARA yalnızca sağa bakar, son bağımsız değişken YANLIŞ/0 değilse yaklaşık eşleşir; eski sürümde İNDİS/KAÇINCI kullanılır.',
+        'Mutabakatta ÇOKETOPLA ile hesap/ay kırılımlı toplam alınır, iki liste ÇAPRAZARA ile eşleştirilip fark sütunu açılır, EĞERHATA ile #YOK hatası yönetilir.',
+        'Özet Tablo: veri Ctrl+T ile tabloya çevrilir, hesap/ay/masraf merkezi kırılımında özetlenir, dilimleyiciyle filtrelenir, kaynak değişince Yenile.',
+        'Power Query: her ay gelen ekstre ve ERP dökümlerini ekleme, birleştirme ve temizleme adımları bir kez kaydedilir; sonraki ay yalnızca Yenile, elle kopyala-yapıştır hatası biter.'
       ],
       keys: [
         ['xlookup', 9], ['caprazara', 9], ['vlookup', 9], ['duseyara', 9], ['index match', 8], ['indis', 7], ['kacinci', 7],
@@ -816,12 +816,12 @@
       id: 'finansal_analiz',
       title: 'Finansal Tablo Analizi ve Nakit Akış',
       noCheck: true, // mevzuat değil: Google aramalı mevzuat kontrolüne girmez
-      strip: 'Cari oran ~1,5-2 · Asit-test ~1 · Nakit dönüşüm = DSO + DIO − DPO · NAT: dolaylı yöntem · Bütçe-fiili sapma',
+      strip: 'Cari oran ~1,5-2 · Asit-test ~1 · Nakit dönüşüm = tahsil + stok − ödeme süresi · NAT: dolaylı yöntem · Bütçe-fiili sapma',
       codesLabel: 'ZORUNLU KAVRAMLAR',
-      codes: 'Cari oran, asit-test, borç/özkaynak, kâr ve FAVÖK marjı, DSO/DIO/DPO, nakit dönüşüm süresi, nakit akış tablosu (TMS 7)',
+      codes: 'Cari oran, asit-test, borç/özkaynak, kâr ve FAVÖK marjı, alacak tahsil/stok devir/borç ödeme süresi, nakit dönüşüm süresi, nakit akış tablosu (TMS 7)',
       steps: [
         'Likidite: cari oran (dönen varlıklar / KVYK) genelde 1,5-2, asit-test (dönen varlıklar − stoklar) / KVYK 1 civarı aranır; oran sektör ve önceki dönemle kıyaslanır.',
-        'Nakit dönüşüm süresi = alacak tahsil süresi (DSO) + stok devir süresi (DIO) − borç ödeme süresi (DPO); DSO = ticari alacak / net satış × 365, süre kısaldıkça işletme sermayesi ihtiyacı azalır.',
+        'Nakit dönüşüm süresi = alacak tahsil süresi + stok devir süresi − borç ödeme süresi; tahsil süresi = ticari alacak / net satış × 365, süre kısaldıkça işletme sermayesi ihtiyacı azalır.',
         'Kârlılık ve kaldıraç: brüt/net kâr ve FAVÖK marjı, borç/özkaynak, net borç/FAVÖK izlenir; kâr var nakit yoksa alacak ve stok şişmesine bakılır.',
         'Nakit akış tablosu (TMS 7) işletme, yatırım ve finansman faaliyetlerine ayrılır; işletme nakdi dolaylı yöntemle net kâr, amortisman, karşılık ve işletme sermayesi değişimiyle düzeltilir. Bütçe-fiili sapma fiyat ve miktar etkisine ayrılıp eşik üstü fark açıklanır.'
       ],
@@ -894,7 +894,7 @@
     },
     {
       id: 'ap_odeme',
-      title: 'Tedarikçi Ödemeleri, Ödeme Listesi ve AP Süreci',
+      title: 'Tedarikçi Ödemeleri, Ödeme Listesi ve Satıcı Borçları Süreci',
       strip: "Alım faturası: 3'lü eşleştirme + e-Fatura/tevkifat · 320 yaşlandırma · Ödeme listesi → çift onay → 320 (B) / 102 (A)",
       mustCodes: ['320', '102', '191'],
       codes: '320 Satıcılar, 102 Bankalar, 153/7xx + 191 İndirilecek KDV (alım), 360 Ödenecek Vergi ve Fonlar (tevkifat KDV-2)',
@@ -914,14 +914,14 @@
       // ERP adı yalnız bu blok seçildiğinde (soru NetSuite/ERP geçişi sorduğunda) referansa girer
       id: 'netsuite_erp',
       title: 'NetSuite ERP ve Muhasebe Altyapısı Geçişi',
-      strip: 'OneWorld/Subsidiary · Vendor Bill → Bill Payment · Expense Report · Currency Revaluation · Period Close · TDHP↔CoA',
+      strip: 'Hesap planı eşleştirme · ana veri temizliği · toplu aktarım · açılış mizanı devri · paralel çalışma · fark mutabakatı',
       codesLabel: 'ZORUNLU KAVRAMLAR',
-      codes: 'OneWorld/Subsidiary, Vendor Bill → Bill Payment, Expense Report, Fixed Assets, Currency Revaluation, Period Close Checklist, Saved Search, CSV Import, TDHP–CoA mapping',
+      codes: 'Grup şirket yapısı, TDHP–grup hesap planı eşleştirme, ana veri temizliği, toplu veri aktarımı, açılış mizanı devri, paralel çalışma, ay sonu kapanış kontrol listesi',
       steps: [
-        "NetSuite OneWorld'de her şirket bir Subsidiary'dir; satın almada Vendor Bill → Bill Payment, personel harcamasında Expense Report, sabit kıymette Fixed Assets, dönem sonunda Currency Revaluation ve Period Close Checklist kullanılır.",
-        'Raporlama ve kontrol Saved Search ile, toplu veri yükleme CSV Import ile yapılır; yerel defter için TDHP hesapları global hesap planına (CoA) eşlenir (mapping).',
-        'Geçişte cari, sabit kıymet ve vergi kodu ana verisi temizlenir, açılış fişi ve mizan devredilir; eski sistemle paralel çalışılıp mizan, cari ve KDV farkları mutabık kılınır.',
-        'NetSuite ekranlarını biliyormuş gibi anlatma; SAP FI/MM, Logo, Luca ve ERP veri geçişi deneyiminden gelen süreç mantığına hakim olduğunu ve hızla adapte olacağını söyle.'
+        'NetSuite deneyimi sorulursa doğrudan kullanmadığını dürüstçe söyle, ardından özel modül veya ekran adı ASLA sayma; SAP FI/MM, Logo ve Luca\'daki ERP süreç ve veri geçişi tecrübesiyle hızla adapte olacağını sade muhasebe diliyle anlat.',
+        'Geçiş öncesi cari, sabit kıymet ve vergi kodu ana verisi temizlenir, TDHP hesapları grup hesap planıyla eşleştirilir, bağlı ortaklık yapısı tanımlanır.',
+        'Toplu veri aktarımıyla açılış fişi ve açılış mizanı devredilir; eski sistemle paralel çalışılıp mizan, cari ve KDV farkları mutabık kılınır.',
+        'Canlı kullanımda tedarikçi faturası ve ödeme akışı, personel masraf formu, sabit kıymet amortismanı, kur değerleme ve ay sonu kapanış kontrol listesi sınanır.'
       ],
       keys: [
         ['netsuite', 10], ['net suite', 10], ['oracle netsuite', 10], ['oneworld', 9], ['erp gecis', 10], ['erp degisik', 9], ['yeni erp', 8],
@@ -1356,6 +1356,16 @@
    * Yalnızca referansta gerçekten geçen terimler eklenir (en çok 14).
    */
   const GLOSSARY = [
+    [/ÇAPRAZARA/, 'ÇAPRAZARA = XLOOKUP'], [/DÜŞEYARA/, 'DÜŞEYARA = VLOOKUP'], [/İNDİS\/KAÇINCI/, 'İNDİS/KAÇINCI = INDEX/MATCH'],
+    [/ÇOKETOPLA/, 'ÇOKETOPLA = SUMIFS'], [/EĞERHATA/, 'EĞERHATA = IFERROR'], [/Özet Tablo/, 'Özet Tablo = PivotTable'],
+    [/mal\/fatura ara hesabı/i, 'mal/fatura ara hesabı = GR/IR clearing account'],
+    [/üçlü eşleştirme|3'lü eşleştirme/i, 'üçlü eşleştirme = three-way match'], [/alacak dekontu/i, 'alacak dekontu = credit note'],
+    [/borç dekontu/i, 'borç dekontu = debit note'], [/ödeme listesi/i, 'ödeme listesi = payment run'], [/yaşlandırma/i, 'yaşlandırma = aging report'],
+    [/masraf form/i, 'masraf formu = expense report'], [/iş avansı/i, 'iş avansı = employee advance'],
+    [/alacak tahsil süresi/i, 'alacak tahsil süresi = DSO'], [/stok devir süresi/i, 'stok devir süresi = DIO'], [/borç ödeme süresi/i, 'borç ödeme süresi = DPO'],
+    [/grup hesap planı/i, 'grup hesap planı = group chart of accounts'], [/açılış mizanı/i, 'açılış mizanı = opening trial balance'],
+    [/paralel çalış/i, 'paralel çalışma = parallel run'], [/ana veri/i, 'ana veri = master data'], [/kapanış kontrol listesi/i, 'kapanış kontrol listesi = close checklist'],
+    [/teslim şekli/i, 'teslim şekli = Incoterms'], [/akreditif/i, 'akreditif = letter of credit'], [/TFRS Yorum 22/, 'TFRS Yorum 22 = IFRIC 22'],
     [/KDV-1/, 'KDV-1 = VAT return (Form KDV-1)'], [/KDV-2/, 'KDV-2 = withholding VAT return (Form KDV-2)'],
     [/İndirilecek KDV/i, 'İndirilecek KDV = input VAT'], [/Hesaplanan KDV/i, 'Hesaplanan KDV = output VAT'],
     [/Devreden KDV/i, 'Devreden KDV = VAT carried forward'], [/tevkifat/i, 'tevkifat = VAT withholding'],
@@ -1541,7 +1551,26 @@
   }
 
   /* Sistem promptuna eklenen 4 kalite kuralı ve referans başlığı (app.js ve test/eval.js ortak kullanır) */
+  /*
+   * Genel dil saflığı kuralı (TEK kaynak): app.js bunu ana sistem istemine, aramalı isteme, Kısalt / + STAR/Rakam / Çevir
+   * düğmelerine, ekran analizine ve soru önerisine ekler; test/eval.js aynı metni kullanır.
+   * full: sistem istemi · short: yardımcı istemler · search: Google aramalı istem satırı
+   */
+  const LANG_RULES = {
+    tr: {
+      full: 'DİL SAFLIĞI (KESİN KURAL): Cevap %100 akıcı ve sade Türkçe muhasebe diliyle verilir. Soruda, CV\'de, ilanda, notlarda veya aramada İngilizce kelime geçse bile cevaba İngilizce menü, rapor, süreç ya da muhasebe terimi KARIŞTIRMA; her zaman Türkçe karşılığını söyle (payment run→ödeme listesi, 3-way match→üçlü eşleştirme, expense report→masraf formu, write-down→değer düşüklüğü, cutoff→dönemsellik, accrual→tahakkuk, reconciliation→mutabakat, aging→yaşlandırma, migration→veri geçişi, month-end close→ay sonu kapanış, CoA→hesap planı). Parantez içinde İngilizcesini de yazma. İZİNLİ İSTİSNA yalnızca özel adlar ve yerleşik kısaltmalar: ERP, SAP, NetSuite, Logo, Luca, VUK, TFRS, TMS, KDV, GVK, KVK, TDHP, KKEG, IBAN, FIFO, e-Fatura, e-Arşiv, Excel, CSV, şirket/kurum adları ve FOB, MIRO gibi resmî kodlar.',
+      short: ' DİL SAFLIĞI: %100 sade Türkçe muhasebe dili; soruda veya cevapta İngilizce terim geçse bile Türkçe karşılığını yaz (payment run→ödeme listesi, 3-way match→üçlü eşleştirme, cutoff→dönemsellik, reconciliation→mutabakat). Yalnızca özel adlar ve yerleşik kısaltmalar (ERP, SAP, NetSuite, Logo, Luca, Excel, KDV, TFRS, TDHP, KKEG vb.) kalabilir.',
+      search: 'Arama sonuçları İngilizce olsa bile DİL SAFLIĞI kuralı geçerlidir: cevap %100 Türkçe, İngilizce terim yok.\n'
+    },
+    en: {
+      full: 'LANGUAGE PURITY (HARD RULE): answer in 100% fluent English. Never mix in Turkish words, even if the question, CV, notes, reference or search results contain them; always use the English accounting term. ONLY exception: proper names and abbreviations required when citing Turkish legislation (VUK, KDV, GVK, KVK, TDHP, KKEG, MUHSGK, TFRS, TMS, e-Fatura, e-Arşiv).',
+      short: ' LANGUAGE PURITY: 100% English; no Turkish words except proper names and abbreviations required for Turkish legislation (VUK, KDV, TDHP, KKEG, MUHSGK etc.).',
+      search: 'Even if search results are in Turkish, the LANGUAGE PURITY rule applies: 100% English answer.\n'
+    }
+  };
+
   const PROMPT_RULES = {
+    lang: LANG_RULES,
     tr: [
       'TEKNİK SORU KALİTE KURALLARI (tüm muhasebe/vergi soruları):',
       '1) SOMUTLUK: "doğru hesap kodları", "gerekli virmanlar", "yasal mevzuat çerçevesinde" gibi yuvarlak/boş cümleler YASAK; referanstaki somut TDHP numaralarını (ör. 191/391, 691/370, 371/193, 646/656) ve teknik adımları (ör. geçmiş yıl zararları mahsubu, KKEG, 700->600 yansıtma) ZORUNLU ADIMLAR sırasıyla bizzat yaz. 4 cümle = 4 ZORUNLU ADIM: son cümle 4. adımın somut kodunu/tarihini/riskini yazar ve orada biter. "süreci mevzuata uygun yönetirim/tamamlarım", "güncel mevzuata göre yürütürüm", "hatasız kapatırım", "titizlikle uyarım" gibi kapanış dolgusu YASAK.',
