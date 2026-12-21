@@ -1224,6 +1224,7 @@ function fieldHasSelection(el) {
 }
 
 let editMenuEl = null;
+let editMenuOpenedAt = 0;
 
 function closeEditMenu() {
   if (!editMenuEl) return;
@@ -1268,6 +1269,7 @@ function openEditMenu(x, y, items) {
   m.style.left = Math.max(2, Math.min(x, window.innerWidth - r.width - 2)) + 'px';
   m.style.top = Math.max(2, Math.min(y, window.innerHeight - r.height - 2)) + 'px';
   editMenuEl = m;
+  editMenuOpenedAt = Date.now();
 }
 
 if (_hasDOM && window.copilot && typeof window.copilot.send === 'function') (() => {
@@ -1276,7 +1278,8 @@ if (_hasDOM && window.copilot && typeof window.copilot.send === 'function') (() 
     const el = editableTarget(e.target);
     let items;
     if (el) {
-      if (document.activeElement !== el) { try { el.focus(); } catch { /* yoksay */ } }
+      // preventScroll: kısmen görünen alana odaklanınca sayfa kaymasın (kayma 'scroll' ile menüyü hemen kapatıyordu)
+      if (document.activeElement !== el) { try { el.focus({ preventScroll: true }); } catch { /* yoksay */ } }
       items = editMenuModel({ editable: true, readOnly: !!el.readOnly, password: el.tagName === 'INPUT' && el.type === 'password', hasSelection: fieldHasSelection(el) });
     } else {
       const s = window.getSelection ? String(window.getSelection()) : '';
@@ -1292,7 +1295,8 @@ if (_hasDOM && window.copilot && typeof window.copilot.send === 'function') (() 
   }, true);
   window.addEventListener('blur', closeEditMenu);
   window.addEventListener('resize', closeEditMenu);
-  document.addEventListener('scroll', closeEditMenu, true);
+  // Sağ tıkla odaklanan, kısmen görünen alanı tarayıcı kaydırır; bu açılış kaymasında menü kapanmasın (300 ms)
+  document.addEventListener('scroll', () => { if (editMenuEl && Date.now() - editMenuOpenedAt < 300) return; closeEditMenu(); }, true);
 })();
 
 if (typeof module === 'object' && module.exports) {

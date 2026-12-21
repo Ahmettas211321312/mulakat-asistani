@@ -217,7 +217,15 @@
         <input id="gmKey" type="password" placeholder="Gemini API Key">
       </div>
       <div class="row">
-        <input id="gmModel" placeholder="Birincil model (varsayılan: gemini-3-flash-preview)" title="Gemini birincil model adı">
+        <span class="hint" style="flex:0 0 auto;">Model:</span>
+        <select id="gmModelPreset" title="Birincil modeli ve eşleşen yedeği birlikte seçer; Özel için aşağıdaki kutulara yaz">
+          <option value="helium">gemini-helium (Minimal) — önerilen</option>
+          <option value="flash3">gemini-3-flash-preview</option>
+          <option value="custom">Özel (aşağıdaki kutular)</option>
+        </select>
+      </div>
+      <div class="row">
+        <input id="gmModel" placeholder="Birincil model (varsayılan: gemini-helium)" title="Gemini birincil model adı">
         <input id="gmFallbackModel" placeholder="Yedek model (429/hata durumunda)" title="Boş bırakılırsa aynı model bir kez daha denenir">
       </div>
       <input id="dgKeyterms" placeholder="Deepgram özel terimler (virgülle): Setur, IFRS 16, Navision..." title="STT'nin doğru yazması gereken şirket/ürün/terim adları">

@@ -35,7 +35,7 @@ test('hedef sürüm: latest; --ayni-major ana sürümde kalır; beta ve eski sü
 
 test('test dosyaları npm test betiğinden çıkarılır', () => {
   const pkg = JSON.parse(fs.readFileSync(path.join(__dirname, '..', 'package.json'), 'utf8'));
-  assert.deepStrictEqual(G.testFilesFromScript(pkg.scripts.test), ['test/nlp.test.js', 'test/muhasebe2026.test.js', 'test/hesap.test.js', 'test/duzeltme.test.js', 'test/core.test.js', 'test/guncelle.test.js']);
+  assert.deepStrictEqual(G.testFilesFromScript(pkg.scripts.test), ['test/nlp.test.js', 'test/muhasebe2026.test.js', 'test/hesap.test.js', 'test/duzeltme.test.js', 'test/webfetch.test.js', 'test/core.test.js', 'test/guncelle.test.js']);
   assert.strictEqual(pkg.scripts.guncelle, 'node scripts/guncelle.js');
 });
 

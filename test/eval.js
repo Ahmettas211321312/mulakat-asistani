@@ -13,7 +13,7 @@ const { GOLD, score } = require('./eval_gold.js');
 
 const ROOT = path.join(__dirname, '..');
 const GEMINI_API = 'https://generativelanguage.googleapis.com/v1beta/models';
-const DEFAULT_MODEL = 'gemini-3-flash-preview';
+const DEFAULT_MODEL = 'gemini-helium';
 const DEFAULT_CV = 'Ahmet Emre Tas, 25, Business Administration (working full-time), KPMG/Crowe/Satguru/Borusan accounting, tax, month-end close, audit; SAP FI/MM, Logo, Luca, advanced Excel.';
 const args = process.argv.slice(2);
 const BASELINE = args.includes('--baseline');
@@ -58,7 +58,18 @@ function buildBody(q, cv, withReference) {
 
 const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
 
+// Uygulamayla aynı: Helium'da temperature/topP/topK gönderilmez, thinkingBudget asla; minimal düşünme payı +1024
+function adaptBody(model, body) {
+  if (body._adapted) return body;
+  if (!/^gemini-(?:4-)?(?:helium|hydrogen)(?:-|$)/i.test(model)) return body;
+  const { temperature, topP, topK, ...gen } = body.generationConfig || {};
+  if (gen.thinkingConfig && 'thinkingBudget' in gen.thinkingConfig) gen.thinkingConfig = { thinkingLevel: 'minimal' };
+  if (/helium/i.test(model) && Number(gen.maxOutputTokens) >= 64) gen.maxOutputTokens = Math.max(1024, Number(gen.maxOutputTokens)) + 1024;
+  return { ...body, generationConfig: gen, _adapted: true };
+}
+
 async function callGemini(key, model, body, attempt = 0) {
+  body = adaptBody(model, body);
   const ctrl = new AbortController();
   const timer = setTimeout(() => ctrl.abort(), 45000);
   const t0 = Date.now();
@@ -66,10 +77,14 @@ async function callGemini(key, model, body, attempt = 0) {
     const res = await fetch(`${GEMINI_API}/${encodeURIComponent(model)}:generateContent`, {
       method: 'POST',
       headers: { 'Content-Type': 'application/json', 'x-goog-api-key': key },
-      body: JSON.stringify(body),
+      body: JSON.stringify((({ _noSearch, _adapted, ...b }) => b)(body)),
       signal: ctrl.signal
     });
     const txt = await res.text();
+    if ([400, 403, 429].includes(res.status) && body.tools && !body._noSearch) {
+      const { tools, ...rest } = body; // grounding ücretsiz katmanda kapalı → aramasız tekrar
+      return callGemini(key, model, { ...rest, _noSearch: true }, attempt);
+    }
     if (res.status === 429 && attempt < 2) { console.log('   429 kota — 30 sn bekleniyor…'); await sleep(30000); return callGemini(key, model, body, attempt + 1); }
     if (res.status === 400 && /thinking/i.test(txt) && body.generationConfig.thinkingConfig) {
       const { thinkingConfig, ...gen } = body.generationConfig;

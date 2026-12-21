@@ -38,6 +38,12 @@ function extractFn(source, fnName) {
   throw new Error(`Fonksiyon gövdesi kapanmadı: ${fnName}`);
 }
 
+// Helium yardımcıları (withThinking / withThinkingReserve / geminiRequest bunları kullanır)
+const heliumHelpers = () => [
+  appSrc.match(/const HELIUM_RESERVE_TOKENS = \d+;/)[0],
+  appSrc.match(/const NO_SAMPLING_MODEL_RE = .*;/)[0],
+  extractFn(appSrc, 'rejectsSampling'), extractFn(appSrc, 'isHeliumModel'), extractFn(appSrc, 'thinkingOrderFor')
+];
 console.log('\nİ1 (P0-1 & P1-4): withThinking ve kalıcı gmThinkingModes önbelleği');
 test('withThinking: mode="none" olduğunda önceden var olan thinkingConfig alanını tamamen siler', () => {
   const mem = {};
@@ -48,6 +54,8 @@ test('withThinking: mode="none" olduğunda önceden var olan thinkingConfig alan
   const code = [
     "const THINKING_MODES_KEY = 'gmThinkingModes';",
     "const THINKING_SAVED = new Set(['level', 'low', 'off']);",
+    "const THINKING_ORDER = ['level', 'low', 'budget0', 'default'];",
+    ...heliumHelpers(),
     'const thinkingSession = {};',
     extractFn(appSrc, 'savedThinkingModes'),
     extractFn(appSrc, 'getThinkingMode'),
@@ -85,13 +93,14 @@ test('withThinking: mode="none" olduğunda önceden var olan thinkingConfig alan
 console.log('\nRegresyon: EN cevap 8–10 kelimede kesilip "…" alıyordu (thinking 264 tok, maxOutputTokens 280)');
 const THINK_CONSTS = ["const THINKING_MODES_KEY = 'gmThinkingModes';", "const THINKING_ORDER = ['level', 'low', 'budget0', 'default'];",
   'const THINKING_SAVED = new Set(THINKING_ORDER);', "const THINKING_LEGACY = { none: 'low', off: 'budget0' };",
-  'const THINKING_RESERVE_TOKENS = 512; const MIN_OUTPUT_TOKENS = 1024;', 'const thinkingSession = {};'];
+  'const THINKING_RESERVE_TOKENS = 512; const MIN_OUTPUT_TOKENS = 1024;', 'const thinkingSession = {};', ...heliumHelpers()];
 
 test('Kaynak sabitleri: tavan ≥ 1024, zincir minimal → low → budget0 → default, eski kayıt eşlemesi', () => {
   assert.ok(/const MIN_OUTPUT_TOKENS = (\d+);/.test(appSrc) && Number(appSrc.match(/const MIN_OUTPUT_TOKENS = (\d+);/)[1]) >= 1024);
   assert.ok(appSrc.includes("const THINKING_ORDER = ['level', 'low', 'budget0', 'default'];"));
   assert.ok(appSrc.includes("const THINKING_LEGACY = { none: 'low', off: 'budget0' };"));
-  assert.ok(appSrc.includes("const DEFAULT_MODEL = 'gemini-3-flash-preview';"), 'varsayılan model değişmedi');
+  assert.ok(appSrc.includes("const DEFAULT_MODEL = 'gemini-helium';"), 'varsayılan model: Helium');
+  assert.ok(appSrc.includes("const DEFAULT_FALLBACK_MODEL = 'gemini-3-flash-preview';"), 'yedek: gemini-3-flash-preview');
   // Cevaba " …" ekleyen tek nokta MAX_TOKENS'a bağlı; başka cevap budayıcı yok
   assert.strictEqual((appSrc.match(/\$\{fin\} …/g) || []).length, 1);
   assert.ok(/finishReason === 'MAX_TOKENS' && !\/\[\.!\?…\]\$\/\.test\(fin\)/.test(appSrc));
@@ -516,6 +525,7 @@ function fallbackHarness(responses, swapTo) {
   const swaps = [];
   const res = (status, msg = '') => ({ ok: status === 200, status, msg, headers: { get: () => null } });
   const code = ['const FIRST_TOKEN_TIMEOUT_MS = 5000;', 'const RETRYABLE_STATUS = new Set([408, 429, 500, 502, 503, 504]);', 'const modelCooldownUntil = {};', 'const thinkingObserved = {};',
+    'const GROUNDING_FAIL_STATUS = new Set([400, 403, 429]); const groundingOff = {};', extractFn(appSrc, 'hasSearchTool'), extractFn(appSrc, 'withoutSearch'),
     extractFn(appSrc, 'isModelGoneError'), extractFnObjParams(appSrc, 'streamWithFallback'), 'return { streamWithFallback, modelCooldownUntil };'].join('\n');
   // eslint-disable-next-line no-new-func
   const api = new Function('modelChain', 'geminiRequest', 'readApiError', 'streamGeminiSSE', 'delay', 'abortError', 'replaceGoneModel', code)(
@@ -622,8 +632,8 @@ test('"Güncel Modele Geç" planı: kutudaki modele göre (boşsa varsayılan); 
   assert.deepStrictEqual(h.A.modelUpgradePlan(null), []);
 });
 
-test('Kırmızı çizgiler: varsayılan model/thinking aynı, model kendiliğinden değişmez, bildirim innerHTML kullanmaz', () => {
-  assert.ok(appSrc.includes("const DEFAULT_MODEL = 'gemini-3-flash-preview';"));
+test('Kırmızı çizgiler: varsayılan model Helium + minimal thinking, model kendiliğinden değişmez, bildirim innerHTML kullanmaz', () => {
+  assert.ok(appSrc.includes("const DEFAULT_MODEL = 'gemini-helium';"));
   assert.ok(appSrc.includes("thinkingConfig = { thinkingLevel: 'minimal' }"));
   const calls = appSrc.split('\n').filter((l) => /applyModelSwitch\(/.test(l) && !/^function /.test(l.trim()));
   assert.strictEqual(calls.length, 4, 'yalnızca: 404 otomatik düşüşü (+son çare), "Güncel Modele Geç" tıkı, "Önceki modele dön" tıkı');
@@ -1048,7 +1058,7 @@ test('Kırmızı çizgiler: hesap.js index.html\'de app.js\'den önce, CSP deği
   assert.ok(html.includes("script-src 'self' blob:;") && html.includes("connect-src https://generativelanguage.googleapis.com https://api.deepgram.com wss://api.deepgram.com;"));
   const hs = fs.readFileSync(path.join(__dirname, '..', 'renderer', 'hesap.js'), 'utf8');
   assert.ok(!/fetch\(|XMLHttpRequest|WebSocket|require\(|innerHTML|eval\(/.test(hs), 'hesap.js saf: ağ/DOM/eval yok');
-  assert.ok(appSrc.includes("const DEFAULT_MODEL = 'gemini-3-flash-preview';"));
+  assert.ok(appSrc.includes("const DEFAULT_MODEL = 'gemini-helium';"));
   assert.ok(appSrc.includes('const MIN_OUTPUT_TOKENS = 1024;'));
   const pkg = JSON.parse(fs.readFileSync(path.join(__dirname, '..', 'package.json'), 'utf8'));
   assert.ok(pkg.scripts.test.includes('node test/hesap.test.js'));
@@ -1205,6 +1215,165 @@ test('Kırmızı çizgiler: innerHTML/inline JS yok, düzenlenen kart kamera/tem
   assert.ok(!/fetch\(|XMLHttpRequest|WebSocket|require\(|innerHTML|eval\(|document\./.test(ds), 'duzeltme.js saf');
   const pkg = JSON.parse(fs.readFileSync(path.join(__dirname, '..', 'package.json'), 'utf8'));
   assert.ok(pkg.scripts.test.includes('node test/duzeltme.test.js'));
+});
+
+console.log('\nGemini Helium: payload (thinkingLevel minimal, thinkingBudget YOK, örnekleme yok), token payı, grounding ve yedek, geçiş');
+test('Helium payload: thinkingConfig { thinkingLevel: "minimal" }; thinkingBudget, temperature, topP, topK GÖNDERİLMEZ; eski model aynen', () => {
+  const api = new Function([...THINK_CONSTS, ...['withThinking', 'withThinkingReserve'].map((f) => extractFn(appSrc, f)), 'return { withThinking, withThinkingReserve };'].join('\n'))();
+  const body = { contents: [{ role: 'user', parts: [{ text: 'q' }] }], generationConfig: { maxOutputTokens: 1024, temperature: 0.1, topP: 0.9, topK: 40 } };
+  for (const mode of ['level', 'low', 'budget0', 'default']) {
+    const g = api.withThinkingReserve(api.withThinking(body, mode, 'gemini-helium'), mode, 'gemini-helium').generationConfig;
+    const json = JSON.stringify(g);
+    assert.ok(!/thinkingBudget|thinking_budget/.test(json), `${mode}: thinkingBudget yok`);
+    assert.ok(!('temperature' in g) && !('topP' in g) && !('topK' in g), `${mode}: örnekleme yok`);
+  }
+  const h = api.withThinkingReserve(api.withThinking(body, 'level', 'gemini-helium'), 'level', 'gemini-helium').generationConfig;
+  assert.deepStrictEqual(h.thinkingConfig, { thinkingLevel: 'minimal' });
+  assert.strictEqual(h.maxOutputTokens, 2048, 'Helium: 1024 cevap tavanı + 1024 düşünme payı');
+  assert.strictEqual(api.withThinking(body, 'budget0', 'gemini-helium').generationConfig.thinkingConfig.thinkingLevel, 'low', 'eski budget0 kaydı Helium\'da low olur');
+  // models/ önekli ve Hydrogen de örnekleme göndermez
+  assert.ok(!('temperature' in api.withThinking(body, 'level', 'models/gemini-helium').generationConfig));
+  assert.ok(!('temperature' in api.withThinking(body, 'low', 'gemini-4-hydrogen').generationConfig));
+  // Eski model (gemini-3-flash-preview) değişmez: sıcaklık kalır, minimal + 512 pay
+  const f = api.withThinkingReserve(api.withThinking(body, 'level', 'gemini-3-flash-preview'), 'level', 'gemini-3-flash-preview').generationConfig;
+  assert.deepStrictEqual([f.temperature, f.topP, f.topK, f.thinkingConfig.thinkingLevel, f.maxOutputTokens], [0.1, 0.9, 40, 'minimal', 1536]);
+  assert.strictEqual(body.generationConfig.temperature, 0.1, 'girdi değiştirilmez');
+  // 2.5 sınıfı yedek hâlâ thinkingBudget:0 alabilir (yalnız Helium/Hydrogen'de yasak)
+  assert.deepStrictEqual(api.withThinking(body, 'budget0', 'gemini-2.5-flash-lite').generationConfig.thinkingConfig, { thinkingBudget: 0 });
+});
+test('geminiRequest (Helium): tek istek minimal; minimal reddedilirse low → ayarsız, ASLA thinkingBudget; eski budget0 kaydı yok sayılır', async () => {
+  const mem = {};
+  const h = await thinkRequest([], 'gemini-helium', mem);
+  assert.deepStrictEqual(h.steps, [['minimal', 2048]]);
+  assert.strictEqual(mem.gmThinkingModes['gemini-helium'], 'level');
+  const rej = await thinkRequest(['minimal', 'low'], 'gemini-helium', {});
+  assert.deepStrictEqual(rej.steps.map((x) => x[0]), ['minimal', 'low', 'yok'], 'budget0 adımı atlanır');
+  const legacy = await thinkRequest([], 'gemini-helium', { gmThinkingModes: { 'gemini-helium': 'budget0' } });
+  assert.deepStrictEqual(legacy.steps, [['minimal', 2048]]);
+});
+test('Token payı: 1024 tavanı korunur; Helium minimal düşünmesi (ör. 900 tok) cevaba ≥ 1024 bırakır; MAX_TOKENS + metinsiz → yedek modelle tekrar', async () => {
+  assert.ok(/const MIN_OUTPUT_TOKENS = 1024;/.test(appSrc) && /const HELIUM_RESERVE_TOKENS = 1024;/.test(appSrc));
+  const api = new Function([...THINK_CONSTS, extractFn(appSrc, 'withThinkingReserve'), 'return withThinkingReserve;'].join('\n'))();
+  const cap = api({ generationConfig: { maxOutputTokens: 1024 } }, 'level', 'gemini-helium').generationConfig.maxOutputTokens;
+  assert.ok(cap - 900 >= 1024, `${cap}`);
+  assert.strictEqual(api({ generationConfig: { maxOutputTokens: 1280 } }, 'level', 'gemini-helium').generationConfig.maxOutputTokens, 2304, 'birleşik soru');
+  assert.strictEqual(api({ generationConfig: { maxOutputTokens: 8 } }, 'level', 'gemini-helium').generationConfig.maxOutputTokens, 8, 'sonda');
+  // Akış: birincil Helium yalnız düşünüp MAX_TOKENS ile metinsiz biterse aynı istek gemini-3-flash-preview'a gider
+  const reqs = [];
+  const code = ['const FIRST_TOKEN_TIMEOUT_MS = 5000;', 'const RETRYABLE_STATUS = new Set([408, 429, 500, 502, 503, 504]);', 'const modelCooldownUntil = {};', 'const thinkingObserved = {};',
+    'const GROUNDING_FAIL_STATUS = new Set([400, 403, 429]); const groundingOff = {};', extractFn(appSrc, 'hasSearchTool'), extractFn(appSrc, 'withoutSearch'),
+    extractFn(appSrc, 'isModelGoneError'), extractFnObjParams(appSrc, 'streamWithFallback'), 'return streamWithFallback;'].join('\n');
+  const swf = new Function('modelChain', 'geminiRequest', 'readApiError', 'streamGeminiSSE', 'delay', 'abortError', 'replaceGoneModel', code)(
+    () => ['gemini-helium', 'gemini-3-flash-preview'],
+    async ({ model }) => { reqs.push(model); return { ok: true, status: 200, model, headers: { get: () => null } }; },
+    async () => '', async (r, onChunk) => (r.model === 'gemini-helium' ? { finishReason: 'MAX_TOKENS', thoughts: 2048 } : (onChunk('cevap'), { finishReason: 'STOP' })),
+    async () => {}, () => Object.assign(new Error('abort'), { name: 'AbortError' }), async () => '');
+  let text = '';
+  const meta = await swf({ body: {}, signal: new AbortController().signal, onChunk: (c) => { text += c; return false; } });
+  assert.deepStrictEqual(reqs, ['gemini-helium', 'gemini-3-flash-preview']);
+  assert.strictEqual(meta.model, 'gemini-3-flash-preview');
+  assert.strictEqual(text, 'cevap');
+});
+function groundingHarness(script) {
+  const reqs = [];
+  const code = ['const FIRST_TOKEN_TIMEOUT_MS = 5000;', 'const RETRYABLE_STATUS = new Set([408, 429, 500, 502, 503, 504]);', 'const modelCooldownUntil = {};', 'const thinkingObserved = {};',
+    'const GROUNDING_FAIL_STATUS = new Set([400, 403, 429]); const groundingOff = {};', extractFn(appSrc, 'hasSearchTool'), extractFn(appSrc, 'withoutSearch'),
+    extractFn(appSrc, 'isModelGoneError'), extractFnObjParams(appSrc, 'streamWithFallback'), 'return { streamWithFallback, groundingOff, modelCooldownUntil };'].join('\n');
+  const api = new Function('modelChain', 'geminiRequest', 'readApiError', 'streamGeminiSSE', 'delay', 'abortError', 'replaceGoneModel', 'console', code)(
+    () => ['gemini-helium', 'gemini-3-flash-preview'],
+    async ({ model, body }) => {
+      const search = !!(body.tools && body.tools.length);
+      reqs.push([model, search ? 'arama' : 'aramasız', body.contents[0].parts[0].text.includes('Google araması kullanılamadı')]);
+      const st = script(model, search);
+      return { ok: st === 200, status: st, headers: { get: () => null } };
+    },
+    async (r) => `HTTP ${r.status} — Search grounding is not available on the free tier`, async (r, onChunk) => { onChunk('cevap'); return { finishReason: 'STOP' }; },
+    async () => {}, () => Object.assign(new Error('abort'), { name: 'AbortError' }), async () => '', { warn() {} });
+  const body = { tools: [{ google_search: {} }], contents: [{ role: 'user', parts: [{ text: 'Görüşmeci: "Asgari ücret ne kadar?"' }] }], generationConfig: { maxOutputTokens: 1024 } };
+  const run = () => api.streamWithFallback({ body, signal: new AbortController().signal, onChunk: () => false });
+  return { api, reqs, run, body };
+}
+test('Grounding (Helium ücretsiz katman): 400/403/429 → aynı model aramasız tekrar; oturumda bir daha arama istenmez; istek gövdesi değişmez', async () => {
+  for (const st of [400, 403, 429]) {
+    const h = groundingHarness((m, search) => (search ? st : 200));
+    const meta = await h.run();
+    assert.strictEqual(meta.model, 'gemini-helium', String(st));
+    assert.deepStrictEqual(h.reqs, [['gemini-helium', 'arama', false], ['gemini-helium', 'aramasız', true]], String(st));
+    assert.strictEqual(h.api.groundingOff['gemini-helium'], true);
+    assert.ok(h.body.tools && !h.body.contents[0].parts[0].text.includes('kullanılamadı'), 'orijinal gövde değişmez');
+    await h.run();
+    assert.deepStrictEqual(h.reqs.slice(2), [['gemini-helium', 'aramasız', true]], 'ikinci istekte doğrudan aramasız');
+  }
+});
+test('Grounding: aramasız da başarısızsa gemini-3-flash-preview yedeği devralır; aramasız istekte grounding dalı çalışmaz', async () => {
+  const h = groundingHarness((m, search) => (m === 'gemini-helium' ? (search ? 403 : 503) : 200));
+  const meta = await h.run();
+  assert.strictEqual(meta.model, 'gemini-3-flash-preview');
+  assert.deepStrictEqual(h.reqs.map((x) => x.slice(0, 2)), [['gemini-helium', 'arama'], ['gemini-helium', 'aramasız'], ['gemini-3-flash-preview', 'arama']]);
+  // Arama olmayan istek: 400 → doğrudan hata (thinking/biçim hatası grounding sanılmaz)
+  const h2 = groundingHarness(() => 400);
+  h2.body.tools = undefined;
+  await assert.rejects(h2.api.streamWithFallback({ body: { contents: h2.body.contents }, signal: new AbortController().signal, onChunk: () => false }), (e) => e.status === 400);
+  assert.strictEqual(h2.reqs.length, 1);
+});
+test('Çok turlu istek yok (stateless): içerik tek kullanıcı turu → thoughtSignature saklamaya gerek yok', () => {
+  assert.ok(!/role: 'model'|role: "model"|thoughtSignature/.test(appSrc), 'model rolü/imza taşıyan çok turlu istek yok');
+  const bab = extractFn(appSrc, 'buildAnswerBody');
+  assert.ok(bab.includes("contents: [{ role: 'user', parts: [{ text: user }] }]"));
+});
+function migrationHarness(initial) {
+  const mem = { ...initial };
+  const storeStub = { get: (k, d) => (mem[k] !== undefined ? mem[k] : d), set: (k, v) => { mem[k] = v; }, merge: (o) => Object.assign(mem, o) };
+  const consts = appSrc.slice(appSrc.indexOf("const DEFAULT_MODEL = 'gemini-helium';"), appSrc.indexOf('function migrateModelDefaults()'));
+  const code = [consts, extractFn(appSrc, 'cleanModel'), extractFn(appSrc, 'migrateModelDefaults'), 'return migrateModelDefaults;'].join('\n');
+  const run = new Function('store', 'console', code)(storeStub, { warn() {} });
+  return { mem, run };
+}
+test('Geçiş (migration): yeni kurulum ve eski varsayılan → Helium + yedek 3-flash; elle seçilmiş model korunur; bir kez çalışır', () => {
+  const fresh = migrationHarness({ cvText: 'CV' });
+  assert.strictEqual(fresh.run(), true);
+  assert.deepStrictEqual([fresh.mem.gmModel, fresh.mem.gmFallbackModel, fresh.mem.gmModelMigration, fresh.mem.cvText], ['gemini-helium', 'gemini-3-flash-preview', 'helium-2026-12', 'CV']);
+  const old = migrationHarness({ gmModel: 'gemini-3-flash-preview', gmFallbackModel: 'gemini-flash-lite-latest' });
+  old.run();
+  assert.deepStrictEqual([old.mem.gmModel, old.mem.gmFallbackModel], ['gemini-helium', 'gemini-3-flash-preview']);
+  const keepFb = migrationHarness({ gmModel: 'models/gemini-3-flash-preview', gmFallbackModel: 'gemini-3.8-flash' });
+  keepFb.run();
+  assert.deepStrictEqual([keepFb.mem.gmModel, keepFb.mem.gmFallbackModel], ['gemini-helium', 'gemini-3.8-flash'], 'özel yedek korunur');
+  const custom = migrationHarness({ gmModel: 'gemini-3.8-flash', gmFallbackModel: 'gemini-flash-lite-latest' });
+  assert.strictEqual(custom.run(), false);
+  assert.deepStrictEqual([custom.mem.gmModel, custom.mem.gmFallbackModel, custom.mem.gmModelMigration], ['gemini-3.8-flash', 'gemini-flash-lite-latest', 'helium-2026-12']);
+  // Kullanıcı sonra Ayarlar'dan eski modele dönerse geçiş tekrar çalışıp geri almaz
+  fresh.mem.gmModel = 'gemini-3-flash-preview';
+  assert.strictEqual(fresh.run(), false);
+  assert.strictEqual(fresh.mem.gmModel, 'gemini-3-flash-preview');
+});
+test('Ayarlar: Model profili seçimi (Helium Minimal ↔ 3-flash-preview) yedekle kaydedilir; HTML inline JS yok', () => {
+  const html = fs.readFileSync(path.join(__dirname, '..', 'index.html'), 'utf8');
+  assert.ok(html.includes('<select id="gmModelPreset"') && html.includes('<option value="helium">gemini-helium (Minimal)') && html.includes('<option value="flash3">gemini-3-flash-preview</option>'));
+  assert.ok(!/\son(click|change|input)\s*=/i.test(html));
+  const mem = { gmModel: 'gemini-helium' };
+  const inputs = { gmModelInput: { value: 'gemini-helium', focus() {} }, gmFallbackInput: { value: 'gemini-3-flash-preview' } };
+  const presets = appSrc.slice(appSrc.indexOf('const MODEL_PRESETS = {'), appSrc.indexOf('/*\n * Tek seferlik geçiş'));
+  const code = ["const DEFAULT_MODEL = 'gemini-helium';", presets, 'const modelCooldownUntil = { "gemini-3-flash-preview": 9e15 }; const thinkingProbeDone = {};',
+    ...['cleanModel', 'presetForModel', 'applyModelPreset'].map((f) => extractFn(appSrc, f)), 'return { presetForModel, applyModelPreset, modelCooldownUntil };'].join('\n');
+  const A = new Function('store', 'gmModelInput', 'gmFallbackInput', 'renderModelNotice', 'probeThinkingOnce', code)(
+    { merge: (o) => Object.assign(mem, o) }, inputs.gmModelInput, inputs.gmFallbackInput, () => {}, () => {});
+  assert.deepStrictEqual(['gemini-helium', 'models/gemini-helium', 'gemini-3-flash-preview', 'gemini-3.8-flash', ''].map(A.presetForModel), ['helium', 'helium', 'flash3', 'custom', 'helium']);
+  assert.ok(A.applyModelPreset('flash3'));
+  assert.deepStrictEqual([mem.gmModel, mem.gmFallbackModel, inputs.gmModelInput.value], ['gemini-3-flash-preview', 'gemini-flash-lite-latest', 'gemini-3-flash-preview']);
+  assert.strictEqual(A.modelCooldownUntil['gemini-3-flash-preview'], undefined, 'soğuma sıfırlanır');
+  assert.ok(A.applyModelPreset('helium'));
+  assert.deepStrictEqual([mem.gmModel, mem.gmFallbackModel], ['gemini-helium', 'gemini-3-flash-preview']);
+  assert.strictEqual(A.applyModelPreset('custom'), false);
+  // Model tarayıcı Helium'u "eski sürüm" sanıp kendiliğinden değiştirmez
+  assert.strictEqual(modelApi().newerStableFlash('gemini-helium', MODEL_LIST), '');
+});
+
+test('Sağ tık menüsü: kısmen görünen alana odaklanırken oluşan kayma menüyü hemen kapatmaz (preventScroll + 300 ms); sonraki kaydırma kapatır', () => {
+  const oz = fs.readFileSync(path.join(__dirname, '..', 'renderer', 'ozellikler.js'), 'utf8');
+  assert.ok(oz.includes('el.focus({ preventScroll: true })'));
+  assert.ok(oz.includes("document.addEventListener('scroll', () => { if (editMenuEl && Date.now() - editMenuOpenedAt < 300) return; closeEditMenu(); }, true);"));
+  assert.ok(oz.includes('editMenuOpenedAt = Date.now();'));
 });
 
 (async () => {

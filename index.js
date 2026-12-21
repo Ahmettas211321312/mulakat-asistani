@@ -610,7 +610,9 @@ safeOn('net-warm', (e, force) => {
  * Web sayfası çekme (Şirket web sitesi / İş ilanı linki)
  * - Mülakat ANINDA değil, yalnızca Ayarlar'daki butonla çalışır
  * - Ayrı, çerezsiz oturum + gerçek tarayıcı User-Agent'ı (CORS yok)
- * - Metin azsa (JS ile yüklenen sayfa) gizli BrowserWindow yedeği (6 sn)
+ * - 1. aşama: gerçekçi Chrome başlıklarıyla fetch + görünür metin, meta/og açıklaması, JSON-LD
+ * - 2. aşama: 403/503/meydan okuma ya da metin azsa (SPA/Wix/React) gizli, izole BrowserWindow (≤ 8 sn)
+ * - SSRF: fetch yönlendirmeleri, gizli pencere gezinmeleri VE alt kaynak istekleri yerel/özel adreslere gidemez
  * - Bot/giriş duvarı algılanırsa çökmeden "blocked" döner
  * - Toplam süre sınırlı; hiçbir durumda istisna fırlatmaz
  * ============================================================ */
@@ -625,6 +627,14 @@ function getFetchSession() {
   try { fetchSession.setUserAgent(BROWSER_UA, 'tr-TR,tr,en-US,en'); } catch {}
   try { fetchSession.setPermissionRequestHandler((wc, perm, cb) => cb(false)); } catch {}
   try { fetchSession.on('will-download', (e) => e.preventDefault()); } catch {}
+  // Bu oturumdaki HER istek (fetch yönlendirmesi, gizli pencere belgesi, alt kaynaklar) yerel/özel adrese gidemez
+  try {
+    fetchSession.webRequest.onBeforeRequest((details, cb) => {
+      let ok = false;
+      try { ok = webtext.isAllowedSubresource(details.url); } catch { ok = false; }
+      cb({ cancel: !ok });
+    });
+  } catch {}
   return fetchSession;
 }
 
@@ -645,8 +655,9 @@ async function fetchPage(url, timeoutMs = 8000, outerSignal = null) {
       signal: ctrl.signal,
       headers: {
         'User-Agent': BROWSER_UA,
-        Accept: 'text/html,application/xhtml+xml,application/xml;q=0.9,*/*;q=0.8',
-        'Accept-Language': 'tr-TR,tr;q=0.9,en-US;q=0.8,en;q=0.7'
+        Accept: 'text/html,application/xhtml+xml,application/xml;q=0.9,image/avif,image/webp,*/*;q=0.8',
+        'Accept-Language': 'tr-TR,tr;q=0.9,en;q=0.8',
+        'Upgrade-Insecure-Requests': '1'
       }
     };
     const res = typeof ses.fetch === 'function' ? await ses.fetch(url, init) : await fetch(url, init);
@@ -681,48 +692,81 @@ async function fetchPage(url, timeoutMs = 8000, outerSignal = null) {
   }
 }
 
-// JS ile yüklenen sayfalar için gizli pencere yedeği (en fazla timeoutMs)
-function renderOffscreen(url, timeoutMs = 6000, outerSignal = null) {
+// 2. aşama: JS ile yüklenen / basit bot filtreli sayfalar için gizli, izole pencere (en fazla timeoutMs).
+// Pencere HER yolda (başarı, zaman aşımı, hata, iptal, güvensiz yönlendirme) finally içinde destroy() edilir.
+const RENDER_GRAB_JS = `(() => {
+  const meta = (sel) => { const m = document.querySelector(sel); return m && m.content ? String(m.content) : ''; };
+  return {
+    text: document.body ? document.body.innerText : '',
+    desc: [meta('meta[name="description"]'), meta('meta[property="og:description"]'), meta('meta[name="twitter:description"]')].filter(Boolean).join('\\n'),
+    ld: Array.from(document.querySelectorAll('script[type="application/ld+json"]')).map((s) => s.textContent).join('\\n'),
+    url: location.href,
+    title: document.title
+  };
+})()`;
+
+function renderOffscreen(url, timeoutMs = 8000, outerSignal = null) {
   return new Promise((resolve) => {
+    const empty = { text: '', desc: '', ld: '', url, title: '' };
     if (!webtext.isSafePublicUrl(url) || (outerSignal && outerSignal.aborted)) {
-      resolve({ text: '', ld: '', url, title: '' });
+      resolve(empty);
       return;
     }
+    const started = Date.now();
     let done = false;
     let w = null;
-    const empty = { text: '', ld: '', url, title: '' };
+    let timer = null;
+    const grab = async () => {
+      if (!w || w.isDestroyed()) return empty;
+      try {
+        const r = await Promise.race([w.webContents.executeJavaScript(RENDER_GRAB_JS, true), sleep(1500).then(() => empty)]);
+        return r && typeof r === 'object' ? { ...empty, ...r } : empty;
+      } catch {
+        return empty;
+      }
+    };
     const onOuter = () => finish(false);
-    const finish = async (grab) => {
+    const finish = async (doGrab) => {
       if (done) return;
       done = true;
       clearTimeout(timer);
       if (outerSignal) outerSignal.removeEventListener('abort', onOuter);
       let out = empty;
-      if (grab && w && !w.isDestroyed()) {
-        const js = `(() => ({ text: document.body ? document.body.innerText : '', ld: Array.from(document.querySelectorAll('script[type="application/ld+json"]')).map((s) => s.textContent).join('\\n'), url: location.href, title: document.title }))()`;
-        try {
-          out = await Promise.race([w.webContents.executeJavaScript(js, true), sleep(1500).then(() => empty)]) || empty;
-        } catch { out = empty; }
-        if (out.url && !webtext.isSafePublicUrl(out.url)) out = empty;
+      try {
+        if (doGrab) {
+          out = await grab();
+          // SPA henüz dolmadıysa ve süre varsa bir kez daha bekle (Wix/React içerik sonradan gelir)
+          if (String(out.text || '').length < 300 && Date.now() - started < timeoutMs - 1600 && !(outerSignal && outerSignal.aborted)) {
+            await sleep(1500);
+            const again = await grab();
+            if (String(again.text || '').length > String(out.text || '').length) out = again;
+          }
+          if (out.url && !webtext.isSafePublicUrl(out.url)) out = empty;
+        }
+      } catch {
+        out = empty;
+      } finally {
+        try { if (w && !w.isDestroyed()) w.destroy(); } catch {}
+        w = null;
       }
-      try { if (w && !w.isDestroyed()) w.destroy(); } catch {}
       resolve(out);
     };
     if (outerSignal) outerSignal.addEventListener('abort', onOuter, { once: true });
-    const timer = setTimeout(() => finish(true), timeoutMs);
+    timer = setTimeout(() => finish(true), timeoutMs);
     try {
+      getFetchSession(); // SSRF filtresi, izin reddi ve indirme engeli bu geçici (kalıcı olmayan) oturuma bağlı
       w = new BrowserWindow({
         show: false, width: 1280, height: 900, skipTaskbar: true, focusable: false,
-        webPreferences: { partition: FETCH_PARTITION, sandbox: true, contextIsolation: true, nodeIntegration: false, images: false, backgroundThrottling: false, spellcheck: false }
+        webPreferences: { partition: FETCH_PARTITION, sandbox: true, contextIsolation: true, nodeIntegration: false, webviewTag: false, images: false, backgroundThrottling: false, spellcheck: false }
       });
       w.webContents.setAudioMuted(true);
       w.webContents.setWindowOpenHandler(() => ({ action: 'deny' }));
       w.webContents.on('will-navigate', (e, navUrl) => { if (!webtext.isSafePublicUrl(navUrl)) { e.preventDefault(); finish(false); } });
       w.webContents.on('will-redirect', (e, navUrl) => { if (!webtext.isSafePublicUrl(navUrl)) { e.preventDefault(); finish(false); } });
-      w.webContents.on('did-finish-load', () => setTimeout(() => finish(true), 1200));
+      w.webContents.on('did-finish-load', () => setTimeout(() => finish(true), 1500));
       w.webContents.on('did-fail-load', (e, code, desc, u, isMain) => { if (isMain && code !== -3) finish(false); });
       w.webContents.on('render-process-gone', () => finish(false));
-      w.loadURL(url, { userAgent: BROWSER_UA }).catch(() => {});
+      w.loadURL(url, { userAgent: BROWSER_UA, extraHeaders: 'Accept-Language: tr-TR,tr;q=0.9,en;q=0.8\n' }).catch(() => {});
     } catch {
       finish(false);
     }
@@ -757,16 +801,18 @@ async function fetchReadable(url, signal = null) {
     walled = webtext.detectWall(page.status, html, text, finalUrl);
     if (!walled && page.status >= 400) walled = page.status !== 404;
   }
-  // Metin yetersizse (SPA / JS ile yüklenen sayfa) gizli pencereyle dene
-  if (!ldJob && (text.length < 600 || !page) && !(signal && signal.aborted)) {
-    const r = await renderOffscreen(url, 6000, signal);
+  // 2. aşama: 403/503/meydan okuma, sayfa yok ya da metin yetersizse (SPA / Wix / React) gizli pencereyle dene
+  if (webtext.needsRender({ status: page ? page.status : 0, text, walled, ldJob, hasPage: !!page }) && !(signal && signal.aborted)) {
+    const r = await renderOffscreen(url, 8000, signal);
     const ld = webtext.extractLdJson(r.ld || '');
-    const t = webtext.tidy(r.text || '', 15000);
-    if (t.length > text.length) {
+    const t = webtext.tidy([r.desc, r.text].filter(Boolean).join('\n'), 15000);
+    const rUrl = r.url || finalUrl;
+    const rWalled = !t || webtext.detectWall(200, '', t, rUrl);
+    if (webtext.preferRendered({ text, walled }, { text: t, walled: rWalled })) {
       text = t;
       title = r.title || title;
-      finalUrl = r.url || finalUrl;
-      walled = webtext.detectWall(200, '', t, finalUrl);
+      finalUrl = rUrl;
+      walled = false;
     }
     ldJob = ldJob || ld.job;
     ldOrg = ldOrg || ld.org;

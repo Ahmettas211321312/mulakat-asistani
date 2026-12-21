@@ -45,6 +45,9 @@ function tidy(text, maxChars = 15000) {
   return out.join('\n').slice(0, maxChars);
 }
 
+// Şirket tanıtımı taşıyabilen schema.org türleri (Wix/Shopify restoran-mağaza siteleri LocalBusiness alt türlerini kullanır)
+const ORG_TYPES_RE = /Organization|Corporation|LocalBusiness|Restaurant|FoodEstablishment|CafeOrCoffeeShop|Bakery|Store|Brand|WebSite|WebPage|AboutPage/i;
+
 // JSON-LD içindeki JobPosting / Organization açıklamaları (iş ilanı siteleri çoğunlukla burada verir)
 function extractLdJson(htmlOrJson) {
   const blocks = [];
@@ -63,7 +66,7 @@ function extractLdJson(htmlOrJson) {
         node.experienceRequirements, node.educationRequirements, node.hiringOrganization && node.hiringOrganization.name]
         .flat().filter((x) => typeof x === 'string');
       found.job.push(parts.map((x) => stripTags(x)).join('\n'));
-    } else if (/Organization|Corporation|LocalBusiness/i.test(type) && typeof node.description === 'string') {
+    } else if (ORG_TYPES_RE.test(type) && typeof node.description === 'string') {
       found.org.push(stripTags(`${node.name || ''}\n${node.description}`));
     }
     if (node['@graph']) walk(node['@graph'], depth + 1);
@@ -77,7 +80,8 @@ function extractLdJson(htmlOrJson) {
 function htmlToText(html, maxChars = 15000) {
   const src = String(html || '');
   const title = decodeEntities(((src.match(/<title[^>]*>([\s\S]*?)<\/title>/i) || [])[1] || '').trim());
-  const desc = getMeta(src, 'description') || getMeta(src, 'og:description');
+  // meta description + og:description + twitter:description (aynı olanlar bir kez)
+  const desc = [...new Set([getMeta(src, 'description'), getMeta(src, 'og:description'), getMeta(src, 'twitter:description')].filter(Boolean))].join('\n');
   const body = src
     .replace(/<!--[\s\S]*?-->/g, ' ')
     .replace(/<head\b[\s\S]*?<\/head>/gi, ' ')
@@ -112,15 +116,53 @@ function findAboutLink(html, baseUrl) {
   return best;
 }
 
-const WALL_TEXT_RE = /(captcha|recaptcha|hcaptcha|cf-chl|cf-browser-verification|just a moment\.\.\.|attention required|checking your browser|verify you are human|robot olmadığınızı|güvenlik doğrulaması|access denied|authwall|join linkedin|sign in to view|sign in to see|log in to continue|login to continue|giriş yapmalısınız|üye girişi yap|giriş yapın|oturum açın)/i;
+/*
+ * Bot / giriş duvarı tespiti — yanlış alarm vermeyecek biçimde katmanlı:
+ * - HTML'de yalnız GERÇEK meydan okuma işaretleri (Cloudflare/Incapsula/PerimeterX/DataDome sayfası). Sitenin iletişim
+ *   formundaki reCAPTCHA betiği ya da Wix/Shopify yapılandırmasındaki "captcha"/"Log In" kelimeleri duvar SAYILMAZ.
+ * - Görünür metinde doğrulama cümleleri ancak sayfa kısaysa (< 1500) duvar sayılır.
+ * - LinkedIn authwall işaretleri (< 2500) duvardır.
+ * - "Giriş yapın / Oturum açın / Sign in" gibi menü kelimeleri ancak sayfa neredeyse yalnız bir giriş formuysa (< 400).
+ */
+const CHALLENGE_HTML_RE = /(cf-chl-|__cf_chl_|cf-browser-verification|\/cdn-cgi\/challenge-platform|_Incapsula_Resource|px-captcha|captcha-delivery\.com|<title>\s*(?:just a moment|attention required|access denied|checking your browser|bir dakika)|id=["']challenge-(?:form|running|stage)["'])/i;
+const CHALLENGE_TEXT_RE = /(just a moment\.\.\.|checking your browser|verify you are human|please complete the security check|enable javascript and cookies to continue|robot olmadığınızı|güvenlik doğrulaması|attention required|access denied)/i;
+const AUTHWALL_RE = /(authwall|join linkedin|sign in to view|sign in to see)/i;
+const LOGIN_TEXT_RE = /(log in to continue|login to continue|giriş yapmalısınız|üye girişi yap|giriş yapın|oturum açın|sign in|log in)/i;
 const WALL_URL_RE = /(\/login|\/signin|\/sign-in|\/giris|uye-girisi|authwall|checkpoint|\/auth\/)/i;
 
-// Bot / giriş duvarı tespiti
 function detectWall(status, html, text, finalUrl) {
   if ([401, 403, 407, 429, 451, 999].includes(Number(status))) return true;
   if (WALL_URL_RE.test(String(finalUrl || ''))) return true;
   const t = String(text || '');
-  return t.length < 2500 && WALL_TEXT_RE.test(String(html || '').slice(0, 80000) + '\n' + t);
+  const h = String(html || '').slice(0, 80000);
+  if (t.length < 2500 && CHALLENGE_HTML_RE.test(h)) return true;
+  if (t.length < 1500 && CHALLENGE_TEXT_RE.test(t)) return true;
+  if (t.length < 2500 && AUTHWALL_RE.test(h + '\n' + t)) return true;
+  return t.length < 400 && LOGIN_TEXT_RE.test(t);
+}
+
+// İlk aşama sonucu yetersizse gizli pencere (ikinci aşama) gerekir: 403/503/meydan okuma, boş/kısa metin (SPA/Wix/React)
+const RENDER_MIN_TEXT = 600;
+function needsRender({ status = 0, text = '', walled = false, ldJob = '', hasPage = true } = {}) {
+  if (ldJob) return false;
+  if (!hasPage || walled) return true;
+  if (Number(status) >= 400 && Number(status) !== 404 && Number(status) !== 410) return true;
+  return String(text || '').length < RENDER_MIN_TEXT;
+}
+
+// Gizli pencere sonucu ilk aşamanın yerine geçsin mi? (duvarsız ve anlamlı metin; ilk aşama duvarlıysa daha kısa olsa da)
+function preferRendered(first, rendered) {
+  const r = String((rendered && rendered.text) || '');
+  if (!r || (rendered && rendered.walled) || r.length < 200) return false;
+  if (first && first.walled) return true;
+  return r.length > String((first && first.text) || '').length;
+}
+
+// Gizli pencerenin alt kaynak istekleri: data/blob/about serbest; diğerleri yalnız herkese açık http/https (SSRF)
+function isAllowedSubresource(raw) {
+  const s = String(raw || '');
+  if (/^(data|blob|about):/i.test(s)) return true;
+  return isSafePublicUrl(s);
 }
 
 // Yerel ağ / loopback / bulut metadata adreslerine erişimi engelle (SSRF koruması)
@@ -161,6 +203,8 @@ function isSafePublicUrl(raw) {
 function normalizeUrl(raw) {
   let s = String(raw || '').trim();
   if (!s) return '';
+  // http/https dışı şemalar (file:, ftp:, javascript:, data:, view-source: …) reddedilir; "site.com:8080" şema sayılmaz
+  if (!/^https?:/i.test(s) && /^[a-z][a-z0-9+.-]*:(?![0-9])/i.test(s)) return '';
   if (!/^https?:\/\//i.test(s)) s = 'https://' + s.replace(/^\/+/, '');
   try {
     const u = new URL(s);
@@ -176,4 +220,4 @@ function charsetFrom(contentType, headBytesText) {
   return m ? m[1].toLowerCase() : 'utf-8';
 }
 
-module.exports = { decodeEntities, htmlToText, extractLdJson, findAboutLink, detectWall, normalizeUrl, isSafePublicUrl, isPrivateHost, charsetFrom, tidy };
+module.exports = { decodeEntities, htmlToText, extractLdJson, findAboutLink, detectWall, needsRender, preferRendered, isAllowedSubresource, normalizeUrl, isSafePublicUrl, isPrivateHost, charsetFrom, tidy, RENDER_MIN_TEXT };

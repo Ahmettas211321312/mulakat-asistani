@@ -145,8 +145,42 @@ bridge.on('shortcut-conflict', (list) => {
   if (Array.isArray(list) && list.length) showToast(`Kısayol başka uygulamada kullanılıyor: ${list.join(', ')}`, 'err');
 });
 
-const DEFAULT_MODEL = 'gemini-3-flash-preview';
-const DEFAULT_FALLBACK_MODEL = 'gemini-flash-lite-latest';
+// Varsayılan: Gemini Helium (thinkingLevel "minimal"); yedek: gemini-3-flash-preview (Ayarlar'dan geçiş yapılabilir)
+const DEFAULT_MODEL = 'gemini-helium';
+const DEFAULT_FALLBACK_MODEL = 'gemini-3-flash-preview';
+const LEGACY_DEFAULT_MODEL = 'gemini-3-flash-preview';
+const LEGACY_FALLBACK_MODEL = 'gemini-flash-lite-latest';
+const MODEL_MIGRATION_KEY = 'gmModelMigration';
+const MODEL_MIGRATION_ID = 'helium-2026-12';
+// Ayarlar → Model profili: birincil ve onunla eşleşen yedek
+const MODEL_PRESETS = {
+  helium: { primary: 'gemini-helium', fallback: 'gemini-3-flash-preview', label: 'gemini-helium (Minimal)' },
+  flash3: { primary: 'gemini-3-flash-preview', fallback: 'gemini-flash-lite-latest', label: 'gemini-3-flash-preview' }
+};
+
+/*
+ * Tek seferlik geçiş: kayıtlı ayar boşsa ya da eski varsayılan (gemini-3-flash-preview) ise Helium'a geçer;
+ * yedek boş / eski varsayılan yedek ise gemini-3-flash-preview olur. Elle seçilmiş başka bir model KORUNUR.
+ * Bayrak yazıldıktan sonra tekrar çalışmaz (kullanıcı Ayarlar'dan eski modele dönerse geri alınmaz).
+ */
+function migrateModelDefaults() {
+  try {
+    if (store.get(MODEL_MIGRATION_KEY, '') === MODEL_MIGRATION_ID) return false;
+    const p = cleanModel(store.get('gmModel', ''));
+    const f = cleanModel(store.get('gmFallbackModel', ''));
+    const patch = { [MODEL_MIGRATION_KEY]: MODEL_MIGRATION_ID };
+    if (!p || p === LEGACY_DEFAULT_MODEL) {
+      patch.gmModel = DEFAULT_MODEL;
+      if (!f || f === LEGACY_FALLBACK_MODEL || f === DEFAULT_MODEL || f === LEGACY_DEFAULT_MODEL) patch.gmFallbackModel = DEFAULT_FALLBACK_MODEL;
+    }
+    store.merge(patch);
+    return !!patch.gmModel;
+  } catch (err) {
+    console.warn('[Model geçişi]', err);
+    return false;
+  }
+}
+migrateModelDefaults();
 
 let activeCompanyKey = String(store.get('lastCompany', '') || '').trim() || 'Genel';
 
@@ -519,6 +553,15 @@ const THINKING_ORDER = ['level', 'low', 'budget0', 'default'];
 const THINKING_SAVED = new Set(THINKING_ORDER);
 const THINKING_LEGACY = { none: 'low', off: 'budget0' };
 const THINKING_RESERVE_TOKENS = 512; // minimal/low düşünme payı: cevap bütçesinden yemesin
+// Helium "minimal" da bir miktar düşünür (thinking tokenları maxOutputTokens kotasından düşer) → daha geniş pay.
+// Bu yalnızca tavandır: ücret ve süre kullanılan token kadardır; cevap uzunluğu yine istemdeki kelime sınırıyla denetlenir.
+const HELIUM_RESERVE_TOKENS = 1024;
+// Helium / Hydrogen: temperature/topP/topK etkisiz (topK 400 verebilir), thinkingBudget HTTP 400 → asla gönderilmez
+const NO_SAMPLING_MODEL_RE = /^gemini-(?:4-)?(?:helium|hydrogen)(?:-|$)/i;
+function rejectsSampling(model) { return NO_SAMPLING_MODEL_RE.test(String(model || '').trim().replace(/^models\//, '')); }
+function isHeliumModel(model) { return /^gemini-(?:4-)?helium(?:-|$)/i.test(String(model || '').trim().replace(/^models\//, '')); }
+// Model başına thinking zinciri: Helium/Hydrogen'de thinkingBudget adımı yoktur
+function thinkingOrderFor(model) { return rejectsSampling(model) ? THINKING_ORDER.filter((m) => m !== 'budget0') : THINKING_ORDER; }
 // maxOutputTokens düşünme + cevap için ORTAK tavandır. Cevap uzunluğu istem (kelime sınırı) ve
 // cleanResponseText ile denetlenir; tavan yalnızca güvenlik içindir → hiçbir cevap MAX_TOKENS'ta yarım kalmasın.
 const MIN_OUTPUT_TOKENS = 1024;
@@ -549,8 +592,16 @@ function setThinkingMode(model, mode) {
   store.set(THINKING_MODES_KEY, { ...cur, [model]: mode });
 }
 
-function withThinking(body, mode) {
+function withThinking(body, mode, model = '') {
   const baseGen = { ...(body.generationConfig || {}) };
+  const noSampling = rejectsSampling(model);
+  if (noSampling) {
+    // Helium: örnekleme parametreleri gönderilmez; thinkingBudget KESİNLİKLE yok (HTTP 400)
+    delete baseGen.temperature;
+    delete baseGen.topP;
+    delete baseGen.topK;
+    if (mode === 'budget0') mode = 'low';
+  }
   if (mode === 'level') baseGen.thinkingConfig = { thinkingLevel: 'minimal' };
   else if (mode === 'low') baseGen.thinkingConfig = { thinkingLevel: 'low' };
   else if (mode === 'budget0') baseGen.thinkingConfig = { thinkingBudget: 0 };
@@ -559,12 +610,14 @@ function withThinking(body, mode) {
 }
 
 // Tavan: en az MIN_OUTPUT_TOKENS; minimal/low düşünmede üstüne düşünme payı. Küçük sondalar (≤ 63 token) dokunulmaz.
-function withThinkingReserve(body, mode) {
+function withThinkingReserve(body, mode, model = '') {
   const gen = body.generationConfig || {};
   const max = Number(gen.maxOutputTokens);
   if (!Number.isFinite(max) || max < 64) return body;
-  const reserve = mode === 'level' || mode === 'low' ? THINKING_RESERVE_TOKENS : 0;
-  const next = Math.max(MIN_OUTPUT_TOKENS, max + reserve);
+  const helium = isHeliumModel(model);
+  const reserve = mode === 'level' || mode === 'low' ? (helium ? HELIUM_RESERVE_TOKENS : THINKING_RESERVE_TOKENS) : 0;
+  // Helium: cevaba her zaman en az 1024 token kalsın diye pay 1024 tabanının ÜSTÜNE eklenir (düşünme + cevap ortak kota)
+  const next = helium ? Math.max(MIN_OUTPUT_TOKENS, max) + reserve : Math.max(MIN_OUTPUT_TOKENS, max + reserve);
   return next === max ? body : { ...body, generationConfig: { ...gen, maxOutputTokens: next } };
 }
 
@@ -574,15 +627,17 @@ async function geminiRequest({ body, model = primaryModel(), stream = false, sig
   const send = (mode) => ipcFetch(url, {
     headers: { 'Content-Type': 'application/json', 'x-goog-api-key': gmKey },
     signal,
-    body: JSON.stringify(withThinkingReserve(withThinking(body, mode), mode))
+    body: JSON.stringify(withThinkingReserve(withThinking(body, mode, model), mode, model))
   });
+  const order = thinkingOrderFor(model);
   let mode = fastThinking ? getThinkingMode(model) : 'none';
+  if (mode === 'budget0' && !order.includes('budget0')) mode = 'level'; // Helium'a eski kayıt taşınmışsa
   let res = await send(mode);
-  // Model bu ayarı reddederse: minimal → low → thinkingBudget:0 → (son çare) ayarsız
+  // Model bu ayarı reddederse: minimal → low → thinkingBudget:0 (Helium'da yok) → (son çare) ayarsız
   while (mode !== 'default' && mode !== 'none' && res.status === 400) {
     const txt = await res.clone().text().catch(() => '');
     if (!/thinking/i.test(txt)) break;
-    mode = THINKING_ORDER[THINKING_ORDER.indexOf(mode) + 1] || 'default';
+    mode = order[order.indexOf(mode) + 1] || 'default';
     setThinkingMode(model, mode);
     if (mode === 'default') console.warn(`[Gemini] ${model} düşünmeyi azaltmayı kabul etmiyor; varsayılan düşünür — cevaplar gecikebilir.`);
     res = await send(mode);
@@ -703,6 +758,26 @@ async function streamGeminiSSE(res, onChunk, signal) {
   }
 }
 
+// Google Search Grounding yardımcıları (istek gövdesi değişmez; kopya döner)
+const GROUNDING_FAIL_STATUS = new Set([400, 403, 429]);
+const groundingOff = {}; // model → bu oturumda arama kapalı (ücretsiz katman / kota)
+function hasSearchTool(body) {
+  return !!(body && Array.isArray(body.tools) && body.tools.some((t) => t && (t.google_search || t.googleSearch)));
+}
+function withoutSearch(body) {
+  const { tools, ...rest } = body || {};
+  const tl = (Array.isArray(tools) ? tools : []).filter((t) => !(t && (t.google_search || t.googleSearch)));
+  const next = tl.length ? { ...rest, tools: tl } : { ...rest };
+  const contents = Array.isArray(rest.contents) ? rest.contents.map((c) => ({ ...c, parts: Array.isArray(c.parts) ? c.parts.map((p) => ({ ...p })) : c.parts })) : rest.contents;
+  if (Array.isArray(contents) && contents.length) {
+    const last = contents[contents.length - 1];
+    const parts = Array.isArray(last.parts) ? last.parts : [];
+    const tp = [...parts].reverse().find((p) => p && typeof p.text === 'string');
+    if (tp) tp.text += '\n(Google araması kullanılamadı: güncel rakam/oranı uydurma; genel kuralı söyle, "güncel tutarı teyit ederim" de.)';
+  }
+  return { ...next, contents };
+}
+
 function modelChain() {
   const p = primaryModel();
   const f = fallbackModel();
@@ -718,6 +793,7 @@ function modelChain() {
 async function streamWithFallback({ body, signal, onChunk, firstTokenMs = FIRST_TOKEN_TIMEOUT_MS, fastThinking = true, background = false }) {
   const chain = modelChain();
   let goneRetried = false;
+  const groundingRetried = {};
   let lastErr = null;
   let lastStatus = 0;
   let retryWaitMs = 0;
@@ -738,12 +814,26 @@ async function streamWithFallback({ body, signal, onChunk, firstTokenMs = FIRST_
       if (!gotFirst) { stalled = true; att.abort(); }
     }, firstTokenMs);
     try {
-      const res = await geminiRequest({ model, body, stream: true, signal: att.signal, fastThinking });
+      const reqBody = hasSearchTool(body) && groundingOff[model] ? withoutSearch(body) : body;
+      const res = await geminiRequest({ model, body: reqBody, stream: true, signal: att.signal, fastThinking });
       if (!res.ok) {
         lastStatus = res.status;
         const ra = Number(res.headers && res.headers.get && res.headers.get('retry-after'));
         retryWaitMs = Number.isFinite(ra) && ra > 0 && ra <= 5 ? Math.round(ra * 1000) : 0;
         const msg = await readApiError(res);
+        // Google Search Grounding reddi (ör. Helium ücretsiz katmanda kapalı: 400/403/429) → aynı model aramasız bir kez daha;
+        // bu oturumda o model için arama bir daha istenmez. Yine olmazsa zincirdeki yedek (gemini-3-flash-preview) devralır.
+        if (reqBody !== body || !hasSearchTool(body) || groundingRetried[model] || isModelGoneError(res.status, msg)) {
+          // normal yol
+        } else if (GROUNDING_FAIL_STATUS.has(res.status)) {
+          groundingRetried[model] = true;
+          groundingOff[model] = true;
+          console.warn(`[Gemini] ${model}: Google Search grounding reddedildi (${msg}); aramasız tekrar deneniyor.`);
+          clearTimeout(ft);
+          signal.removeEventListener('abort', onOuter);
+          i--;
+          continue;
+        }
         // Arka plan işleri (mevzuat kontrolü) canlı cevapların modelini bekleme süresine sokmaz
         if (res.status === 429 && !background) modelCooldownUntil[model] = Date.now() + 60000;
         if (isModelGoneError(res.status, msg)) {
@@ -771,6 +861,11 @@ async function streamWithFallback({ body, signal, onChunk, firstTokenMs = FIRST_
       }, att.signal);
       meta.model = model;
       thinkingObserved[model] = meta.thoughts;
+      // Düşünme tokenları kotayı bitirip hiç metin gelmediyse (MAX_TOKENS) yedek modelle aynı istek tekrarlanır
+      if (!gotFirst && meta.finishReason === 'MAX_TOKENS' && !isLast && !meta.stopped) {
+        lastErr = new Error(`${model}: düşünme kotayı doldurdu, metin gelmedi (MAX_TOKENS).`);
+        continue;
+      }
       return meta;
     } catch (err) {
       if (signal.aborted) throw abortError();
@@ -837,7 +932,7 @@ async function probeThinking(model, key = null) {
     let thoughts = 0;
     try { thoughts = Number((await res.json())?.usageMetadata?.thoughtsTokenCount) || 0; } catch {}
     thinkingObserved[model] = thoughts;
-    return { ok: true, ms, mode: getThinkingMode(model), thoughts };
+    return { ok: true, ms, mode: getThinkingMode(model), thoughts, helium: isHeliumModel(model) };
   } catch (err) {
     return { ok: false, ms: Math.round(performance.now() - t0), error: err.name === 'AbortError' ? 'Zaman aşımı' : err.message };
   } finally {
@@ -877,8 +972,8 @@ async function listGeminiModels(key) {
 
 // Listede olmayan model için metin modelleri arasından en uygun öneri ('' → öneri yok)
 const MODEL_PREFS = {
-  primary: ['gemini-3-flash-preview', 'gemini-flash-latest'],
-  fallback: ['gemini-flash-lite-latest']
+  primary: ['gemini-helium', 'gemini-3-flash-preview', 'gemini-flash-latest'],
+  fallback: ['gemini-3-flash-preview', 'gemini-flash-lite-latest']
 };
 function suggestModel(available, kind = 'primary') {
   if (!Array.isArray(available) || !available.length) return '';
@@ -1105,7 +1200,8 @@ function refreshModelNotice(force = false) {
 
 function thinkingLabel(r) {
   if (!r || !r.ok) return '';
-  if (r.thoughts > 0) return `⚠ thinking AÇIK (${r.thoughts} tok, mod: ${r.mode})`;
+  if (r.thoughts > 0 && !(r.helium && r.mode === 'level')) return `⚠ thinking AÇIK (${r.thoughts} tok, mod: ${r.mode})`;
+  if (r.helium && r.mode === 'level') return `thinking minimal (Helium${r.thoughts ? `, ${r.thoughts} tok` : ''})`;
   return r.mode === 'level' ? 'thinking minimal' : r.mode === 'low' ? 'thinking low' : r.mode === 'budget0' ? 'thinking kapalı (budget 0)' : '⚠ thinking ayarı yok (HIGH)';
 }
 
@@ -1127,12 +1223,47 @@ function probeThinkingOnce() {
         if (isModelGoneError(st, r.error)) replaceGoneModel(m);
         return;
       }
-      if (r.thoughts > 0 || r.mode === 'default') showToast(`${m}: ${thinkingLabel(r)} — gecikme artabilir.`, 'err');
+      const heliumMinimal = isHeliumModel(m) && r.mode === 'level'; // Helium minimal da az düşünür: beklenen durum
+      if ((r.thoughts > 0 && !heliumMinimal) || r.mode === 'default') showToast(`${m}: ${thinkingLabel(r)} — gecikme artabilir.`, 'err');
     });
   });
 }
 
 [gmModelInput, gmFallbackInput].forEach((el) => el.addEventListener('input', () => { try { renderModelNotice(); } catch {} }));
+
+/* Ayarlar → Model profili: gemini-helium (Minimal) ↔ gemini-3-flash-preview (yedekle birlikte kaydedilir) */
+const gmPresetSelect = $('gmModelPreset');
+function presetForModel(primary) {
+  const p = cleanModel(primary) || DEFAULT_MODEL;
+  const hit = Object.keys(MODEL_PRESETS).find((k) => MODEL_PRESETS[k].primary === p);
+  return hit || 'custom';
+}
+function syncModelPreset() {
+  if (gmPresetSelect) gmPresetSelect.value = presetForModel(gmModelInput.value);
+}
+function applyModelPreset(key) {
+  const pr = MODEL_PRESETS[key];
+  if (!pr) return false;
+  gmModelInput.value = pr.primary;
+  gmFallbackInput.value = pr.fallback;
+  store.merge({ gmModel: pr.primary, gmFallbackModel: pr.fallback });
+  delete modelCooldownUntil[pr.primary];
+  delete modelCooldownUntil[pr.fallback];
+  delete thinkingProbeDone[pr.primary];
+  delete thinkingProbeDone[pr.fallback];
+  try { renderModelNotice(); } catch {}
+  try { probeThinkingOnce(); } catch {}
+  return true;
+}
+if (gmPresetSelect) {
+  syncModelPreset();
+  gmPresetSelect.onchange = () => {
+    const key = gmPresetSelect.value;
+    if (applyModelPreset(key)) showToast(`Model: ${MODEL_PRESETS[key].label} · yedek ${MODEL_PRESETS[key].fallback} — kaydedildi.`, 'ok');
+    else gmModelInput.focus();
+  };
+  [gmModelInput, gmFallbackInput].forEach((el) => el.addEventListener('input', syncModelPreset));
+}
 setTimeout(() => refreshModelNotice(), 20000);
 
 let lastWarmAt = 0;
@@ -1710,6 +1841,7 @@ $('saveSettings').onclick = () => {
   });
   gmModelInput.value = store.get('gmModel', DEFAULT_MODEL);
   try { renderModelNotice(); } catch {}
+  try { syncModelPreset(); } catch {}
   if (changed) {
     flushSpokenSave();
     const all = getAllHistories();
