@@ -1634,6 +1634,58 @@ test('R17-7: arayüz bağları: betik sırası, satır içi JS yok, onay kutusu 
   assert.ok(!/\son(click|change|input)=/i.test(h));
 });
 
+console.log('\nR18: Deli Deli hazırlığı — 5 hazır soru-cevap');
+const HAZIR18 = require('../renderer/hazir.js');
+test('R18-1: 5 cevap Türkçe, 65-85 kelime, kendi ölçütünden tam puan; içeriksiz cevap geçmez; altın set 43 kalır', () => {
+  assert.strictEqual(HAZIR18.LIST.length, 5);
+  assert.strictEqual(KALITE17.GOLD.length, 43);
+  const EN = /\b(royalty|xlookup|vlookup|sumifs?|countifs?|ifs?|pivot|table|payment|report|aging|match|closing|reconciliation|franchise|the|and)\b/i;
+  HAZIR18.LIST.forEach((g) => {
+    const r = KALITE17.score(g, g.cevap, { checkLength: true, specs: [] });
+    assert.ok(r.score === 100 && r.pass && r.words >= 65 && r.words <= 85, `${g.id}: ${r.score} / ${r.words} / ${r.missing}`);
+    assert.ok(!EN.test(g.cevap) && !EN.test(g.q), g.id);
+    assert.deepStrictEqual(MUH.findCodeNameMismatches(g.cevap), [], g.id);
+    assert.ok(!KALITE17.score(g, 'Bu konuda titiz çalışırım ve işleri zamanında bitiririm.', { specs: [] }).pass, g.id);
+  });
+});
+test('R18-2: doğal sorular doğru cevaba gider; ilgisiz soru ve başka şirket etkilenmez', () => {
+  const id = (q, c = 'Deli Deli') => { const x = HAZIR18.forQuestion(q, c); return x && x.id; };
+  for (const [q, want] of [['Ay sonunda siz neler yapıyordunuz?', 'hazir:kapanis'], ['Kapanışta bizzat hangi işlerden sorumluydunuz?', 'hazir:kapanis'],
+    ['Banka hesabı muavinle tutmuyorsa ne yaparsınız?', 'hazir:banka_farki'], ['Ekstre ile 102 arasında fark çıkarsa?', 'hazir:banka_farki'],
+    ['Şubelerden royalty tahsilatını nasıl takip edersiniz?', 'hazir:sube_tahsilat'], ['Reklam katılım payını nasıl faturalarsınız?', 'hazir:sube_tahsilat'],
+    ['XLOOKUP ve pivot table kullanıyor musunuz?', 'hazir:excel'], ['Orka kullandınız mı?', 'hazir:program_kpmg'], ["KPMG'den neden ayrıldınız?", 'hazir:program_kpmg'], ['Why did you leave KPMG?', 'hazir:program_kpmg']]) {
+    assert.strictEqual(id(q), want, q);
+    assert.strictEqual(id(q, 'deli-deli'), want, q);
+    assert.strictEqual(id(q, 'Genel'), null, q);
+    assert.strictEqual(id(q, 'PwC'), null, q);
+  }
+  for (const q of ['Kendinizden bahseder misiniz?', 'KDV-2 nedir?', 'Maaş beklentiniz nedir?', "KPMG'de ne iş yaptınız?", 'Kur farkı nasıl hesaplanır?', 'Şirketimizi tanıyor musunuz?', 'Binek araç gider kısıtlaması nedir?']) assert.strictEqual(id(q), null, q);
+});
+test('R18-3: canlı istem yalnız Deli Deli görüşmesinde hazır cevabı taşır; dil kuralı, token ve sıcaklık ayarı aynı', () => {
+  const mk = (company) => {
+    const code = ['const DEFAULT_CV = "CV"; const PROMPT_CV_CHARS = 700; const PROMPT_JD_CHARS = 350; const PROMPT_NOTES_CHARS = 300; const MAX_PENDING_CHARS = 600;',
+      `const activeCompanyKey = ${JSON.stringify(company)}; const MUH_RULES = MUH.PROMPT_RULES;`,
+      'let lastAccIds = []; let lastAccAt = 0; const ACC_FOLLOWUP_MS = 180000; const MIN_OUTPUT_TOKENS = 1024;',
+      'function buildRecentContext() { return ""; } function getCompanyProfile() { return {}; }',
+      extractFn(appSrc, 'accountingContextFor'), extractFn(appSrc, 'buildAnswerBody'), 'return buildAnswerBody;'].join('\n');
+    // eslint-disable-next-line no-new-func
+    return new Function('store', 'NLP', 'MUH', 'HESAP', 'HAZIR', code)({ get: (_k, d) => d }, NLP, MUH, HESAP, HAZIR18);
+  };
+  for (const g of HAZIR18.LIST) {
+    const dd = mk('Deli Deli')(mkJob(g.q));
+    const other = mk('PwC')(mkJob(g.q));
+    assert.ok(dd.contents[0].parts[0].text.includes(g.cevap), g.id);
+    assert.ok(!other.contents[0].parts[0].text.includes('hazırladığı cevap'), g.id);
+    assert.deepStrictEqual(dd.systemInstruction, other.systemInstruction, g.id);
+    assert.deepStrictEqual(dd.generationConfig, other.generationConfig, g.id);
+  }
+  const en = mk('Deli Deli')(mkJob('Why did you leave KPMG?', true)).contents[0].parts[0].text;
+  assert.ok(en.includes('say it in natural English'));
+  assert.ok(extractFn(appSrc, 'matchPool').includes('HAZIR.forQuestion(text, activeCompanyKey)'));
+  const h = fs.readFileSync(path.join(__dirname, '..', 'index.html'), 'utf8');
+  assert.ok(h.indexOf('renderer/hazir.js') > h.indexOf('renderer/tr_muhasebe_2026.js') && h.indexOf('renderer/hazir.js') < h.indexOf('renderer/app.js'));
+});
+
 (async () => {
   for (const t of queue) {
     try {

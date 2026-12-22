@@ -2109,6 +2109,8 @@ exportBtn.onclick = async () => {
 
 /* ---------- Havuz, mükerrer, dil ---------- */
 function matchPool(text, hint = '', dryRun = false) {
+  // Deli Deli görüşmesinde adayın hazırladığı cevap varsa genel havuz cevabı onun önüne geçmez
+  if (typeof HAZIR !== 'undefined' && HAZIR.forQuestion(text, activeCompanyKey)) return null;
   // Teknik/mevzuat sorusu → Gemini + mevzuat referansı; havuz yalnızca kişisel/İK soruları içindir
   if (MUH && (MUH.selectAccountingContext(text).length || MUH.isTechnicalQuestion(text))) return null;
   const item = NLP.findPoolItem(POOL, text);
@@ -2960,6 +2962,10 @@ function buildAnswerBody(job) {
   // STAR hikâye bankası (renderer/ozellikler.js): deneyim/STAR sorularında en uygun hikâye
   let story = '';
   try { story = typeof pickStarStory === 'function' && (isStar || NLP.isExperienceQuestion(job.q)) ? pickStarStory(job.q) : ''; } catch { story = ''; }
+  // Deli Deli hazırlığı (renderer/hazir.js): yalnız o şirkette ve eşleşen soruda; hazırlanan cevap hikâyenin yerini alır
+  let prepared = '';
+  try { prepared = typeof HAZIR !== 'undefined' ? HAZIR.promptBlock(HAZIR.forQuestion(job.q, companyName), !!job.isEn) : ''; } catch { prepared = ''; }
+  if (prepared) story = '';
   // İngilizce mülakatta Türkçe referans terimlerinin standart karşılıkları
   const glossary = job.isEn && acc.ref && MUH && MUH.glossaryFor ? MUH.glossaryFor(acc.ref) : '';
   job.grounded = useSearch;
@@ -2979,7 +2985,7 @@ function buildAnswerBody(job) {
       ? `Company: ${companyName || 'the interviewing company'}\n${companyInfo ? 'Company info (from their website, may be Turkish): ' + companyInfo + '\n' : ''}Use 1-2 concrete facts from the company info naturally and link them to the candidate's experience and motivation.\n`
       : '';
     const refBlock = acc.ref ? `${MUH_RULES.refHeader.en}\n${acc.ref}\n${glossary ? glossary + '\n' : ''}` : '';
-    const storyBlock = story ? `Candidate's own story (use the same facts and numbers; add nothing invented): ${story}\n` : '';
+    const storyBlock = story ? `Candidate's own story (use the same facts and numbers; add nothing invented): ${story}\n` : prepared;
     const liveLine = useSearch ? 'Current threshold/rate/penalty question: verify the 2026 value with Google Search; for fixed rules rely on the reference. If the new year\'s Official Gazette communique is not yet published, never present YDO-projected or decimal figures as final legal thresholds: give the last confirmed year\'s amount and say the new figures become final with the communique (GVK repeated art. 123 rounding).\n' + MUH_RULES.lang.en.search : '';
     const unsureLine = unsure ? `No reference for this figure: never invent an exact amount/rate/date${useSearch ? ' unless the search clearly confirms it' : ''}; give the general rule and say "I would confirm the current figure".\n` : '';
     const fmt = !isTech ? job.cfg.enRule : (shortRef ? '2-3 punchy sentences, 35-55 words; no padding.' : wideRef ? '85-95 words (never exceed 95), 4 punchy sentences; do not drop any ZORUNLU code.' : '70-80 words (never exceed 85), 4 punchy sentences; complete every sentence.');
@@ -2998,7 +3004,7 @@ function buildAnswerBody(job) {
       ? `Şirket: ${companyName || 'görüşme yapılan şirket'}\n${companyInfo ? 'Şirket bilgisi (web sitesinden): ' + companyInfo + '\n' : ''}Şirket bilgisinden 1-2 somut bilgiyi doğal biçimde kullan, adayın deneyimi ve motivasyonuyla bağla.\n`
       : '';
     const refBlock = acc.ref ? `${MUH_RULES.refHeader.tr}\n${acc.ref}\n` : '';
-    const storyBlock = story ? `Adayın kendi hikâyesi (aynı olgu ve rakamları kullan, uydurma ekleme): ${story}\n` : '';
+    const storyBlock = story ? `Adayın kendi hikâyesi (aynı olgu ve rakamları kullan, uydurma ekleme): ${story}\n` : prepared;
     const liveLine = useSearch ? 'Güncel had/oran/ceza sorusu: 2026 değerini Google aramasıyla doğrula; sabit kurallarda referansa dayan. Yeni yılın Resmî Gazete tebliği henüz yayımlanmadıysa YDO ile hesaplanmış tahmini/küsuratlı rakamı ASLA kesin kanuni had gibi sunma; son kesinleşmiş yılın tutarını ver, yeni hadlerin Resmî Gazete tebliğiyle (GVK mük. md. 123 yuvarlaması) kesinleşeceğini söyle.\n' + MUH_RULES.lang.tr.search : '';
     const unsureLine = unsure ? `Bu rakam için referans yok: kesin tutar/oran/tarih UYDURMA${useSearch ? ' (arama net doğrulamıyorsa)' : ''}; genel kuralı söyle ve "güncel tutarı teyit ederim" de.\n` : '';
     const fmt = !isTech ? job.cfg.trRule : (shortRef ? '2-3 vurucu cümle, 35-55 kelime; dolgu yok.' : wideRef ? '85-95 kelime (95\'i asla aşma), 4 vurucu cümle; hiçbir ZORUNLU kodu atlama.' : '70-80 kelime (85\'i asla aşma), tek ekrana sığan 4 vurucu cümle; cümleyi asla yarım bırakma.');

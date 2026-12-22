@@ -227,6 +227,8 @@ async function generateThankYouMail(history, btn) {
 
 /* ---------------- 1) Prova modu ---------------- */
 const KAL = (typeof window !== 'undefined' && window.KALITE) || (typeof require === 'function' ? require('./kalite.js') : null);
+const _HAZIR = (typeof window !== 'undefined' && window.HAZIR) || (typeof require === 'function' ? require('./hazir.js') : null);
+const provaPool = () => [...(KAL ? KAL.GOLD : []), ...(_HAZIR ? _HAZIR.LIST : [])]; // altın sorular + adayın hazırladığı cevaplar
 const PROVA_HISTORY_KEY = 'provaHistory';
 const PROVA_HISTORY_MAX = 100;
 let provaCurrent = null;
@@ -249,7 +251,7 @@ function provaUpdateStats() {
 
 function provaPick(topic) {
   if (!KAL) return null;
-  let pool = KAL.GOLD.filter((g) => !topic || g.konu === topic);
+  let pool = provaPool().filter((g) => !topic || g.konu === topic);
   if (pool.length > 1) pool = pool.filter((g) => g.id !== provaLastId);
   if (!pool.length) return null;
   // Daha az prova edilen ve düşük puanlı sorular önce gelsin (basit ağırlık)
@@ -266,6 +268,7 @@ function provaPick(topic) {
 }
 
 function provaReference(g) {
+  if (g && g.cevap) return g.cevap; // hazırlanan cevap
   if (!g || !_MUH) return '';
   try { return _MUH.formatReference(_MUH.selectAccountingContext(g.q)); } catch { return ''; }
 }
@@ -280,6 +283,7 @@ function escapeText(s) {
 
 // Sorunun cevap biçimi (canlı cevap ve eval ile aynı kural): kısa not 30-55, geniş 75-95, normal 65-85
 function provaFormat(g) {
+  if (g && g.cevap) return { short: false, wide: false, range: '65-85', minHint: 65 };
   const M = _MUH;
   try {
     const blocks = M && M.selectAccountingContext ? M.selectAccountingContext(g.q) : [];
@@ -295,7 +299,7 @@ function provaRenderResult(g, text) {
   const res = $('provaResult');
   if (!res || !KAL) return null;
   const fmt = provaFormat(g);
-  const r = KAL.score(g, text, { checkLength: true, short: fmt.short, wide: fmt.wide });
+  const r = KAL.score(g, text, { checkLength: true, short: fmt.short, wide: fmt.wide, ...(g.cevap ? { specs: [] } : {}) });
   const filler = _MUH && _MUH.stripTrailingFiller ? _MUH.stripTrailingFiller(text, false) !== String(text).trim() : false;
   const lines = [];
   lines.push(`<span class="${r.pass ? 'ok' : 'bad'}">Puan: ${r.score}/100 — ${r.pass ? 'GEÇTİ' : 'KALDI'}</span> · ${r.words} kelime${r.long ? ' (uzun)' : ''} · ${r.sentences} cümle · hedef ${fmt.range}`);
@@ -333,7 +337,7 @@ if (_hasDOM) (() => {
     provaBtn.onclick = () => showToast('Prova modu yüklenemedi (renderer/kalite.js eksik).', 'err');
     return;
   }
-  Array.from(new Set(KAL.GOLD.map((g) => g.konu))).forEach((k) => {
+  Array.from(new Set(provaPool().map((g) => g.konu))).forEach((k) => {
     const o = document.createElement('option');
     o.value = k;
     o.textContent = k;
