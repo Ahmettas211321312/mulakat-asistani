@@ -1008,7 +1008,7 @@ test('Ö12: referans yok + güncel rakam sorusu → uydurma yasağı satırı; r
   const u1 = build(q1).contents[0].parts[0].text;
   assert.strictEqual(q1.mevzuat.length, 0, 'bu soru referanssız olmalı');
   assert.ok(u1.includes('Bu rakam için referans yok') && u1.includes('güncel tutarı teyit ederim') && !u1.includes('arama net'), u1.slice(-400));
-  const live = mkJob('Yeniden değerleme oranı nedir?');
+  const live = mkJob('Gecikme zammı oranı nedir?');
   const lb = build(live);
   assert.ok(lb.tools && lb.contents[0].parts[0].text.includes('(arama net doğrulamıyorsa)'), 'aramalı soruda yumuşak sürüm');
   const e1 = mkJob('What is the inheritance tax exemption amount?', true);
@@ -1543,6 +1543,95 @@ test('R15-2: ana sistem istemi (TR/EN, teknik + kişisel), Google aramalı istem
   // Ekran analizi ve görüşmeciye soru önerisi
   assert.ok(appSrc.includes("langInstruction = 'SADECE Türkçe yaz.' + MUH_RULES.lang.tr.short") && appSrc.includes("langInstruction = 'STRICTLY IN ENGLISH ONLY.' + MUH_RULES.lang.en.short"));
   assert.ok(appSrc.includes("'STRICTLY ENGLISH.' + MUH_RULES.lang.en.short : 'Türkçe.' + MUH_RULES.lang.tr.short"));
+});
+
+console.log('\nR17: Takip sorusu tahmini ve ilana göre çalışma planı');
+const TAKIP = require('../renderer/takip.js');
+const PLAN = require('../renderer/plan.js');
+const KALITE17 = require('../renderer/kalite.js');
+test('R17-2: takip tablosu her blok ve alt maddeyi kapsar; her soru Türkçe, kısa ve bir bilgi bloğuna düşer', () => {
+  const EN = /\b(vendor|bill|payment|expense|report|run|match|cutoff|accrual|reconciliation|write-?down|aging|migration|coa|invoice|ledger|closing|budget|forecast|pivot|xlookup|the|and|what|how)\b/i;
+  MUH.BLOCKS.forEach((b) => {
+    const subs = [...(b.parts || []), ...(b.notes || [])];
+    if (!b.parts) assert.ok(TAKIP.TOPICS[b.id], b.id);
+    subs.forEach((x) => assert.ok(TAKIP.TOPICS[`${b.id}:${x.id}`], `${b.id}:${x.id}`));
+  });
+  Object.keys(TAKIP.TOPICS).forEach((k) => {
+    const t = TAKIP.topic(k);
+    assert.ok(t.label && t.next.length >= 2, k);
+    const keys = MUH.selectAccountingContext(t.ask).flatMap((b) => TAKIP.specKeys(b.spec));
+    assert.ok(keys.includes(k), `${k}: "${t.ask}" → ${keys}`);
+    t.next.forEach((q) => {
+      assert.ok(q.endsWith('?') && q.length <= 110 && !EN.test(q), q);
+      assert.ok(MUH.selectAccountingContext(q).length, `bloksuz takip: ${q}`);
+    });
+  });
+});
+test('R17-3: localFollowUps 2 soru verir, sorulmuş soruları atlar; parseFollowUps numara/açıklama ayıklar', () => {
+  const two = TAKIP.localFollowUps(['kdv1'], 'KDV-1 beyannamesi nasıl hazırlanır?');
+  assert.strictEqual(two.length, 2);
+  const next = TAKIP.localFollowUps(['kdv1'], 'KDV-1 nedir?', [two[0]]);
+  assert.ok(!next.includes(two[0]) && next.length === 2);
+  assert.strictEqual(TAKIP.localFollowUps(['ihracat_detay:parts:teslim,avans_kur'], 'x').length, 2);
+  assert.deepStrictEqual(TAKIP.localFollowUps([], 'Kendinizden bahseder misiniz?'), []);
+  assert.deepStrictEqual(TAKIP.parseFollowUps('1. Bu süreçte ekibiniz kaç kişiydi?\n- "Sonucu nasıl ölçtünüz?"\nAçıklama satırı\n3) Üçüncü soru nedir?', 'x'),
+    ['Bu süreçte ekibiniz kaç kişiydi?', 'Sonucu nasıl ölçtünüz?']);
+  const L = MUH.PROMPT_RULES.lang;
+  assert.ok(TAKIP.buildPrompt('s', 'c', false, L.tr.short).endsWith(L.tr.short) && TAKIP.buildPrompt('q', 'a', true, L.en.short).endsWith(L.en.short));
+});
+test('R17-4: takip sorusu ana cevabı bekletmez: süre ölçüldükten sonra planlanır, yeni cevap işi onu iptal eder, istemi değiştirmez', () => {
+  const pj = extractFn(appSrc, 'presentJob');
+  const at = pj.indexOf('scheduleFollowUps(');
+  assert.ok(at > pj.indexOf('logLatency({ total: totalMs })') && at > pj.indexOf('attachActions(card, displayQ, ansEl, false, entry)'));
+  assert.ok(!/await\s+scheduleFollowUps/.test(appSrc) && !extractFn(appSrc, 'runAnswerJob').includes('FollowUps') && !extractFn(appSrc, 'buildAnswerBody').includes('TAKIP'));
+  const cj = appSrc.slice(appSrc.indexOf('function createAnswerJob('), appSrc.indexOf('function emitJob('));
+  assert.ok(cj.indexOf('cancelFollowUps()') > 0 && cj.indexOf('cancelFollowUps()') < cj.indexOf('runAnswerJob(job)'));
+  const oz = fs.readFileSync(path.join(__dirname, '..', 'renderer', 'ozellikler.js'), 'utf8');
+  const sf = extractFn(oz, 'scheduleFollowUps');
+  assert.ok(sf.includes('background: true') && sf.includes('signal: ctrl.signal') && sf.includes('modelCooldownUntil'));
+  ['takip.js', 'plan.js'].forEach((f) => {
+    const src = fs.readFileSync(path.join(__dirname, '..', 'renderer', f), 'utf8');
+    assert.ok(!/fetch\(|XMLHttpRequest|innerHTML|eval\(|document\./.test(src), `${f} saf`);
+  });
+});
+test('R17-5: çalışma planı ilandaki teknik, kişisel ve bilinmeyen maddeleri ayırır; prova puanı ve CV durumu belirler', () => {
+  const jd = ['Aranan Nitelikler:', '- Üniversitelerin İktisat, İşletme bölümlerinden mezun', '- Muhasebe alanında en az 3 yıl deneyimli', '- Logo veya SAP kullanabilen, tercihen NetSuite deneyimi olan',
+    '- İyi derecede İngilizce bilen', 'Sorumluluklar:', '- Şirket kredi kartı ve personel masraf mutabakatlarının yapılması', '- Tedarikçi banka kayıtları ve ödeme listesinin hazırlanması',
+    '- KDV, Muhtasar, Geçici Vergi ve Kurumlar Vergisi beyannamelerinin hazırlanması', '- Muhasebe altyapısının NetSuite geçişinde veri aktarımı', '- Sözleşme arşivinin düzenlenmesi ve takibi', 'Yemek kartı ve özel sağlık sigortası sunuyoruz'].join('\n');
+  const opts = { cv: '6 yıl muhasebe deneyimi, SAP, Logo, İktisat mezunu', stories: [], history: [{ id: 'kdv1', score: 90 }, { id: 'plan:ap_odeme', score: 55 }], goldKeys: { kdv1: ['kdv1'] }, days: 3 };
+  const p = PLAN.buildPlan(jd, opts);
+  const st = {};
+  [...p.topics, ...p.personal].forEach((x) => { st[x.key] = x.status; });
+  ['kredi_karti_masraf', 'ap_odeme', 'gecici_vergi', 'kurumlar_vergisi', 'bordro_muhsgk', 'netsuite_erp'].forEach((k) => assert.strictEqual(st[k], 'calis', k));
+  assert.strictEqual(st.kdv1, 'hazir');
+  assert.deepStrictEqual([st['kisisel:Logo'], st['kisisel:SAP'], st['kisisel:NetSuite'], st['kisisel:İngilizce'], st['kisisel:Deneyim süresi'], st['kisisel:Üniversite mezuniyeti']],
+    ['hazir', 'hazir', 'eksik', 'eksik', 'hazir', 'hazir']);
+  assert.strictEqual(p.unknown.length, 1);
+  assert.ok(/arşiv/i.test(p.unknown[0].label));
+  // Her açık madde plana tam bir kez girer; hazır olan girmez
+  const flat = p.days.flat();
+  assert.strictEqual(flat.length, p.counts.calis + p.counts.eksik);
+  assert.strictEqual(new Set(flat).size, flat.length);
+  assert.ok(!flat.includes('kdv1') && p.days.length === 3);
+  const p2 = PLAN.buildPlan(jd, { ...opts, marked: { ap_odeme: 1 } });
+  assert.strictEqual(p2.topics.find((x) => x.key === 'ap_odeme').status, 'hazir');
+  assert.strictEqual(PLAN.scoresByTopic([{ id: 'plan:kdv1', score: 95, pass: false }]).kdv1, 79, 'KALDI → hazır sayılmaz');
+  assert.strictEqual(PLAN.buildPlan('', {}).counts.toplam, 0);
+});
+test('R17-6: plan provası her konuda ölçütlüdür: referans tam puan alır, içeriksiz cevap "hazır" sayılmaz', () => {
+  Object.keys(TAKIP.TOPICS).forEach((k) => {
+    const g = PLAN.practiceQuestion(k);
+    assert.ok(Object.keys(g.must).length >= 2, k);
+    assert.strictEqual(KALITE17.score(g, MUH.formatReference(MUH.selectAccountingContext(g.q))).score, 100, k);
+    assert.ok(KALITE17.score(g, 'Bu konuda titiz çalışırım ve kayıtları düzenli tutarım.').score < PLAN.READY_SCORE, k);
+  });
+});
+test('R17-7: arayüz bağları: betik sırası, satır içi JS yok, onay kutusu ve plan düğmeleri', () => {
+  const h = fs.readFileSync(path.join(__dirname, '..', 'index.html'), 'utf8');
+  const o = ['tr_muhasebe_2026.js', 'takip.js', 'plan.js', 'app.js', 'ozellikler.js'].map((f) => h.indexOf(`renderer/${f}`));
+  assert.ok(o.every((x, i) => x > 0 && (!i || x > o[i - 1])), String(o));
+  ['takipChk', 'provaPlanBtn', 'planFromJdBtn', 'planBox', 'planHead', 'planDays', 'planList'].forEach((id) => assert.ok(h.includes(`id="${id}"`), id));
+  assert.ok(!/\son(click|change|input)=/i.test(h));
 });
 
 (async () => {

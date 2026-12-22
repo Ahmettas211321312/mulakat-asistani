@@ -2627,6 +2627,9 @@ function showSavedEdit(q, saved) {
   if (entry) entry.edited = true;
   if (typeof card._refreshEditBtns === 'function') card._refreshEditBtns();
   recheckAnswer(card, q, saved.a, entry);
+  if (typeof scheduleFollowUps === 'function' && MUH) {
+    try { scheduleFollowUps({ specs: MUH.selectAccountingContext(q).map((b) => b.spec), isEn: isEnglishText(q, '', false), localOnly: true }, card, q, saved.a); } catch { /* takip sorusu kritik değil */ }
+  }
   try {
     const list = getSavedEdits().map((x) => (x.id === saved.id ? { ...x, uses: (x.uses || 0) + 1, lastUsed: Date.now() } : x));
     store.set(EDITS_KEY, list);
@@ -3019,6 +3022,7 @@ let specTimer = null;
 let specAttempts = 0;
 
 function createAnswerJob(q, { isManual = false, hint = '', speculative = false } = {}) {
+  if (typeof cancelFollowUps === 'function') cancelFollowUps(); // takip sorusu isteği yeni cevapla yarışmasın
   const job = {
     id: ++jobSeq, q, norm: normalizeText(q), isManual, hint, speculative,
     cfg: getModeConfig(q), isEn: isEnglishText(q, hint, !speculative),
@@ -3206,6 +3210,8 @@ function presentJob(job, displayQ, triggerAt, sttMs = null) {
           updateCodeTracker(card, entry.mevzuat, entry.spoken);
           updateForbidWarning(card, finalText, entry.mevzuat, entry.cal);
           scrollCardIntoView(card);
+          // Süre ölçümünden sonra, beklemeden: olası 2 takip sorusu (ozellikler.js; yüklenmemişse atlanır)
+          if (typeof scheduleFollowUps === 'function') scheduleFollowUps({ specs: job.mevzuat || [], isEn: !!job.isEn }, card, displayQ, finalText);
           break;
         }
         case 'aborted':

@@ -122,7 +122,21 @@
       must: { 'üçlü eşleştirme': /eşleştirme|3'lü|three.way/i, 'e-Fatura / tevkifat': /e-fatura|tevkifat/i, '320 yaşlandırma': /yaşlandırma|aging/i, 'çift onay + 320 (B) / 102 (A)': /320 \(B\) \/ 102 \(A\)/, 'banka mutabakatı': /mutabık|mutabakat|reconcil/i } },
     { id: 'netsuite_erp', konu: 'NetSuite ve ERP Geçişi', allowErp: true, q: 'NetSuite deneyiminiz var mı, muhasebe altyapısı geçişinde nasıl çalışırsınız?',
       must: { 'hesap planı eşleştirme': /hesap plan|chart of accounts/i, 'ana veri temizliği': /ana veri|master data/i, 'açılış mizanı devri': /açılış|opening/i, 'paralel çalışma / mutabakat': /paralel|parallel/i, 'hızlı adaptasyon': /adapt/i },
-      wrong: { 'NetSuite ekran/modül adı sayılıyor': /oneworld|subsidiary|vendor bill|bill payment|saved search|period close checklist/i } }
+      wrong: { 'NetSuite ekran/modül adı sayılıyor': /oneworld|subsidiary|vendor bill|bill payment|saved search|period close checklist/i } },
+    { id: 'finansman_gider', konu: 'Finansman Gider Kısıtlaması', q: 'Finansman gider kısıtlaması nedir, nasıl hesaplanır?',
+      must: { '%10 KKEG': /%\s?10|yüzde ?(10|on)\b/i, 'yabancı kaynak > özkaynak': /yabancı kaynak/i, 'özkaynak': /özkayna|öz kayna/i, '950/951': /950|951/ } },
+    { id: 'uzlasma', konu: 'Vergi Cezaları ve Uzlaşma', q: 'Vergi ziyaı cezası, pişmanlık ve uzlaşma nasıl işler?',
+      must: { '1 kat': /1 kat|bir kat/i, 'pişmanlık 15 gün': /15 gün|on ?beş gün/i, 'uzlaşma yalnız ceza': /vergi aslı|yalnız(ca)? ceza/i },
+      wrong: { 'vergi aslı uzlaşmaya girer (eski)': /vergi aslı(nda)?[^.]{0,30}(uzlaşılabilir|uzlaşmaya girer|uzlaşma kapsamındadır)/i } },
+    { id: 'hata_duzeltme', konu: 'Hata Düzeltme', q: 'Kapanmış dönemde hatalı kayıt bulursan nasıl düzeltirsin?',
+      must: { 'ters kayıt': /ters kay[ıi]/i, 'düzeltme beyannamesi': /düzeltme beyan/i, '671/681': /671|681/, 'TMS 8': /tms 8/i } },
+    { id: 'brut_net', konu: 'Brütten Nete Ücret', q: 'Brütten nete maaş nasıl hesaplanır, işveren maliyeti nedir?',
+      must: { 'işçi %14': /%\s?14|yüzde on ?dört/i, 'işsizlik': /işsizlik/i, 'damga': /damga/i, 'işveren %21,75 / %23,75': /21,75|23,75/, '335': /335/ } },
+    { id: 'denetim_kapsam', konu: 'Bağımsız Denetim', q: 'Hangi şirketler bağımsız denetime tabidir?',
+      must: { '500 milyon aktif': /500 milyon/i, '1 milyar satış': /1 milyar|bir milyar/i, '150 çalışan': /150/, 'iki hesap dönemi': /iki hesap dönem|2 hesap dönem|iki yıl/i },
+      wrong: { 'eski eşik (300/600 milyon)': /300 milyon|600 milyon/i } },
+    { id: 'basabas', konu: 'Maliyet ve Başabaş', q: 'Başabaş noktası nasıl hesaplanır?',
+      must: { 'sabit gider': /sabit (gider|maliyet)/i, 'birim değişken': /değişken (gider|maliyet)/i, 'katkı payı': /katkı payı/i } }
   ];
 
   const VAGUE = /doğru hesap kodlar|gerekli virman|yasal mevzuat|ilgili hesaplar(a|ı)|mevzuata uygun|(güncel |yürürlükteki )?mevzuata göre (yürüt|yönet|takip|tamamla)|mevzuat çerçeves|vergi uyum süreçlerini|yasal kayıt düzen|yasal çerçeve|hükümleri çerçeves|dengeyi sağlarım|eksiksiz sunarak|süreci [^.]{0,25}(eksiksiz|sorunsuz) (yönet|yürüt)|gerekli kayıtlar(ı)? yap|hatasız (kapat|tamamla|sonlandır|yönet)|sorunsuz (kapat|tamamla|sonlandır)|titizlikle/i;

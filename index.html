@@ -132,6 +132,22 @@
     .mz-item .row { margin-top: 4px; }
     .mz-item.mz-stale { border-color: #b45309; color: #fcd34d; }
     #starStories { min-height: 80px; }
+    /* Takip sorusu tahmini */
+    .takip { display: flex; flex-wrap: wrap; gap: 4px; align-items: center; margin-top: 6px; }
+    .takip-lab { font-size: 9.5px; color: #94a3b8; }
+    .takip-q { font-size: 10.5px; padding: 2px 7px; text-align: left; white-space: normal; background: #0f172a; border: 1px dashed #475569; color: #cbd5e1; border-radius: 10px; }
+    .takip-q:hover { border-color: #38bdf8; color: #fff; }
+    /* İlana göre çalışma planı */
+    #planBox { display: none; flex-direction: column; gap: 5px; border-top: 1px dashed #4338ca; padding-top: 6px; }
+    #planHead { flex: 1; font-size: 11.5px; font-weight: 600; color: #e0e7ff; }
+    #planList { display: flex; flex-direction: column; gap: 4px; }
+    .plan-day { font-size: 11px; font-weight: 600; color: #a5b4fc; margin-top: 4px; }
+    .plan-item { background: #0f172a; border: 1px solid #334155; border-radius: 6px; padding: 4px 6px; }
+    .plan-top { display: flex; gap: 5px; align-items: center; }
+    .plan-name { flex: 1; font-size: 11.5px; color: #e2e8f0; }
+    .plan-btn { font-size: 10px; padding: 2px 7px; }
+    .plan-st { font-size: 9.5px; font-weight: 600; white-space: nowrap; }
+    .plan-st.ok { color: #4ade80; } .plan-st.mid { color: #fbbf24; } .plan-st.bad { color: #f87171; }
   </style>
 </head>
 <body>
@@ -211,8 +227,22 @@
       <div class="row">
         <button id="provaScoreBtn" class="teal" style="flex:1;">Puanla</button>
         <button id="provaRefBtn" style="flex:1;">Referansı Göster</button>
+        <button id="provaPlanBtn" style="flex:1;" title="İlandaki şartları CV'n ve prova puanlarınla karşılaştırır, gün gün çalışma planı çıkarır">İlan Planı</button>
       </div>
       <div id="provaResult" class="prova-result"></div>
+      <div id="planBox">
+        <div class="row">
+          <span id="planHead"></span>
+          <select id="planDays" title="Mülakata kalan gün" style="width:80px;">
+            <option value="1">1 gün</option>
+            <option value="2">2 gün</option>
+            <option value="3" selected>3 gün</option>
+            <option value="5">5 gün</option>
+            <option value="7">7 gün</option>
+          </select>
+        </div>
+        <div id="planList"></div>
+      </div>
     </div>
 
     <div id="settings">
@@ -242,6 +272,7 @@
       <div id="jdTermsPreview" class="hint" title="İş ilanından otomatik çıkarılır; senin yazdığın terimlerden sonra, sabit listeden önce gelir"></div>
       <div class="row" style="flex-wrap:wrap; gap:12px;">
         <label class="chk" title="Görüşmeci cümleyi bitirmeden cevap hazırlanmaya başlar (ilk token ~0 ms)"><input id="specChk" type="checkbox" checked> Spekülatif ön-cevap</label>
+        <label class="chk" title="Cevap bittikten sonra kartın altında görüşmecinin sorabileceği 2 soru gösterir; ana cevabı bekletmez"><input id="takipChk" type="checkbox" checked> Takip sorusu tahmini</label>
         <label class="chk" title="Çift kanalda hoparlör sızıntısı / kendi sesinin sistem sesine karışmasını filtreler"><input id="echoChk" type="checkbox" checked> Yankı koruması (Çift)</label>
       </div>
       <textarea id="cvText" rows="5" placeholder="Kısa CV özetin..."></textarea>
@@ -267,6 +298,9 @@
         <button id="fetchJdBtn" class="teal" title="İlanı çekip Aranan Nitelikler / Sorumluluklar / Araçlar özetini JD kutusuna yazar">İlanı Çek</button>
       </div>
       <textarea id="jdText" rows="5" placeholder="İş İlanı (JD) detayları..."></textarea>
+      <div class="row">
+        <button id="planFromJdBtn" class="teal" style="flex:1;" title="İlandaki şartları CV'n ve prova puanlarınla karşılaştırır; internet ve API kullanmaz">İlana Göre Çalışma Planı Çıkar</button>
+      </div>
       <div class="row">
         <span style="font-size:11px; color:#aaa; white-space:nowrap;">Cevap Yazı Boyutu:</span>
         <select id="fontSizeSelect" style="width:90px;">
@@ -326,6 +360,8 @@
   <script src="renderer/kalite.js"></script>
   <script src="renderer/hesap.js"></script>
   <script src="renderer/duzeltme.js"></script>
+  <script src="renderer/takip.js"></script>
+  <script src="renderer/plan.js"></script>
   <script src="renderer/app.js"></script>
   <script src="renderer/ozellikler.js"></script>
 </body>

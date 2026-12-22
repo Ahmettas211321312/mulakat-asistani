@@ -158,10 +158,10 @@ test('Konaklama notu yalnızca konaklama sorusunda (damga sorusunda değil) — 
   assert.ok(/doldu/.test(M.formatReference(M.selectAccountingContext('Konaklama vergisi oranı nedir?', { now: at('2028-01-05') }))));
   assert.ok(!/doldu/.test(M.formatReference(M.selectAccountingContext('Damga vergisi ne zaman ödenir?', { now: at('2028-01-05') }))));
 });
-test('checkFreshness: bugün (15.12.2026) yalnız binek 2026 tutarları yaklaşıyor', () => {
-  const f = M.checkFreshness(at('2026-12-15'));
-  assert.deepStrictEqual([f.expired.length, f.soon.map((r) => r.block), f.staleDays], [0, ['binek_gider_kisiti'], 0]);
-  assert.strictEqual(f.soon[0].daysLeft, 17);
+test('checkFreshness: bugün (22.12.2026) binek 2026 tutarları ve 2026 SGK tavanı yaklaşıyor', () => {
+  const f = M.checkFreshness(at('2026-12-22'));
+  assert.deepStrictEqual([f.expired.length, f.soon.map((r) => r.block), f.staleDays], [0, ['binek_gider_kisiti', 'dis_ticaret', 'bordro_detay'], 0]);
+  assert.strictEqual(f.soon[0].daysLeft, 10);
 });
 test('checkFreshness: 10.01.2027 → İBKB 22 gün sonra bitiyor', () => {
   const f = M.checkFreshness(at('2027-01-10'));
@@ -170,7 +170,7 @@ test('checkFreshness: 10.01.2027 → İBKB 22 gün sonra bitiyor', () => {
 });
 test('checkFreshness: 01.02.2027 → İBKB süresi doldu', () => {
   const f = M.checkFreshness(at('2027-02-01'));
-  assert.deepStrictEqual(f.expired.map((r) => r.block), ['binek_gider_kisiti', 'dis_ticaret']);
+  assert.deepStrictEqual(f.expired.map((r) => r.block), ['binek_gider_kisiti', 'dis_ticaret', 'bordro_detay']);
 });
 test('checkFreshness: 6 aydan eski doğrulama gün sayısı', () => assert.ok(M.checkFreshness(at('2027-07-01')).staleDays > 180));
 
@@ -346,9 +346,9 @@ test('blockFullText parçaları satır sonuyla ayırır; iki parçaya yayılan i
 });
 test('Düzeltilen süreli kural artık "süresi doldu" uyarısı vermez', () => {
   const at = new Date('2027-02-01T12:00:00+03:00');
-  assert.strictEqual(M.checkFreshness(at).expired.length, 2);
+  assert.strictEqual(M.checkFreshness(at).expired.length, 3);
   M.setCorrections([{ block: 'dis_ticaret', eski: '31.01.2027', yeni: '31.01.2028' }]);
-  assert.deepStrictEqual(M.checkFreshness(at).expired.map((r) => r.block), ['binek_gider_kisiti']);
+  assert.deepStrictEqual(M.checkFreshness(at).expired.map((r) => r.block), ['binek_gider_kisiti', 'bordro_detay']);
   assert.ok(!/doldu/.test(M.formatReference(M.selectAccountingContext('İhracatta döviz bozdurma zorunlu mu?', { now: at }))));
   M.setCorrections([]);
 });
@@ -363,8 +363,8 @@ test('missingCodes: cevapta geçmeyen zorunlu kodlar', () => {
 
 console.log('\nOrtak kalite ölçütleri (kalite.js)');
 const K = require('../renderer/kalite.js');
-test('37 altın soru, her birinde konu etiketi ve tüm 34 blok kapsanır; eval_gold aynı modülü kullanır', () => {
-  assert.strictEqual(K.GOLD.length, 37);
+test('43 altın soru, her birinde konu etiketi ve tüm 39 blok kapsanır; eval_gold aynı modülü kullanır', () => {
+  assert.strictEqual(K.GOLD.length, 43);
   assert.ok(K.GOLD.every((g) => g.id && g.konu && g.q && Object.keys(g.must).length));
   assert.strictEqual(require('./eval_gold.js'), K);
   const covered = new Set();
@@ -381,11 +381,12 @@ test('SAP sorusunda ERP adı cezası yok, diğerlerinde var', () => {
 });
 
 console.log('\nYapı');
-test('34 izole blok, benzersiz id', () => {
+test('39 izole blok, benzersiz id', () => {
   assert.deepStrictEqual(M.BLOCKS.map((b) => b.id), ['kdv1', 'kdv2_tevkifat', 'bordro_muhsgk', 'gecici_vergi', 'kurumlar_vergisi', 'gelir_vergisi',
     'kapanis_aylik_3aylik_yillik', 'yillara_sari_insaat', 'edefter_etds', 'aylik_4_hafta', 'mutabakat_babs', 'uclu_eslestirme', 'dis_ticaret', 'ithalat_detay', 'ihracat_detay', 'diger_hesap_vergiler',
     'ufrs_vuk', 'kidem_izin', 'ertelenmis_vergi', 'sap_fi', 'tfrs16', 'tfrs15', 'tms36', 'excel',
-    'stok_tms2', 'efatura_earsiv', 'binek_gider_kisiti', 'sabit_kiymet_yenileme', 'finansal_analiz', 'ic_kontrol', 'stok_deger_dusen', 'kredi_karti_masraf', 'ap_odeme', 'netsuite_erp']);
+    'stok_tms2', 'efatura_earsiv', 'binek_gider_kisiti', 'sabit_kiymet_yenileme', 'finansal_analiz', 'ic_kontrol', 'stok_deger_dusen', 'kredi_karti_masraf', 'ap_odeme', 'netsuite_erp',
+    'vergi_uygulama', 'kayit_detay', 'bordro_detay', 'denetim_tfrs', 'maliyet_butce']);
 });
 
 console.log('\nYeni bloklar: TFRS 16, TFRS 15, TMS 36, Excel');
@@ -521,7 +522,7 @@ test('Takip sorusunda alt-parça ve not bağlamı korunur (Şüpheli alacak taki
 });
 
 console.log('\nÖ2 (0 ms Yevmiye Şeridi), Ö4 (Canlı Zorunlu Kod Kontrolü) ve İ8 (kalite.js kuralları)');
-test('Ö2 quickJournalStrip: tüm 34 blok, alt parça ve notlarda ≤ 125 karakter, İK sorusunda boş', () => {
+test('Ö2 quickJournalStrip: tüm 39 blok, alt parça ve notlarda ≤ 125 karakter, İK sorusunda boş', () => {
   M.BLOCKS.forEach((b) => {
     assert.ok(b.strip && b.strip.length >= 20 && b.strip.length <= 125, `${b.id} strip (${b.strip && b.strip.length}): ${b.strip}`);
     (b.parts || []).forEach((p) => { if (p.strip) assert.ok(p.strip.length <= 125, `${b.id}:parts:${p.id} strip (${p.strip.length})`); });
@@ -1174,7 +1175,7 @@ test('R15-1: hiçbir blok/parça/not metni, başlığı, şeridi veya uyarı eti
   const EN = new RegExp('\\b(?:' + ['oneworld', 'subsidiar\\w*', 'vendor', 'bill', 'payment', 'expense', 'report', 'fixed', 'assets?', 'currency', 'revaluation', 'period', 'close', 'closing',
     'check-?list', 'saved', 'search', 'import', 'export', 'coa', 'mapping', 'match(?:ing)?', 'run', 'way', 'write-?(?:down|off)', 'cut-?off', 'accruals?', 'reconciliation', 'aging', 'ageing', 'migration',
     'credit', 'debit', 'note', 'invoice', 'ledger', 'journal', 'balance', 'statement', 'cash', 'flow', 'budget', 'variance', 'forecast', 'revenue', 'lease', 'inventory', 'impairment', 'goodwill',
-    'deferred', 'tax', 'payroll', 'accounts?', 'payable', 'receivable', 'royalty', 'incoterms', 'gr[/-]ir', 'l/c', 'cad', 'dso', 'dio', 'dpo', 'ap', 'ar', 'ecc', 'ifric', 'ifrs', 'ias', 'ebitda',
+    'deferred', 'tax', 'payroll', 'accounts?', 'payable', 'receivable', 'royalty', 'incoterms', 'gr[/-]ir', 'l/c', 'cad', 'dso', 'dio', 'dpo', 'ap', 'ar(?!-ge)', 'ecc', 'ifric', 'ifrs', 'ias', 'ebitda',
     '[xv]lookup', 'sumifs?', 'iferror', 'index', 'pivot', 'table', 'append', 'merge', 'global', 'master', 'data', 'parallel', 'go-?live', 'workflow', 'dashboard', 'the', 'and', 'of', 'for', 'with'].join('|') + ')\\b', 'i');
   // Türkçe harfler \b sınırını bozmasın ("AR" ↔ "artış" gibi): önce Türkçe karakterli harfler tek harfe katlanır
   const fold = (t) => String(t).replace(/[çğıöşüâîûÇĞİÖŞÜÂÎÛ]/g, 'q');
@@ -1208,6 +1209,69 @@ test('R15-1: hiçbir blok/parça/not metni, başlığı, şeridi veya uyarı eti
   // İngilizce mülakatta doğru terim sözlükten gelir
   has(M.glossaryFor(ref('XLOOKUP nedir?')), ['ÇAPRAZARA = XLOOKUP', 'Özet Tablo = PivotTable']);
   has(M.glossaryFor(ref('3-way match nedir?')), ['üçlü eşleştirme = three-way match', 'alacak dekontu = credit note']);
+});
+
+console.log('\nR16: Mali müşavir taraması — eksik konular, yanlış yönlendirme ve güncel oranlar (22.12.2026)');
+test('R16-1: önceden bloksuz kalan ya da yanlış bloğa düşen mali müşavir soruları doğru alt maddeye gider', () => {
+  const V = { vergi_uygulama: {
+    finansman_gider: ['Finansman gider kısıtlaması nedir?'], ceza: ['Vergi ziyaı cezası ne zaman kesilir?', 'Pişmanlık ve ıslah nedir?', 'İzaha davet nedir?', 'Uzlaşma nasıl yapılır?'],
+    inceleme: ['Vergi incelemesinde ne yaparsın?', 'Zamanaşımı süresi kaç yıl?'], tevsik: ['30.000 TL üstü nakit ödeme yapılabilir mi?'],
+    istirak_tasinmaz: ['İştirak kazancı istisnası nedir?', 'Taşınmaz satış kazancı istisnası nedir?'], bagis_arge: ['Bağış ve yardımlar nasıl indirilir?', 'Ar-Ge indirimi nasıl uygulanır?'],
+    yeniden_degerleme: ['Yeniden değerleme nasıl yapılır?'], sermaye: ['Sermaye artırımı kaydı nasıl yapılır?'], ttk376: ['Teknik iflas nedir?'], sorumluluk: ['Limited şirket ortağı vergi borcundan sorumlu mu?'],
+    kdv_oran: ['KDV oranları nelerdir?'], kur_farki_kdv: ["Kur farkı faturası KDV'ye tabi mi?", 'Vade farkı faturası nasıl kaydedilir?'], damga_sozlesme: ['Sözleşmede damga vergisi oranı nedir?'],
+    yatirim_tesvik: ['Yatırım teşvik belgesi indirimli kurumlar vergisi nedir?'], dijital_reklam: ['Google reklam ödemesinde stopaj var mı?'] },
+  kayit_detay: { mizan_temel: ['Mizan kontrolü nasıl yapılır?'], temel_kavram: ['Muhasebenin temel kavramları nelerdir?'], cek_senet: ['Çek ve senet kayıtları nasıl yapılır?'], kasa: ['Kasa noksanı nasıl kaydedilir?'],
+    pesin_tahakkuk: ['Peşin ödenen sigorta nasıl kaydedilir?'], iskonto_prim: ['Ciro primi nasıl kaydedilir?'], hata_duzeltme: ['Kapanmış dönemde hata bulursan ne yaparsın?'], gider_pusulasi: ['Gider pusulası ne zaman düzenlenir?'],
+    ozkaynak: ['Yasal yedek akçe nasıl ayrılır?'] },
+  bordro_detay: { brut_net: ['Brütten nete maaş nasıl hesaplanır?'], fazla_mesai: ['Fazla mesai nasıl hesaplanır?'], ihbar_cikis: ['İhbar tazminatı nasıl hesaplanır?', 'İşten çıkışta hangi ödemeler yapılır?'], yillik_izin: ['Yıllık izin ücreti nasıl hesaplanır?'], huzur_hakki: ['Huzur hakkı nasıl vergilendirilir?'] },
+  denetim_tfrs: { denetim_kapsam: ['Bağımsız denetime hangi şirketler tabidir?'], denetim_teknik: ['Denetim kanıtı nasıl toplanır?'], tms37: ['Dava karşılığı nasıl ayrılır?'], tfrs9: ['TFRS 9 beklenen kredi zararı nedir?'], konsolidasyon: ['Grup içi işlemler nasıl elimine edilir?'], tms21: ['TMS 21 kur farkları nasıl muhasebeleşir?'] },
+  maliyet_butce: { maliyet_yontem: ['Maliyet yöntemleri nelerdir?'], basabas: ['Başa baş noktası nasıl hesaplanır?'], butce: ['Bütçe nasıl hazırlanır?'], nakit_tahmin: ['Nakit akış tahmini nasıl yaparsın?'] } };
+  for (const [id, parts] of Object.entries(V)) {
+    for (const [pid, qs] of Object.entries(parts)) for (const q of qs) assert.deepStrictEqual(sel(q).map((b) => b.spec), [`${id}:parts:${pid}`], q);
+  }
+  assert.deepStrictEqual(ids('Finansal kiralama kaydı nasıl yapılır?'), ['kayit_detay', 'tfrs16']);
+});
+test('R16-2: komşu konular yerinde kalır (binek, kredi, kur değerlemesi, bordro/MUHSGK, sürekli damga, UFRS-VUK, kıdem, İK)', () => {
+  for (const [q, id] of [['Binek araç gider kısıtlaması nedir?', 'binek_gider_kisiti'], ['Kur değerlemesini nasıl yaparsın?', 'kapanis_aylik_3aylik_yillik'], ['Bordro ve MUHSGK nasıl hazırlanır?', 'bordro_muhsgk'],
+    ['UFRS ile VUK arasındaki temel farklar nelerdir?', 'ufrs_vuk'], ['Kıdem tazminatı karşılığı nasıl ayrılır?', 'kidem_izin'], ['Damga vergisi ne zaman beyan edilir?', 'diger_hesap_vergiler'],
+    ['Kurumlar vergisi nasıl hesaplanır?', 'kurumlar_vergisi'], ['İç kontrol sistemini nasıl kurarsın?', 'ic_kontrol'], ['Nakit dönüşüm süresi nedir?', 'finansal_analiz']]) assert.strictEqual(ids(q)[0], id, q);
+  for (const q of ['Kendinizden bahseder misiniz?', 'Maaş beklentiniz nedir?', 'Zor bir durumu nasıl çözdün?', 'Ekip içinde anlaşmazlık yaşadın mı?', 'Neden işten ayrıldınız?', 'Fazla mesaiye kalır mısınız?', 'Hata yaptığın bir durumu anlatır mısın?',
+    'İşten çıkış sebebiniz nedir?', 'İşten çıkarıldınız mı?', 'Ekipte uzlaşmayı nasıl sağlarsın?', 'Are you willing to work overtime?']) {
+    assert.deepStrictEqual(ids(q), [], q);
+  }
+});
+test('R16-3: güncel oran ve hadler (2026) metinde; eski değerler yok', () => {
+  has(ref('Uzlaşma nasıl yapılır?'), ['vergi aslı uzlaşma konusu değildir']);
+  has(ref('Brütten nete maaş nasıl hesaplanır?'), ['%21,75', '%23,75', '9 katıdır (297.270 TL)', 'brüt ücrete binde 7,59']);
+  has(ref('Bağımsız denetime hangi şirketler tabidir?'), ['500 milyon TL', '1 milyar TL', '150 çalışan', 'art arda iki hesap döneminde']);
+  has(ref('İştirak hissesi satışında istisna nedir?'), ["%50'si istisnadır", '15.7.2023', '%25']);
+  has(ref('Yeniden değerleme nasıl yapılır?'), ['%27,83', '522']);
+  has(ref('Teknik iflas nedir?'), ['1.1.2028']);
+  has(ref('Transit ticaret nasıl muhasebeleştirilir?'), ['%95', '7582']);
+  has(ref('Yurt dışına yazılım hizmeti ihraç eden firmanın vergi avantajı nedir?'), ["%100'ü", '10/1-ğ']);
+});
+test('R16-4: yeni alt maddeler — şerit 20-125, metin ≤ 720, kod-ad ve kendi yasak alarmı yok; süresi dolan SGK bilgisi işaretlenir', () => {
+  for (const id of ['vergi_uygulama', 'kayit_detay', 'bordro_detay', 'denetim_tfrs', 'maliyet_butce']) {
+    const b = M.BLOCKS.find((x) => x.id === id);
+    assert.deepStrictEqual(M.findCodeNameMismatches(M.blockFullText(id)), [], id);
+    for (const p of b.parts) {
+      assert.ok(p.strip.length >= 20 && p.strip.length <= 125, `${id}:${p.id} şerit ${p.strip.length}`);
+      assert.ok(p.text.length <= 720, `${id}:${p.id} metin ${p.text.length}`);
+      assert.ok(!K.ERP.test(p.text + p.strip), `${id}:${p.id} ERP adı`);
+      (p.mustCodes || []).forEach((g) => assert.ok(M.codeGroupSatisfied(p.text, g), `${id}:${p.id} ${g}`));
+    }
+  }
+  const later = M.selectAccountingContext('Brütten nete maaş nasıl hesaplanır?', { now: at('2027-01-05') });
+  assert.ok(later[0].expired && /doldu/.test(M.formatReference(later)));
+});
+
+console.log('\nR17: Resmî dayanaklar (22.12.2026 kontrolü)');
+test('R17-1: hizmet ihracı %100, transit %95, bağımsız denetim eşikleri ve SGK payı Resmî Gazete dayanağı ve şartıyla yazılı; ihracat 5 puan ayrı kalır', () => {
+  has(ref('Hizmet ihracatında kazanç indirimi nasıl uygulanır?'), ["%100'ü KVK md. 10/1-ğ", '11257 sayılı CK, RG 30.04.2026', "2025'te %80", "Türkiye'ye transfer"]);
+  has(ref('Transit ticaret nasıl muhasebeleştirilir?'), ["%95'i KVK md. 10/1-i", '7582 sayılı Kanun md. 7, RG 04.06.2026', "Türkiye'ye transfer", '601']);
+  has(ref('Hangi şirketler bağımsız denetime tabidir?'), ['11066 sayılı CK', 'RG 17.03.2026', '500 milyon TL', '1 milyar TL', '150 çalışan', 'en az ikisini']);
+  has(ref('SGK teşviki işveren maliyetini nasıl etkiler?'), ["%23,75", '7566 sayılı Kanun, RG 19.12.2025', 'Hazine teşviki (5510 md. 81/ı)', '2 puan (yük %21,75)', "31.12.2026'ya kadar 5 puan (%18,75)"]);
+  has(ref('KVK 32/7 ihracat kazancı indirimli kurumlar vergisi nedir?'), ['32/7', '5 puan']);
 });
 
 console.log(`\n${passed} geçti, ${failed} başarısız`);

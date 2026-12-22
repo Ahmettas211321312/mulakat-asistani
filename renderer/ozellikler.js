@@ -421,6 +421,212 @@ if (_hasDOM) (() => {
   });
 })();
 
+/* ---------------- 5) İlana göre çalışma planı (saf hesap: plan.js; yapay zekâ isteği yok) ---------------- */
+const _PLAN = (typeof window !== 'undefined' && window.PLAN) || (typeof require === 'function' ? require('./plan.js') : null);
+const _TAKIP = (typeof window !== 'undefined' && window.TAKIP) || (typeof require === 'function' ? require('./takip.js') : null);
+const PLAN_MARK_KEY = 'planHazir';
+const PLAN_DAYS_KEY = 'planGun';
+
+// Altın soru id'si → konu anahtarları (prova puanı plandaki konuya işlensin)
+function planGoldKeys() {
+  const out = {};
+  if (!KAL || !_MUH || !_TAKIP) return out;
+  KAL.GOLD.forEach((g) => {
+    try { out[g.id] = _MUH.selectAccountingContext(g.q).slice(0, 1).flatMap((b) => _TAKIP.specKeys(b.spec)); } catch { out[g.id] = []; }
+  });
+  return out;
+}
+
+if (_hasDOM) (() => {
+  const box = $('planBox');
+  const btn = $('provaPlanBtn');
+  const fromJd = $('planFromJdBtn');
+  const daysSel = $('planDays');
+  const list = $('planList');
+  const head = $('planHead');
+  if (!box || !btn || !list || !head || !daysSel) return;
+  if (!_PLAN || !_TAKIP || !KAL) { btn.disabled = true; if (fromJd) fromJd.disabled = true; return; }
+  let goldKeys = null;
+  let goldByKey = null;
+  const el = (tag, cls, text) => { const e = document.createElement(tag); if (cls) e.className = cls; if (text) e.textContent = text; return e; };
+  const marks = () => { const m = store.get(PLAN_MARK_KEY, {}); return m && typeof m === 'object' && !Array.isArray(m) ? { ...m } : {}; };
+  const STATUS = { hazir: ['✓ Hazır', 'ok'], calis: ['Çalış', 'mid'], eksik: ['Eksik', 'bad'] };
+
+  function practice(key, ask) {
+    const g = (goldByKey && goldByKey[key]) || (/^(kisisel|ilan):/.test(key) ? null : _PLAN.practiceQuestion(key));
+    if (g) {
+      provaCurrent = g;
+      provaLastId = g.id;
+      $('provaQ').textContent = `[${g.konu}] ${g.q}`;
+      $('provaAnswer').value = '';
+      $('provaResult').textContent = '';
+      $('provaRefBtn').textContent = 'Referansı Göster';
+      $('provaAnswer').focus();
+      $('provaQ').scrollIntoView({ block: 'nearest' });
+      return;
+    }
+    if (ask) generateAnswer(ask, true); // CV / hikâye sorusu: canlı cevap motoru CV'den cevaplar
+  }
+
+  function row(x) {
+    const r = el('div', 'plan-item');
+    const top = el('div', 'plan-top');
+    const [txt, cls] = STATUS[x.status];
+    top.appendChild(el('span', `plan-st ${cls}`, txt));
+    const name = el('span', 'plan-name', x.label);
+    name.title = `İlanda: ${x.lines.join(' · ')}`;
+    top.appendChild(name);
+    if (x.ask) {
+      const p = el('button', 'plan-btn', /^kisisel:/.test(x.key) ? 'Sor' : 'Prova');
+      p.title = x.ask;
+      p.onclick = () => practice(x.key, x.ask);
+      top.appendChild(p);
+    }
+    const marked = !!marks()[x.key];
+    if (marked || x.status !== 'hazir') {
+      const m = el('button', 'plan-btn', marked ? 'Geri al' : 'Hazırım');
+      m.onclick = () => {
+        const cur = marks();
+        if (cur[x.key]) delete cur[x.key]; else cur[x.key] = Date.now();
+        store.set(PLAN_MARK_KEY, cur);
+        render();
+      };
+      top.appendChild(m);
+    }
+    r.appendChild(top);
+    r.appendChild(el('div', 'hint', x.tip));
+    return r;
+  }
+
+  function render() {
+    list.replaceChildren();
+    const jd = String(($('jdText') && $('jdText').value) || store.get('jdText', '') || '').trim();
+    if (jd.length < 30) { head.textContent = 'Önce Ayarlar’daki İş İlanı kutusuna ilan metnini yapıştır (veya İlanı Çek’e bas).'; return; }
+    if (!goldKeys) {
+      goldKeys = planGoldKeys();
+      goldByKey = {};
+      KAL.GOLD.forEach((g) => { const ks = goldKeys[g.id] || []; if (ks.length === 1 && !goldByKey[ks[0]]) goldByKey[ks[0]] = g; });
+    }
+    let plan;
+    try {
+      plan = _PLAN.buildPlan(jd, {
+        cv: String(($('cvText') && $('cvText').value) || store.get('cvText', '') || ''), stories: getStarStories(), history: provaHistory(),
+        goldKeys, marked: marks(), days: Number(daysSel.value) || 3
+      });
+    } catch (err) { console.warn('[Plan]', err); head.textContent = 'Plan çıkarılamadı: ' + err.message; return; }
+    const c = plan.counts;
+    if (!c.toplam) { head.textContent = 'İlanda eşleşen bir şart bulunamadı. İlanın nitelik ve sorumluluk maddelerini yapıştır.'; return; }
+    head.textContent = `Hazırlık %${plan.percent} · ${c.hazir} hazır · ${c.calis} çalışılacak · ${c.eksik} eksik`;
+    const all = {};
+    [...plan.topics, ...plan.personal, ...plan.unknown].forEach((x) => { all[x.key] = x; });
+    plan.days.forEach((keys, i) => {
+      if (!keys.length) return;
+      list.appendChild(el('div', 'plan-day', `${i + 1}. gün`));
+      keys.forEach((k) => list.appendChild(row(all[k])));
+    });
+    const ready = Object.values(all).filter((x) => x.status === 'hazir');
+    if (ready.length) {
+      list.appendChild(el('div', 'plan-day', 'Hazır olanlar (mülakattan önce hızlı tekrar)'));
+      ready.forEach((x) => list.appendChild(row(x)));
+    }
+  }
+
+  const show = (on) => {
+    box.style.display = on ? 'flex' : 'none';
+    btn.classList.toggle('auto-on', on);
+    if (on) render();
+  };
+  daysSel.value = String(store.get(PLAN_DAYS_KEY, 3));
+  if (!daysSel.value) daysSel.value = '3';
+  daysSel.onchange = () => { store.set(PLAN_DAYS_KEY, Number(daysSel.value)); render(); };
+  btn.onclick = () => show(box.style.display !== 'flex');
+  if (fromJd) fromJd.onclick = () => {
+    if ($('provaPanel').style.display !== 'flex') $('provaBtn').click();
+    show(true);
+  };
+  // Prova puanlanınca açık plan güncellensin
+  $('provaScoreBtn').addEventListener('click', () => { if (box.style.display === 'flex') render(); });
+})();
+
+/* ---------------- 6) Takip sorusu tahmini ----------------
+ * Ana cevap bittikten ve süresi ölçüldükten SONRA çalışır; ana isteğe, istemine ve süresine dokunmaz.
+ * Teknik Türkçe soruda cihazdaki tablodan anında gelir. Tabloda yoksa (kişisel / İngilizce) 1,2 sn boşluktan sonra
+ * arka planda kısa bir istek atılır; yeni soru başladığı an iptal edilir. */
+const TAKIP_AI_DELAY_MS = 1200;
+let takipTimer = null;
+let takipCtrl = null;
+
+function followUpsOn() { return store.get('takipSorusu', true) !== false; }
+
+function cancelFollowUps() {
+  clearTimeout(takipTimer);
+  takipTimer = null;
+  if (takipCtrl) { takipCtrl.abort(); takipCtrl = null; }
+}
+
+function renderFollowUps(card, questions) {
+  if (!card || !card.isConnected || !questions.length) return;
+  const old = card.querySelector('.takip');
+  if (old) old.remove();
+  const wrap = document.createElement('div');
+  wrap.className = 'takip';
+  const lab = document.createElement('span');
+  lab.className = 'takip-lab';
+  lab.textContent = 'Olası takip:';
+  wrap.appendChild(lab);
+  questions.forEach((q) => {
+    const b = document.createElement('button');
+    b.className = 'takip-q';
+    b.textContent = q;
+    b.title = 'Cevabını şimdi hazırla';
+    b.onclick = () => generateAnswer(q, true);
+    wrap.appendChild(b);
+  });
+  const actions = card.querySelector('.card-actions');
+  if (actions) card.insertBefore(wrap, actions); else card.appendChild(wrap);
+}
+
+function scheduleFollowUps(info, card, question, answer) {
+  cancelFollowUps();
+  if (!_TAKIP || !followUpsOn() || !card) return;
+  const { specs = [], isEn = false, localOnly = false } = info || {};
+  takipTimer = setTimeout(() => {
+    takipTimer = null;
+    const asked = sessionHistory.map((x) => x.q).filter(Boolean).slice(-20);
+    const local = isEn ? [] : _TAKIP.localFollowUps(specs, question, asked);
+    if (local.length || localOnly) { renderFollowUps(card, local); return; }
+    takipTimer = setTimeout(async () => {
+      takipTimer = null;
+      const busy = (visibleJob && visibleJob.state === 'running') || (modelCooldownUntil[primaryModel()] || 0) > Date.now() || navigator.onLine === false;
+      if (busy || !card.isConnected || !store.get('gmKey', '')) return;
+      const ctrl = new AbortController();
+      takipCtrl = ctrl;
+      try {
+        const lang = MUH_RULES.lang[isEn ? 'en' : 'tr'].short;
+        const { text } = await geminiGenerateText({
+          signal: ctrl.signal, timeoutMs: 8000, background: true, raw: true,
+          body: { contents: [{ parts: [{ text: _TAKIP.buildPrompt(question, answer, isEn, lang) }] }], generationConfig: { maxOutputTokens: 120, temperature: 0.3 } }
+        });
+        if (!ctrl.signal.aborted) renderFollowUps(card, _TAKIP.parseFollowUps(text, question));
+      } catch (err) {
+        if (!ctrl.signal.aborted) console.warn('[Takip sorusu]', err && err.message);
+      } finally {
+        if (takipCtrl === ctrl) takipCtrl = null;
+      }
+    }, TAKIP_AI_DELAY_MS);
+  }, 0);
+}
+
+if (_hasDOM) (() => {
+  const chk = $('takipChk');
+  if (!chk) return;
+  chk.checked = followUpsOn();
+  chk.onchange = () => {
+    store.set('takipSorusu', chk.checked);
+    if (!chk.checked) { cancelFollowUps(); document.querySelectorAll('.takip').forEach((x) => x.remove()); }
+  };
+})();
+
 /* ---------------- 2) Mevzuat kontrolü (onaylı düzeltmeler) ---------------- */
 const MZ_KEY = 'mevzuatDuzeltmeleri';
 
