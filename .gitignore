@@ -1,6 +1,7 @@
 # Bağımlılıklar ve kurulum çıktıları
 node_modules/
 dist/
+dist-pwa/
 
 # Yedekler ve geçici dosyalar
 *.bak

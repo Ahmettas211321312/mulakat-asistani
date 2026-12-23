@@ -1482,7 +1482,7 @@ function openEditMenu(x, y, items) {
   editMenuOpenedAt = Date.now();
 }
 
-if (_hasDOM && window.copilot && typeof window.copilot.send === 'function') (() => {
+if (_hasDOM && window.copilot && !window.copilot.mobil && typeof window.copilot.send === 'function') (() => { // PWA: Android'in kendi seçim menüsü
   document.addEventListener('contextmenu', (e) => {
     if (editMenuEl && editMenuEl.contains(e.target)) return;
     const el = editableTarget(e.target);

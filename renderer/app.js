@@ -1479,6 +1479,7 @@ function closePanels() {
   notesBtn.classList.remove('auto-on');
   closeProvaPanel();
   if (typeof closeLatPanel === 'function') closeLatPanel();
+  if (typeof window.closeStudyoPanel === 'function') window.closeStudyoPanel();
 }
 
 notesBtn.onclick = () => {
@@ -1979,6 +1980,7 @@ testApiBtn.onclick = async () => {
  * ============================================================ */
 answerBox.addEventListener('wheel', () => { userScrollAt = Date.now(); }, { passive: true });
 answerBox.addEventListener('mousedown', () => { userScrollAt = Date.now(); }, { passive: true });
+answerBox.addEventListener('touchmove', () => { userScrollAt = Date.now(); }, { passive: true });
 
 function hasFrozenCard() {
   return !!answerBox.querySelector('.qa-card.pinned');
@@ -2099,7 +2101,7 @@ exportBtn.onclick = async () => {
       exportBtn.textContent = 'Kaydet';
       exportBtn.classList.remove('auto-on');
     }, 2000);
-    showToast(`Masaüstüne kaydedildi: ${fileName}`, 'ok');
+    showToast(`${bridge.mobil ? 'İndirilenler’e' : 'Masaüstüne'} kaydedildi: ${fileName}`, 'ok');
   } catch (err) {
     showToast('Kaydetme hatası: ' + stripIpcPrefix(err.message || err), 'err');
   } finally {
@@ -2564,7 +2566,7 @@ function startInlineEdit(card, questionText, ansEl, historyEntry, btns = []) {
   cancelBtn.textContent = 'İptal';
   const hint = document.createElement('span');
   hint.className = 'hint';
-  hint.textContent = 'Ctrl+Enter kaydet · Esc iptal — kaydedilen cevap bu soru tekrar gelince anında gelir';
+  hint.textContent = `${bridge.mobil ? '' : 'Ctrl+Enter kaydet · Esc iptal — '}kaydedilen cevap bu soru tekrar gelince anında gelir`;
   bar.appendChild(saveBtn);
   bar.appendChild(cancelBtn);
   bar.appendChild(hint);
@@ -3153,6 +3155,7 @@ function presentJob(job, displayQ, triggerAt, sttMs = null) {
     scrollCardIntoView(card);
   });
   const showError = (msg, allowFallback = false) => {
+    if (bridge.mobil) msg = String(msg).replace('Ctrl+Shift+A ile', 'Cevapla düğmesiyle'); // telefonda kısayol yok
     if (job.historyRef !== sessionHistory) { removeCard(); return; }
     addCard();
     const partial = cleanResponseText(job.text);
@@ -3937,7 +3940,9 @@ async function buildPipelines(acquired) {
   }
   let ctx = null;
   try {
-    ctx = new AudioContext({ latencyHint: 'interactive' }); // cihazın kendi hızı
+    // PWA: Dinle dokunuşunda uyandırılmış bağlam varsa o kullanılır (pwa/kopru.js)
+    if (typeof bridge.takeAudioContext === 'function') ctx = bridge.takeAudioContext();
+    if (!ctx) ctx = new AudioContext({ latencyHint: 'interactive' }); // cihazın kendi hızı
     if (!pcmWorkletUrl) pcmWorkletUrl = URL.createObjectURL(new Blob([PCM_WORKLET_SRC], { type: 'application/javascript' }));
     await ctx.audioWorklet.addModule(pcmWorkletUrl);
     const roles = acquired.map(([r]) => r);
@@ -4064,6 +4069,7 @@ async function getSystemStream() {
 }
 
 async function getMicStream() {
+  if (typeof bridge.getMicStream === 'function') return bridge.getMicStream(); // PWA
   return await navigator.mediaDevices.getUserMedia({
     audio: { echoCancellation: true, noiseSuppression: true, autoGainControl: true, channelCount: 1 },
     video: false
@@ -4303,7 +4309,7 @@ setInterval(() => {
       }
       continue;
     }
-    if (role !== 'interviewer') continue;
+    if (role !== 'interviewer' || bridge.mobil) continue; // telefonda gürültü engelleme sessizliği 0 yapar; arıza değildir
     const silentFor = now - st.lastSoundAt;
     if (silentFor > SILENT_WARN_MS && now - lastSilentToastAt > 60000) {
       lastSilentToastAt = now;
@@ -4787,7 +4793,7 @@ async function startListening() {
   } catch (err) {
     if (!stale()) {
       stopListening();
-      const msg = err && err.name === 'NotAllowedError'
+      const msg = typeof bridge.audioErrorMessage === 'function' ? bridge.audioErrorMessage(err) : err && err.name === 'NotAllowedError'
         ? 'Ses izni reddedildi. Sistem/mikrofon iznini kontrol et.'
         : (err && err.name === 'NotFoundError' ? 'Ses cihazı bulunamadı.' : 'Ses yakalama hatası: ' + (err && err.message ? err.message : String(err)));
       showToast(msg, 'err');
@@ -4829,8 +4835,10 @@ function cancelEverything() {
 }
 
 askBtn.onclick = () => triggerNow(true);
-screenBtn.onclick = solveScreen;
-bridge.on('trigger-screen-solve', solveScreen);
+// "Ekran" → Ekran & Finans Stüdyosu bölge kırpma (renderer/studyo.js); stüdyo yüklenmediyse eski hızlı tam ekran
+const openScreenTool = () => (typeof window.STUDYO_KIRP === 'function' ? window.STUDYO_KIRP() : solveScreen());
+screenBtn.onclick = openScreenTool;
+bridge.on('trigger-screen-solve', openScreenTool);
 bridge.on('trigger-ask', () => triggerNow(true));
 bridge.on('trigger-cancel', cancelEverything);
 bridge.on('trigger-refine', (act) => refineLatestCard(act));

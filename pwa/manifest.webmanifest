@@ -1,0 +1,20 @@
+{
+  "id": "./",
+  "name": "Copilot PRO — Mülakat Asistanı",
+  "short_name": "Copilot PRO",
+  "description": "Muhasebe, vergi, denetim ve SAP mülakatları için prova ve canlı cevap asistanı.",
+  "lang": "tr",
+  "dir": "ltr",
+  "start_url": "./",
+  "scope": "./",
+  "display": "standalone",
+  "orientation": "any",
+  "background_color": "#121216",
+  "theme_color": "#121216",
+  "categories": ["productivity", "education"],
+  "icons": [
+    { "src": "icons/icon-192.png", "sizes": "192x192", "type": "image/png", "purpose": "any" },
+    { "src": "icons/icon-512.png", "sizes": "512x512", "type": "image/png", "purpose": "any" },
+    { "src": "icons/icon-maskable-512.png", "sizes": "512x512", "type": "image/png", "purpose": "maskable" }
+  ]
+}

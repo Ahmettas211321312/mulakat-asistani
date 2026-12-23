@@ -1,0 +1,113 @@
+/* ============================================================
+ * Copilot PRO — .xlsx üretimi ve okuması (exceljs). Masaüstünde ana süreç, PWA'da tarayıcı paketi aynı işlevi kullanır.
+ * belge: { ad, sayfalar:[{ ad, sutunlar:[{ad,tur}], satirlar:[[hücre]], toplam?:[sütunNo], yevmiye?:true }], gorseller?:[base64 PNG] }
+ * hücre: değer | { v, f, t } — f varsa Excel formülü yazılır, v önbellek sonucudur (Excel açılışta yeniden hesaplar).
+ * Grafik için OOXML grafik XML'i YAZILMAZ; Matplotlib PNG'si ayrı sayfaya resim olarak gömülür.
+ * ============================================================ */
+(function (root, factory) {
+  const api = factory();
+  if (typeof module === 'object' && module.exports) module.exports = api;
+  else root.XLSXYAZ = api;
+}(typeof self !== 'undefined' ? self : this, function () {
+  'use strict';
+  const BICIM = { tl: '#,##0.00 "TL"', sayi: '#,##0.00', tam: '#,##0', yuzde: '0.00%', yuzde4: '0.0000%', katsayi: '0.000000', tarih: 'dd.mm.yyyy', metin: '@' };
+  const MAX = { sayfa: 12, satir: 60000, sutun: 40, gorsel: 6, dosya: 15 * 1024 * 1024 };
+  // Modelden gelen formül de buradan geçer: yalnız hesaplama işlevleri; dış bağlantı, DDE, makro, WEBSERVICE/HYPERLINK yok
+  const IZINLI = new Set('SUM AVERAGE IF SUMIFS SUMIF COUNTIFS COUNTIF COUNT COUNTA XLOOKUP VLOOKUP INDEX MATCH IRR NPV XIRR XNPV PMT IPMT PPMT PV FV RATE NPER SLN DB DDB SYD ROUND ROUNDUP ROUNDDOWN ABS MAX MIN AND OR NOT IFERROR SUMPRODUCT EDATE EOMONTH DATEDIF DATE YEAR MONTH DAY DAYS TEXT POWER SQRT MEDIAN STDEV INT MOD LARGE SMALL RANK SUBTOTAL'.split(' '));
+  function formulTemiz(f) {
+    if (typeof f !== 'string') return '';
+    const s = f.trim().replace(/^=/, '');
+    if (!s || s.length > 4000 || /[[\]|{}\\\n\r]|https?:|file:/i.test(s.replace(/"[^"]*"/g, '""'))) return '';
+    const cip = s.replace(/"[^"]*"/g, '""').replace(/'[^']*'!/g, '');
+    const adlar = cip.match(/[A-Za-z_][\w.]*(?=\s*\()/g) || [];
+    if (!adlar.every((a) => IZINLI.has(a.toUpperCase().replace(/^_XLFN\./, '')))) return '';
+    return s.replace(/(^|[^.\w])XLOOKUP(?=\s*\()/gi, '$1_xlfn.XLOOKUP');
+  }
+  const harf = (n) => { let s = ''; for (let k = n; k > 0; k = Math.floor((k - 1) / 26)) s = String.fromCharCode(65 + (k - 1) % 26) + s; return s; };
+  const sayfaAdi = (ad, var_) => { const t = String(ad || 'Sayfa').replace(/[\\/?*[\]:']/g, ' ').replace(/\s+/g, ' ').trim().slice(0, 28) || 'Sayfa'; let s = t; for (let i = 2; var_.has(s.toLowerCase()); i++) s = `${t.slice(0, 25)} ${i}`; var_.add(s.toLowerCase()); return s; };
+  const dosyaAdi = (ad) => (String(ad || 'Tablo').normalize('NFC').replace(/[^\p{L}\p{N} _.-]+/gu, ' ').replace(/\s+/g, ' ').replace(/^[. ]+|[. ]+$/g, '').slice(0, 60) || 'Tablo');
+
+  function kontrol(b) {
+    if (!b || typeof b !== 'object' || !Array.isArray(b.sayfalar) || !b.sayfalar.length || b.sayfalar.length > MAX.sayfa) throw new Error('Excel içeriği geçersiz.');
+    b.sayfalar.forEach((s) => { if (!s || !Array.isArray(s.sutunlar) || !s.sutunlar.length || s.sutunlar.length > MAX.sutun || !Array.isArray(s.satirlar) || s.satirlar.length > MAX.satir) throw new Error('Excel tablosu boş ya da çok büyük.'); });
+  }
+
+  function hucreYaz(h, x, tur) {
+    const o = x !== null && typeof x === 'object' && !(x instanceof Date) ? x : { v: x };
+    const t = o.t || tur || 'metin'; let v = o.v;
+    if (typeof v === 'number' && !Number.isFinite(v)) v = null;
+    if (t === 'tarih' && typeof v === 'string' && /^\d{4}-\d{2}-\d{2}$/.test(v)) v = new Date(`${v}T00:00:00Z`);
+    const f = formulTemiz(o.f);
+    if (f) h.value = { formula: f, result: v === undefined ? undefined : v };
+    else if (v === null || v === undefined || v === '') h.value = null;
+    else h.value = typeof v === 'number' || v instanceof Date || typeof v === 'boolean' ? v : String(v).slice(0, 32000); // metin: "=" ile başlasa da formül olmaz
+    if (typeof v === 'number') h.numFmt = BICIM[t === 'metin' || t === 'tarih' ? 'sayi' : t] || BICIM.sayi;
+    else if (v instanceof Date) h.numFmt = BICIM.tarih;
+    return typeof v === 'number' ? v.toLocaleString('tr-TR', { minimumFractionDigits: 2, maximumFractionDigits: 2 }).length + (t === 'tl' ? 3 : 0) : v instanceof Date ? 10 : String(v === null || v === undefined ? '' : v).length;
+  }
+
+  function kitap(ExcelJS, belge) {
+    kontrol(belge);
+    const wb = new ExcelJS.Workbook(); wb.creator = 'Copilot PRO'; wb.created = new Date(); wb.calcProperties.fullCalcOnLoad = true;
+    const adlar = new Set();
+    belge.sayfalar.forEach((s) => {
+      const ws = wb.addWorksheet(sayfaAdi(s.ad, adlar), { views: [{ state: 'frozen', ySplit: 1 }] });
+      const en = s.sutunlar.map((k) => String(k.ad || '').length + 2);
+      const bas = ws.getRow(1); s.sutunlar.forEach((k, i) => { bas.getCell(i + 1).value = String(k.ad || ''); });
+      s.satirlar.forEach((r, i) => { const row = ws.getRow(i + 2); s.sutunlar.forEach((k, j) => { en[j] = Math.max(en[j], hucreYaz(row.getCell(j + 1), (r || [])[j], k.tur) + 2); }); });
+      const son = s.satirlar.length + 1;
+      const toplam = (s.toplam || []).filter((j) => Number.isInteger(j) && j >= 0 && j < s.sutunlar.length);
+      if (toplam.length && s.satirlar.length) {
+        const row = ws.getRow(son + 1); if (!toplam.includes(0)) row.getCell(1).value = 'Toplam';
+        toplam.forEach((j) => { const L = harf(j + 1); const v = s.satirlar.reduce((t, r) => { const x = r[j]; const n = x !== null && typeof x === 'object' ? x.v : x; return t + (typeof n === 'number' ? n : 0); }, 0); en[j] = Math.max(en[j], hucreYaz(row.getCell(j + 1), { v: Math.round(v * 100) / 100, f: `ROUND(SUM(${L}2:${L}${son}),2)`, t: s.sutunlar[j].tur }, 'tl') + 2); });
+        row.eachCell((h) => { h.font = { bold: true }; h.border = { top: { style: 'thin' } }; });
+        if (s.yevmiye) { // Borç = Alacak kontrolü
+          const [b, a] = toplam; const B = harf(b + 1); const A = harf(a + 1); const k = son + 1; const deg = (j) => ws.getRow(k).getCell(j + 1).result || 0; const fark = Math.round((deg(b) - deg(a)) * 100) / 100;
+          const fr = ws.getRow(k + 1); fr.getCell(1).value = 'Borç − Alacak farkı'; hucreYaz(fr.getCell(b + 1), { v: fark, f: `ROUND(${B}${k}-${A}${k},2)`, t: 'tl' });
+          hucreYaz(fr.getCell(a + 1), { v: fark ? 'FARK VAR' : 'DENK', f: `IF(${B}${k + 1}=0,"DENK","FARK VAR")` }); fr.font = { bold: true };
+          ws.addConditionalFormatting({ ref: `${A}${k + 1}`, rules: [{ type: 'expression', priority: 1, formulae: [`$${B}$${k + 1}=0`], style: { fill: { type: 'pattern', pattern: 'solid', bgColor: { argb: 'FFC6EFCE' } } } }, { type: 'expression', priority: 2, formulae: [`$${B}$${k + 1}<>0`], style: { fill: { type: 'pattern', pattern: 'solid', bgColor: { argb: 'FFFFC7CE' } } } }] });
+        }
+      }
+      bas.eachCell((h) => { h.font = { bold: true, color: { argb: 'FFFFFFFF' } }; h.fill = { type: 'pattern', pattern: 'solid', fgColor: { argb: 'FF1E3A5F' } }; h.alignment = { vertical: 'middle', wrapText: true }; });
+      if (s.satirlar.length > 1 && !toplam.length) ws.autoFilter = { from: 'A1', to: `${harf(s.sutunlar.length)}${son}` };
+      en.forEach((w, i) => { ws.getColumn(i + 1).width = Math.min(60, Math.max(10, w)); });
+    });
+    (Array.isArray(belge.gorseller) ? belge.gorseller : []).slice(0, MAX.gorsel).forEach((g) => {
+      const b64 = String(g || '').replace(/^data:image\/png;base64,/, '');
+      if (!/^iVBORw0KGgo[A-Za-z0-9+/]+=*$/.test(b64)) return; // yalnız PNG
+      const oku = (o) => { const x = atob(b64.slice(0, 48)); return ((x.charCodeAt(o) << 24) | (x.charCodeAt(o + 1) << 16) | (x.charCodeAt(o + 2) << 8) | x.charCodeAt(o + 3)) >>> 0; };
+      const w = oku(16) || 640; const h = oku(20) || 400; const k = Math.min(1, 900 / w);
+      const ws = wb.addWorksheet(sayfaAdi('Grafik', adlar)); ws.addImage(wb.addImage({ base64: `data:image/png;base64,${b64}`, extension: 'png' }), { tl: { col: 0, row: 0 }, ext: { width: Math.round(w * k), height: Math.round(h * k) } });
+    });
+    return wb;
+  }
+  async function yaz(ExcelJS, belge) { return kitap(ExcelJS, belge).xlsx.writeBuffer(); }
+
+  // .xlsx → [{ ad, satirlar }] (formülün sonucu okunur, formül çalıştırılmaz)
+  async function oku(ExcelJS, veri) {
+    const u = veri instanceof Uint8Array ? veri : new Uint8Array(veri);
+    if (u.length > MAX.dosya) throw new Error('Dosya 15 MB sınırını aşıyor.');
+    if (!(u[0] === 0x50 && u[1] === 0x4b)) throw new Error('Bu dosya .xlsx değil. Eski .xls ise Excel\'de .xlsx ya da .csv olarak kaydet.');
+    const wb = new ExcelJS.Workbook();
+    try { await wb.xlsx.load(u.buffer.slice(u.byteOffset, u.byteOffset + u.byteLength)); } catch { throw new Error('Excel dosyası açılamadı (bozuk ya da parolalı olabilir).'); }
+    const duz = (v) => { if (v === null || v === undefined) return null; if (typeof v !== 'object' || v instanceof Date) return v; if ('result' in v || 'formula' in v || 'sharedFormula' in v) return duz(v.result); if (v.richText) return v.richText.map((x) => x.text).join(''); if (v.text !== undefined) return duz(v.text); return null; };
+    return wb.worksheets.filter((w) => w.rowCount).map((w) => {
+      const satirlar = []; const n = Math.min(MAX.sutun, w.columnCount);
+      w.eachRow({ includeEmpty: true }, (r, i) => { if (i > MAX.satir) return; const d = []; for (let k = 1; k <= n; k++) { const h = r.getCell(k); d.push(h.isMerged && h.master !== h ? null : duz(h.value)); } satirlar.push(d); });
+      return { ad: w.name, satirlar };
+    });
+  }
+
+  // XLOOKUP'ı tanımayan eski Excel'de (2019 ve öncesi) IFERROR → INDEX/MATCH devreye girer
+  // Yevmiye satırları → "Yevmiye" + SUMIFS/XLOOKUP'lı "Hesap Özeti"
+  function yevmiyeSayfalari(satirlar, ad = 'Yevmiye') {
+    const T = (a, t = 'tl') => ({ ad: a, tur: t }); const son = satirlar.length + 1;
+    const kod = [...new Set(satirlar.map((x) => String(x.kod)))]; const q = `'${ad}'!`; const r2 = (n) => Math.round(n * 100) / 100;
+    return [
+      { ad, yevmiye: true, toplam: [3, 4], sutunlar: [T('Fiş', 'metin'), T('Hesap Kodu', 'metin'), T('Hesap Adı', 'metin'), T('Borç'), T('Alacak'), T('Mevzuat Notu', 'metin')], satirlar: satirlar.map((x) => [String(x.fis || '1'), String(x.kod), x.ad, x.borc || null, x.alacak || null, x.not || '']) },
+      { ad: 'Hesap Özeti', toplam: [2, 3], sutunlar: [T('Hesap Kodu', 'metin'), T('Hesap Adı', 'metin'), T('Borç'), T('Alacak'), T('Bakiye')], satirlar: kod.map((k, i) => { const s = i + 2; const d = satirlar.filter((x) => String(x.kod) === k); const b = r2(d.reduce((t, x) => t + (x.borc || 0), 0)); const a = r2(d.reduce((t, x) => t + (x.alacak || 0), 0)); return [k, { v: d[0].ad, f: `IFERROR(XLOOKUP(A${s},${q}$B$2:$B$${son},${q}$C$2:$C$${son}),INDEX(${q}$C$2:$C$${son},MATCH(A${s},${q}$B$2:$B$${son},0)))` }, { v: b, f: `SUMIFS(${q}$D$2:$D$${son},${q}$B$2:$B$${son},A${s})` }, { v: a, f: `SUMIFS(${q}$E$2:$E$${son},${q}$B$2:$B$${son},A${s})` }, { v: r2(b - a), f: `C${s}-D${s}` }]; }) }
+    ];
+  }
+
+  return { yaz, oku, kitap, formulTemiz, dosyaAdi, yevmiyeSayfalari, BICIM, MAX };
+}));

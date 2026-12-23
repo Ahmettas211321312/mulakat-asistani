@@ -1,0 +1,20 @@
+<!DOCTYPE html>
+<html lang="tr">
+<head>
+  <meta charset="UTF-8">
+  <meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'self'; style-src 'unsafe-inline'; img-src data:; base-uri 'none'; form-action 'none'">
+  <title>Alan seç</title>
+  <style>
+    html, body { margin: 0; height: 100%; overflow: hidden; background: #000; cursor: crosshair; user-select: none; font-family: 'Segoe UI', sans-serif; }
+    img { position: fixed; inset: 0; width: 100vw; height: 100vh; pointer-events: none; }
+    #secim { position: fixed; display: none; outline: 2px solid #38bdf8; box-shadow: 0 0 0 100vmax rgba(0, 0, 0, 0.45); pointer-events: none; }
+    #ipucu { position: fixed; top: 16px; left: 50%; transform: translateX(-50%); background: #0f172a; color: #e2e8f0; border: 1px solid #38bdf8; border-radius: 8px; padding: 8px 14px; font-size: 14px; pointer-events: none; }
+  </style>
+</head>
+<body>
+  <img id="ekran" alt="">
+  <div id="secim"></div>
+  <div id="ipucu">Tabloyu, soruyu ya da grafiği sürükleyerek seç · Esc: vazgeç</div>
+  <script src="renderer/kirp.js"></script>
+</body>
+</html>

@@ -1063,7 +1063,7 @@ test('Kırmızı çizgiler: hesap.js index.html\'de app.js\'den önce, CSP deği
   assert.ok(appSrc.includes('const MIN_OUTPUT_TOKENS = 1024;'));
   const pkg = JSON.parse(fs.readFileSync(path.join(__dirname, '..', 'package.json'), 'utf8'));
   assert.ok(pkg.scripts.test.includes('node test/hesap.test.js'));
-  assert.deepStrictEqual(Object.keys(pkg.dependencies || {}).filter((k) => !['electron-updater'].includes(k)), [], 'harici paket eklenmedi');
+  assert.deepStrictEqual(Object.keys(pkg.dependencies || {}).filter((k) => !['electron-updater', 'exceljs'].includes(k)), [], 'harici paket eklenmedi');
 });
 
 test('R12: takvim kaydırması — sert kural istemin sonunda (aramadan sonra), job.cal ve canlı uyarı kutusu', () => {

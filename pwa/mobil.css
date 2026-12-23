@@ -1,0 +1,87 @@
+/* Copilot PRO — PWA stilleri. Yalnızca dist-pwa/index.html bağlar; masaüstü görünümünü etkilemez. */
+[hidden] { display: none !important; }
+html.pwa, html.pwa body { height: 100vh; height: 100dvh; background: #121216; overscroll-behavior: none; }
+.pwa .popup {
+  height: 100vh; height: 100dvh; background: #121216; border: 0; border-radius: 0; box-shadow: none;
+  padding: calc(8px + env(safe-area-inset-top)) calc(8px + env(safe-area-inset-right)) calc(8px + env(safe-area-inset-bottom)) calc(8px + env(safe-area-inset-left));
+}
+.pwa .topbar { -webkit-app-region: none; }
+.pwa button { touch-action: manipulation; -webkit-tap-highlight-color: transparent; }
+.pwa .box { overscroll-behavior: contain; }
+#menuBtn { display: none; }
+
+@media (max-width: 768px), (pointer: coarse) {
+  html.pwa { font-size: 16px; -webkit-text-size-adjust: 100%; text-size-adjust: 100%; }
+  .pwa .popup { max-width: 100vw; overflow: hidden; }
+
+  /* Dokunma hedefleri ≥ 44px */
+  .pwa button, .pwa select, .pwa #settings select, .pwa #settings input:not([type="checkbox"]), .pwa .card-actions button, .pwa .edit-bar button,
+  .pwa .edit-item-meta button, .pwa .plan-btn, .pwa .takip-q, .pwa button.mini { min-height: 44px; min-width: 44px; font-size: 14px; padding: 8px 10px; border-radius: 8px; line-height: 1.25; }
+  .pwa select { width: auto; min-width: 0; }
+  .pwa input, .pwa textarea, .pwa #settings input, .pwa #settings textarea, .pwa #cheatNotes, .pwa #provaPanel textarea { font-size: 16px; padding: 10px; line-height: 1.45; }
+  .pwa .key-eye { flex: 0 0 48px; font-size: 18px; padding: 0; }
+  .pwa .chk { min-height: 44px; font-size: 14px; gap: 10px; white-space: normal; }
+  .pwa .chk input { width: 22px; height: 22px; flex: 0 0 22px; }
+
+  /* Üst çubuk */
+  .pwa .topbar { display: block; padding-bottom: 6px; }
+  .pwa .topbar > span { display: none; }
+  .pwa .controls { display: grid; grid-template-columns: repeat(12, minmax(0, 1fr)); gap: 6px; }
+  .pwa .controls > button { padding: 8px 2px; min-width: 0; white-space: nowrap; }
+  .pwa #listenBtn, .pwa #askBtn { grid-column: span 3; font-weight: 600; }
+  .pwa #provaBtn, .pwa #settingsBtn, .pwa #menuBtn { grid-column: span 2; }
+  .pwa #menuBtn { display: block; font-size: 18px; }
+  .pwa #settingsBtn { font-size: 18px; }
+  .pwa #qGenBtn, .pwa #notesBtn, .pwa #exportBtn, .pwa #summaryBtn, .pwa #resetBtn, .pwa .subbar { display: none; }
+  .pwa.menu-acik #qGenBtn, .pwa.menu-acik #notesBtn, .pwa.menu-acik #exportBtn { display: block; grid-column: span 4; }
+  .pwa.menu-acik #summaryBtn, .pwa.menu-acik #resetBtn { display: block; grid-column: span 6; }
+  .pwa.menu-acik .subbar { display: grid; grid-template-columns: repeat(6, minmax(0, 1fr)); gap: 6px; }
+  .pwa .subbar > select { grid-column: span 2; padding: 8px 4px; }
+  .pwa .subbar > button { grid-column: span 2; }
+
+  /* Bildirim: düzeni itmesin, klavye açıkken de görünsün */
+  .pwa #toastBar { position: fixed; z-index: 50; top: calc(62px + env(safe-area-inset-top)); /* Dinle/Cevapla kapanmasın */ left: 12px; right: 12px; margin: 0; font-size: 14px; line-height: 1.4; padding: 12px; border-radius: 10px; box-shadow: 0 8px 24px rgba(0, 0, 0, 0.6); }
+
+  /* Panel açıkken panel kalan ekranın tamamını kullanır */
+  .pwa.panel-acik #settings, .pwa.panel-acik #notesPanel, .pwa.panel-acik #provaPanel, .pwa.panel-acik #studyoPanel { flex: 1 1 auto; min-height: 0; max-height: none; margin-bottom: 0; gap: 10px; overscroll-behavior: contain; }
+  .pwa.panel-acik #transcriptLabel, .pwa.panel-acik #transcriptBox, .pwa.panel-acik #transcriptLabel ~ .label, .pwa.panel-acik #answerBox, .pwa.panel-acik #latPanel { display: none !important; }
+  .pwa #provaPanel > *, .pwa #notesPanel > * { flex-shrink: 0; }
+  .pwa #notesPanel #cheatNotes { flex: 1 0 160px; max-height: none; }
+  .pwa #settings > .row, .pwa #provaPanel > .row { flex-wrap: wrap; gap: 8px; }
+  .pwa #settings > .row > input, .pwa #settings > .row > select { min-width: 160px; }
+  .pwa #provaPanel textarea { min-height: 130px; max-height: none; }
+  .pwa #provaPanel > .row > select { flex: 1 1 100% !important; width: 100%; }
+  .pwa #provaPanel > .row > button { flex: 1 1 0; }
+  .pwa .prova-q { font-size: 17px; }
+  .pwa .prova-result, .pwa .mevzuat-result, .pwa .plan-name, .pwa #planHead, .pwa .plan-day { font-size: 14.5px; }
+  .pwa .hint, .pwa .label, .pwa .db-info, .pwa .plan-st, .pwa #testResult { font-size: 12.5px; }
+  .pwa #testResult { overflow-wrap: anywhere; }
+  .pwa #fontSizeSelect, .pwa #planDays { width: auto !important; }
+
+  .pwa #studyoPanel summary { min-height: 44px; display: flex; align-items: center; font-size: 15px; }
+  .pwa .st-form label, .pwa .st-ozet span, .pwa .st-alt, .pwa .st-rozet, .pwa .grafik-ipucu, .pwa .grafik-baslik { font-size: 13px; }
+  .pwa .st-tablo table { font-size: 13px; }
+  .pwa .st-form select { width: 100%; }
+
+  /* Cevap kartları */
+  .pwa .label { align-items: center; }
+  .pwa #transcriptBox { flex: 0 0 auto !important; min-height: 48px; max-height: 24vh; max-height: 24dvh; font-size: 15px; padding: 10px; overflow-wrap: anywhere; }
+  .pwa #answerBox { flex: 1 1 auto; font-size: 15px; padding: 8px; }
+  .pwa .qa-card { padding: 12px; margin-bottom: 10px; border-radius: 10px; overflow-wrap: anywhere; }
+  .pwa .qa-q { font-size: 13.5px; line-height: 1.4; flex-wrap: wrap; }
+  .pwa .qa-a { line-height: 1.6; }
+  .pwa .qa-strip { font-size: 13px; line-height: 1.45; padding: 6px 8px; }
+  .pwa .badge, .pwa .lat, .pwa .code-tracker, .pwa .takip-lab, .pwa .vu-wrap { font-size: 11.5px; }
+  .pwa .card-actions { gap: 8px; }
+  .pwa .takip { gap: 8px; }
+  .pwa .takip-q { flex: 1 1 100%; }
+  .pwa #latPanel { font-size: 13px; }
+  .pwa #latStatus { padding: 10px 4px; }
+}
+
+/* Klavye açıkken / yatay telefonda dikey alan dar: soru kutusunu ve boşlukları küçült */
+@media (max-height: 420px) and (pointer: coarse) {
+  .pwa .popup { padding-top: calc(4px + env(safe-area-inset-top)); padding-bottom: calc(4px + env(safe-area-inset-bottom)); }
+  .pwa #transcriptBox { max-height: 72px; }
+  .pwa .topbar { margin-bottom: 2px; padding-bottom: 4px; }
+}

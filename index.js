@@ -434,6 +434,87 @@ safeHandle('export-log', async (e, content) => {
   return fileName;
 });
 
+// Yedek (renderer/yedek.js üretir) → Masaüstü. Anahtarlar yalnızca kullanıcı kutuyu işaretlediyse içeriktedir.
+safeHandle('export-backup', async (e, content) => {
+  if (typeof content !== 'string' || content.length > 50 * 1024 * 1024) throw new Error('Yedek içeriği geçersiz.');
+  const j = JSON.parse(content);
+  if (!isPlainObject(j) || j.uygulama !== 'CopilotPRO' || j.tur !== 'yedek') throw new Error('Yedek içeriği geçersiz.');
+  const d = new Date();
+  const pad = (n) => String(n).padStart(2, '0');
+  const fileName = `CopilotPRO_Yedek_${d.getFullYear()}-${pad(d.getMonth() + 1)}-${pad(d.getDate())}_${pad(d.getHours())}-${pad(d.getMinutes())}-${pad(d.getSeconds())}.json`;
+  await fsp.writeFile(path.join(app.getPath('desktop'), fileName), content, 'utf8');
+  return fileName;
+});
+
+/* ============================================================
+ * Ekran & Finans Stüdyosu: bölge kırpma, .xlsx yazma/okuma, PNG/CSV kaydetme
+ * ============================================================ */
+let kirpWin = null;
+safeHandle('crop-screen', async (e) => {
+  if (!winAlive() || e.sender !== win.webContents) throw new Error('İzin verilmeyen pencere.');
+  if (kirpWin) return null;
+  const display = screen.getDisplayNearestPoint(screen.getCursorScreenPoint());
+  const k = display.scaleFactor || 1;
+  const { width, height } = display.size;
+  const sources = await desktopCapturer.getSources({ types: ['screen'], thumbnailSize: { width: Math.round(width * k), height: Math.round(height * k) } }); // fiziksel piksel
+  const src = sources.find((s) => String(s.display_id) === String(display.id)) || sources[0];
+  if (!src || !src.thumbnail || src.thumbnail.isEmpty()) throw new Error('Ekran görüntüsü alınamadı (ekran kaydı izni gerekli olabilir).');
+  const tam = src.thumbnail;
+  const kw = new BrowserWindow({
+    ...display.bounds, frame: false, show: false, resizable: false, movable: false, skipTaskbar: true, alwaysOnTop: true, enableLargerThanScreen: true, backgroundColor: '#000000',
+    webPreferences: { preload: path.join(__dirname, 'kirp-preload.js'), contextIsolation: true, nodeIntegration: false, sandbox: true, spellcheck: false }
+  });
+  kirpWin = kw;
+  kw.setAlwaysOnTop(true, 'screen-saver');
+  kw.setContentProtection(isContentProtected);
+  kw.webContents.setWindowOpenHandler(() => ({ action: 'deny' }));
+  kw.webContents.on('will-navigate', (ev) => ev.preventDefault());
+  const rect = await new Promise((resolve) => {
+    const benim = (ev) => !kw.isDestroyed() && ev.sender === kw.webContents;
+    const hazir = (ev) => { if (!benim(ev)) return; ev.sender.send('kirp-gorsel', `data:image/jpeg;base64,${tam.toJPEG(90).toString('base64')}`); kw.setBounds(display.bounds); kw.show(); kw.moveTop(); kw.focus(); };
+    const bitti = (ev, r) => { if (benim(ev)) son(r); };
+    const sure = setTimeout(() => son(null), 120000);
+    const son = (r) => { resolve(r); clearTimeout(sure); ipcMain.removeListener('kirp-hazir', hazir); ipcMain.removeListener('kirp-sonuc', bitti); kirpWin = null; if (!kw.isDestroyed()) kw.destroy(); }; // önce resolve: destroy() 'closed' olayını eşzamanlı tetikler
+    ipcMain.on('kirp-hazir', hazir);
+    ipcMain.on('kirp-sonuc', bitti);
+    kw.once('closed', () => son(null));
+    kw.loadFile(path.join(__dirname, 'kirp.html')).catch(() => son(null));
+  });
+  if (!rect || !['x', 'y', 'w', 'h'].every((a) => Number.isFinite(rect[a]))) return null;
+  const boy = tam.getSize();
+  const ox = boy.width / width; const oy = boy.height / height;
+  const x = Math.max(0, Math.min(boy.width - 1, Math.round(rect.x * ox))); const y = Math.max(0, Math.min(boy.height - 1, Math.round(rect.y * oy)));
+  let img = tam.crop({ x, y, width: Math.max(1, Math.min(boy.width - x, Math.round(rect.w * ox))), height: Math.max(1, Math.min(boy.height - y, Math.round(rect.h * oy))) });
+  const b = img.getSize();
+  if (Math.max(b.width, b.height) < 700) img = img.resize({ width: b.width * 2, height: b.height * 2, quality: 'best' }); // küçük yazı okunurluğu
+  const png = img.toPNG();
+  return png.length <= 14 * 1024 * 1024 ? { mime: 'image/png', data: png.toString('base64') } : { mime: 'image/jpeg', data: img.toJPEG(95).toString('base64') };
+});
+
+const xlsxYaz = require('./renderer/xlsx_yaz.js');
+function excelJs() { // ilk kullanımda yüklenir: açılış süresi etkilenmez
+  try { return require('exceljs'); } catch { throw new Error('exceljs kurulu değil: proje klasöründe "npm install" çalıştır.'); }
+}
+async function masaustuneYaz(ad, uzanti, veri) {
+  const d = new Date();
+  const pad = (n) => String(n).padStart(2, '0');
+  const dosya = `CopilotPRO ${xlsxYaz.dosyaAdi(ad)} ${d.getFullYear()}-${pad(d.getMonth() + 1)}-${pad(d.getDate())} ${pad(d.getHours())}-${pad(d.getMinutes())}-${pad(d.getSeconds())}.${uzanti}`;
+  await fsp.writeFile(path.join(app.getPath('desktop'), dosya), veri);
+  return dosya;
+}
+safeHandle('xlsx-write', async (e, belge) => masaustuneYaz(belge && belge.ad, 'xlsx', Buffer.from(await xlsxYaz.yaz(excelJs(), belge))));
+safeHandle('xlsx-read', async (e, veri) => {
+  if (!(veri instanceof Uint8Array)) throw new Error('Dosya içeriği geçersiz.');
+  return xlsxYaz.oku(excelJs(), veri);
+});
+safeHandle('studio-save', async (e, o) => {
+  if (!o || typeof o.data !== 'string' || o.data.length > 40 * 1024 * 1024) throw new Error('İçerik geçersiz.');
+  if (o.tur === 'csv') return masaustuneYaz(o.ad, 'csv', o.data);
+  const b = o.tur === 'png' ? Buffer.from(o.data, 'base64') : Buffer.alloc(0);
+  if (b.length < 8 || b.readUInt32BE(0) !== 0x89504e47) throw new Error('Yalnız PNG ve CSV kaydedilir.');
+  return masaustuneYaz(o.ad, 'png', b);
+});
+
 safeOn('clipboard-write', (e, text) => {
   if (typeof text === 'string') clipboard.writeText(text);
 });
@@ -450,6 +531,8 @@ safeOn('set-opacity', (e, val) => {
   if (winAlive() && Number.isFinite(num)) win.setOpacity(Math.min(1, Math.max(MIN_OPACITY, num)));
 });
 
+// Yedek içe aktarılınca arayüz yeni veriyle baştan yüklensin (sayfanın kendi gezinmesi will-navigate ile kapalıdır)
+safeOn('reload-app', (e) => { if (winAlive() && e.sender === win.webContents) win.webContents.reload(); });
 safeOn('hide-window', () => { app.quit(); });
 safeOn('quit-app', () => { app.quit(); });
 safeOn('set-protection', (e, v) => {

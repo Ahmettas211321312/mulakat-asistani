@@ -148,6 +148,44 @@
     .plan-btn { font-size: 10px; padding: 2px 7px; }
     .plan-st { font-size: 9.5px; font-weight: 600; white-space: nowrap; }
     .plan-st.ok { color: #4ade80; } .plan-st.mid { color: #fbbf24; } .plan-st.bad { color: #f87171; }
+    /* Ekran & Finans Stüdyosu */
+    #studyoPanel { display: none; flex-direction: column; gap: 7px; background: #101a2c; padding: 9px; border-radius: 8px; margin-bottom: 6px; border: 1px solid #0ea5e9; flex: 0 1 auto; max-height: 78vh; overflow-y: auto; }
+    #studyoPanel > * { flex-shrink: 0; }
+    #studyoPanel textarea { min-height: 48px; resize: vertical; font-size: 12px; }
+    #studyoPanel .row { flex-wrap: wrap; }
+    #studyoPanel details { border: 1px solid #26405f; border-radius: 6px; padding: 5px 8px; }
+    #studyoPanel summary { cursor: pointer; font-size: 11.5px; font-weight: 600; color: #bae6fd; padding: 2px 0; }
+    #studyoOnizleme { display: none; flex-direction: column; gap: 4px; align-items: flex-start; }
+    #studyoOnizleme img, .st-gorsel img { max-width: 100%; max-height: 260px; border: 1px solid #334155; border-radius: 6px; background: #fff; }
+    #studyoDurum:empty { display: none; }
+    .st-form { display: grid; grid-template-columns: repeat(auto-fit, minmax(150px, 1fr)); gap: 6px; margin: 6px 0; }
+    .st-form label { display: flex; flex-direction: column; justify-content: flex-end; gap: 2px; font-size: 10.5px; color: #94a3b8; }
+    .st-form label.genis { grid-column: 1 / -1; }
+    .st-form select, .st-form input { width: 100%; min-height: 26px; font-size: 12px; color-scheme: dark; }
+    #studyoSonuc { display: flex; flex-direction: column; gap: 8px; }
+    .st-kart { background: #0f172a; border: 1px solid #334155; border-left: 3px solid #0ea5e9; border-radius: 6px; padding: 8px 9px; display: flex; flex-direction: column; gap: 7px; min-width: 0; }
+    .st-ust { display: flex; justify-content: space-between; gap: 8px; font-size: 12px; color: #e2e8f0; }
+    .st-metin { white-space: pre-wrap; font-size: var(--ans-font); line-height: 1.5; color: #f1f5f9; user-select: text; }
+    .st-alt { font-size: 11px; font-weight: 600; color: #94a3b8; margin-bottom: 2px; }
+    .st-tablo { overflow: auto; max-height: 300px; border: 1px solid #263349; border-radius: 5px; }
+    .st-tablo table { border-collapse: collapse; width: 100%; font-size: 11px; color: #e2e8f0; user-select: text; }
+    .st-tablo th { position: sticky; top: 0; background: #1e3a5f; text-align: left; padding: 4px 6px; white-space: nowrap; }
+    .st-tablo td { padding: 3px 6px; border-top: 1px solid #1e293b; vertical-align: top; }
+    #studyoPanel, .st-tablo, .st-kart pre { color-scheme: dark; }
+    .st-tablo th.sayi { text-align: right; } .st-tablo td:not(.sayi) { min-width: 44px; } .st-tablo td.uzun { min-width: 130px; }
+    .st-tablo td.sayi { text-align: right; white-space: nowrap; font-variant-numeric: tabular-nums; }
+    .st-tablo tr.top td { font-weight: 700; border-top: 1px solid #64748b; }
+    .st-ozet { display: grid; grid-template-columns: repeat(auto-fit, minmax(120px, 1fr)); gap: 6px; }
+    .st-ozet div { background: #16233a; border-radius: 5px; padding: 5px 7px; display: flex; flex-direction: column; }
+    .st-ozet span { font-size: 10px; color: #94a3b8; } .st-ozet b { font-size: 14px; color: #f1f5f9; }
+    .st-rozet { font-size: 11px; font-weight: 600; } .st-rozet.ok { color: #4ade80; } .st-rozet.bad { color: #fbbf24; }
+    .st-kart pre { margin: 4px 0; padding: 6px; background: #020617; border-radius: 5px; font-size: 10.5px; overflow: auto; max-height: 220px; color: #cbd5e1; user-select: text; }
+    .st-gorsel { display: flex; flex-direction: column; gap: 5px; align-items: flex-start; }
+    .grafik-baslik { font-size: 11.5px; font-weight: 600; color: #e2e8f0; }
+    .grafik svg { display: block; } .grafik [tabindex]:focus { outline: none; stroke: #e2e8f0; stroke-width: 1.5; }
+    .grafik-gosterge { display: flex; flex-wrap: wrap; gap: 4px; margin: 4px 0; } .grafik-gosterge button { display: inline-flex; align-items: center; gap: 5px; color: #cbd5e1; background: transparent; }
+    .grafik-gosterge i { width: 10px; height: 10px; border-radius: 2px; } .grafik-gosterge button[aria-pressed="false"] { opacity: 0.45; }
+    .grafik-ipucu { font-size: 11px; color: #cbd5e1; min-height: 16px; font-variant-numeric: tabular-nums; }
   </style>
 </head>
 <body>
@@ -197,6 +235,7 @@
       <button id="autoBtn" class="auto-on">Oto: AÇIK</button>
       <button id="tpBtn" title="Teleprompter: cümle başına satır, ilk cümle vurgulu">TP</button>
       <button id="provaBtn" title="Prova modu: soru sorar, cevabını ölçütlerle puanlar">Prova</button>
+      <button id="studyoBtn" title="Ekran &amp; Finans Stüdyosu: ekran çözümü, finans şablonları, yevmiye, Excel denetimi">Stüdyo</button>
       <button id="camBtn" title="Kamera altına hizala">Kamera</button>
       <button id="protectBtn" class="auto-on" title="Ekran paylaşımından gizle">Gizli: AÇIK</button>
       <div class="opacity-wrap">
@@ -243,6 +282,47 @@
         </div>
         <div id="planList"></div>
       </div>
+    </div>
+
+    <div id="studyoPanel">
+      <div class="label" style="color:#7dd3fc;">
+        <span>Ekran &amp; Finans Stüdyosu</span>
+        <button id="studyoKapat" class="mini" title="Kapat (Esc)">✕</button>
+      </div>
+      <div class="row">
+        <button id="studyoKirp" class="purple" title="Ekrandan alan sürükleyerek seç (Ctrl+Shift+S)">Alan Kırp</button>
+        <button id="studyoGorselBtn" title="PNG/JPEG seç ya da Ctrl+V ile yapıştır">Görsel Seç</button>
+        <button id="studyoTam" title="Eski yöntem: tüm ekran, kısa ve hızlı cevap (hesap Python ile doğrulanmaz)">Hızlı Tam Ekran</button>
+        <select id="studyoSektor" title="Sektör" style="flex:1; min-width:130px;"><option value="">Sektör: otomatik</option></select>
+        <input id="studyoGorsel" type="file" accept="image/png,image/jpeg,image/webp" style="display:none;">
+      </div>
+      <div id="studyoOnizleme"></div>
+      <textarea id="studyoSoru" rows="2" placeholder="Soru ya da ek açıklama (boş bırakılabilir)..."></textarea>
+      <div class="row">
+        <button id="studyoCoz" class="primary" style="flex:1;" title="Yüksek çözünürlük + yüksek düşünme + Python; 10-60 saniye sürebilir">Çöz (Python ile)</button>
+        <button id="studyoDur" class="warn" style="display:none;">Durdur</button>
+        <label class="chk"><input id="studyoOto" type="checkbox" checked> Kırpınca hemen çöz</label>
+      </div>
+      <div id="studyoDurum" class="hint" aria-live="polite"></div>
+      <details>
+        <summary>Finans şablonları</summary>
+        <select id="studyoSablon" title="Şablon" style="width:100%;"></select>
+        <div id="studyoSablonForm" class="st-form"></div>
+        <button id="studyoHesapla" class="teal">Hesapla</button>
+      </details>
+      <details>
+        <summary>Sektörel yevmiye</summary>
+        <div class="st-form"><label>Sektör<select id="studyoYevSektor"></select></label><label>İşlem<select id="studyoSenaryo"></select></label></div>
+        <div id="studyoYevForm" class="st-form"></div>
+        <button id="studyoYevUret" class="teal">Kaydı Oluştur</button>
+      </details>
+      <details>
+        <summary>Excel/CSV denetle (mizan, muavin, ekstre)</summary>
+        <div class="hint" style="margin:5px 0;">Borç = Alacak, mükerrer, ters bakiye ve eksik alan kontrolü. Dosya bu cihazdan çıkmaz.</div>
+        <button id="studyoDosyaBtn" class="teal">Dosya Seç (.xlsx / .csv)</button>
+        <input id="studyoDosya" type="file" accept=".xlsx,.csv,.txt,.tsv" style="display:none;">
+      </details>
+      <div id="studyoSonuc"></div>
     </div>
 
     <div id="settings">
@@ -321,6 +401,13 @@
         <button id="editsToggleBtn" class="teal">Göster</button>
       </div>
       <div id="editsList" class="mevzuat-result" style="display:none;"></div>
+      <div class="row" style="flex-wrap:wrap;">
+        <button id="yedekExportBtn" class="teal" style="flex:1;" title="Profiller, CV/STAR, düzenlenmiş cevaplar, notlar, şirket hafızası ve prova geçmişini tek dosyaya yazar">Yedeği Dışa Aktar (JSON)</button>
+        <button id="yedekImportBtn" class="teal" style="flex:1;" title="Yedek dosyasını seç; önce özet gösterilir, onaylayınca birleştirilir">Yedeği İçe Aktar (JSON)</button>
+        <input id="yedekFile" type="file" style="display:none;">
+      </div>
+      <label class="chk" style="white-space:normal;" title="İşaretliyken anahtarlar dosyaya açık metin yazılır; dosyayı kimseyle paylaşma, aktardıktan sonra sil"><input id="yedekKeysChk" type="checkbox"> API anahtarlarını da yedeğe ekle (dosyada açık metin olur)</label>
+      <div id="yedekOnizleme" class="mevzuat-result" style="display:none;"></div>
       <div class="row" style="justify-content: space-between;">
         <span id="updateStatus" class="hint" title="Otomatik güncelleme: yeni sürüm arka planda iner, görüşme sırasında asla yeniden başlatmaz">Sürüm: -</span>
         <button id="updateInstallBtn" class="teal" style="display:none;" title="İndirilen sürümü şimdi kurar (dinleme kapalıyken)">Şimdi yeniden başlat</button>
@@ -365,5 +452,12 @@
   <script src="renderer/hazir.js"></script>
   <script src="renderer/app.js"></script>
   <script src="renderer/ozellikler.js"></script>
+  <script src="renderer/yedek.js"></script>
+  <script src="renderer/finans.js"></script>
+  <script src="renderer/tr_sektor_yevmiye.js"></script>
+  <script src="renderer/denetim.js"></script>
+  <script src="renderer/grafik.js"></script>
+  <script src="renderer/xlsx_yaz.js"></script>
+  <script src="renderer/studyo.js"></script>
 </body>
 </html>
