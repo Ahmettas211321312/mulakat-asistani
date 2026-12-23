@@ -1,0 +1,80 @@
+'use strict';
+/* Ekran Rehberi arayüzü: komut çubuğu, onay kapısı, SVG işaretler ve kendi Deepgram soketi (canlı Dinle hattına dokunmaz) */
+(() => {
+  const $ = (id) => document.getElementById(id); const NS = 'http://www.w3.org/2000/svg';
+  const cubuk = $('cubuk'); const giris = $('komut'); const bilgi = $('bilgi'); const mik = $('mik');
+  let durum = 'dinliyor'; let onayNo = 0; let dgKey = ''; let toplam = 0;
+  const yaz = (m, hata) => { bilgi.textContent = m || ''; bilgi.className = hata ? 'hata' : ''; };
+
+  /* ---------- İşaretler ---------- */
+  const el = (t, a, m) => { const e = document.createElementNS(NS, t); Object.keys(a).forEach((k) => e.setAttribute(k, String(a[k]))); if (m !== undefined) e.textContent = m; return e; };
+  function ciz(liste) {
+    const s = $('cizim'); while (s.firstChild) s.removeChild(s.firstChild);
+    const W = innerWidth; const H = innerHeight; s.setAttribute('viewBox', `0 0 ${W} ${H}`); let alt = false;
+    (liste || []).forEach((k) => {
+      const r = k.hedef ? '#facc15' : '#38bdf8'; const p = 4; if (k.y + k.h > H - 190 && k.x < W / 2 + 350 && k.x + k.w > W / 2 - 350) alt = true;
+      if (k.sekil === 'ok') { const x = k.x + k.w / 2; const yu = k.y > 90; const u = yu ? k.y - 6 : k.y + k.h + 6; const b = yu ? u - 60 : u + 60; const y = yu ? -1 : 1; s.appendChild(el('path', { d: `M ${x} ${b} L ${x} ${u} M ${x - 11} ${u + y * 14} L ${x} ${u} L ${x + 11} ${u + y * 14}`, stroke: r, 'stroke-width': 5, fill: 'none', 'stroke-linecap': 'round', 'stroke-linejoin': 'round' })); } else s.appendChild(el('rect', { x: k.x - p, y: k.y - p, width: k.w + 2 * p, height: k.h + 2 * p, rx: 6, fill: 'none', stroke: r, 'stroke-width': 3 }));
+      if (k.etiket) {
+        const g = Math.min(W - 16, k.etiket.length * 8.2 + 18); const x = Math.max(8, Math.min(W - g - 8, k.sekil === 'ok' ? k.x + k.w / 2 - g / 2 : k.x - p)); const uzak = k.sekil === 'ok' ? 98 : 34; const y = k.y > uzak ? k.y - uzak : Math.min(H - 30, k.y + k.h + uzak - 26);
+        s.appendChild(el('rect', { x, y, width: g, height: 26, rx: 6, fill: '#0f172a', stroke: r })); s.appendChild(el('text', { x: x + 9, y: y + 18, fill: '#f8fafc', 'font-size': 14, 'font-weight': 600 }, k.etiket));
+      }
+    });
+    cubuk.classList.toggle('ust', alt); // çubuk hedefin üstünü kapatmasın
+  }
+
+  /* ---------- Ses: Deepgram Nova-3 Türkçe ---------- */
+  let ses = null; let sesNo = 0;
+  function sesKapat() { sesNo++; mik.classList.remove('acik'); if (!ses) return; const s = ses; ses = null; try { if (s.kayit && s.kayit.state !== 'inactive') s.kayit.stop(); } catch { /* yoksay */ } s.akis.getTracks().forEach((t) => t.stop()); try { if (s.ws.readyState === 1) s.ws.send(JSON.stringify({ type: 'CloseStream' })); s.ws.close(); } catch { /* yoksay */ } }
+  async function sesAc(terimli = true) {
+    sesKapat(); const no = ++sesNo;
+    if (!dgKey) { yaz('Sesli komut için Ayarlar’dan Deepgram anahtarını gir; yazarak kullanabilirsin.'); giris.focus(); return; }
+    let akis; try { akis = await navigator.mediaDevices.getUserMedia({ audio: { echoCancellation: true, noiseSuppression: true, autoGainControl: true, channelCount: 1 } }); } catch { yaz('Mikrofon açılamadı; komutu yazabilirsin.', true); return; }
+    if (no !== sesNo) { akis.getTracks().forEach((t) => t.stop()); return; }
+    const q = new URLSearchParams({ model: 'nova-3', language: 'tr', smart_format: 'true', interim_results: 'true', endpointing: '600' });
+    if (terimli) ['Excel', 'Word', 'Chrome', 'GİB', 'Logo', 'Orka', 'Luca', 'SAP', 'Spotify', 'PowerShell', 'onayla', 'iptal'].forEach((t) => q.append('keyterm', t));
+    let ws; try { ws = new WebSocket(`wss://api.deepgram.com/v1/listen?${q}`, ['token', dgKey]); } catch { akis.getTracks().forEach((t) => t.stop()); yaz('Deepgram anahtarı geçersiz biçimde.', true); return; }
+    const bu = { akis, ws, kayit: null }; ses = bu; let acildi = false; let kesin = '';
+    ws.onopen = () => {
+      if (ses !== bu) return; acildi = true; mik.classList.add('acik');
+      const t = ['audio/webm;codecs=opus', 'audio/webm'].find((x) => MediaRecorder.isTypeSupported(x)); bu.kayit = new MediaRecorder(akis, t ? { mimeType: t } : undefined);
+      bu.kayit.ondataavailable = (e) => { if (e.data.size && ws.readyState === 1) ws.send(e.data); }; bu.kayit.start(100);
+    };
+    ws.onmessage = (e) => {
+      if (ses !== bu) return; let j; try { j = JSON.parse(e.data); } catch { return; } if (j.type !== 'Results') return;
+      const m = (j.channel && j.channel.alternatives && j.channel.alternatives[0] && j.channel.alternatives[0].transcript) || '';
+      if (j.is_final && m) kesin = `${kesin} ${m}`.trim();
+      const g = j.is_final ? kesin : `${kesin} ${m}`.trim(); if (g && durum === 'dinliyor') giris.value = g;
+      if (j.speech_final && kesin) { const s = kesin; kesin = ''; window.rehber.komut(s); }
+    };
+    ws.onclose = () => { if (ses !== bu) return; sesKapat(); if (!acildi && terimli) sesAc(false); else if (!acildi) yaz('Deepgram’a bağlanılamadı; komutu yazabilirsin.', true); };
+  }
+
+  /* ---------- Durum ---------- */
+  window.rehber.durum((o) => {
+    if (o.basla) { dgKey = o.dgKey || ''; giris.focus(); sesAc(); }
+    if (o.uyari) yaz(o.uyari, true);
+    if (o.cizim) ciz(o.cizim);
+    if (o.toplam) toplam = o.toplam;
+    if (o.adim) { yaz(`Adım ${o.adim}/${toplam} yapılıyor...`); return; }
+    if (!o.durum) return;
+    durum = o.durum; const on = durum === 'onizleme'; const mes = durum === 'dusunuyor' || durum === 'yurutuyor';
+    $('kapi').hidden = !on; $('giris').hidden = on; giris.disabled = mes; const l = $('maddeler'); l.textContent = '';
+    if (o.komut) giris.value = o.komut;
+    if (on) { onayNo = o.no; (o.maddeler || []).forEach((m) => { const li = document.createElement('li'); li.textContent = m; l.appendChild(li); }); yaz([o.profil && `[${o.profil}]`, o.mesaj].filter(Boolean).join(' ')); $('onay').focus(); if (!ses) sesAc(); } else if (durum === 'dusunuyor') { yaz('Ekrana bakılıyor...'); sesKapat(); } else if (durum === 'yurutuyor') { yaz('Yapılıyor... Esc ile durdur'); sesKapat(); } else if (durum === 'bitti') { yaz(o.hata || o.mesaj || (o.tamam ? 'Tamam.' : ''), !!o.hata); sesKapat(); giris.value = ''; giris.focus(); } else if (durum === 'dinliyor' && !o.basla) { yaz(''); giris.value = ''; sesAc(); }
+    $('alt').textContent = on ? 'Enter ya da "onayla" de: yap · Esc: vazgeç' : durum === 'bitti' ? '🎤 yeni sesli komut · Esc: kapat' : 'Esc: her şeyi durdurur';
+  });
+
+  /* ---------- Girdi ---------- */
+  document.addEventListener('keydown', (e) => {
+    if (e.key === 'Escape') { e.preventDefault(); window.rehber.iptal(); return; }
+    if (e.key !== 'Enter' || e.repeat) return;
+    if (durum === 'onizleme') { e.preventDefault(); if (document.activeElement === $('vazgec')) window.rehber.iptal(); else window.rehber.onay(onayNo); } else if (e.target === giris && giris.value.trim()) { e.preventDefault(); window.rehber.komut(giris.value); }
+  });
+  giris.addEventListener('input', () => { if (ses) sesKapat(); }); // yazmaya başlayınca ses araya girmesin
+  $('onay').addEventListener('click', (e) => { if (e.detail) window.rehber.onay(onayNo); });
+  $('vazgec').addEventListener('click', () => window.rehber.iptal()); $('kapat').addEventListener('click', () => window.rehber.iptal());
+  mik.addEventListener('click', () => { if (ses) sesKapat(); else if (durum === 'bitti') window.rehber.dinle(); else sesAc(); });
+  // Yalnız çubuk tıklanabilir; ekranın kalanı alttaki pencerelere geçer
+  let ust = false; document.addEventListener('mousemove', (e) => { const r = cubuk.getBoundingClientRect(); const y = e.clientX >= r.left && e.clientX <= r.right && e.clientY >= r.top && e.clientY <= r.bottom; if (y !== ust) { ust = y; window.rehber.fare(y); } });
+  window.addEventListener('beforeunload', sesKapat);
+})();

@@ -515,6 +515,26 @@ safeHandle('studio-save', async (e, o) => {
   return masaustuneYaz(o.ad, 'png', b);
 });
 
+/* ============================================================
+ * Sesli Masaüstü Kontrolü & Ekran Rehberi (Ctrl+Shift+G) — main/rehber_pencere.js, main/desktop_agent.js
+ * İlk kullanımda yüklenir; açılış süresini ve canlı mülakat hattını etkilemez.
+ * ============================================================ */
+let rehber = null;
+function rehberAc() {
+  if (!rehber) {
+    rehber = require('./main/rehber_pencere.js').olustur({
+      electron: { BrowserWindow, ipcMain, screen, desktopCapturer, globalShortcut, app, shell: require('electron').shell },
+      kok: __dirname,
+      istek: (url, init) => { if (!isAllowedLlmUrl(url)) throw new Error('İzin verilmeyen LLM adresi.'); return doFetch(url, init); },
+      ayar: () => decryptedView(readDB()),
+      korumali: () => isContentProtected,
+      dilKurali: () => { try { return require('./renderer/tr_muhasebe_2026.js').PROMPT_RULES.lang.tr.short; } catch { return ''; } }
+    });
+  }
+  rehber.ac();
+}
+safeOn('rehber-ac', (e) => { if (winAlive() && e.sender === win.webContents) rehberAc(); });
+
 safeOn('clipboard-write', (e, text) => {
   if (typeof text === 'string') clipboard.writeText(text);
 });
@@ -538,6 +558,7 @@ safeOn('quit-app', () => { app.quit(); });
 safeOn('set-protection', (e, v) => {
   isContentProtected = !!v;
   if (winAlive()) win.setContentProtection(isContentProtected);
+  if (rehber) rehber.gizlilik(isContentProtected); // rehber katmanı ana pencereyle aynı korumada
 });
 
 // Dinleme sürerken Windows'un uygulamayı askıya almasını engelle
@@ -1006,6 +1027,7 @@ function registerShortcuts() {
     else showWindowInactive();
   });
   safeRegister('CommandOrControl+Shift+S', () => sendToRenderer('trigger-screen-solve'));
+  safeRegister('CommandOrControl+Shift+G', rehberAc);
   safeRegister('CommandOrControl+Shift+A', () => sendToRenderer('trigger-ask'));
   safeRegister('CommandOrControl+Shift+X', () => sendToRenderer('trigger-cancel'));
   safeRegister('CommandOrControl+Shift+1', () => sendToRenderer('trigger-refine', 'shorten'));
@@ -1072,6 +1094,7 @@ function createWindow() {
   win.on('resized', rememberNormalBounds);
   win.on('session-end', () => { shuttingDown = true; flushSync(true); }); // Windows oturum kapanışı
   win.on('closed', () => {
+    if (rehber) rehber.kapat(); // rehber açıkken ana pencere kapanırsa uygulama arkada kalmasın
     clearTimeout(boundsSaveTimer);
     win = null;
   });
@@ -1094,6 +1117,7 @@ function createWindow() {
     // Renderer yeniden yüklendiğinde arayüz "Gizli: AÇIK" varsayılanıyla başlar; işletim sistemi penceresi de senkron tutulur
     isContentProtected = true;
     if (winAlive()) win.setContentProtection(true);
+    if (rehber) rehber.gizlilik(true);
     if (failedShortcuts.length) sendToRenderer('shortcut-conflict', failedShortcuts.slice());
     if (isCamMode) sendToRenderer('cam-mode-changed', true);
     if (isClickThrough) sendToRenderer('click-through-changed', true);
@@ -1164,6 +1188,7 @@ app.on('before-quit', () => {
 });
 
 app.on('will-quit', () => {
+  if (rehber) rehber.kapat();
   globalShortcut.unregisterAll();
   if (powerBlockerId !== -1) {
     try { powerSaveBlocker.stop(powerBlockerId); } catch {}

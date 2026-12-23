@@ -401,6 +401,20 @@
         <button id="editsToggleBtn" class="teal">Göster</button>
       </div>
       <div id="editsList" class="mevzuat-result" style="display:none;"></div>
+      <div id="rehberAyar" style="display:flex; flex-direction:column; gap:6px;">
+        <div class="row">
+          <span class="hint" style="flex:1;" title="Sesle ya da yazıyla uygulama açar, ekrandaki yeri işaretler; tıklama ve yazmayı onayınla yapar. Komutla birlikte ekran görüntüsü Google'a gider.">Ekran Rehberi (Ctrl+Shift+G) · Esc durdurur</span>
+          <select id="rehberProfil" title="Rehber profili">
+            <option value="">Profil: otomatik</option>
+            <option value="muhasebe">Muhasebe &amp; ERP</option>
+            <option value="excel">Excel &amp; Tablo</option>
+            <option value="belge">Belge &amp; Mizan Denetimi</option>
+            <option value="windows">Windows 11 Genel</option>
+          </select>
+          <button id="rehberAcBtn" class="teal">Aç</button>
+        </div>
+        <textarea id="rehberKisayol" rows="2" spellcheck="false" placeholder="Kendi uygulama kısayolların, her satıra bir tane:&#10;Logo = C:\LOGO\Tiger\Tiger.exe" title="Ad = .exe/.lnk yolu, klasör ya da https:// adresi"></textarea>
+      </div>
       <div class="row" style="flex-wrap:wrap;">
         <button id="yedekExportBtn" class="teal" style="flex:1;" title="Profiller, CV/STAR, düzenlenmiş cevaplar, notlar, şirket hafızası ve prova geçmişini tek dosyaya yazar">Yedeği Dışa Aktar (JSON)</button>
         <button id="yedekImportBtn" class="teal" style="flex:1;" title="Yedek dosyasını seç; önce özet gösterilir, onaylayınca birleştirilir">Yedeği İçe Aktar (JSON)</button>
@@ -459,5 +473,6 @@
   <script src="renderer/grafik.js"></script>
   <script src="renderer/xlsx_yaz.js"></script>
   <script src="renderer/studyo.js"></script>
+  <script src="renderer/rehber_ayar.js"></script>
 </body>
 </html>

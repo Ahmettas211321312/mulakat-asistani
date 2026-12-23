@@ -14,7 +14,7 @@
   kopru.on('pwa-uyari', (m) => toast(m, 'err'));
 
   /* ---------- 1) Masaüstüne özel öğeler ---------- */
-  const DESKTOP_ONLY = ['screenBtn', 'camBtn', 'protectBtn', 'hideBtn', 'quitAppBtn', 'opacitySlider', 'updateInstallBtn', 'ghostBanner', 'audioSource', 'echoChk', 'studyoKirp', 'studyoTam'];
+  const DESKTOP_ONLY = ['screenBtn', 'camBtn', 'protectBtn', 'hideBtn', 'quitAppBtn', 'opacitySlider', 'updateInstallBtn', 'ghostBanner', 'audioSource', 'echoChk', 'studyoKirp', 'studyoTam', 'rehberAyar'];
   DESKTOP_ONLY.forEach((id) => {
     const e = el(id);
     if (!e) return;

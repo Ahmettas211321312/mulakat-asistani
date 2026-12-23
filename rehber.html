@@ -1,0 +1,44 @@
+<!DOCTYPE html>
+<html lang="tr">
+<head>
+  <meta charset="UTF-8">
+  <meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'self'; style-src 'unsafe-inline'; connect-src wss://api.deepgram.com; media-src mediastream: blob:; base-uri 'none'; form-action 'none'">
+  <title>Ekran Rehberi</title>
+  <style>
+    html, body { margin: 0; height: 100%; overflow: hidden; background: transparent; user-select: none; font-family: 'Segoe UI', sans-serif; }
+    #cizim { position: fixed; inset: 0; width: 100vw; height: 100vh; pointer-events: none; }
+    #cubuk { position: fixed; left: 50%; bottom: 28px; transform: translateX(-50%); width: min(680px, 92vw); box-sizing: border-box; background: rgba(15, 23, 42, 0.9); border: 1px solid #0ea5e9; border-radius: 14px; padding: 9px 12px; color: #e2e8f0; box-shadow: 0 10px 30px rgba(0, 0, 0, 0.5); }
+    #cubuk.ust { bottom: auto; top: 28px; }
+    .sira { display: flex; gap: 8px; align-items: center; }
+    #komut { flex: 1; min-width: 0; background: #0b1220; color: #f1f5f9; border: 1px solid #334155; border-radius: 8px; padding: 8px 10px; font-size: 14px; font-family: inherit; }
+    #komut:focus { outline: none; border-color: #38bdf8; }
+    button { border: 1px solid #475569; background: #1e293b; color: #f1f5f9; border-radius: 8px; padding: 7px 12px; font-size: 13px; cursor: pointer; }
+    button:focus-visible { outline: 2px solid #38bdf8; }
+    #onay { background: #15803d; border-color: #22c55e; font-weight: 600; }
+    #mik.acik { background: #b91c1c; border-color: #ef4444; }
+    #bilgi { font-size: 12.5px; line-height: 1.45; margin-top: 6px; color: #cbd5e1; } #bilgi:empty { display: none; }
+    #bilgi.hata { color: #fca5a5; }
+    #maddeler { margin: 7px 0 7px 20px; padding: 0; font-size: 14px; line-height: 1.5; overflow-wrap: anywhere; } #maddeler:empty { display: none; }
+    #alt { font-size: 11px; color: #94a3b8; margin-top: 5px; }
+    [hidden] { display: none !important; }
+  </style>
+</head>
+<body>
+  <svg id="cizim" aria-hidden="true"></svg>
+  <div id="cubuk" role="dialog" aria-label="Sesli komut çubuğu">
+    <div class="sira" id="giris">
+      <button id="mik" title="Mikrofon">🎤</button>
+      <input id="komut" type="text" maxlength="500" autocomplete="off" placeholder="Söyle ya da yaz: Excel'i aç · Şu hatayı işaretle...">
+      <button id="kapat" title="Kapat (Esc)">✕</button>
+    </div>
+    <div id="bilgi" aria-live="polite"></div>
+    <ol id="maddeler"></ol>
+    <div class="sira" id="kapi" hidden>
+      <button id="onay">Onayla (Enter)</button>
+      <button id="vazgec">Vazgeç (Esc)</button>
+    </div>
+    <div id="alt">Esc: her şeyi durdurur</div>
+  </div>
+  <script src="renderer/rehber.js"></script>
+</body>
+</html>
