@@ -61,7 +61,7 @@
   const text = { clean: pick(isStr) };
   const flag = { clean: pick(isBool) };
   const SCHEMA = {
-    cvText: text, starStories: text, jdText: text, lastCompany: text, cheatSheetNotes: text, dgKeyterms: text,
+    cvText: text, starStories: text, jdText: text, lastCompany: text, cheatSheetNotes: text, cheatSheetNotesOnceki: text, dgKeyterms: text,
     gmModel: { clean: pick((v) => isStr(v) && /^[\w./-]{1,80}$/.test(v)) },
     gmFallbackModel: { clean: pick((v) => isStr(v) && /^[\w./-]{0,80}$/.test(v)) },
     speechPace: { clean: pick((v) => ['fast', 'normal', 'slow'].includes(v)) },
@@ -205,6 +205,7 @@ if (typeof document !== 'undefined' && typeof store !== 'undefined') (() => {
       ok.disabled = true;
       no.disabled = true;
       say('Yedek içe aktarıldı; uygulama yenileniyor...', 'ok');
+      try { sessionStorage.removeItem('oturum'); } catch { /* yoksay */ } // yeni veriyle de temiz başlangıç
       setTimeout(() => bridge.send('reload-app'), 700);
     });
     row.append(ok, no);

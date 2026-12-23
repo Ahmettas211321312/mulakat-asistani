@@ -295,18 +295,27 @@ async function planIste({ gonder, modeller, komut, gorsel, sistem, signal }) {
 
 /* ---------- PowerShell yardımcısı: sabit betik, komut satırına veri geçmez (base64 JSON stdin) ---------- */
 function yardimciYolu(kok = __dirname) { return path.join(kok, 'win_helper.ps1').replace(/app\.asar(?=[\\/])/, 'app.asar.unpacked'); }
+// Yardımcının ham kodları → kullanıcının ne yapacağını söyleyen Türkçe ileti
+function yardimciHata(m) {
+  const s = String(m || '');
+  if (/SENDINPUT/.test(s)) return 'Windows tuş/fare girişini engelledi: öndeki pencere yönetici olarak çalışıyor olabilir. O adımı sen yap.';
+  if (/SETCURSOR/.test(s)) return 'İmleç taşınamadı: ekran kilitli ya da yönetici izni penceresi açık olabilir.';
+  if (/BILINMEYEN/.test(s)) return 'Windows yardımcısı bu işlemi tanımıyor; uygulamayı yeniden kur.';
+  if (/access is denied|erişim engellendi/i.test(s)) return 'Windows erişimi reddetti (yönetici penceresi olabilir).';
+  return s ? `Windows işlemi tamamlayamadı: ${s.slice(0, 160)}` : 'Windows işlemi reddetti (yönetici penceresi olabilir).';
+}
 function yardimciBaslat({ spawnFn = spawn, betik = yardimciYolu(), env = process.env } = {}) {
   const exe = path.win32.join(env.SystemRoot || 'C:\\Windows', 'System32', 'WindowsPowerShell', 'v1.0', 'powershell.exe');
   const c = spawnFn(exe, ['-NoLogo', '-NoProfile', '-NonInteractive', '-ExecutionPolicy', 'Bypass', '-File', betik], { windowsHide: true, shell: false, stdio: ['pipe', 'pipe', 'ignore'] });
-  const bek = new Map(); let no = 0; let buf = ''; let bitti = false;
+  const bek = new Map(); let no = 0; let buf = ''; let bitti = false; let hazir = false;
   const kapat = (m) => { if (bitti) return; bitti = true; bek.forEach((b) => { clearTimeout(b.t); b.rej(new Error(m)); }); bek.clear(); };
-  c.on('error', () => kapat('Windows PowerShell başlatılamadı.')); c.on('exit', () => kapat('Windows yardımcısı kapandı.'));
+  c.on('error', () => kapat('Windows PowerShell başlatılamadı.')); c.on('exit', (kod) => kapat(hazir ? 'Windows yardımcısı kapandı.' : `Windows yardımcısı kapandı. PowerShell başlayamadı${Number.isInteger(kod) ? ` (kod ${kod})` : ''}: kurum ilkesi ya da antivirüs engelliyor olabilir.`));
   if (c.stdin.on) c.stdin.on('error', () => kapat('Windows yardımcısı kapandı.'));
   c.stdout.on('data', (d) => {
-    buf += d; let i;
+    hazir = true; buf += d; let i; if (buf.length > 16 * 1024 * 1024) buf = ''; // satırsız akış belleği doldurmasın
     while ((i = buf.indexOf('\n')) >= 0) {
       const s = buf.slice(0, i).trim(); buf = buf.slice(i + 1); let j; try { j = JSON.parse(Buffer.from(s, 'base64').toString('utf8')); } catch { continue; }
-      const b = bek.get(j.id); if (!b) continue; bek.delete(j.id); clearTimeout(b.t); if (j.ok) b.res(j); else b.rej(new Error(j.error || 'Windows işlemi reddetti (yönetici penceresi olabilir).'));
+      const b = bek.get(j.id); if (!b) continue; bek.delete(j.id); clearTimeout(b.t); if (j.ok) b.res(j); else b.rej(new Error(yardimciHata(j.error)));
     }
   });
   return {
@@ -368,4 +377,4 @@ function ozet(plan) {
   return l.length <= 3 ? l : [l[0], l[1], l.slice(2).join(' → ')]; // hiçbir adım gizlenmez
 }
 
-module.exports = { EYLEMLER, MAX_ADIM, planCoz, sinifla, kapi, komutYasak, hedefKontrol, kutuDip, kutuPiksel, tusCoz, uygulamaCoz, kisayollariOku, baslatMenusu, pathtaBul, klasorCoz, urlKontrol, yerelKomut, onayMi, iptalMi, PROFILLER, profilBul, istem, istekKur, planIste, yardimciBaslat, yardimciYolu, yurut, ozet, BILINEN_SITE };
+module.exports = { EYLEMLER, MAX_ADIM, planCoz, sinifla, kapi, komutYasak, hedefKontrol, kutuDip, kutuPiksel, tusCoz, uygulamaCoz, kisayollariOku, baslatMenusu, pathtaBul, klasorCoz, urlKontrol, yerelKomut, onayMi, iptalMi, PROFILLER, profilBul, istem, istekKur, planIste, yardimciBaslat, yardimciHata, yardimciYolu, yurut, ozet, BILINEN_SITE };

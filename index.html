@@ -187,6 +187,9 @@
     .grafik-gosterge i { width: 10px; height: 10px; border-radius: 2px; } .grafik-gosterge button[aria-pressed="false"] { opacity: 0.45; }
     .grafik-ipucu { font-size: 11px; color: #cbd5e1; min-height: 16px; font-variant-numeric: tabular-nums; }
     /* Beyanname & Mizan Motoru */
+    #beyanKatalog { border: 1px solid #1e3a5f; border-radius: 6px; padding: 6px 8px; } #beyanKatalog summary { cursor: pointer; font-size: 12px; font-weight: 600; color: #bae6fd; }
+    .by-grup { font-size: 10.5px; color: #94a3b8; margin: 8px 0 4px; } .by-cip { display: flex; flex-wrap: wrap; gap: 4px; }
+    .by-cip button { font-size: 11px; background: #1e293b; color: #e2e8f0; border: 1px solid #334155; } .by-cip button[aria-pressed="true"] { background: #075985; border-color: #38bdf8; color: #fff; }
     .by-kilit { border-left-color: #f59e0b; } .by-hazir { border-left-color: #22c55e; }
     .by-eksik input, .by-eksik select, .by-eksik textarea { border-color: #f59e0b; }
     .st-form label small { font-size: 9.5px; color: #64748b; line-height: 1.3; }
@@ -260,7 +263,7 @@
     <div id="notesPanel">
       <div class="label" style="color:#fbbf24;">
         <span>Hızlı Notlar / Kopya Kartı (Kalıcı DB)</span>
-        <span id="noteSaved">Hazır</span>
+        <span><button id="notGetirBtn" class="mini" style="display:none;" title="Önceki oturumlardaki hızlı notları geri yükle">Önceki Notlar</button> <span id="noteSaved">Hazır</span></span>
       </div>
       <textarea id="cheatNotes" placeholder="Örn: Maaş aralığı, şirket notları, STAR rakamları, kritik paydaşlar...&#10;İpucu: '!' ile başlayan satırlar her cevaba bağlam olarak eklenir; diğer satırlar soruyla ilgiliyse eklenir."></textarea>
     </div>
@@ -356,8 +359,8 @@
         <label>Mükellef<select id="beyanTur"><option value="kurum">Kurum (Ltd/A.Ş.)</option><option value="sahis">Şahıs işletmesi</option></select></label>
         <label>Mizan kapsamı<select id="beyanKapsam"><option value="kumulatif">Ocak’tan dönem sonuna</option><option value="donem">Yalnız bu ay</option></select></label>
         <label>Sektör<select id="beyanSektor"><option value="">Otomatik</option></select></label>
-        <label>Beyanname ekle<select id="beyanEkle"><option value="">Seç...</option></select></label>
       </div>
+      <details id="beyanKatalog" open><summary>Beyanname kataloğu</summary><div id="beyanKatalogIc"></div></details>
       <div id="beyanDurum" class="hint" aria-live="polite"></div>
       <div class="row st-dugme" id="beyanCikti" style="display:none;">
         <button id="beyanXlsx" class="teal">Çalışma Kâğıdı (.xlsx)</button>

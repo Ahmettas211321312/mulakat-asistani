@@ -34,6 +34,7 @@
     if (terimli) ['Excel', 'Word', 'Chrome', 'GİB', 'Logo', 'Orka', 'Luca', 'SAP', 'Spotify', 'PowerShell', 'onayla', 'iptal'].forEach((t) => q.append('keyterm', t));
     let ws; try { ws = new WebSocket(`wss://api.deepgram.com/v1/listen?${q}`, ['token', dgKey]); } catch { akis.getTracks().forEach((t) => t.stop()); yaz('Deepgram anahtarı geçersiz biçimde.', true); return; }
     const bu = { akis, ws, kayit: null }; ses = bu; let acildi = false; let kesin = '';
+    setTimeout(() => { if (ses === bu && !acildi) { sesKapat(); yaz('Ses bağlantısı 8 sn içinde kurulamadı (internet?); komutu yazabilirsin.', true); } }, 8000); // ağ kesikken mikrofon açık kalmasın
     ws.onopen = () => {
       if (ses !== bu) return; acildi = true; mik.classList.add('acik');
       const t = ['audio/webm;codecs=opus', 'audio/webm'].find((x) => MediaRecorder.isTypeSupported(x)); bu.kayit = new MediaRecorder(akis, t ? { mimeType: t } : undefined);

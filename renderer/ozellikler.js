@@ -282,6 +282,22 @@ function escapeText(s) {
 }
 
 // Sorunun cevap biçimi (canlı cevap ve eval ile aynı kural): kısa not 30-55, geniş 75-95, normal 65-85
+// Yalnız <span class="ok|mid|bad"> ve <b> işaretlerini düğüme çevirir; geri kalan her şey düz metindir (innerHTML yok)
+function renkliYaz(el, s) {
+  const duz = (x) => x.replace(/&lt;/g, '<').replace(/&gt;/g, '>').replace(/&quot;/g, '"').replace(/&#0?39;/g, "'").replace(/&amp;/g, '&');
+  el.textContent = '';
+  let son = 0;
+  for (const m of String(s).matchAll(/<(?:span class="(\w*)"|b)>([^<]*)<\/(?:span|b)>/g)) {
+    el.appendChild(document.createTextNode(duz(s.slice(son, m.index))));
+    const e = document.createElement(m[1] === undefined ? 'b' : 'span');
+    if (m[1]) e.className = m[1];
+    e.textContent = duz(m[2]);
+    el.appendChild(e);
+    son = m.index + m[0].length;
+  }
+  el.appendChild(document.createTextNode(duz(String(s).slice(son))));
+}
+
 function provaFormat(g) {
   if (g && g.cevap) return { short: false, wide: false, range: '65-85', minHint: 65 };
   const M = _MUH;
@@ -318,7 +334,7 @@ function provaRenderResult(g, text) {
   if (r.badSentences) lines.push(fmt.short ? '• Cümle sayısı: kısa konuda 2-3 vurucu cümle kur.' : '• Cümle sayısı: 4 vurucu cümle hedefle (tanım → kod → tarih → risk).');
   if (r.words && r.words < fmt.minHint) lines.push(fmt.short ? '• Cevap kısa: 2-3 cümlede kuralı, dönemi ve sonucunu söyle.' : '• Cevap kısa: 65-85 kelimede 4 cümleyle tanım → kod → tarih → risk sırasını dene.');
   else if (r.long) lines.push(`• Cevap uzun: ${fmt.range} kelimede kal; tekrar eden cümleyi at.`);
-  res.innerHTML = lines.join('\n');
+  renkliYaz(res, lines.join('\n'));
   return r;
 }
 
@@ -689,7 +705,7 @@ let mzStatus = '';
 
 function mzRender(container, suggestions = mzSuggestions, status = mzStatus) {
   if (!container) return;
-  container.innerHTML = '';
+  container.textContent = '';
   const add = (el) => container.appendChild(el);
   const mk = (tag, cls, text) => { const e = document.createElement(tag); if (cls) e.className = cls; if (text != null) e.textContent = text; return e; };
   if (status) add(mk('div', '', status));
@@ -960,7 +976,7 @@ function renderLatPanel() {
   } catch {}
   const s = latencyStats();
   if (!s.n) {
-    body.innerHTML = `${cfgLine}${cfgLine ? '\n' : ''}Henüz ölçüm yok. Canlı cevaplar geldikçe burada STT, ilk kelime ve bitiş süreleri birikir.`;
+    renkliYaz(body, `${cfgLine}${cfgLine ? '\n' : ''}Henüz ölçüm yok. Canlı cevaplar geldikçe burada STT, ilk kelime ve bitiş süreleri birikir.`);
     return;
   }
   const row = (label, st, good, mid) => `${label.padEnd(12, ' ')} medyan <span class="${latCls(st.med, good, mid)}">${latFmt(st.med)}</span> · p90 <span class="${latCls(st.p90, good, mid)}">${latFmt(st.p90)}</span>`;
@@ -970,7 +986,7 @@ function renderLatPanel() {
     if (x.failed) return `${t}  <span class="bad">${x.failed === 'timeout' ? 'zaman aşımı' : 'hata'}</span>`;
     return `${t}  STT ${latFmt(x.stt)} · ilk ${latFmt(x.first)} · bitiş ${latFmt(x.total)}${x.spec ? ' · ön-hazır' : ''}${x.fallback ? ' · yedek' : ''}`;
   }).join('\n');
-  body.innerHTML = [
+  renkliYaz(body, [
     cfgLine,
     ...(mixed ? ['<span class="mid">Ölçümler farklı ses ayarlarıyla alınmış; karşılaştırma için Sıfırla\'ya basıp yeniden ölç.</span>'] : []),
     `${s.n} cevap · ${s.ok} başarılı${s.timeouts ? ` · ${s.timeouts} zaman aşımı` : ''}${s.errors ? ` · ${s.errors} hata` : ''}`,
@@ -983,7 +999,7 @@ function renderLatPanel() {
     '',
     'Son cevaplar:',
     last
-  ].join('\n');
+  ].join('\n'));
 }
 
 function closeLatPanel() {

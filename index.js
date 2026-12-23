@@ -355,9 +355,15 @@ function showWindowInactive() {
 /* ============================================================
  * IPC — modül seviyesinde bir kez kaydedilir, hepsi try/catch korumalı
  * ============================================================ */
+// Bu kanallar yalnız ana pencereye aittir (rehber ve kırpma pencerelerinin kendi kanalları ayrıdır)
+function yabanci(e) {
+  return !!win && !win.isDestroyed() && !!e && !!e.sender && !!win.webContents && e.sender !== win.webContents;
+}
+
 function safeOn(channel, fn) {
   ipcMain.on(channel, (e, ...args) => {
     try {
+      if (yabanci(e)) throw new Error('İzin verilmeyen pencere.');
       fn(e, ...args);
     } catch (err) {
       console.error(`[IPC:${channel}]`, err);
@@ -369,6 +375,7 @@ function safeOn(channel, fn) {
 function safeHandle(channel, fn) {
   ipcMain.handle(channel, async (e, ...args) => {
     try {
+      if (yabanci(e)) throw new Error('İzin verilmeyen pencere.');
       return await fn(e, ...args);
     } catch (err) {
       console.error(`[IPC:${channel}]`, err);
@@ -450,14 +457,18 @@ safeHandle('export-backup', async (e, content) => {
  * Ekran & Finans Stüdyosu: bölge kırpma, .xlsx yazma/okuma, PNG/CSV kaydetme
  * ============================================================ */
 let kirpWin = null;
+let kirpHazirlik = false;
 safeHandle('crop-screen', async (e) => {
   if (!winAlive() || e.sender !== win.webContents) throw new Error('İzin verilmeyen pencere.');
-  if (kirpWin) return null;
+  if (kirpWin || kirpHazirlik) return null; // çift tıklama ikinci katman açmasın
   const display = screen.getDisplayNearestPoint(screen.getCursorScreenPoint());
   const k = display.scaleFactor || 1;
   const { width, height } = display.size;
-  const sources = await desktopCapturer.getSources({ types: ['screen'], thumbnailSize: { width: Math.round(width * k), height: Math.round(height * k) } }); // fiziksel piksel
-  const src = sources.find((s) => String(s.display_id) === String(display.id)) || sources[0];
+  kirpHazirlik = true;
+  let sources;
+  try { sources = await desktopCapturer.getSources({ types: ['screen'], thumbnailSize: { width: Math.round(width * k), height: Math.round(height * k) } }); } finally { kirpHazirlik = false; } // fiziksel piksel
+  const src = sources.find((s) => String(s.display_id) === String(display.id)) || (sources.length === 1 ? sources[0] : null);
+  if (!src && sources.length > 1) throw new Error('Farenin bulunduğu monitör eşleştirilemedi; pencereyi ana monitöre alıp yeniden dene.'); // yanlış monitörü kırpmaktansa dur
   if (!src || !src.thumbnail || src.thumbnail.isEmpty()) throw new Error('Ekran görüntüsü alınamadı (ekran kaydı izni gerekli olabilir).');
   const tam = src.thumbnail;
   const kw = new BrowserWindow({

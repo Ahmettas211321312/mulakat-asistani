@@ -309,7 +309,7 @@ if (typeof document !== 'undefined' && typeof store !== 'undefined' && document.
       if (f.size > 15 * 1024 * 1024) throw new Error('Dosya 15 MB sınırını aşıyor.');
       const u = new Uint8Array(await f.arrayBuffer()); let satirlar;
       if (/\.(csv|txt|tsv)$/i.test(f.name)) satirlar = DEN.csvOku(DEN.metinCoz(u));
-      else { const ss = await bridge.invoke('xlsx-read', u); const uy = ss.map((s) => ({ s, b: DEN.basliklar(s.satirlar) })).filter((x) => x.b).sort((p, q) => q.b.p - p.b.p || q.s.satirlar.length - p.s.satirlar.length)[0]; if (!uy) throw new Error('Hiçbir sayfada tanınan başlık yok (Hesap Kodu, Borç, Alacak, Tarih, Tutar...).'); satirlar = uy.s.satirlar; }
+      else { const ss = await bridge.invoke('xlsx-read', u); const uy = ss.map((s) => ({ s, b: DEN.basliklar(s.satirlar) })).filter((x) => x.b).sort((p, q) => q.b.p - p.b.p || q.s.satirlar.length - p.s.satirlar.length)[0]; if (uy && uy.s.kesik) showToast('Sayfa 60.000 satırı aşıyor; yalnız ilk 60.000 satır denetlendi.', 'info'); if (!uy) throw new Error('Hiçbir sayfada tanınan başlık yok (Hesap Kodu, Borç, Alacak, Tarih, Tutar...).'); satirlar = uy.s.satirlar; }
       const r = DEN.denetle(satirlar, f.name); const k = kart(`Denetim: ${f.name}`); ozetCiz(k, r.ozet);
       if (r.denk !== null) rozet(k, r.denk, r.denk ? 'Borç = Alacak' : `Borç − Alacak farkı ${goster(r.fark, 'tl')} TL`);
       const ciddi = r.bulgular.filter((x) => x.onem !== 'bilgi').length; rozet(k, !ciddi, ciddi ? `${ciddi} bulgu` : 'Mükerrer, ters bakiye veya eksik alan bulunmadı');

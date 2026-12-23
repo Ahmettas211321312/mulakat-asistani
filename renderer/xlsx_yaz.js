@@ -11,7 +11,7 @@
 }(typeof self !== 'undefined' ? self : this, function () {
   'use strict';
   const BICIM = { tl: '#,##0.00 "TL"', sayi: '#,##0.00', tam: '#,##0', yuzde: '0.00%', yuzde4: '0.0000%', katsayi: '0.000000', tarih: 'dd.mm.yyyy', metin: '@' };
-  const MAX = { sayfa: 18, satir: 60000, sutun: 40, gorsel: 6, dosya: 15 * 1024 * 1024 };
+  const MAX = { sayfa: 48, acik: 400 * 1024 * 1024, satir: 60000, sutun: 40, gorsel: 6, dosya: 15 * 1024 * 1024 };
   // Modelden gelen formül de buradan geçer: yalnız hesaplama işlevleri; dış bağlantı, DDE, makro, WEBSERVICE/HYPERLINK yok
   const IZINLI = new Set('SUM AVERAGE IF SUMIFS SUMIF COUNTIFS COUNTIF COUNT COUNTA XLOOKUP VLOOKUP INDEX MATCH IRR NPV XIRR XNPV PMT IPMT PPMT PV FV RATE NPER SLN DB DDB SYD ROUND ROUNDUP ROUNDDOWN ABS MAX MIN AND OR NOT IFERROR SUMPRODUCT EDATE EOMONTH DATEDIF DATE YEAR MONTH DAY DAYS TEXT POWER SQRT MEDIAN STDEV INT MOD LARGE SMALL RANK SUBTOTAL'.split(' '));
   function formulTemiz(f) {
@@ -83,18 +83,29 @@
   }
   async function yaz(ExcelJS, belge) { return kitap(ExcelJS, belge).xlsx.writeBuffer(); }
 
-  // .xlsx → [{ ad, satirlar }] (formülün sonucu okunur, formül çalıştırılmaz)
+  // Açılınca belleği tüketecek arşiv (zip bombası) açılmadan reddedilir: merkez dizindeki açık boyutlar toplanır
+  function acikBoyut(u) {
+    const d = new DataView(u.buffer, u.byteOffset, u.byteLength); let e = -1;
+    for (let i = u.length - 22; i >= Math.max(0, u.length - 65557); i--) if (d.getUint32(i, true) === 0x06054b50) { e = i; break; }
+    if (e < 0) throw new Error('Excel dosyası açılamadı: eksik ya da bozuk; yeniden dışa aktar.');
+    let p = d.getUint32(e + 16, true); let t = 0;
+    for (let i = d.getUint16(e + 10, true); i > 0 && p + 46 <= u.length && d.getUint32(p, true) === 0x02014b50; i--) { t += d.getUint32(p + 24, true); p += 46 + d.getUint16(p + 28, true) + d.getUint16(p + 30, true) + d.getUint16(p + 32, true); }
+    return t;
+  }
+
+  // .xlsx → [{ ad, satirlar, kesik? }] (formülün sonucu okunur, formül çalıştırılmaz)
   async function oku(ExcelJS, veri) {
     const u = veri instanceof Uint8Array ? veri : new Uint8Array(veri);
     if (u.length > MAX.dosya) throw new Error('Dosya 15 MB sınırını aşıyor.');
     if (!(u[0] === 0x50 && u[1] === 0x4b)) throw new Error('Bu dosya .xlsx değil. Eski .xls ise Excel\'de .xlsx ya da .csv olarak kaydet.');
+    if (acikBoyut(u) > MAX.acik) throw new Error('Excel dosyası açılınca çok büyüyor; yalnız mizan sayfasını yeni dosyaya kaydet.');
     const wb = new ExcelJS.Workbook();
     try { await wb.xlsx.load(u.buffer.slice(u.byteOffset, u.byteOffset + u.byteLength)); } catch { throw new Error('Excel dosyası açılamadı (bozuk ya da parolalı olabilir).'); }
     const duz = (v) => { if (v === null || v === undefined) return null; if (typeof v !== 'object' || v instanceof Date) return v; if ('result' in v || 'formula' in v || 'sharedFormula' in v) return duz(v.result); if (v.richText) return v.richText.map((x) => x.text).join(''); if (v.text !== undefined) return duz(v.text); return null; };
     return wb.worksheets.filter((w) => w.rowCount).map((w) => {
       const satirlar = []; const n = Math.min(MAX.sutun, w.columnCount);
       w.eachRow({ includeEmpty: true }, (r, i) => { if (i > MAX.satir) return; const d = []; for (let k = 1; k <= n; k++) { const h = r.getCell(k); d.push(h.isMerged && h.master !== h ? null : duz(h.value)); } satirlar.push(d); });
-      return { ad: w.name, satirlar };
+      return { ad: w.name, satirlar, ...(w.rowCount > MAX.satir ? { kesik: w.rowCount } : {}) };
     });
   }
 

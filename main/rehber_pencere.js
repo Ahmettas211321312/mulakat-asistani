@@ -85,7 +85,15 @@ function olustur(d) {
     const b = img.getSize(); const x = Math.floor(kutu[1] / 1000 * b.width); const y = Math.floor(kutu[0] / 1000 * b.height);
     return img.crop({ x, y, width: Math.max(1, Math.min(b.width - x, Math.ceil((kutu[3] - kutu[1]) / 1000 * b.width))), height: Math.max(1, Math.min(b.height - y, Math.ceil((kutu[2] - kutu[0]) / 1000 * b.height))) }).resize({ width: 24, height: 16, quality: 'good' }).toBitmap();
   }
+  // Çözünürlük, ölçek (DPI) ya da monitör dizilimi rehber açıkken değiştiyse eski koordinatla tıklanmaz
+  const ayniEkran = () => {
+    const g = typeof screen.getAllDisplays === 'function' ? screen.getAllDisplays().find((x) => x.id === ekran.id) : null; if (typeof screen.getAllDisplays !== 'function') return true;
+    return !!g && (g.scaleFactor || 1) === ekran.scaleFactor && ['x', 'y', 'width', 'height'].every((k) => g.bounds[k] === ekran.bounds[k]);
+  };
+  const ekranDegisti = () => { if (canli() && !ayniEkran()) kapat(); };
+  if (typeof screen.on === 'function') ['display-metrics-changed', 'display-removed', 'display-added'].forEach((o) => screen.on(o, ekranDegisti));
   async function ekranAyni(kutu) {
+    if (!ayniEkran()) throw new Error('Ekran düzeni ya da ölçeği değişti; rehberi kapatıp yeniden aç.');
     if (!kare) return false;
     const a = bolge(kare, kutu); const b = bolge(await yakala(), kutu); if (a.length !== b.length) return false;
     let t = 0; for (let i = 0; i < a.length; i++) t += Math.abs(a[i] - b[i]);

@@ -2015,7 +2015,12 @@
     konaklama: 1, konaklamaBitis: '2027-12-31',
     turizm: { konaklama: 7.5, yeme: 7.5, deniz: 7.5, acente: 0.75 },                                // binde; 7183 s.K. md. 6
     bsmv: 5,
-    gun: { kdv1: 28, kdv2: 25, muhsgk: 26, damga: 26, konaklama: 26, gecici: 17, bsmv: 15 }
+    stopajKar: 15, kdvHasilat: 1.5, atv: 15,                                                         // GVK 94/6 (CB kararı), KDVK 38 (718 s. Karar), KVK Ek md. 1-11
+    dhv: { 2026: 5, 2027: 2.5 }, oiv: 10,                                                           // 10767 s. Karar; 6802 md. 39
+    sov: { bahis: 5, at: 7, diger: 10 },                                                            // 5602 md. 6 (8003 s. Karar)
+    dkv: [[17711000, 3], [26567000, 6], [35425000, 10]],                                            // binde; 1319 md. 42-49 (2026 had ve dilimleri)
+    viv: { dilim: [3000000, 7000000, 15000000, 30000000], veraset: [1, 3, 5, 7, 10], ivazsiz: [10, 15, 20, 25, 30], cocukEs: 2907136, tekEs: 5817845, ivazsizIstisna: 66935 }, // 7338 (57 S.No. GT)
+    gun: { kdv1: 28, kdv2: 25, kdv3: 28, kdv4: 28, muhsgk: 26, damga: 26, konaklama: 26, gecici: 17, bsmv: 15, oiv: 15, kkdf: 15, otv: 15, otv1: [25, 10], sov: 20, dkv: 20, damgaMunferit: 15 }
   });
 
   return { VERSION, VERIFIED_AT, BLOCKS, EXPIRING, BEYAN, MIN_SCORE, norm, scoreBlocks, selectAccountingContext, formatReference,

@@ -182,7 +182,51 @@ function migrateModelDefaults() {
 }
 migrateModelDefaults();
 
-let activeCompanyKey = String(store.get('lastCompany', '') || '').trim() || 'Genel';
+/*
+ * Temiz başlangıç: her açılışta son şirket, ilan, şirket notu, hızlı notlar ve cevap geçmişi boş gelir; hiçbiri silinmez.
+ * - Şirketler (JD, not, geçmiş) "-- Kayıtlı Şirket Seç --" listesinden elle yüklenir
+ * - Profile kaydedilmemiş ilan kaybolmasın diye listeye eklenir; hızlı notlar "Önceki Notlar" düğmesinde durur
+ * - Arayüz çökmesi sonrası otomatik yenileme yeni açılış sayılmaz: görüşme ortasında şirket düşmez (sessionStorage pencereyle ölür)
+ */
+const oturumBilgi = {
+  al(k) { try { return sessionStorage.getItem(k); } catch { return null; } },
+  yaz(k, v) { try { sessionStorage.setItem(k, String(v)); } catch {} }
+};
+function temizBaslangicYamasi({ jdText, lastCompany, notlar, eskiNotlar, profiles }, gun) {
+  const s = (x) => String(x || '').trim();
+  const jd = s(jdText); const son = s(lastCompany); const n = s(notlar); const e = s(eskiNotlar);
+  const yama = {};
+  if (jd || son) Object.assign(yama, { jdText: '', lastCompany: '' });
+  if (jd && !Object.values(profiles).some((v) => s(v) === jd)) {
+    const kok = !son ? `Kayıtsız ilan ${gun}` : profiles[son] ? `${son} (son ilan ${gun})` : son;
+    let ad = kok;
+    for (let i = 2; profiles[ad]; i++) ad = `${kok} ${i}`;
+    yama.jdProfiles = { ...profiles, [ad]: jd };
+  }
+  if (n) Object.assign(yama, { cheatSheetNotes: '', cheatSheetNotesOnceki: !e || n.includes(e) ? n : e.includes(n) ? e : `${n}\n\n${e}` });
+  return yama;
+}
+const temizAcilis = oturumBilgi.al('oturum') !== '1';
+if (temizAcilis) {
+  const yama = temizBaslangicYamasi({
+    jdText: store.get('jdText', ''), lastCompany: store.get('lastCompany', ''), notlar: store.get('cheatSheetNotes', ''),
+    eskiNotlar: store.get('cheatSheetNotesOnceki', ''), profiles: getProfilesObj()
+  }, new Date().toLocaleDateString('tr-TR'));
+  if (Object.keys(yama).length) store.merge(yama);
+  oturumBilgi.yaz('oturum', '1');
+}
+let activeCompanyKey = temizAcilis ? 'Genel' : String(store.get('lastCompany', '') || '').trim() || 'Genel';
+// Şirket seçilmeden yapılan eski görüşmeler (Genel) ekrana ve bağlama gelmez, ama diskte korunur
+let acilisGenel = [];
+let genelOturum = [];
+{
+  const kayit = getAllHistories().Genel;
+  const l = Array.isArray(kayit) ? kayit : [];
+  const eski = temizAcilis ? l.length : Math.min(l.length, Number(oturumBilgi.al('genelEski')) || 0);
+  acilisGenel = l.slice(0, eski);
+  genelOturum = l.slice(eski);
+  oturumBilgi.yaz('genelEski', eski);
+}
 
 dgKeyInput.value = store.get('dgKey', '');
 gmKeyInput.value = store.get('gmKey', '');
@@ -1291,7 +1335,11 @@ function saveCompanyHistory() {
   clearTimeout(spokenSaveTimer);
   spokenSaveTimer = null;
   const all = getAllHistories();
-  all[activeCompanyKey] = sessionHistory.slice(-MAX_HISTORY);
+  if (activeCompanyKey === 'Genel') {
+    genelOturum = sessionHistory.slice(-MAX_HISTORY);
+    all.Genel = [...acilisGenel, ...genelOturum].slice(-MAX_HISTORY);
+    oturumBilgi.yaz('genelEski', all.Genel.length - genelOturum.length);
+  } else all[activeCompanyKey] = sessionHistory.slice(-MAX_HISTORY);
   store.set('companyHistories', all);
   updateMemoryBadge();
 }
@@ -1357,9 +1405,9 @@ function loadCompanyHistory(targetKey = null) {
   if (targetKey) activeCompanyKey = targetKey.trim() || 'Genel';
   resetConversationState();
   const all = getAllHistories();
-  const saved = Array.isArray(all[activeCompanyKey]) ? all[activeCompanyKey] : [];
+  const saved = activeCompanyKey === 'Genel' ? genelOturum : Array.isArray(all[activeCompanyKey]) ? all[activeCompanyKey] : [];
   sessionHistory = saved.filter((x) => x && typeof x === 'object').map((x) => ({ ...x })).slice(-MAX_HISTORY);
-  answerBox.innerHTML = '';
+  answerBox.textContent = '';
   const qaItems = sessionHistory.filter((x) => x.q);
   if (qaItems.length === 0) {
     firstAnswer = true;
@@ -1403,7 +1451,7 @@ function buildRecentContext(currentQ = '') {
   const related = currentQ && older.length ? NLP.rankDocs(currentQ, older, historyDocText, 2) : [];
 
   let crossLine = '';
-  if (currentQ && related.length === 0) {
+  if (currentQ && related.length === 0 && activeCompanyKey !== 'Genel') { // şirket seçilmediyse eski görüşmeler karışmaz (temiz başlangıç)
     const others = [];
     const all = getAllHistories();
     Object.keys(all).forEach((k) => {
@@ -1494,6 +1542,20 @@ notesBtn.onclick = () => {
   if (!open) cheatNotes.focus();
 };
 
+// Önceki oturumların notları açılışta gelmez; istenirse bu düğmeyle geri yüklenir
+const notGetirBtn = $('notGetirBtn');
+if (notGetirBtn) {
+  const eski = () => String(store.get('cheatSheetNotesOnceki', '') || '').trim();
+  notGetirBtn.style.display = eski() ? '' : 'none';
+  notGetirBtn.onclick = () => {
+    const e = eski();
+    if (!e || cheatNotes.value.includes(e)) return;
+    cheatNotes.value = cheatNotes.value.trim() ? `${cheatNotes.value.trim()}\n\n${e}` : e;
+    store.set('cheatSheetNotes', cheatNotes.value);
+    showToast('Önceki notlar yüklendi.', 'ok');
+  };
+}
+
 let noteTimer = null;
 let noteWriteTimer = null;
 cheatNotes.oninput = () => {
@@ -1523,25 +1585,29 @@ function getProfilesObj() {
 
 function loadProfiles() {
   const profiles = getProfilesObj();
-  profileSelect.innerHTML = '<option value="">-- Kayıtlı Şirket Seç --</option>';
-  Object.keys(profiles).sort((a, b) => a.localeCompare(b, 'tr')).forEach((name) => {
+  // İlanı kaydedilmemiş ama notu ya da geçmişi olan şirketler de seçilebilsin
+  const adlar = new Set([...Object.keys(profiles), ...Object.keys(getCompanyProfiles()), ...Object.keys(getAllHistories())]);
+  adlar.delete('Genel');
+  while (profileSelect.options.length > 1) profileSelect.remove(1); // ilk satır: "-- Kayıtlı Şirket Seç --"
+  [...adlar].sort((a, b) => a.localeCompare(b, 'tr')).forEach((name) => {
     const opt = document.createElement('option');
     opt.value = name;
     opt.textContent = name;
     profileSelect.appendChild(opt);
   });
-  profileSelect.value = activeCompanyKey !== 'Genel' && profiles[activeCompanyKey] ? activeCompanyKey : '';
+  profileSelect.value = adlar.has(activeCompanyKey) ? activeCompanyKey : '';
 }
 loadProfiles();
 
 profileSelect.onchange = () => {
   const profiles = getProfilesObj();
   const name = profileSelect.value;
-  if (name && profiles[name]) {
+  if (name) {
+    const jd = String(profiles[name] || '');
     companyNameInput.value = name;
-    jdInput.value = profiles[name];
+    jdInput.value = jd;
     const prevTerms = getKeyterms().join('|');
-    store.merge({ jdText: profiles[name], lastCompany: name });
+    store.merge({ jdText: jd, lastCompany: name });
     loadCompanyHistory(name);
     fillCompanyFields(name);
     renderJdTermsPreview();
@@ -2053,6 +2119,7 @@ function clearHistory() {
   firstAnswer = true;
   const all = getAllHistories();
   delete all[activeCompanyKey];
+  if (activeCompanyKey === 'Genel') { acilisGenel = []; genelOturum = []; }
   store.set('companyHistories', all);
   answerBox.textContent = 'Cevap geçmişi temizlendi. Yeni soru bekleniyor...';
   updateMemoryBadge();
@@ -2769,7 +2836,7 @@ function trimDomCards() {
 
 function prepareAnswerContainer() {
   if (firstAnswer || !answerBox.querySelector('.qa-card')) {
-    answerBox.innerHTML = '';
+    answerBox.textContent = '';
     firstAnswer = false;
   }
   if (camBtn.classList.contains('auto-on')) {

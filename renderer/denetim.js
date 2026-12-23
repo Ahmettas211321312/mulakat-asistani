@@ -15,9 +15,13 @@
 
   /* ---------- CSV ---------- */
   function metinCoz(bytes) {
+    // Excel "Unicode Metin" / SAP çıktısı: UTF-16 (BOM'lu ya da BOM'suz)
+    const u = bytes; const n = Math.min(400, u.length); let cift = 0; let tek = 0; for (let i = 0; i < n; i++) if (!u[i]) { if (i % 2) tek++; else cift++; }
+    if ((u[0] === 0xFF && u[1] === 0xFE) || (n > 8 && tek > n / 4 && !cift)) return new TextDecoder('utf-16le').decode(u).replace(/^\uFEFF/, '');
+    if ((u[0] === 0xFE && u[1] === 0xFF) || (n > 8 && cift > n / 4 && !tek)) { const t = new Uint8Array(u.length - (u.length % 2)); for (let i = 0; i < t.length; i += 2) { t[i] = u[i + 1]; t[i + 1] = u[i]; } return new TextDecoder('utf-16le').decode(t).replace(/^\uFEFF/, ''); }
     try { return new TextDecoder('utf-8', { fatal: true }).decode(bytes).replace(/^\uFEFF/, ''); } catch { return new TextDecoder('windows-1254').decode(bytes); }
   }
-  function csvOku(metin) {
+  function csvOku(metin, tirnak = true) {
     const t = String(metin || '').replace(/^\uFEFF/, '').replace(/^sep=(.)\r?\n/i, '');
     const ilk = t.split(/\r?\n/).filter((x) => x.trim()).slice(0, 10);
     const ay = [';', '\t', ',', '|'].map((d) => [d, ilk.reduce((n, x) => n + x.split(d).length - 1, 0)]).sort((a, b) => b[1] - a[1])[0];
@@ -25,9 +29,10 @@
     const out = []; let row = []; let h = ''; let q = false;
     for (let i = 0; i < t.length; i++) {
       const c = t[i];
-      if (q) { if (c === '"') { if (t[i + 1] === '"') { h += '"'; i++; } else q = false; } else h += c; } else if (c === '"' && !h) q = true;
+      if (q) { if (c === '"') { if (t[i + 1] === '"') { h += '"'; i++; } else q = false; } else h += c; } else if (tirnak && c === '"' && !h) q = true;
       else if (c === d) { row.push(h); h = ''; } else if (c === '\n' || c === '\r') { if (c === '\r' && t[i + 1] === '\n') i++; row.push(h); h = ''; out.push(row); row = []; } else h += c;
     }
+    if (q) return csvOku(metin, false); // kapanmayan tırnak dosyanın kalanını tek hücreye yutmasın
     if (h || row.length) { row.push(h); out.push(row); }
     return out.filter((r) => r.some((x) => x.trim()));
   }
