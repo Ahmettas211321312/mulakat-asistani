@@ -535,6 +535,12 @@ function rehberAc() {
 }
 safeOn('rehber-ac', (e) => { if (winAlive() && e.sender === win.webContents) rehberAc(); });
 
+// Beyanname özet raporu: ana pencerenin yalnız #beyanYazdir bölümü (print CSS) → Masaüstüne PDF
+safeHandle('rapor-pdf', async (e, ad) => {
+  if (!winAlive() || e.sender !== win.webContents) throw new Error('İzin verilmeyen pencere.');
+  return masaustuneYaz(ad, 'pdf', await win.webContents.printToPDF({ pageSize: 'A4', printBackground: true, margins: { top: 0.5, bottom: 0.5, left: 0.45, right: 0.45 } }));
+});
+
 safeOn('clipboard-write', (e, text) => {
   if (typeof text === 'string') clipboard.writeText(text);
 });

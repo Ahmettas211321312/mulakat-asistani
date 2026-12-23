@@ -149,12 +149,12 @@
     .plan-st { font-size: 9.5px; font-weight: 600; white-space: nowrap; }
     .plan-st.ok { color: #4ade80; } .plan-st.mid { color: #fbbf24; } .plan-st.bad { color: #f87171; }
     /* Ekran & Finans Stüdyosu */
-    #studyoPanel { display: none; flex-direction: column; gap: 7px; background: #101a2c; padding: 9px; border-radius: 8px; margin-bottom: 6px; border: 1px solid #0ea5e9; flex: 0 1 auto; max-height: 78vh; overflow-y: auto; }
-    #studyoPanel > * { flex-shrink: 0; }
-    #studyoPanel textarea { min-height: 48px; resize: vertical; font-size: 12px; }
-    #studyoPanel .row { flex-wrap: wrap; }
-    #studyoPanel details { border: 1px solid #26405f; border-radius: 6px; padding: 5px 8px; }
-    #studyoPanel summary { cursor: pointer; font-size: 11.5px; font-weight: 600; color: #bae6fd; padding: 2px 0; }
+    :is(#studyoPanel, #beyanPanel) { display: none; flex-direction: column; gap: 7px; background: #101a2c; padding: 9px; border-radius: 8px; margin-bottom: 6px; border: 1px solid #0ea5e9; flex: 0 1 auto; max-height: 78vh; overflow-y: auto; }
+    :is(#studyoPanel, #beyanPanel) > * { flex-shrink: 0; }
+    :is(#studyoPanel, #beyanPanel) textarea { min-height: 48px; resize: vertical; font-size: 12px; }
+    :is(#studyoPanel, #beyanPanel) .row { flex-wrap: wrap; }
+    :is(#studyoPanel, #beyanPanel) details { border: 1px solid #26405f; border-radius: 6px; padding: 5px 8px; }
+    :is(#studyoPanel, #beyanPanel) summary { cursor: pointer; font-size: 11.5px; font-weight: 600; color: #bae6fd; padding: 2px 0; }
     #studyoOnizleme { display: none; flex-direction: column; gap: 4px; align-items: flex-start; }
     #studyoOnizleme img, .st-gorsel img { max-width: 100%; max-height: 260px; border: 1px solid #334155; border-radius: 6px; background: #fff; }
     #studyoDurum:empty { display: none; }
@@ -162,7 +162,7 @@
     .st-form label { display: flex; flex-direction: column; justify-content: flex-end; gap: 2px; font-size: 10.5px; color: #94a3b8; }
     .st-form label.genis { grid-column: 1 / -1; }
     .st-form select, .st-form input { width: 100%; min-height: 26px; font-size: 12px; color-scheme: dark; }
-    #studyoSonuc { display: flex; flex-direction: column; gap: 8px; }
+    #studyoSonuc, #beyanSonuc { display: flex; flex-direction: column; gap: 8px; }
     .st-kart { background: #0f172a; border: 1px solid #334155; border-left: 3px solid #0ea5e9; border-radius: 6px; padding: 8px 9px; display: flex; flex-direction: column; gap: 7px; min-width: 0; }
     .st-ust { display: flex; justify-content: space-between; gap: 8px; font-size: 12px; color: #e2e8f0; }
     .st-metin { white-space: pre-wrap; font-size: var(--ans-font); line-height: 1.5; color: #f1f5f9; user-select: text; }
@@ -171,7 +171,7 @@
     .st-tablo table { border-collapse: collapse; width: 100%; font-size: 11px; color: #e2e8f0; user-select: text; }
     .st-tablo th { position: sticky; top: 0; background: #1e3a5f; text-align: left; padding: 4px 6px; white-space: nowrap; }
     .st-tablo td { padding: 3px 6px; border-top: 1px solid #1e293b; vertical-align: top; }
-    #studyoPanel, .st-tablo, .st-kart pre { color-scheme: dark; }
+    :is(#studyoPanel, #beyanPanel), .st-tablo, .st-kart pre { color-scheme: dark; }
     .st-tablo th.sayi { text-align: right; } .st-tablo td:not(.sayi) { min-width: 44px; } .st-tablo td.uzun { min-width: 130px; }
     .st-tablo td.sayi { text-align: right; white-space: nowrap; font-variant-numeric: tabular-nums; }
     .st-tablo tr.top td { font-weight: 700; border-top: 1px solid #64748b; }
@@ -186,6 +186,19 @@
     .grafik-gosterge { display: flex; flex-wrap: wrap; gap: 4px; margin: 4px 0; } .grafik-gosterge button { display: inline-flex; align-items: center; gap: 5px; color: #cbd5e1; background: transparent; }
     .grafik-gosterge i { width: 10px; height: 10px; border-radius: 2px; } .grafik-gosterge button[aria-pressed="false"] { opacity: 0.45; }
     .grafik-ipucu { font-size: 11px; color: #cbd5e1; min-height: 16px; font-variant-numeric: tabular-nums; }
+    /* Beyanname & Mizan Motoru */
+    .by-kilit { border-left-color: #f59e0b; } .by-hazir { border-left-color: #22c55e; }
+    .by-eksik input, .by-eksik select, .by-eksik textarea { border-color: #f59e0b; }
+    .st-form label small { font-size: 9.5px; color: #64748b; line-height: 1.3; }
+    #beyanYazdir { display: none; }
+    @media print {
+      html, body { height: auto !important; overflow: visible !important; background: #fff !important; }
+      body > *:not(#beyanYazdir) { display: none !important; }
+      #beyanYazdir { display: block !important; color: #111; font: 10pt/1.4 'Segoe UI', Arial, sans-serif; }
+      #beyanYazdir h1 { font-size: 15pt; margin: 0 0 4pt; } #beyanYazdir h2 { font-size: 12pt; margin: 12pt 0 4pt; break-after: avoid; } #beyanYazdir h3 { font-size: 10.5pt; margin: 8pt 0 3pt; break-after: avoid; }
+      #beyanYazdir table { width: 100%; border-collapse: collapse; margin-bottom: 6pt; } #beyanYazdir tr { break-inside: avoid; } #beyanYazdir thead { display: table-header-group; }
+      #beyanYazdir th, #beyanYazdir td { border: 0.5pt solid #999; padding: 2.5pt 4pt; text-align: left; vertical-align: top; } #beyanYazdir th { background: #e5e7eb; } #beyanYazdir .sayi { text-align: right; white-space: nowrap; } #beyanYazdir .not { font-size: 9pt; color: #444; }
+    }
   </style>
 </head>
 <body>
@@ -236,6 +249,7 @@
       <button id="tpBtn" title="Teleprompter: cümle başına satır, ilk cümle vurgulu">TP</button>
       <button id="provaBtn" title="Prova modu: soru sorar, cevabını ölçütlerle puanlar">Prova</button>
       <button id="studyoBtn" title="Ekran &amp; Finans Stüdyosu: ekran çözümü, finans şablonları, yevmiye, Excel denetimi">Stüdyo</button>
+      <button id="beyanBtn" title="Beyanname &amp; Mizan Motoru: mizandan KDV, MUHSGK, geçici, kurumlar taslağı">Beyan</button>
       <button id="camBtn" title="Kamera altına hizala">Kamera</button>
       <button id="protectBtn" class="auto-on" title="Ekran paylaşımından gizle">Gizli: AÇIK</button>
       <div class="opacity-wrap">
@@ -323,6 +337,33 @@
         <input id="studyoDosya" type="file" accept=".xlsx,.csv,.txt,.tsv" style="display:none;">
       </details>
       <div id="studyoSonuc"></div>
+    </div>
+
+    <div id="beyanPanel">
+      <div class="label" style="color:#7dd3fc;">
+        <span>Beyanname &amp; Mizan Motoru — tamamen yerel</span>
+        <button id="beyanKapat" class="mini" title="Kapat (Esc)">✕</button>
+      </div>
+      <div class="hint">Mizan ya da muavin bu cihazdan çıkmaz, kaydedilmez; uygulama kapanınca silinir. Çıktı taslaktır, beyanı sen kontrol edip verirsin.</div>
+      <div class="row">
+        <button id="beyanDosyaBtn" class="primary">Mizan / Muavin Seç (.xlsx, .csv, .txt)</button>
+        <button id="beyanTemizle" class="warn">Temizle</button>
+        <input id="beyanDosya" type="file" accept=".xlsx,.csv,.txt,.tsv" style="display:none;">
+      </div>
+      <div class="st-form">
+        <label>Dönem<select id="beyanAy"><option value="1">Ocak</option><option value="2">Şubat</option><option value="3">Mart</option><option value="4">Nisan</option><option value="5">Mayıs</option><option value="6">Haziran</option><option value="7">Temmuz</option><option value="8">Ağustos</option><option value="9">Eylül</option><option value="10">Ekim</option><option value="11">Kasım</option><option value="12">Aralık</option></select></label>
+        <label>Yıl<select id="beyanYil"><option value="2026">2026</option><option value="2027">2027</option></select></label>
+        <label>Mükellef<select id="beyanTur"><option value="kurum">Kurum (Ltd/A.Ş.)</option><option value="sahis">Şahıs işletmesi</option></select></label>
+        <label>Mizan kapsamı<select id="beyanKapsam"><option value="kumulatif">Ocak’tan dönem sonuna</option><option value="donem">Yalnız bu ay</option></select></label>
+        <label>Sektör<select id="beyanSektor"><option value="">Otomatik</option></select></label>
+        <label>Beyanname ekle<select id="beyanEkle"><option value="">Seç...</option></select></label>
+      </div>
+      <div id="beyanDurum" class="hint" aria-live="polite"></div>
+      <div class="row st-dugme" id="beyanCikti" style="display:none;">
+        <button id="beyanXlsx" class="teal">Çalışma Kâğıdı (.xlsx)</button>
+        <button id="beyanPdf" class="teal">Özet Rapor (PDF)</button>
+      </div>
+      <div id="beyanSonuc"></div>
     </div>
 
     <div id="settings">
@@ -454,6 +495,7 @@
     <div id="answerBox" class="box">Soru duyulduğunda cevap anında burada akacak...</div>
   </div>
 
+  <div id="beyanYazdir"></div>
 
   <script src="renderer/nlp.js"></script>
   <script src="renderer/pool.js"></script>
@@ -474,5 +516,7 @@
   <script src="renderer/xlsx_yaz.js"></script>
   <script src="renderer/studyo.js"></script>
   <script src="renderer/rehber_ayar.js"></script>
+  <script src="renderer/beyanname_motoru.js"></script>
+  <script src="renderer/beyanname.js"></script>
 </body>
 </html>

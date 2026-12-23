@@ -43,7 +43,7 @@ html.pwa, html.pwa body { height: 100vh; height: 100dvh; background: #121216; ov
   .pwa #toastBar { position: fixed; z-index: 50; top: calc(62px + env(safe-area-inset-top)); /* Dinle/Cevapla kapanmasın */ left: 12px; right: 12px; margin: 0; font-size: 14px; line-height: 1.4; padding: 12px; border-radius: 10px; box-shadow: 0 8px 24px rgba(0, 0, 0, 0.6); }
 
   /* Panel açıkken panel kalan ekranın tamamını kullanır */
-  .pwa.panel-acik #settings, .pwa.panel-acik #notesPanel, .pwa.panel-acik #provaPanel, .pwa.panel-acik #studyoPanel { flex: 1 1 auto; min-height: 0; max-height: none; margin-bottom: 0; gap: 10px; overscroll-behavior: contain; }
+  .pwa.panel-acik #settings, .pwa.panel-acik #notesPanel, .pwa.panel-acik #provaPanel, .pwa.panel-acik #studyoPanel, .pwa.panel-acik #beyanPanel { flex: 1 1 auto; min-height: 0; max-height: none; margin-bottom: 0; gap: 10px; overscroll-behavior: contain; }
   .pwa.panel-acik #transcriptLabel, .pwa.panel-acik #transcriptBox, .pwa.panel-acik #transcriptLabel ~ .label, .pwa.panel-acik #answerBox, .pwa.panel-acik #latPanel { display: none !important; }
   .pwa #provaPanel > *, .pwa #notesPanel > * { flex-shrink: 0; }
   .pwa #notesPanel #cheatNotes { flex: 1 0 160px; max-height: none; }
@@ -58,7 +58,7 @@ html.pwa, html.pwa body { height: 100vh; height: 100dvh; background: #121216; ov
   .pwa #testResult { overflow-wrap: anywhere; }
   .pwa #fontSizeSelect, .pwa #planDays { width: auto !important; }
 
-  .pwa #studyoPanel summary { min-height: 44px; display: flex; align-items: center; font-size: 15px; }
+  .pwa #studyoPanel summary, .pwa #beyanPanel summary { min-height: 44px; display: flex; align-items: center; font-size: 15px; }
   .pwa .st-form label, .pwa .st-ozet span, .pwa .st-alt, .pwa .st-rozet, .pwa .grafik-ipucu, .pwa .grafik-baslik { font-size: 13px; }
   .pwa .st-tablo table { font-size: 13px; }
   .pwa .st-form select { width: 100%; }

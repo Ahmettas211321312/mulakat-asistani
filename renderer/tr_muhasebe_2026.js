@@ -2000,7 +2000,25 @@
     return txt.length > 900 ? txt.slice(0, 899) + '…' : txt;
   }
 
-  return { VERSION, VERIFIED_AT, BLOCKS, EXPIRING, MIN_SCORE, norm, scoreBlocks, selectAccountingContext, formatReference,
+  /*
+   * Beyanname motorunun oran/had tablosu (renderer/beyanname_motoru.js). Yukarıdaki bloklarla aynı kuralların sayısal hâli:
+   * tek kaynak burasıdır, test metinle sayıyı karşılaştırır. İstemlere GİRMEZ (canlı cevaba token eklemez).
+   */
+  const BEYAN = Object.freeze({
+    yil: 2026,
+    kdvOran: [20, 10, 1], sorumluKdv: 20,
+    kv: 25, kvFinans: 30, kvAsgari: 10, ihracatPuan: 5, uretimPuan: 1, uretimOran2027: 12.5,       // KVK 32, 32/7-8, 32/C
+    geciciSahis: 15, gvDiger: [[0, 15], [190000, 20], [400000, 27], [1000000, 35], [5300000, 40]],  // GVK mük. 120, md. 103 (332 S.No. GT, ücret dışı)
+    stopajKira: 20, stopajSmk: 20, yillaraSari: 5,                                                  // GVK 94
+    binekKkeg: 30, finansmanKkeg: 10,                                                               // GVK 40/5, KVK 11/1-i
+    damga: { sozlesme: 9.48, kira: 1.89, ucret: 7.59, ust: 29115961.10 },                           // binde; 488 s.K. (71 S.No. GT)
+    konaklama: 1, konaklamaBitis: '2027-12-31',
+    turizm: { konaklama: 7.5, yeme: 7.5, deniz: 7.5, acente: 0.75 },                                // binde; 7183 s.K. md. 6
+    bsmv: 5,
+    gun: { kdv1: 28, kdv2: 25, muhsgk: 26, damga: 26, konaklama: 26, gecici: 17, bsmv: 15 }
+  });
+
+  return { VERSION, VERIFIED_AT, BLOCKS, EXPIRING, BEYAN, MIN_SCORE, norm, scoreBlocks, selectAccountingContext, formatReference,
     needsLiveCheck, checkFreshness, isAccountingFollowUp, isTechnicalQuestion, isShortReference, isWideReference, stripTrailingFiller, PROMPT_RULES,
     glossaryFor, missingCodes, checkSpokenCodes, quickJournalStrip, extractTdhpCodes, setCorrections, blockFullText,
     requiredCodeGroups, codeGroupSatisfied, codeGroupLabel, forbidRulesFor, findForbidden,

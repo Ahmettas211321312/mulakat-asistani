@@ -11,7 +11,7 @@
 }(typeof self !== 'undefined' ? self : this, function () {
   'use strict';
   const BICIM = { tl: '#,##0.00 "TL"', sayi: '#,##0.00', tam: '#,##0', yuzde: '0.00%', yuzde4: '0.0000%', katsayi: '0.000000', tarih: 'dd.mm.yyyy', metin: '@' };
-  const MAX = { sayfa: 12, satir: 60000, sutun: 40, gorsel: 6, dosya: 15 * 1024 * 1024 };
+  const MAX = { sayfa: 18, satir: 60000, sutun: 40, gorsel: 6, dosya: 15 * 1024 * 1024 };
   // Modelden gelen formül de buradan geçer: yalnız hesaplama işlevleri; dış bağlantı, DDE, makro, WEBSERVICE/HYPERLINK yok
   const IZINLI = new Set('SUM AVERAGE IF SUMIFS SUMIF COUNTIFS COUNTIF COUNT COUNTA XLOOKUP VLOOKUP INDEX MATCH IRR NPV XIRR XNPV PMT IPMT PPMT PV FV RATE NPER SLN DB DDB SYD ROUND ROUNDUP ROUNDDOWN ABS MAX MIN AND OR NOT IFERROR SUMPRODUCT EDATE EOMONTH DATEDIF DATE YEAR MONTH DAY DAYS TEXT POWER SQRT MEDIAN STDEV INT MOD LARGE SMALL RANK SUBTOTAL'.split(' '));
   function formulTemiz(f) {
