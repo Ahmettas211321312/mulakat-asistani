@@ -93,14 +93,49 @@
     return t;
   }
 
+  /*
+   * exceljs, openpyxl/ERP çıktısındaki çizim, grafik, resim, yorum ve tablo bağlarını çözemeyip bütün dosyayı reddedebilir.
+   * Yalnız o durumda: bellek içinde, hücre verisi dışındaki parçalar atılmış bir kopya kurulur. Asıl dosyaya dokunulmaz.
+   */
+  const KALIR = /^(\[Content_Types\]\.xml|_rels\/\.rels|xl\/workbook\.xml|xl\/_rels\/workbook\.xml\.rels|xl\/styles\.xml|xl\/sharedStrings\.xml|xl\/theme\/[^/]+\.xml|xl\/worksheets\/[^/]+\.xml)$/i;
+  const SUS = /<((?:\w+:)?(?:drawing|legacyDrawing|legacyDrawingHF|picture|tableParts|hyperlinks|oleObjects|controls|extLst))(?=[\s/>])[^>]*?(?:\/>|>[\s\S]*?<\/\1\s*>)/g;
+  let crcT = null;
+  function crc32(u) { if (!crcT) crcT = Array.from({ length: 256 }, (_, n) => { let c = n; for (let k = 0; k < 8; k++) c = c & 1 ? 0xEDB88320 ^ (c >>> 1) : c >>> 1; return c >>> 0; }); let c = 0xFFFFFFFF; for (let i = 0; i < u.length; i++) c = crcT[(c ^ u[i]) & 255] ^ (c >>> 8); return (c ^ 0xFFFFFFFF) >>> 0; }
+  async function ac(ham, yontem, kalan) { // boyut başlıktaki beyana değil, gerçekten açılan bayta göre sınırlanır
+    if (yontem === 0) return ham; if (yontem !== 8) throw new Error('sıkıştırma');
+    const r = new Blob([ham]).stream().pipeThrough(new DecompressionStream('deflate-raw')).getReader(); const l = []; let n = 0;
+    for (;;) { const { done, value } = await r.read(); if (done) break; n += value.length; if (n > kalan) { r.cancel().catch(() => {}); throw new Error('boyut'); } l.push(value); }
+    const o = new Uint8Array(n); let p = 0; l.forEach((x) => { o.set(x, p); p += x.length; }); return o;
+  }
+  async function sadeKopya(u) {
+    const d = new DataView(u.buffer, u.byteOffset, u.byteLength); let e = u.length - 22; while (e >= 0 && d.getUint32(e, true) !== 0x06054b50) e--;
+    const oku_ = new TextDecoder(); const yaz_ = new TextEncoder(); const giris = []; let p = d.getUint32(e + 16, true); let kalan = MAX.acik;
+    for (let i = d.getUint16(e + 10, true); i > 0; i--) {
+      if (d.getUint32(p, true) !== 0x02014b50) throw new Error('dizin'); const nl = d.getUint16(p + 28, true); const ad = oku_.decode(u.subarray(p + 46, p + 46 + nl)).replace(/^\//, ''); const yer = d.getUint32(p + 42, true);
+      if (KALIR.test(ad)) {
+        const bas = yer + 30 + d.getUint16(yer + 26, true) + d.getUint16(yer + 28, true); let v = await ac(u.subarray(bas, bas + d.getUint32(p + 20, true)), d.getUint16(p + 10, true), kalan); kalan -= v.length;
+        if (/^xl\/worksheets\//i.test(ad)) v = yaz_.encode(oku_.decode(v).replace(SUS, ''));
+        giris.push({ ad: yaz_.encode(ad), v, crc: crc32(v) });
+      }
+      p += 46 + nl + d.getUint16(p + 30, true) + d.getUint16(p + 32, true);
+    }
+    const o = new Uint8Array(giris.reduce((t, x) => t + 76 + 2 * x.ad.length + x.v.length, 22)); const w = new DataView(o.buffer); let k = 0;
+    const ortak = (q, x) => { w.setUint16(q, 20, true); w.setUint16(q + 2, 0x0800, true); w.setUint16(q + 8, 0x21, true); w.setUint32(q + 10, x.crc, true); w.setUint32(q + 14, x.v.length, true); w.setUint32(q + 18, x.v.length, true); w.setUint16(q + 22, x.ad.length, true); }; // sıkıştırmasız (stored)
+    giris.forEach((x) => { x.yer = k; w.setUint32(k, 0x04034b50, true); ortak(k + 4, x); o.set(x.ad, k + 30); o.set(x.v, k + 30 + x.ad.length); k += 30 + x.ad.length + x.v.length; }); const dizin = k;
+    giris.forEach((x) => { w.setUint32(k, 0x02014b50, true); w.setUint16(k + 4, 20, true); ortak(k + 6, x); w.setUint32(k + 42, x.yer, true); o.set(x.ad, k + 46); k += 46 + x.ad.length; });
+    w.setUint32(k, 0x06054b50, true); w.setUint16(k + 8, giris.length, true); w.setUint16(k + 10, giris.length, true); w.setUint32(k + 12, k - dizin, true); w.setUint32(k + 16, dizin, true); return o;
+  }
+
   // .xlsx → [{ ad, satirlar, kesik? }] (formülün sonucu okunur, formül çalıştırılmaz)
   async function oku(ExcelJS, veri) {
     const u = veri instanceof Uint8Array ? veri : new Uint8Array(veri);
     if (u.length > MAX.dosya) throw new Error('Dosya 15 MB sınırını aşıyor.');
     if (!(u[0] === 0x50 && u[1] === 0x4b)) throw new Error('Bu dosya .xlsx değil. Eski .xls ise Excel\'de .xlsx ya da .csv olarak kaydet.');
     if (acikBoyut(u) > MAX.acik) throw new Error('Excel dosyası açılınca çok büyüyor; yalnız mizan sayfasını yeni dosyaya kaydet.');
-    const wb = new ExcelJS.Workbook();
-    try { await wb.xlsx.load(u.buffer.slice(u.byteOffset, u.byteOffset + u.byteLength)); } catch { throw new Error('Excel dosyası açılamadı (bozuk ya da parolalı olabilir).'); }
+    let wb = new ExcelJS.Workbook();
+    try {
+      try { await wb.xlsx.load(u.buffer.slice(u.byteOffset, u.byteOffset + u.byteLength)); } catch { const s = await sadeKopya(u); wb = new ExcelJS.Workbook(); await wb.xlsx.load(s.buffer); }
+    } catch { throw new Error('Excel dosyası açılamadı (bozuk ya da parolalı olabilir).'); }
     const duz = (v) => { if (v === null || v === undefined) return null; if (typeof v !== 'object' || v instanceof Date) return v; if ('result' in v || 'formula' in v || 'sharedFormula' in v) return duz(v.result); if (v.richText) return v.richText.map((x) => x.text).join(''); if (v.text !== undefined) return duz(v.text); return null; };
     return wb.worksheets.filter((w) => w.rowCount).map((w) => {
       const satirlar = []; const n = Math.min(MAX.sutun, w.columnCount);
