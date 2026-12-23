@@ -188,6 +188,24 @@ test('yedek okuyucu bozuk dosyayı kabul etmez; açılan boyut başlık yalan s�
   const b = veri('openpyxl_grafik.xlsx'); b.fill(0, 30, 4000); await assert.rejects(XY.oku(ExcelJS, b), /açılamadı/);
 });
 
+title('Yardımcı fişler: serbest meslek tahakkuku ve damga ödemesi');
+const fisi = (b, ad) => b.fisler.filter((f) => f.ad === ad); const ozetF = (f) => f.satirlar.map((x) => [x.kod, x.borc, x.alacak]); const SMF = 'Serbest meslek tahakkuku (kayıtlı değilse)'; const DOF = 'Damga vergisi ödemesi';
+const SMV = [['102', 'Bankalar', 1000000], ['360.03', 'Kira Stopajı', -5000]]; const mu = (smk, id = 'muhsgk') => BUL(M.hazirla(miz(SMV), { ay: 3, sektor: 'yazilim' }, { ...MUHG, 'muhsgk.smk': smk }, [id]), id);
+test('SMM: 770 brüt / 360 %20 stopaj / 320 net, ay sonu tarihli; KDV uydurulmaz, notta hatırlatılır', () => {
+  const b = mu('10.000'); assert.ok(!b.kilitli, b.kilit.join()); const [f, ...fazla] = fisi(b, SMF); assert.strictEqual(fazla.length, 0); assert.strictEqual(f.tarih, '2026-03-31'); assert.deepStrictEqual(ozetF(f), [['770', 10000, 0], ['360', 0, 2000], ['320', 0, 8000]]); assert.ok(f.satirlar.some((x) => x.not === 'KDV hariçtir; makbuzdaki KDV (genellikle %20, bazı hizmetlerde %10) ayrıca 191 (B) / 320 (A) olarak eklenir')); assert.ok(!f.satirlar.some((x) => x.kod.startsWith('191')));
+  ['0,01', '0,03', '333,33', '12.345,67', '999.999,99'].forEach((t) => fisi(mu(t), SMF).forEach((x) => assert.ok(SEK.denge(x.satirlar).denk, t)));
+});
+test('SMM 0, boş ya da kilitli beyannamede fiş yok; MUHSGK2 serbest meslek fişi üretmez', () => { assert.strictEqual(fisi(mu('0'), SMF).length, 0); const k = mu(''); assert.ok(k.kilitli && !k.fisler.length); const g = Object.fromEntries(Object.entries(MUHG).map(([a, x]) => [a.replace('muhsgk.', 'muhsgk2.'), x])); const b = BUL(M.hazirla(miz(SMV), { ay: 3 }, { ...g, 'muhsgk2.smk': '10.000' }, ['muhsgk2']), 'muhsgk2'); assert.ok(!b.kilitli && !fisi(b, SMF).length); });
+const dv = (g, ay = 3, id = 'damga') => BUL(M.hazirla(miz(SMV), { ay, sektor: 'yazilim' }, Object.fromEntries(Object.entries(g).map(([a, x]) => [`${id}.${a}`, x])), [id]), id);
+test('damga ödemesi: 360 / 102, kaydırılmış son gün; sürekli ve münferit', () => {
+  let b = dv({ sozlesme: '1.000.000', kira: '100.000', enBuyuk: 'hayir' }); let f = fisi(b, DOF); assert.strictEqual(f.length, 1); assert.deepStrictEqual(ozetF(f[0]), [['360', 9669, 0], ['102', 0, 9669]]); assert.strictEqual(b.sure.yasal, '2026-04-26', 'pazar'); assert.strictEqual(f[0].tarih, '2026-04-27');
+  b = dv({ tarih: '03.04.2026', tur: 'kira', tutar: '1.234.567' }, 4, 'damgaM'); f = fisi(b, DOF); assert.strictEqual(f.length, 1); assert.strictEqual(b.sure.yasal, '2026-04-18', 'cumartesi'); assert.strictEqual(f[0].tarih, '2026-04-20'); assert.deepStrictEqual(ozetF(f[0]), [['360', 2333.33, 0], ['102', 0, 2333.33]]); b.fisler.forEach((x) => assert.ok(SEK.denge(x.satirlar).denk));
+});
+test('damga 0, eksik ya da kilitliyse ödeme fişi yok', () => { [dv({ sozlesme: '0', kira: '0', enBuyuk: 'hayir' }), dv({ sozlesme: '1.000', enBuyuk: 'hayir' }), dv({ sozlesme: '1.000', kira: '0', enBuyuk: 'evet' }), dv({ tarih: '03.04.2026', tur: 'kira', tutar: '0' }, 4, 'damgaM')].forEach((b) => assert.strictEqual(b.fisler.length, 0)); });
+test('yeni fişler çalışma kâğıdının Fişler sayfasında, tarih ve notuyla; toplam denk', async () => {
+  const r = M.hazirla(miz(SMV), { ay: 3, sektor: 'yazilim' }, { ...MUHG, 'muhsgk.smk': '10.000', 'damga.sozlesme': '1.000.000', 'damga.kira': '0', 'damga.enBuyuk': 'hayir' }, ['damga']); const s = (await XY.oku(ExcelJS, await XY.yaz(ExcelJS, M.excelBelge(r, XY)))).find((x) => x.ad === 'Fişler').satirlar; const al = (ad) => s.filter((x) => String(x[0]).endsWith(ad)); assert.deepStrictEqual(al(SMF).map((x) => [x[1], x[3], x[4]]), [['770', 10000, null], ['360', null, 2000], ['320', null, 8000]]); assert.ok(/^2026-03-31 · KDV hariçtir/.test(al(SMF)[0][5])); assert.deepStrictEqual(al(DOF).map((x) => [x[1], x[3], x[4], x[5]]), [['360', 9480, null, '2026-04-27'], ['102', null, 9480, '2026-04-27']]); assert.ok(s.some((x) => x.includes('DENK'))); const ui = src('renderer/beyanname.js'); assert.ok(ui.includes('TB.fis(f, true), ...f.satirlar.filter((x) => x.not)') && ui.includes("t.className = 'fis'") && src('index.html').includes('table.fis { break-inside: avoid; }'), 'önizlemede not kesilmez, PDF fişi bölünmez');
+});
+
 (async () => {
   for (const [n, f] of queue) { if (!f) { console.log(`\n${n}`); continue; } try { await f(); passed++; console.log(`  ✓ ${n}`); } catch (e) { failed++; console.log(`  ✗ ${n}\n    ${e && e.stack}`); } }
   console.log(`\n${passed} geçti, ${failed} başarısız`); process.exit(failed ? 1 : 0);
