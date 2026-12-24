@@ -13,17 +13,32 @@
   const VARSAYILAN = {
     yil: '4',
     lise: 'düz lise (Uğur Okulları)',
-    universite: 'Anadolu Üniversitesi Açıköğretim Fakültesi (AÖF) İşletme Yönetimi',
+    universite: 'Anadolu Üniversitesi Açıköğretim Fakültesi (AÖF) İşletme Yönetimi (Lisans)',
     ilce: 'Şişli',
     il: 'İstanbul',
     smmm: 'SMMM stajı henüz başlamadı; Staja Giriş Sınavı\'na (SGS) hazırlanıyor',
-    sirketler: 'Crowe, KPMG, Borusan, Satguru',
-    programlar: 'Logo Tiger, Orka, Excel',
-    isler: 'fiş ve fatura kaydı, banka ve cari mutabakat, personel masrafları, kur değerlemesi, KDV mahsubu ve tahakkuku, rutin beyannameler, mizan kontrolü, ay sonu kapanış',
+    sirketler: 'Borusan, KPMG, Crowe, Satguru',
+    programlar: 'SAP, Logo Tiger, Orka, İleri Excel',
+    isler: 'fiş ve fatura kaydı, banka ve cari mutabakat, mizan kontrolü, ay sonu kapanış, personel masrafları, kur değerlemesi, KDV mahsubu ve tahakkuku, rutin beyannameler (KDV-1, KDV-2, MUHSGK, damga), gelir ve gider tahakkukları (181, 381, 180, 280), 258 yapılmakta olan yatırımlar ve aktifleştirme, duran varlık yeniden değerleme, enflasyon düzeltmesi (698), kurumlar vergisi taslağı ve KKEG hazırlığı',
+    askerlik: 'Muaf',
+    ingilizce: 'B1',
+    baslama: 'Hemen',
     ek: ''
   };
   const ALANLAR = Object.keys(VARSAYILAN);
-  const SINIR = { ek: 600, isler: 400 };
+  const SINIR = { ek: 600, isler: 700 };
+  /*
+   * İlk sürümün varsayılanları (24.12.2026 15:13). Ayarlar kaydedilince bütün alanlar yazıldığından, kullanıcının
+   * hiç değiştirmediği eski varsayılan yeni kesinleşen bilgiyi gölgeler. Sürümsüz kayıtta yalnız birebir eski değer yenilenir;
+   * kullanıcının kendi yazdığına dokunulmaz.
+   */
+  const SURUM = '2';
+  const ESKI = {
+    universite: 'Anadolu Üniversitesi Açıköğretim Fakültesi (AÖF) İşletme Yönetimi',
+    sirketler: 'Crowe, KPMG, Borusan, Satguru',
+    programlar: 'Logo Tiger, Orka, Excel',
+    isler: 'fiş ve fatura kaydı, banka ve cari mutabakat, personel masrafları, kur değerlemesi, KDV mahsubu ve tahakkuku, rutin beyannameler, mizan kontrolü, ay sonu kapanış'
+  };
 
   const fold = (t) => String(t || '').toLocaleLowerCase('tr-TR')
     .replace(/ı/g, 'i').replace(/ş/g, 's').replace(/ğ/g, 'g').replace(/ç/g, 'c').replace(/ö/g, 'o').replace(/[üû]/g, 'u').replace(/â/g, 'a').replace(/î/g, 'i').replace(/\u0307/g, '');
@@ -33,7 +48,8 @@
   function profil(kayit) {
     const p = {};
     ALANLAR.forEach((k) => {
-      const v = kayit && typeof kayit === 'object' && typeof kayit[k] === 'string' ? kayit[k] : VARSAYILAN[k];
+      let v = kayit && typeof kayit === 'object' && typeof kayit[k] === 'string' ? kayit[k] : VARSAYILAN[k];
+      if (kayit && kayit.surum !== SURUM && ESKI[k] && v.trim() === ESKI[k]) v = VARSAYILAN[k];
       p[k] = String(v).replace(/\s+/g, ' ').trim().slice(0, SINIR[k] || 160);
     });
     return p;
@@ -69,11 +85,8 @@
   const TEKNIK = / (nasil|hangi (hesap|islem|rapor)\w*|kaydi|kaydeder\w*|muhasebelestir\w*|how|why|neden) /;
   // Profilde alanı olmayan sorular: [etiket, soruyu tanıyan kalıp, ek bilgi/CV'de aranacak kök]
   const DIGER = [
-    ['askerlik durumu', / (askerlik\w*|askerliginizi|tecil\w*|military service) /, /askerlik|tecil|muaf/],
     ['medeni durum', / (evli mi\w*|evlisiniz|medeni (hal|durum)\w*|cocugunuz|nisanli|married) /, /evli|bekar|medeni|cocuk/],
     ['ehliyet', / (ehliyet\w*|surucu belge\w*|driving licen\w*) /, /ehliyet|surucu/],
-    ['yabancı dil düzeyi', / ((ingilizce|yabanci dil)\w* (seviye\w*|duzey\w*|nasil|ne kadar|biliyor\w*|konus\w*)|english level) /, /ingilizce|yabanci dil|english|b1|b2|c1|a2/],
-    ['işe başlama tarihi', / (ne zaman (baslayabilir\w*|baslarsiniz|ise basla\w*)|ihbar sureniz|when can you start|notice period) /, /basla|ihbar|hemen/],
     ['seyahat durumu', / (seyahat engel\w*|seyahat edebilir\w*|santrallere gidebilir\w*) /, /seyahat/],
     ['mezuniyet yılı veya ortalaması', / (not ortalama\w*|mezuniyet (yil|not|ortalama)\w*|kac(inci)? yilinda mezun|hangi yil mezun|gpa) /, /ortalama|mezuniyet|gpa/],
     ['doğum yeri', / (nerelisiniz|nerelisin|dogum yer\w*|memleket\w*) /, /dogum|memleket|nereli/],
@@ -84,9 +97,13 @@
   function konular(soru) {
     const n = duz(soru);
     const k = [];
+    if (/ (askerlik\w*|askerliginiz\w*|muafsiniz|military service) /.test(n) && !/ (askerlik borclanma\w*|personel\w*|iscinin|calisanin|tazminat\w*) /.test(n)) k.push('askerlik');
+    if (/ (ingilizce|yabanci dil)\w* ((seviye|duzey)\w*|nasil|ne kadar|biliyor\w*|konus\w*|var mi|yeterli\w*|iyi mi\w*|ne durumda)| (yabanci dil\w* var|english level|how is your english|your english) /.test(n)) k.push('ingilizce');
+    if (/ (ne zaman|hemen|hangi tarih\w*|ne kadar surede) (\w+ ){0,2}(baslayabilir\w*|baslarsiniz|baslamay\w*)| (ihbar sureniz\w*|when can you start|notice period|start immediately) /.test(n) && !/ (kapanis\w*|mutabakat\w*|sayim\w*|denetim\w*|beyan\w*|berat\w*|hazirli\w*|amortisman\w*|proje\w*|calisanin|iscinin) /.test(n)) k.push('baslama');
     if ((/ staj\w* /.test(n) && !/ (stajyer\w*|staj program\w*|stajyerler\w*) /.test(n) && !/ staj(yer)? (ucret|maas|bordro|sgk|sigorta)\w* /.test(n)) || / (smmm (belge\w*|ruhsat\w*|mis\w*|sinav\w*)|mali musavir(lik)? (mis\w*|belge\w*|ruhsat\w*|sinav\w*)|yeterlilik sinav\w*|sgs|cpa) /.test(n)) k.push('staj');
     if (/ (lise|liseyi|liseniz|lisede|meslek lisesi|lisesi|high school|vocational) /.test(n)) k.push('lise');
-    if (!k.includes('lise') && / (hangi universite\w*|universiteniz\w*|hangi bolum\w*|mezun(iyet)?(sunuz|iyetiniz)|nereden mezun\w*|egitim durum\w*|egitiminiz\w*|which university|your degree) /.test(n)) k.push('egitim');
+    if (!k.includes('lise') && / (hangi universite\w*|universiteniz\w*|hangi bolum\w*|mezun(iyet)?(sunuz|iyetiniz)|nereden mezun\w*|egitim durum\w*|egitiminiz\w*|which university|your degree|degree in) /.test(n)) k.push('egitim');
+    else if (!k.includes('lise') && / (lisans|onlisans|on lisans|acikogretim|aof) /.test(n) && !/ (yuksek lisans|doktora|harc\w*|yazilim\w*|santral\w*|lisans bedel\w*) /.test(n) && / (mezun\w*|misiniz|misin|musunuz|okudu\w*|bitirdi\w*|diploma\w*|universite\w*) /.test(n)) k.push('egitim');
     if (/ (nerede|nerde|hangi ilce\w*|hangi semt\w*) (oturuyor\w*|yasiyor\w*|ikamet\w*|kaliyor\w*)| (oturuyorsunuz|ikamet\w*|oturdugunuz|where do you live|commute) /.test(n)
       || (/ (lokasyon\w*|ulasim\w*|ofisimiz\w*|ofise) /.test(n) && / (baktiniz|bakti|uygun|sorun|zor|nasil gel\w*|gidip gel\w*|gelebilir\w*|uzak|yakin|siz) /.test(n))) k.push('ikamet');
     if (/ (tecrube\w*|deneyim\w*|experience|calisiyorsunuz|calistiniz) /.test(n) && / (kac (yil|sene)\w*|(4|5|bes|dort) yil\w*|toplam|yeterli|how many years|years of) /.test(n) && !gecen(soru).length && !/ (excel|program\w*|sakla\w*) /.test(n)) k.push('sure');
@@ -111,22 +128,32 @@
         const okul = (p.lise.match(/\(([^)]+)\)/) || [])[1] || '';
         const tur = p.lise.replace(/\s*\([^)]*\)/, '').trim();
         if (en) return /düz lise/i.test(tur) ? `I went to a regular high school${okul ? `, ${okul}` : ''}, not a vocational one.` : '';
-        return `${/meslek|ticaret/.test(fold(soru)) && !/meslek/i.test(tur) ? 'Meslek lisesi değil, ' : ''}${tur} mezunuyum${okul ? `; ${okul}'nda okudum` : ''}.${p.universite ? ` Ardından ${uniKisa(p)} bölümünü çalışırken bitirdim.` : ''}`.replace(/^./, (c) => c.toLocaleUpperCase('tr-TR'));
+        return `${/meslek|ticaret/.test(fold(soru)) && !/meslek/i.test(tur) ? 'Meslek lisesi değil, ' : ''}${tur} mezunuyum${okul ? `; ${okul}'nda okudum` : ''}.${p.universite ? ` Ardından ${uniKisa(p)} ${lisansMi(p) ? 'lisansını' : 'bölümünü'} çalışırken bitirdim.` : ''}`.replace(/^./, (c) => c.toLocaleUpperCase('tr-TR'));
       }
-      case 'egitim': return !p.universite ? '' : en ? 'I graduated from Anadolu University, Business Management. I completed it while working.' : `${uniKisa(p)} mezunuyum. Okulu çalışırken bitirdim.`;
+      case 'egitim': return !p.universite ? '' : en ? `I hold ${lisansMi(p) ? 'a bachelor\'s' : 'a'} degree in Business Management from Anadolu University. I completed it while working.` : `${uniKisa(p)} ${lisansMi(p) ? 'lisans ' : ''}mezunuyum. Okulu çalışırken bitirdim.`;
+      case 'askerlik': return !p.askerlik ? '' : /muaf/i.test(p.askerlik) ? (en ? 'I am exempt from military service.' : 'Askerlikten muafım.') : en ? '' : `Askerlik durumum: ${p.askerlik.replace(/[.\s]+$/, '')}.`;
+      case 'ingilizce': return !p.ingilizce ? '' : en ? `My English is at ${p.ingilizce} level.` : `İngilizcem ${p.ingilizce} düzeyinde.`;
+      case 'baslama': return !p.baslama ? '' : /hemen/i.test(p.baslama) ? (en ? 'I can start immediately.' : 'Hemen başlayabilirim.') : en ? '' : `İşe başlama durumum: ${p.baslama.replace(/[.\s]+$/, '')}.`;
       case 'ikamet': return !p.ilce ? '' : en ? `I live in ${p.ilce}, ${p.il || 'Istanbul'}. The commute works for me.` : `${bulunma(p.ilce)} oturuyorum. Ofisinize ulaşım benim için sorun olmaz.`;
       case 'sure': return !n ? '' : en ? `I have ${SAYI_EN[n] || n} years of experience in total${istenen(soru) > n ? ', slightly below what you asked for' : ''}, mainly at ${liste(p.sirketler).slice(0, 3).join(', ')}.` : `Toplam ${yaz(n)} yıl tecrübem var.${istenen(soru) > n ? ' İstediğiniz sürenin biraz altındayım.' : ''}${sirketOzet(p) ? ` Bu sürede ${sirketOzet(p)} tarafında çalıştım.` : ''} Kayıt, mutabakat ve beyanname işlerinin içindeydim.`;
       case 'program': {
         if (!erp.length) return '';
         const yok = kayitsiz(soru, p);
+        const var_ = gecen(soru).map(([ad]) => ad).filter((ad, i, l) => izinli(ad, p) && !(ad === 'Logo' && l.includes('Logo Tiger')));
+        if (!yok.length && var_.length) {
+          const diger = erp.filter((x) => !var_.some((v) => fold(x).includes(fold(v))));
+          return en ? `Yes, I have used ${var_.join(' and ')}.${diger.length ? ` I have also worked with ${diger.join(' and ')}.` : ''}` : `Evet, ${say(var_)} kullandım.${diger.length ? ` Ayrıca ${say(diger)} ile de çalıştım.` : ''}`;
+        }
         if (en) return yok.length ? `I have not used ${yok.join(' or ')} directly. I worked with ${erp.join(' and ')}, so I know the logic and can adapt quickly.` : `I worked with ${erp.join(' and ')}, and I use Excel heavily for checks and matching.`;
         return yok.length ? `${say(yok)} programını doğrudan kullanmadım. ${say(erp)} kullandım. Fatura, onay ve mutabakat mantığı aynı, kısa sürede uyum sağlarım.`
-          : `Günlük işte ${say(erp)} kullandım.${/excel/i.test(p.programlar) ? ' Kontrol ve eşleştirmede Excel\'i yoğun kullanıyorum.' : ''}`;
+          : `Günlük işte ${say(erp)} kullandım.${/excel/i.test(p.programlar) ? (/ileri/.test(fold(p.programlar)) ? ' Excel\'i de ileri düzeyde kullanıyorum.' : ' Kontrol ve eşleştirmede Excel\'i yoğun kullanıyorum.') : ''}`;
       }
+      case 'degerleme': return en ? 'For tax purposes I used the PPI-based revaluation rate, not an appraisal report. Appraisal reports belong to IAS 16.' : `VUK'ta Yİ-ÜFE'ye dayanan yeniden değerleme ${/değerleme/i.test(p.isler) ? 'oranını kullandım' : 'oranı kullanılır'}, artış 522 hesaba alınır. Uzman raporu yalnız TMS 16'dadır, vergi matrahını değiştirmez.`;
       default: return '';
     }
   }
-  const uniKisa = (p) => p.universite.replace(/\s*\(AÖF\)/, '').replace(/Açıköğretim Fakültesi /, '');
+  const lisansMi = (p) => /(^|[^a-zçğıöşü])lisans/i.test(p.universite) && !/ön ?lisans/i.test(p.universite);
+  const uniKisa = (p) => p.universite.replace(/\s*\((?:AÖF|(?:Ön ?)?Lisans)\)/gi, '').replace(/Açıköğretim Fakültesi /, '');
 
   /*
    * Tek konulu biyografik soru → { konu, cevap, uyari }. Birden çok konu sorulduysa null (modele kilitle birlikte gider).
@@ -139,7 +166,7 @@
     if (k.length > 1 || n.trim().split(' ').length > 32) return null;
     if (k.length === 1) {
       const cevap = gercek(k[0], p, soru, isEn);
-      return cevap ? { konu: k[0], cevap, uyari: '' } : eksik({ staj: 'SMMM staj durumu', lise: 'lise', egitim: 'eğitim', ikamet: 'ikamet', sure: 'tecrübe süresi', program: 'kullandığın programlar' }[k[0]], isEn);
+      return cevap ? { konu: k[0], cevap, uyari: '' } : eksik({ staj: 'SMMM staj durumu', lise: 'lise', egitim: 'eğitim', ikamet: 'ikamet', sure: 'tecrübe süresi', program: 'kullandığın programlar', askerlik: 'askerlik durumu', ingilizce: 'İngilizce düzeyi', baslama: 'işe başlama tarihi' }[k[0]], isEn);
     }
     const d = DIGER.find((x) => x[1].test(n));
     if (!d || d[2].test(fold(`${p.ek} ${cv}`))) return null; // bilgi kayıtlı: model oradan söyler
@@ -198,15 +225,16 @@
   };
 
   /* ---------- İstem kilidi ---------- */
+  const DEGERLEME = 'YENİDEN DEĞERLEME AYRIMI: VUK mük. 298/Ç\'de Yİ-ÜFE\'ye dayanan yeniden değerleme oranı kullanılır, uzman raporu yoktur. Uzman raporu yalnız TMS 16\'dadır ve vergi matrahını değiştirmez.';
   function istem(kayit, isEn = false) {
     const p = profil(kayit);
     const s = (e, v) => (v ? `${e}: ${v}` : '');
     if (isEn) {
-      return ['PERSONAL FACTS LOCK (overrides CV, notes, memory and earlier answers):', s('total experience', p.yil && `${p.yil} years (never more)`), s('high school', p.lise), s('university', p.universite), s('lives in', [p.ilce, p.il].filter(Boolean).join(', ')), s('CPA internship', p.smmm), s('employers ONLY', p.sirketler), s('software ONLY', p.programlar), s('work actually done', p.isler), s('other', p.ek)].filter(Boolean).join(' | ')
+      return ['PERSONAL FACTS LOCK (overrides CV, notes, memory and earlier answers):', s('total experience', p.yil && `${p.yil} years (never more)`), s('high school', p.lise), s('university', p.universite), s('lives in', [p.ilce, p.il].filter(Boolean).join(', ')), s('CPA internship', p.smmm), s('employers ONLY', p.sirketler), s('software ONLY', p.programlar), s('work actually done (may say "I did")', p.isler), s('military service', p.askerlik), s('English', p.ingilizce), s('can start', p.baslama), s('other', p.ek)].filter(Boolean).join(' | ')
         + '\nNever invent a personal fact, employer, project, software or figure that is not here or in the CV. If asked whether the candidate did something not listed, do not claim it; say briefly how it is done ("the way I know it is ...").\n' + DIL_KURALI.en;
     }
-    return ['KİŞİSEL GERÇEKLER KİLİDİ (CV, not, hafıza ve önceki cevapların üstündedir)', s('toplam tecrübe', p.yil && `${p.yil} yıl (asla daha fazla deme)`), s('lise', p.lise), s('üniversite', p.universite), s('ikamet', [p.ilce, p.il].filter(Boolean).join(', ')), s('SMMM', p.smmm), s('çalıştığı yerler YALNIZ', p.sirketler), s('kullandığı programlar YALNIZ', p.programlar), s('bizzat yaptığı işler', p.isler), s('diğer', p.ek)].filter(Boolean).join(' | ')
-      + '\nBurada ya da CV\'de olmayan kişisel bilgi, şirket, proje, program ve rakam UYDURMA. "Yaptınız mı / kullandınız mı" sorusunda iş bu listede yoksa "yaptım, kullandım, rol aldım" DEME; "Kaydın mantığını şöyle bilirim" diye kısaca nasıl yapıldığını anlat.\n' + DIL_KURALI.tr;
+    return ['KİŞİSEL GERÇEKLER KİLİDİ (CV, not, hafıza ve önceki cevapların üstündedir)', s('toplam tecrübe', p.yil && `${p.yil} yıl (asla daha fazla deme)`), s('lise', p.lise), s('üniversite', p.universite), s('ikamet', [p.ilce, p.il].filter(Boolean).join(', ')), s('SMMM', p.smmm), s('çalıştığı yerler YALNIZ', p.sirketler), s('kullandığı programlar YALNIZ', p.programlar), s('bizzat yaptığı işler ("yaptım" denebilir)', p.isler), s('askerlik', p.askerlik && `${p.askerlik} (başka ayrıntı verme)`), s('İngilizce', p.ingilizce), s('işe başlama', p.baslama), s('diğer', p.ek)].filter(Boolean).join(' | ')
+      + '\nBurada ya da CV\'de olmayan kişisel bilgi, şirket, proje, program ve rakam UYDURMA. "Yaptınız mı / kullandınız mı" sorusunda iş bu listede yoksa "yaptım, kullandım, rol aldım" DEME; "Kaydın mantığını şöyle bilirim" diye kısaca nasıl yapıldığını anlat.\n' + (/değerleme/i.test(p.isler) ? `${DEGERLEME}\n` : '') + DIL_KURALI.tr;
   }
 
   // CV metninden kayıtlı olmayan program adlarını çıkarır (istem için; depodaki CV'ye dokunulmaz)
@@ -237,6 +265,15 @@
     if (!/meslek/i.test(p.lise) && / (meslek lise\w*|ticaret lise\w*|vocational)/.test(n) && !/ (degil\w*|olmasam|not) /.test(n)) b.push('lise');
     if (p.ilce && / (oturuyorum|ikamet ediyorum|ikamet ettigim|yasiyorum|oturdugum|i live in) /.test(n) && !n.includes(fold(p.ilce))) b.push('ikamet');
     if (/henuz baslamadi/.test(fold(p.smmm)) && ((/ staj\w* /.test(n) && / (bitti|bitirdim|tamamladim|tamamlandi|devam ediyor|yapiyorum|basladim|basladi|son (yil|donem)\w*|completed|finished) /.test(n) && !/ (baslamadi|baslamadim|sinavi gecince|gectigim zaman|not) /.test(n)) || / yeterlilik\w* (sinav\w*|belge\w*)/.test(n))) b.push('staj');
+    if (/muaf/i.test(p.askerlik) && / askerli\w* /.test(n) && !/ muaf\w* /.test(n) && / (yaptim|tamamladim|bitirdim|tecil\w*|yapacagim|completed) /.test(n)) b.push('askerlik');
+    if (/^[abc][12]$/i.test(p.ingilizce) && / (ingilizce\w*|english) /.test(n)) {
+      const d = n.match(/ ([abc][12]) /);
+      if ((d && d[1] !== p.ingilizce.toLowerCase()) || (/^[ab][12]$/i.test(p.ingilizce) && / (ileri|akici|anadil\w*|cok iyi|mukemmel|fluent|advanced|native) /.test(n) && !/ (excel|degil\w*|not) /.test(n))) b.push('ingilizce');
+    }
+    if (/hemen/i.test(p.baslama) && / (basla\w*|start) /.test(n) && !/ (hemen|immediately) /.test(n) && / (ihbar\w*|(bir|iki|uc|dort|\d+) (hafta|ay)\w* (sonra|icinde)|notice) /.test(n)) b.push('baslama');
+    if (lisansMi(p) && / (on ?lisans)\w* /.test(n) && / (mezunuyum|bitirdim|okudum) /.test(n) && !/ degil /.test(n)) b.push('egitim');
+    // VUK yeniden değerlemesi uzman raporuna bağlanamaz (rapor TMS 16'dadır)
+    if (/ (uzman|ekspertiz|degerleme) rapor\w* /.test(n) && / (vuk|298|522|vergi (planlama|avantaj|matrah)\w*) /.test(n) && !/ (tms|tfrs|aranmaz|gerekmez|yok\w*|degil|istenmez|degistirmez|kullanmadim|kullanilmaz) /.test(n)) b.push('degerleme');
     // Soruda adı geçen, kayıtlı olmayan programı kullanmış gibi anlatmak
     if (soruProg.length && kayitsiz(cumle, p).length && IDDIA.test(n) && !OLUMSUZ.test(n)) b.push('program');
     return b;
@@ -263,10 +300,12 @@
     const p = profil(kayit);
     const sp = gecen(soru).map(([ad]) => ad);
     const ihlaller = [];
-    let s = cumleler(isEn ? metin : dilDuzelt(metin)).filter((c) => {
+    let s = cumleler(isEn ? metin : dilDuzelt(metin)).map((c) => {
       const i = ihlal(c, p, sp);
+      const ilk = i.includes('degerleme') && !ihlaller.includes('degerleme');
       i.forEach((x) => { if (!ihlaller.includes(x)) ihlaller.push(x); });
-      return !i.length;
+      if (ilk && !kismi) return `${gercek('degerleme', p, soru, isEn)} `; // yanlış cümlenin yerine doğrusu, aynı sırada
+      return i.length ? '' : c;
     }).join('');
     if (!(teknik && sp.length)) {
       const once = s;
@@ -282,7 +321,7 @@
     }
     return { metin: s, ihlaller };
   }
-  const IHLAL_AD = { sure: 'tecrübe süresi', lise: 'lise', ikamet: 'ikamet', staj: 'SMMM staj durumu', program: 'kayıtlı olmayan program' };
+  const IHLAL_AD = { sure: 'tecrübe süresi', lise: 'lise', ikamet: 'ikamet', staj: 'SMMM staj durumu', program: 'kayıtlı olmayan program', askerlik: 'askerlik', ingilizce: 'İngilizce düzeyi', baslama: 'işe başlama', egitim: 'eğitim', degerleme: 'VUK / TMS 16 yeniden değerleme ayrımı' };
   const ihlalMetni = (l) => (l && l.length ? `Kişisel kilit düzeltti: ${l.map((x) => IHLAL_AD[x] || x).join(', ')}.` : '');
 
   /*
@@ -295,7 +334,7 @@
   function deneyimUyari(soru, kayit, kaynak = '', baglam = '') {
     if (!deneyimSorusu(soru)) return '';
     const p = profil(kayit);
-    const kokler = (t) => duz(t).trim().split(' ').filter((w) => w.length >= 4 && !BOS.test(w)).map((w) => w.slice(0, 5));
+    const kokler = (t) => duz(t).trim().split(' ').filter((w) => (w.length >= 4 || /^\d{3}$/.test(w)) && !BOS.test(w)).map((w) => w.slice(0, 5));
     let konu = kokler(soru);
     if (!konu.length) konu = kokler(baglam);
     if (!konu.length) return '';
@@ -322,5 +361,5 @@
     return s;
   }
 
-  return { VARSAYILAN, ALANLAR, profil, bulunma, konular, yanit, sohbet, kapanisSorusu, istem, cvTemizle, temizle, ihlalMetni, dilDuzelt, uzunCumle, ROBOTIK, DIL_KURALI, deneyimSorusu, deneyimUyari, sttDuzelt, kayitsiz: (t, k) => kayitsiz(t, profil(k)), cumleler };
+  return { VARSAYILAN, ALANLAR, SURUM, profil, bulunma, konular, yanit, sohbet, kapanisSorusu, istem, cvTemizle, temizle, ihlalMetni, dilDuzelt, uzunCumle, ROBOTIK, DIL_KURALI, deneyimSorusu, deneyimUyari, sttDuzelt, kayitsiz: (t, k) => kayitsiz(t, profil(k)), cumleler };
 }));

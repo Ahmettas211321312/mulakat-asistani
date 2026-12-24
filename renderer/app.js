@@ -245,7 +245,7 @@ function kimlikYaz() {
   kimlikUyari();
 }
 function kimlikOku() {
-  const p = {};
+  const p = { surum: window.KIMLIK.SURUM };
   window.KIMLIK.ALANLAR.forEach((k) => { if (kimlikAlan(k)) p[k] = kimlikAlan(k).value.trim(); });
   return p;
 }
@@ -2946,7 +2946,7 @@ function getModeConfig(questionText) {
  * Havuzdaki eski statik teknik cevaplar da (önceden bankanın gölgesinde kalıyordu) aynı nedenle
  * 0 ms basılmaz; havuz yalnızca kişisel/İK soruları için kullanılır.
  */
-const DEFAULT_CV = 'Ahmet Emre Taş, 25. Anadolu Üniversitesi İşletme Yönetimi (çalışırken tamamladı). 4 yıl: KPMG, Crowe, Satguru, Borusan; muhasebe, vergi, ay sonu kapanış, denetim. Logo Tiger, Orka, ileri Excel.';
+const DEFAULT_CV = 'Ahmet Emre Taş, 25. Anadolu Üniversitesi İşletme Yönetimi lisans (çalışırken tamamladı). 4 yıl: Borusan, KPMG, Crowe, Satguru; muhasebe, vergi, ay sonu kapanış, denetim. SAP, Logo Tiger, Orka, ileri Excel. İngilizce B1.';
 
 // Kişisel Gerçekler Kilidi (renderer/kimlik.js): biyografik bilgi yalnız profilden gelir; model cevabı ekrana ve hafızaya süzülerek girer
 const KIM = (typeof window !== 'undefined' && window.KIMLIK) || null;

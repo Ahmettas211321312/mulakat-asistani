@@ -7,8 +7,8 @@
 'use strict';
 window.POOL = [
   { id: 'intro', directPrompt: true, keys: ['kendinden bahset', 'kendinden bahsed', 'kendinizden bahsed', 'kendinizden bahset', 'kendinden kısaca', 'kendinizden kısaca', 'kendini tanıt', 'kendinizi tanıt', 'tanıtır mısın', 'tanıtır mısınız', 'tanıyabilir miyiz', 'seni tanıyalım', 'sizi tanıyalım', 'seni tanıyabilir', 'sizi tanıyabilir', 'özgeçmişinden bahset', 'özgeçmişinden bahsed', 'özgeçmişinizden bahs', 'tell me about yourself', 'tell us about yourself', 'a bit about yourself', 'a little about yourself', 'a little bit about yourself', 'introduce yourself', 'walk me through your resume', 'walk me through your cv', 'walk me through your background', 'tell me about your background', 'tell us about your background'],
-    tr: 'Ben Ahmet Emre Taş, 25 yaşındayım. Anadolu Üniversitesi İşletme Yönetimi mezunuyum; okulu çalışırken bitirdim. Toplam dört yıl tecrübem var. KPMG, Crowe, Satguru ve Borusan grubunda çalıştım. Muhasebe kaydı, beyanname, ay sonu kapanış ve denetim işlerinin içindeydim. Logo Tiger ve Orka kullandım, Excel\'i ileri düzeyde kullanıyorum.',
-    en: 'I am Ahmet Emre Tas, 25, with a Business Administration degree completed while working full-time. I built hands-on experience in accounting, tax compliance, month-end close, and audit at KPMG, Crowe, Satguru, and Borusan Holding group companies over four years, using Logo Tiger, Orka, and advanced Excel.' },
+    tr: 'Ben Ahmet Emre Taş, 25 yaşındayım. Anadolu Üniversitesi İşletme Yönetimi lisans mezunuyum; okulu çalışırken bitirdim. Toplam dört yıl tecrübem var. KPMG, Crowe, Satguru ve Borusan grubunda çalıştım. Muhasebe kaydı, beyanname, ay sonu kapanış ve denetim işlerinin içindeydim. SAP, Logo Tiger ve Orka kullandım, Excel\'i ileri düzeyde kullanıyorum.',
+    en: 'I am Ahmet Emre Tas, 25, with a Business Administration degree completed while working full-time. I built hands-on experience in accounting, tax compliance, month-end close, and audit at KPMG, Crowe, Satguru, and Borusan Holding group companies over four years, using SAP, Logo Tiger, Orka, and advanced Excel.' },
   // Birleşik soru ("Güçlü ve zayıf yönleriniz neler?", "strengths and weaknesses"): anahtarla değil,
   // NLP.isStrengthWeaknessQuestion kuralıyla ve tekil 'strength'/'weakness' kalemlerinden ÖNCE seçilir.
   { id: 'guclu_zayif', directPrompt: false, keys: [],
@@ -27,8 +27,8 @@ window.POOL = [
     tr: 'Önümüzdeki 3-5 yıl içinde finansal raporlama, vergi ve bütçe süreçlerine uçtan uca hakim, CFO ve yönetim ekibine karar aldıracak analizler sunan kıdemli bir finans uzmanı veya yönetici olmayı hedefliyorum.',
     en: 'Over the next 3 to 5 years, I aim to grow into a senior finance specialist or manager owning month-end close, tax, and reporting end-to-end while delivering decision-ready analyses to leadership.' },
   { id: 'hire', directPrompt: false, keys: ['neden seni', 'neden sizi', 'farkın ne', 'why should we hire', 'why you$'],
-    tr: 'KPMG ve Crowe’daki denetim disiplinini Borusan grubundaki kurumsal operasyonla birleştiriyorum. Logo Tiger, Orka ve Excel bilgimle hızlı uyum sağlarım. Mutabakat ve kapanışta ekibin yükünü alırım.',
-    en: 'I combine audit rigor from KPMG (Big4) and Crowe with corporate accounting operations at Borusan. With Logo Tiger, Orka, and strong Excel skills, I ramp up fast on month-end work.' },
+    tr: 'KPMG ve Crowe’daki denetim disiplinini Borusan grubundaki kurumsal operasyonla birleştiriyorum. SAP, Logo Tiger, Orka ve Excel bilgimle hızlı uyum sağlarım. Mutabakat ve kapanışta ekibin yükünü alırım.',
+    en: 'I combine audit rigor from KPMG (Big4) and Crowe with corporate accounting operations at Borusan. With SAP, Logo Tiger, Orka, and strong Excel skills, I ramp up fast on month-end work.' },
   { id: 'salary', directPrompt: false, keys: ['maaş beklenti', 'ücret beklenti', 'salary expectation', 'compensation expectation'],
     tr: 'Benim için öncelikli olan pozisyonun kapsamı ve gelişim fırsatı. Piyasa koşullarını ve mevcut tecrübemi göz önünde bulundurarak şirketinizin bu rol için belirlediği bütçe aralığını dinlemek isterim.',
     en: 'My priority is the role scope and growth trajectory. Given my audit and corporate accounting background, I would appreciate hearing the compensation range budgeted for this position.' }
