@@ -160,7 +160,7 @@ test('Konaklama notu yalnızca konaklama sorusunda (damga sorusunda değil) — 
 });
 test('checkFreshness: bugün (22.12.2026) binek 2026 tutarları ve 2026 SGK tavanı yaklaşıyor', () => {
   const f = M.checkFreshness(at('2026-12-22'));
-  assert.deepStrictEqual([f.expired.length, f.soon.map((r) => r.block), f.staleDays], [0, ['binek_gider_kisiti', 'dis_ticaret', 'bordro_detay'], 0]);
+  assert.deepStrictEqual([f.expired.length, f.soon.map((r) => r.block), f.staleDays], [0, ['binek_gider_kisiti', 'dis_ticaret', 'bordro_detay'], -2]); // içerik 24.12.2026'da doğrulandı
   assert.strictEqual(f.soon[0].daysLeft, 10);
 });
 test('checkFreshness: 10.01.2027 → İBKB 22 gün sonra bitiyor', () => {
@@ -1274,7 +1274,7 @@ test('R17-1: hizmet ihracı %100, transit %95, bağımsız denetim eşikleri ve 
   has(ref('Hizmet ihracatında kazanç indirimi nasıl uygulanır?'), ["%100'ü KVK md. 10/1-ğ", '11257 sayılı CK, RG 30.04.2026', "2025'te %80", "Türkiye'ye transfer"]);
   has(ref('Transit ticaret nasıl muhasebeleştirilir?'), ["%95'i KVK md. 10/1-i", '7582 sayılı Kanun md. 7, RG 04.06.2026', "Türkiye'ye transfer", '601']);
   has(ref('Hangi şirketler bağımsız denetime tabidir?'), ['11066 sayılı CK', 'RG 17.03.2026', '500 milyon TL', '1 milyar TL', '150 çalışan', 'en az ikisini']);
-  has(ref('SGK teşviki işveren maliyetini nasıl etkiler?'), ["%23,75", '7566 sayılı Kanun, RG 19.12.2025', 'Hazine teşviki (5510 md. 81/ı)', '2 puan (yük %21,75)', "31.12.2026'ya kadar 5 puan (%18,75)"]);
+  has(ref('SGK teşviki işveren maliyetini nasıl etkiler?'), ["%23,75", '7566 sayılı Kanun, RG 19.12.2025', 'Hazine teşviki (5510 md. 81/ı)', '2 puan (yük %21,75)', "31.12.2027'ye kadar 5 puan (%18,75; 12145 sayılı CK"]);
   has(ref('KVK 32/7 ihracat kazancı indirimli kurumlar vergisi nedir?'), ['32/7', '5 puan']);
 });
 

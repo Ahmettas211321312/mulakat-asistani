@@ -17,14 +17,16 @@ app.setPath('sessionData', path.join(require('os').tmpdir(), 'copilotpro-eval-se
 app.disableHardwareAcceleration();
 app.on('window-all-closed', () => {});
 
-app.whenReady().then(() => {
+app.whenReady().then(async () => {
   if (!process.env.GEMINI_API_KEY) {
     try {
       const file = path.join(app.getPath('appData'), 'CopilotPRO-Data', 'database.json');
       const db = JSON.parse(fs.readFileSync(file, 'utf8').replace(/^﻿/, ''));
       let key = typeof db.gmKey === 'string' ? db.gmKey : '';
-      if (!key && typeof db.gmKeyEnc === 'string' && db.gmKeyEnc && safeStorage.isEncryptionAvailable()) {
-        key = safeStorage.decryptString(Buffer.from(db.gmKeyEnc, 'base64'));
+      if (!key && typeof db.gmKeyEnc === 'string' && db.gmKeyEnc) {
+        const kasa = require('../main/anahtar_kasasi').kasaKur({ safeStorage, readDB: () => db });
+        await kasa.hazirla(); // Electron 46+
+        key = kasa.decryptedView(db).gmKey || '';
       }
       if (key) process.env.GEMINI_API_KEY = key;
     } catch (err) {

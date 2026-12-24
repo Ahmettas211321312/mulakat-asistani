@@ -1758,7 +1758,7 @@ test('R34-1: şirket bazlı ve genel sorular doğru hazır cevaba gider; teknik 
   ['İşten ayrılan personelin bordrosu nasıl yapılır?', "KPMG'de KDV'yi nasıl yapıyordunuz?", 'Hiç yapmış mıydınız çalıştığınız kurumlarda?', 'Kapanıştaki boşluğu nasıl kapatırsınız?', "KPMG'de mutabakatta hata yakaladığın bir durumu örnek verir misin?", 'Kendinizden bahseder misiniz?', 'Geleceğe yönelik hedefleriniz neler?', 'Neden bizimle çalışmak istiyorsunuz?'].forEach((q) => assert.strictEqual(G34(q), null, q)); assert.strictEqual(KIM30.gecmis("KPMG'de ne iş yaptınız?", { detay: 'kendi metnim' }), null, 'aday metni değiştirdiyse eski hazır cevap kullanılmaz');
 });
 test('R34-2: hazır cevaplar kısa cümleli, ölçütünden tam puan, kendi süzgecinden temiz; Asset GLİ yalnız kendi sorusunda', () => {
-  KIM30.GECMIS.forEach((g) => { const r = KALITE17.score(g, g.cevap, { specs: [] }); assert.ok(r.score === 100, `${g.id} ${r.score} ${r.missing}`); assert.deepStrictEqual(KIM30.uzunCumle(g.cevap), [], g.id); assert.deepStrictEqual(KIM30.temizle(g.cevap, null, { soru: g.q }), { metin: g.cevap, ihlaller: [] }, g.id); assert.ok(!KIM30.ROBOTIK.test(g.cevap)); if (g.id !== 'gecmis:asset') assert.ok(!/Asset/.test(g.cevap), g.id); });
+  KIM30.GECMIS.forEach((g) => { const r = KALITE17.score(g, g.cevap, { specs: [] }); assert.ok(r.score === 100, `${g.id} ${r.score} ${r.missing}`); assert.deepStrictEqual(KIM30.uzunCumle(g.cevap), [], g.id); assert.deepStrictEqual(KIM30.temizle(g.cevap, null, { soru: g.q }), { metin: g.cevap, ihlaller: [] }, g.id); assert.ok(!KIM30.ROBOTIK.test(g.cevap)); if (!['gecmis:asset', 'gecmis:sira'].includes(g.id)) assert.ok(!/Asset/.test(g.cevap), g.id); });
   const pool = fs.readFileSync(path.join(__dirname, '..', 'renderer', 'pool.js'), 'utf8'); assert.ok(!/Asset/.test(pool)); assert.ok(/KIMLIK\.GECMIS/.test(fs.readFileSync(path.join(__dirname, '..', 'renderer', 'ozellikler.js'), 'utf8')), 'Prova');
 });
 test('R34-3: model KPMG ile Borusan\'ı ayırırsa, KPMG\'yi denetim gösterirse, programı yanlış yere yazarsa ya da sorulmadan Asset GLİ derse düzelir', () => {
@@ -1772,6 +1772,70 @@ test('R34-4: süreler tutarlı (1,5 + 1 + 1,5 = 4), Luca izinli, istem KPMG–Bo
   const p = KIM30.istem(null); assert.ok(/TEK İŞTİR/.test(p) && /yalnız sorulursa/.test(p) && /Haziran 2026/.test(p)); const k = KIM30.istem(null, false, { kisa: true }); assert.ok(!/Satguru \(1,5/.test(k) && /TEK İŞTİR/.test(k) && k.length < p.length - 900);
   const v3 = KIM30.profil({ surum: '3', sirketler: 'Borusan, KPMG, Crowe, Satguru', programlar: 'SAP, Logo Tiger, Orka, İleri Excel, Flovo' }); assert.ok(/^KPMG/.test(v3.sirketler) && /Luca/.test(v3.programlar)); assert.ok(/^KPMG/.test(KIM30.profil({ surum: '2', sirketler: 'Borusan, KPMG, Crowe, Satguru' }).sirketler)); assert.ok(KIM30.VARSAYILAN.detay.length <= 1800);
   ['askerlik', 'ingilizce', 'baslama', 'ilce', 'yil'].forEach((x) => assert.strictEqual(KIM30.VARSAYILAN[x], { askerlik: 'Muaf', ingilizce: 'B1', baslama: 'Hemen', ilce: 'Şişli', yil: '4' }[x])); assert.ok(/Lisans/.test(KIM30.VARSAYILAN.universite) && /Uğur/.test(KIM30.VARSAYILAN.lise) && /henüz başlamadı/.test(KIM30.VARSAYILAN.smmm));
+});
+
+console.log('\nR35: anahtar kasası (Electron 45/46), İngilizce iş geçmişi, zor kişisel sorular ve 24.12.2026 mevzuatı');
+const KASA35 = require('../main/anahtar_kasasi.js');
+const hex35 = (s) => Buffer.from('ENC:' + Buffer.from(s).toString('hex')); const coz35 = (b) => Buffer.from(b.toString().slice(4), 'hex').toString();
+const eski35 = { isEncryptionAvailable: () => true, encryptString: hex35, decryptString: coz35 };
+const yeni35 = (o = {}) => ({ isAsyncEncryptionAvailable: async () => true, encryptStringAsync: async (s) => hex35(s), decryptStringAsync: async (b) => ({ result: coz35(b), shouldReEncrypt: false }), ...o });
+const kur35 = (safeStorage, db, o = {}) => { const g = { yazim: 0, uyari: [] }; return Object.assign(g, { db, kasa: KASA35.kasaKur({ safeStorage, readDB: () => db, degisti: () => { g.yazim++; }, uyar: (m) => g.uyari.push(m), sureMs: 40, ...o }) }); };
+const bekle35 = () => new Promise((r) => setTimeout(r, 15));
+test('R35-1: Electron 45 yolu aynen çalışır; 45\'te şifrelenen anahtar 46 API\'siyle okunur', async () => {
+  const db = { gmKey: 'GM-1', dgKey: 'DG-1', cvText: 'x' }; const e = kur35(eski35, db);
+  assert.strictEqual(await e.kasa.hazirla(), false); assert.strictEqual(e.kasa.encryptSecrets(db), true); assert.ok(!('gmKey' in db) && db.gmKeyEnc && !/GM-1/.test(JSON.stringify(db)));
+  assert.deepStrictEqual(e.kasa.decryptedView(db), { cvText: 'x', gmKey: 'GM-1', dgKey: 'DG-1' });
+  const y = kur35(yeni35(), db); assert.strictEqual(await y.kasa.hazirla(), true); assert.deepStrictEqual(y.kasa.decryptedView(db), { cvText: 'x', gmKey: 'GM-1', dgKey: 'DG-1' });
+});
+test('R35-2: Electron 46: yeni anahtar diske düz metin inmez; son girilen kazanır; silinen anahtar geri gelmez', async () => {
+  const db = {}; const y = kur35(yeni35(), db); await y.kasa.hazirla();
+  db.gmKey = 'A'; y.kasa.encryptSecrets(db); db.gmKey = 'B'; y.kasa.encryptSecrets(db); assert.ok(!('gmKey' in db)); assert.strictEqual(y.kasa.decryptedView(db).gmKey, 'B');
+  await bekle35(); assert.strictEqual(coz35(Buffer.from(db.gmKeyEnc, 'base64')), 'B'); assert.strictEqual(y.yazim, 1);
+  db.dgKey = 'C'; y.kasa.encryptSecrets(db); y.kasa.sil(db, 'dgKey'); await bekle35(); assert.ok(!('dgKeyEnc' in db)); assert.ok(!y.kasa.decryptedView(db).dgKey);
+  db.gmKey = ''; y.kasa.encryptSecrets(db); await bekle35(); assert.ok(!('gmKeyEnc' in db) && y.kasa.decryptedView(db).gmKey === '');
+});
+test('R35-3: Electron 46: çözülemeyen veri ve yanıt vermeyen kasa açılışı kilitlemez, şifreli kayıt silinmez', async () => {
+  const enc = hex35('K').toString('base64'); const d1 = { gmKeyEnc: enc }; const b = kur35(yeni35({ decryptStringAsync: async () => { throw new Error('bad'); } }), d1); assert.strictEqual(await b.kasa.hazirla(), true); assert.strictEqual(b.kasa.decryptedView(d1).gmKey, ''); assert.strictEqual(d1.gmKeyEnc, enc); assert.strictEqual(b.uyari.length, 1);
+  const d2 = { gmKeyEnc: enc }; const s = kur35(yeni35({ isAsyncEncryptionAvailable: () => new Promise(() => {}) }), d2); assert.strictEqual(await s.kasa.hazirla(), false); assert.strictEqual(d2.gmKeyEnc, enc); assert.strictEqual(s.kasa.decryptedView(d2).gmKey, '');
+  const d3 = { gmKey: 'DUZ' }; const h = kur35(yeni35({ encryptStringAsync: async () => { throw new Error('x'); } }), d3); await h.kasa.hazirla(); assert.strictEqual(await h.kasa.gecir(d3), false); assert.strictEqual(d3.gmKey, 'DUZ', 'şifrelenmeden silinmez');
+  const kok = fs.readFileSync(path.join(__dirname, '..', 'index.js'), 'utf8'); assert.ok(/await migrateSecrets\(\);[\s\S]*createWindow\(\)/.test(kok) && !/safeStorage\.(en|de)cryptString/.test(kok)); assert.ok(require('../package.json').build.files.includes('main/**/*.js'));
+});
+test('R35-4: İngilizce iş geçmişi aynı gerçekleri kısa cümleyle söyler; Türkçe metin karışmaz', () => {
+  KIM30.GECMIS.forEach((g) => { assert.ok(g.cevapEn && !/[ığşçöüİ]/.test(g.cevapEn), g.id); g.cevapEn.split(/(?<=\.)\s+/).forEach((c) => assert.ok(c.split(' ').length <= 17, c)); assert.deepStrictEqual(KIM30.temizle(g.cevapEn, null, { soru: g.q, isEn: true }), { metin: g.cevapEn, ihlaller: [] }, g.id); });
+  const E = (q) => { const r = KIM30.yanit(q, null, { isEn: true }); return r && (KIM30.GECMIS.find((x) => x.cevapEn === r.cevap) || { id: `konu:${r.konu}` }).id; };
+  [['Why did you leave KPMG?', 'gecmis:kpmg_ayrilma'], ['What did you do at KPMG?', 'gecmis:kpmg'], ['Can you tell me about your work at Crowe?', 'gecmis:crowe'], ['What was your role at Satguru?', 'gecmis:satguru'], ['Why did you leave Crowe?', 'gecmis:crowe_ayrilma'], ['Are you currently working?', 'gecmis:simdi'], ['Why did you change jobs so often?', 'gecmis:sik_degisim'], ['Do you have experience in the energy sector?', 'gecmis:enerji'], ['How many years of experience do you have?', 'konu:sure']].forEach(([q, id]) => assert.strictEqual(E(q), id, q));
+  assert.ok(/SAP, Logo Tiger, Orka and Luca,/.test(KIM30.yanit('Which ERP systems have you used?', null, { isEn: true }).cevap));
+  ['What is deferred tax?', 'How do you book energy sales?', 'Tell me about yourself'].forEach((q) => assert.strictEqual(E(q), null, q));
+});
+test('R35-5: zor kişisel sorular modelsiz ve doğru cevaplanır; teknik ve motivasyon soruları karışmaz', () => {
+  [["Satguru'dan sonra ne yaptınız?", 'sira'], ["Crowe'dan önce nerede çalıştınız?", 'sira'], ["Satguru'dan sonra neden ayrıldınız?", 'satguru_ayrilma'], ["KPMG'den sonra ne yaptınız?", 'simdi'], ['Neden bu kadar sık iş değiştirdiniz?', 'sik_degisim'], ['Enerji sektöründe deneyiminiz var mı?', 'enerji'], ['Enerji sektöründe daha önce çalıştınız mı?', 'enerji']].forEach(([q, id]) => assert.strictEqual(G34(q), id, q));
+  assert.strictEqual(KIM30.yanit('İngilizceniz ne seviyede?').cevap, 'İngilizcem B1 düzeyinde.'); assert.ok(/biraz altındayım/.test(KIM30.yanit('İlanda beş yıl istiyoruz, siz dört yıl diyorsunuz, ne dersiniz?').cevap)); assert.strictEqual(KIM30.yanit('En uzun hangi şirkette çalıştınız?').konu, 'sure');
+  ['Enerji sektöründe neden çalışmak istiyorsunuz?', 'Enerji şirketinde beyannameler nasıl hazırlanır?', 'Defterleri kaç yıl saklıyoruz, 5 yıl mı?', 'Amortismanı 5 yıl olarak mı istiyoruz?', 'Hesap planını neden değiştirdiniz?'].forEach((q) => assert.strictEqual(KIM30.yanit(q), null, q));
+});
+test('R35-7: teknik "asset" sorusu Asset GLİ sanılmaz; işyerine göre program doğru; iş değiştirme ve önceki iş soruları', () => {
+  ['How do you handle fixed asset depreciation?', 'What is a right-of-use asset?', 'How do you calculate deferred tax asset?', 'Asset tag nedir?'].forEach((q) => [true, false].forEach((isEn) => assert.strictEqual(KIM30.yanit(q, null, { isEn }), null, q)));
+  assert.strictEqual(G34("Asset'te ne iş yaptınız?"), 'asset'); assert.strictEqual(G34('Asset GLİ dönemini anlatır mısınız?'), 'asset');
+  const P = (q, isEn) => KIM30.yanit(q, null, { isEn }).cevap; assert.strictEqual(P("Crowe'da hangi programı kullandınız?"), "Crowe'da Orka ve Luca kullandım."); assert.ok(!/SAP|Orka/.test(P("Satguru'da hangi programı kullandınız?"))); assert.ok(/SAP FI ve MM/.test(P("Borusan'da hangi programı kullanıyordunuz?")) && !/Tiger|Orka/.test(P("Borusan'da hangi programı kullanıyordunuz?")));
+  assert.ok(/SAP, Logo Tiger, Orka ve Luca/.test(P('Hangi muhasebe programlarını kullandınız?'))); assert.ok(/masraf/.test(P('Flovo nedir?')));
+  [["KPMG'den önce ne yapıyordunuz?", 'crowe'], ['Niçin iş değiştirmek istiyorsunuz?', 'kpmg_ayrilma'], ['Neden kısa sürelerle çalışmışsınız?', 'sik_degisim'], ['Enerji firmasında çalıştınız mı daha önce?', 'enerji'], ['Yenilenebilir enerji tecrübeniz var mı?', 'enerji']].forEach(([q, id]) => assert.strictEqual(G34(q), id, q));
+  [['Did you work for Borusan or KPMG?', 'kpmg_borusan'], ['What are you doing now?', 'simdi']].forEach(([q, id]) => assert.strictEqual(KIM30.yanit(q, null, { isEn: true }).cevap, KIM30.GECMIS.find((x) => x.id === `gecmis:${id}`).cevapEn, q));
+});
+test('R35-8: Borusan EnBW Enerji bilgisi kilitte ve cevaplarda; sürüm 4 ve 5 kaydı yenilenir, kullanıcının metnine dokunulmaz', () => {
+  const V = KIM30.VARSAYILAN.detay; const bas = V.indexOf(' Bu şirketlerden biri Borusan EnBW'); const son = V.indexOf(' MIRO ile'); assert.ok(bas > 0 && son > bas && V.length <= 1800);
+  const v4 = V.slice(0, bas) + V.slice(son); const v5 = `${V.slice(0, bas)} Hizmet verdiği grup şirketlerinden biri enerji şirketiydi (orada genel muhasebe hizmeti verdi; santral, EPİAŞ ya da YEKDEM işi yaptığını söyleme).${V.slice(son)}`;
+  assert.strictEqual(KIM30.profil({ surum: '4', detay: v4 }).detay, V); assert.strictEqual(KIM30.profil({ surum: '5', detay: v5 }).detay, V); assert.strictEqual(KIM30.profil({ surum: '5', detay: 'Kendi metnim' }).detay, 'Kendi metnim');
+  ['Enerji sektöründe deneyiminiz var mı?', "Borusan EnBW'de ne iş yaptınız?", 'Hangi enerji şirketine hizmet verdiniz?'].forEach((q) => assert.strictEqual(G34(q), 'enerji', q)); assert.strictEqual(G34("Borusan EnBW'den neden ayrıldınız?"), 'kpmg_ayrilma');
+  const c = KIM30.yanit('Enerji sektöründe deneyiminiz var mı?').cevap; assert.ok(/KPMG üzerinden Borusan EnBW/.test(c) && /EPİAŞ ve YEKDEM kayıtlarına ayrıca hazırlandım/.test(c));
+  const F = require('../renderer/hazir.js').FIBA; ['fiba_tecrube', 'fiba_258', 'fiba_degerleme'].forEach((id) => assert.ok(/Borusan EnBW Enerji/.test(F.find((x) => x.id === `hazir:${id}`).cevap), id));
+  assert.strictEqual(KIM30.sttDuzelt('Borusan en be ve tarafında'), 'Borusan EnBW tarafında'); assert.ok(/'Borusan EnBW'/.test(appSrc));
+});
+test('R35-6: 24.12.2026 mevzuatı: imalat 5 puan 2027 sonu, 2027 asgari ücreti, üretim lisansı ve grup içi işlemler', () => {
+  const M = require('../renderer/tr_muhasebe_2026.js'); const ref = (q) => M.formatReference(M.selectAccountingContext(q));
+  const d = M.blockFullText('bordro_detay'); assert.ok(/31\.12\.2027'ye kadar 5 puan/.test(d) && !/31\.12\.2026'ya kadar 5 puan/.test(d)); assert.ok(/5 puan \(%18,75; 12145/.test(ref('İmalatta SGK prim teşviki 2027\'de devam ediyor mu?')));
+  const a = ref('2027 asgari ücret ne kadar?'); assert.ok(/net 36\.521,10/.test(a) && /28\.075,50/.test(a) && /kesinleşir/.test(a)); assert.ok(Math.abs(42966 * 0.85 - 36521.10) < 0.01 && Math.abs(33030 * 0.85 - 28075.5) < 0.01 && Math.abs(42966 * 1.2375 - 53170.43) < 0.01);
+  assert.ok(/260 Haklar/.test(ref('Üretim lisansı bedeli hangi hesapta?'))); assert.ok(/%20 KDV'li fatura/.test(ref('İlişkili şirkete borç faizinde KDV var mı?')) && /ilk faturadaki KDV oranı/.test(ref('Holding masraf yansıtma faturası nasıl kaydedilir?')));
+  assert.ok(/örtülü sermaye/i.test(ref('Örtülü sermaye nedir?')) && !/Grup içi finansman/.test(ref('Örtülü sermaye nedir?'))); assert.ok(!/üretim lisansı: EPDK/.test(ref('Hidroelektrik santralde lisans harcı var mı?')));
+  const x = M.EXPIRING.filter((r) => r.block === 'bordro_detay').map((r) => r.until); assert.deepStrictEqual(x, ['2026-12-31', '2027-12-31']);
 });
 
 console.log('\nR18: Deli Deli hazırlığı — 5 hazır soru-cevap');

@@ -21,7 +21,7 @@
   'use strict';
 
   const VERSION = '2026.12-v19';
-  const VERIFIED_AT = '2026-12-22';   // içeriğin son doğrulandığı gün
+  const VERIFIED_AT = '2026-12-24';   // içeriğin son doğrulandığı gün
 
   /*
    * Süreli kurallar: bitiş tarihi geçince açılışta uyarı verilir, ilgili bloğa
@@ -32,7 +32,8 @@
     { block: 'binek_gider_kisiti', until: '2026-12-31', label: 'Binek araç 2026 gider/amortisman tutarları (2027 tutarları GVK tebliğiyle)', key: '46.000' },
     { block: 'dis_ticaret', until: '2027-01-31', label: 'İBKB %35 zorunlu döviz satışı', part: 'ihracat', key: '31.01.2027' },
     { block: 'diger_hesap_vergiler', until: '2027-12-31', label: 'Konaklama Vergisi %1 indirimli oran', part: 'konaklama', key: '31.12.2027' },
-    { block: 'bordro_detay', until: '2026-12-31', label: 'SGK prim tavanı ve imalatta 5 puan indirim (2026)', part: 'brut_net', key: '297.270' },
+    { block: 'bordro_detay', until: '2026-12-31', label: 'SGK prim tavanı (2026)', part: 'brut_net', key: '297.270' },
+    { block: 'bordro_detay', until: '2027-12-31', label: 'İmalatta 5 puan SGK indirimi (12145 sayılı CK)', part: 'brut_net', key: '31.12.2027' },
     { block: 'vergi_uygulama', until: '2027-12-31', label: 'TTK 376 kur farkı zararı istisnası', part: 'ttk376', key: '1.1.2028' },
     { block: 'kurumlar_vergisi', until: '2027-12-31', label: 'VUK enflasyon düzeltmesi ertelemesi (2025-2027)', note: 'enflasyon', key: '2027' },
     { block: 'enerji_uretim', until: '2030-12-31', label: 'YEKDEM\'e girecek santraller için işletmeye giriş son tarihi', part: 'yekdem', key: '31.12.2030' }
@@ -527,6 +528,12 @@
             { label: 'Kâr dağıtımı (temettü) stopajı %10 deniyor (9286 s. CK ile %15)', re: /(k[aâ]r (payı|dağıtım\w*)|temettü)[^.]{0,55}%\s?10\b(?![^.]{0,40}%\s?15\b)/i }
           ],
           keys: [['kar dagitim', 9], ['temettu', 9], ['kar payi', 8], ['dividend', 8], ['570$', 5]] },
+        { group: 'hesap', id: 'grup_ici',
+          strip: 'Grup içi faiz: %20 KDV (642/391) · Banka kredisi aynen aktarılırsa KDV yok · Yansıtmada KDV oranı ilk faturayla aynı',
+          mustCodes: ['642', '391'],
+          text: 'Grup içi finansman ve masraf yansıtma: ilişkili şirkete kullandırılan özkaynak kaynaklı borcun faizi emsale uygun hesaplanır (KVK md. 13); idare bunu finansman hizmeti sayar ve %20 KDV\'li fatura ister: 136/132 (B) / 642 Faiz Gelirleri + 391 (A). Bankadan alınan kredi anapara, faiz ve masrafıyla hiçbir ekleme yapılmadan aktarılırsa GİB özelgelerine göre KDV hesaplanmaz. Ortak masraf yansıtmada bedel aynen aktarılıyorsa ilk faturadaki KDV oranı kullanılır, KDV\'siz masraf KDV\'siz yansıtılır; eklenen komisyon %20 KDV\'lidir. Yurt dışındaki ilişkili şirkete ödenen faizde %10 stopaj ve KDV-2 ile %20 KDV doğar.',
+          when: (n) => (/ (grup|iliskili|kardes|bagli|holding\w*|istirak\w*|intercompany) /.test(n) && / (faiz\w*|borc ver\w*|kredi\w*|yansit\w*|recharge\w*|loans?) /.test(n) && !/ (ortulu sermaye|rapor\w*) /.test(n) ? 28 : 0),
+          keys: [['masraf yansit', 14], ['yansitma fatura', 14], ['kopru kredi', 14], ['yonetim gideri yansit', 14], ['yonetim gideri fatura', 14]] },
         { group: 'hesap', id: 'ortaklar_adat',
           strip: 'Ortaklar Cari / Adat (131/331): 131→TCMB avans faizi + %20 KDV (131 B / 642+391 A) · 331→KVK 12 örtülü sermaye',
           mustCodes: ['131', '642', '391'],
@@ -1111,8 +1118,13 @@
         { group: 'ana', id: 'brut_net',
           strip: 'Net = brüt − SGK %14 − işsizlik %1 − GV − damga ‰7,59 · İşveren %23,75; Hazine desteğiyle %21,75, imalatta %18,75',
           mustCodes: ['335', '360', '361'],
-          text: 'Brütten nete: brüt ücretten SGK işçi payı %14 ve işsizlik %1 düşülür, kalan matraha artan oranlı gelir vergisi (GVK md. 103), brüt ücrete binde 7,59 damga vergisi uygulanır; asgari ücrete isabet eden vergi istisnadır. İşveren payı %21,75 SGK + %2 işsizlik = %23,75\'tir (7566 sayılı Kanun, RG 19.12.2025). Hazine teşviki (5510 md. 81/ı): primini süresinde ödeyen özel sektörde 2 puan (yük %21,75), imalatta 31.12.2026\'ya kadar 5 puan (%18,75). 2026 prim tavanı asgari ücretin 9 katıdır (297.270 TL). Kayıt 770 (B) / 335 + 360 + 361 (A). Netten brüte aynı hesap tersine çözülür.',
-          keys: [['brutten net', 11], ['netten brut', 11], ['brut net', 9], ['net maas', 9], ['sgk prim oran', 11], ['prim orani', 8], ['sgk tavan', 9], ['isveren maliyet', 9], ['isveren pay', 8], ['gross to net', 10], ['sgk tesvik', 9]] },
+          text: 'Brütten nete: brüt ücretten SGK işçi payı %14 ve işsizlik %1 düşülür, kalan matraha artan oranlı gelir vergisi (GVK md. 103), brüt ücrete binde 7,59 damga vergisi uygulanır; asgari ücrete isabet eden vergi istisnadır. İşveren payı %21,75 SGK + %2 işsizlik = %23,75\'tir (7566 sayılı Kanun, RG 19.12.2025). Hazine teşviki (5510 md. 81/ı): primini süresinde ödeyen özel sektörde 2 puan (yük %21,75), imalatta 31.12.2027\'ye kadar 5 puan (%18,75; 12145 sayılı CK, RG 24.12.2026). 2026 prim tavanı asgari ücretin 9 katıdır (297.270 TL). Kayıt 770 (B) / 335 + 360 + 361 (A). Netten brüte aynı hesap tersine çözülür.',
+          keys: [['brutten net', 11], ['netten brut', 11], ['brut net', 9], ['net maas', 9], ['sgk prim oran', 11], ['prim orani', 8], ['sgk tavan', 9], ['isveren maliyet', 9], ['isveren pay', 8], ['gross to net', 10], ['sgk tesvik', 9], ['prim tesvik', 13], ['prim indirim', 13], ['5 puan sgk', 13], ['5 puanlik sgk', 13]] },
+        { group: 'detay', id: 'asgari_ucret',
+          strip: 'Asgari ücret 2026: net 28.075,50 / brüt 33.030 · 2027: net 36.521,10 / brüt 42.966 (RG kararıyla kesinleşir)',
+          mustCodes: ['335', '361'],
+          text: 'Asgari ücret: 2026\'da brüt 33.030 TL, net 28.075,50 TL. 1.1.2027\'den itibaren net 36.521,10 TL olarak açıklandı (Bakanlık, 22.12.2026), artış yaklaşık %30\'dur. Buna karşılık gelen brüt 42.966 TL, Asgari Ücret Tespit Komisyonu kararının Resmî Gazete\'de yayımıyla kesinleşir. Net = brüt − SGK işçi payı %14 − işsizlik %1; gelir ve damga vergisi istisnadır. 2027 işveren maliyeti teşviksiz %23,75 ile yaklaşık 53.170 TL\'dir. 2027\'de prim tavanı da 9 kat üzerinden yenilenir. Kayıt 770/720 (B) / 335 + 361 (A).',
+          keys: [['asgari ucret', 14], ['minimum wage', 14]] },
         { group: 'detay', id: 'fazla_mesai',
           strip: '45 saat üstü × 1,5 · Saat ücreti = brüt / 225 · Yılda en çok 270 saat, onay · Hafta tatili ve bayram ayrıca',
           mustCodes: ['770|720'],
@@ -1244,6 +1256,11 @@
           text: 'Santral yatırımı: türbin, panel, trafo, kablo ve montaj 258 Yapılmakta Olan Yatırımlar (B) hesabında proje bazında toplanır; yatırım kredisinin faizi ve kur farkı aktifleştirildiği yılın sonuna kadar maliyete eklenir. Geçici kabulle 253 Tesis, Makine ve Cihazlar (B) / 258 (A) yapılır. VUK 333 sıra no.lu Tebliğ listesinde rüzgâr ve güneş santrali 10 yıl ve %10 oranla itfa edilir: 740 (B) / 257 Birikmiş Amortismanlar (A). TFRS\'de ise beklenen kullanım süresi esas alınır; süre farkı ertelenmiş vergi doğurur.',
           when: (n) => (ENERJI_CTX.test(n) && / (amortisman\w*|aktiflestir\w*|yatirim\w*|gecici kabul\w*|faydali omur\w*|sabit kiymet\w*|258|253|depreciation|capitali[sz]\w*|useful life) /.test(n) ? 18 : 0),
           keys: [['turbin', 8], ['gunes panel', 8]] },
+        { group: 'yatirim', id: 'lisans',
+          strip: 'Lisans alma bedeli 260 Haklar (B) · Yıllık lisans bedeli 740 (B): brüt üretim × 0,015 kuruş/kWh · İtfa 268 (A)',
+          mustCodes: ['260', '268', '740'],
+          text: 'Elektrik üretim lisansı: EPDK\'ya ödenen lisans alma bedeli birden çok yıla yarar sağladığı için 260 Haklar (B) / 102 (A) kaydedilir ve 740 (B) / 268 Birikmiş Amortismanlar (A) ile itfa edilir; süre VUK amortisman listesinden teyit edilir. Üretim lisansı en az 10, en çok 49 yıl için verilir. Yıllık lisans bedeli ise dönem gideridir: iç tüketim dahil brüt üretimin kWh\'ı başına 0,015 kuruş (2026) hesaplanır, dönem sonunda 740 (B) / 381 (A) tahakkuk ettirilir.',
+          when: (n) => (/ ((uretim|elektrik|epdk\w*|santral\w*|res|ges|yillik) (on ?)?lisans\w*|on ?lisans bedel\w*) /.test(n) && / (bedel\w*|hesap\w*|hesab\w*|kayd\w*|kayit\w*|muhasebe\w*|gider\w*|amortisman\w*) /.test(n) && !/ (harc\w*|mezun\w*) /.test(n) ? 20 : 0), keys: [['epdk lisans', 14]] },
         { group: 'yatirim', id: 'tesvik_vergi',
           strip: 'KVK 32/A indirimli KV · KVK 32/8 1 puan: sanayi sicil şart · Finansman gideri %10 KKEG · Asgari KV %10',
           text: 'Enerji üretiminde kurumlar vergisi: yatırım teşvik belgeli santralde indirimli oran (KVK md. 32/A) yatırıma katkı tutarına kadar uygulanır, belge kapsamındaki makine KDV\'den istisnadır. Üretim kazancındaki 1 puan indirim (KVK md. 32/8) üretim lisansı, sanayi sicil belgesi ve fiilî üretim teyit edilerek kullanılır. Yabancı kaynak özkaynağı aşarsa aşan kısma düşen finansman giderinin %10\'u KKEG\'dir; santral maliyetine giren faiz hariçtir. %10 asgari kurumlar vergisi ayrıca hesaplanır. Damga istisnası iki dayanakla aranır: teşvik belgesi kapsamındaki kâğıtlar (488 sayılı Kanun, tablo 2, IV/43) ve lisanslı santralin yatırım dönemi kâğıtları (6446 geçici md. 4, süresi kontrol edilir).',

@@ -2946,7 +2946,7 @@ function getModeConfig(questionText) {
  * Havuzdaki eski statik teknik cevaplar da (önceden bankanın gölgesinde kalıyordu) aynı nedenle
  * 0 ms basılmaz; havuz yalnızca kişisel/İK soruları için kullanılır.
  */
-const DEFAULT_CV = 'Ahmet Emre Taş, 25. Anadolu Üniversitesi İşletme Yönetimi lisans (çalışırken tamamladı). 4 yıl muhasebe: KPMG bordrosunda Borusan Holding ve grup şirketlerine dış kaynak genel muhasebe (1,5 yıl, SAP FI/MM), Crowe (1 yıl, Orka ve Luca), Satguru (1,5 yıl, Logo Tiger). İleri Excel. İngilizce B1.';
+const DEFAULT_CV = 'Ahmet Emre Taş, 25. Anadolu Üniversitesi İşletme Yönetimi lisans (çalışırken tamamladı). 4 yıl muhasebe: KPMG bordrosunda Borusan Holding ve grup şirketlerine dış kaynak genel muhasebe (1,5 yıl, SAP FI/MM; Borusan EnBW Enerji dahil), Crowe (1 yıl, Orka ve Luca), Satguru (1,5 yıl, Logo Tiger). İleri Excel. İngilizce B1.';
 
 // Kişisel Gerçekler Kilidi (renderer/kimlik.js): biyografik bilgi yalnız profilden gelir; model cevabı ekrana ve hafızaya süzülerek girer
 const KIM = (typeof window !== 'undefined' && window.KIMLIK) || null;
@@ -4516,7 +4516,7 @@ function refreshConnStatus() {
 
 const BASE_KEYTERMS = ['SAP', 'SAP FI', 'SAP MM', 'S/4HANA', 'IFRS', 'TFRS', 'UFRS', 'VUK', 'EBITDA', 'FAVÖK', 'KDV', 'KKEG', 'e-Defter',
   'e-Fatura', 'mutabakat', 'mizan', 'tahakkuk', 'reeskont', 'amortisman', 'konsolidasyon', 'accrual', 'reconciliation', 'month-end close',
-  'accounts payable', 'accounts receivable', 'yeniden değerleme', 'virman', 'SMMM stajı', 'Flovo', 'Logo', 'Luca', 'Excel', 'XLOOKUP', 'VLOOKUP', 'pivot table', 'KPMG', 'Crowe', 'Borusan', 'Satguru', 'Asset GLİ'];
+  'accounts payable', 'accounts receivable', 'yeniden değerleme', 'virman', 'SMMM stajı', 'Flovo', 'Logo', 'Luca', 'Excel', 'XLOOKUP', 'VLOOKUP', 'pivot table', 'KPMG', 'Crowe', 'Borusan', 'Borusan EnBW', 'Satguru', 'Asset GLİ'];
 
 // İlandan otomatik terimler (Deepgram doğru yazsın): SAP modülü/işlem kodu, ERP, standart, şirket adı
 function getJdKeyterms() {

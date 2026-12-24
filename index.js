@@ -73,48 +73,9 @@ const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
  * database.json → gmKeyEnc / dgKeyEnc. Renderer her zamanki gibi düz gmKey/dgKey görür (yalnızca bellekte).
  * Şifreleme kullanılamıyorsa (ör. desteklenmeyen sistem) eski düz metin davranışı aynen sürer.
  */
-const SECRET_KEYS = ['gmKey', 'dgKey'];
-
-function canEncrypt() {
-  try { return !!safeStorage && typeof safeStorage.isEncryptionAvailable === 'function' && safeStorage.isEncryptionAvailable(); } catch { return false; }
-}
-
-// db içindeki düz metin anahtarları şifreli alana taşır; bir şey değiştiyse true
-function encryptSecrets(db) {
-  if (!isPlainObject(db) || !canEncrypt()) return false;
-  let changed = false;
-  for (const k of SECRET_KEYS) {
-    if (typeof db[k] !== 'string') continue;
-    const val = db[k];
-    try {
-      if (val) db[`${k}Enc`] = safeStorage.encryptString(val).toString('base64');
-      else delete db[`${k}Enc`];
-      delete db[k];
-      changed = true;
-    } catch (err) {
-      console.warn(`[DB] ${k} şifrelenemedi, düz metin kaldı:`, err && err.message);
-    }
-  }
-  return changed;
-}
-
-// Renderer'a gönderilecek kopya: şifreli anahtarlar çözülür, ...Enc alanları gönderilmez
-function decryptedView(db) {
-  const out = { ...(isPlainObject(db) ? db : {}) };
-  for (const k of SECRET_KEYS) {
-    const enc = out[`${k}Enc`];
-    delete out[`${k}Enc`];
-    if (typeof out[k] === 'string' && out[k]) continue;
-    if (typeof enc !== 'string' || !enc) continue;
-    try {
-      out[k] = canEncrypt() ? safeStorage.decryptString(Buffer.from(enc, 'base64')) : '';
-    } catch (err) {
-      out[k] = '';
-      console.warn(`[DB] ${k} çözülemedi (farklı Windows kullanıcısı/bilgisayar?). Ayarlardan yeniden girin.`, err && err.message);
-    }
-  }
-  return out;
-}
+const { kasaKur, SECRET_KEYS } = require('./main/anahtar_kasasi');
+const kasa = kasaKur({ safeStorage, readDB: () => readDB(), degisti: () => scheduleWrite(0) });
+const { encryptSecrets, decryptedView } = kasa;
 
 function ensureDbDir() {
   if (!fs.existsSync(dbDir)) fs.mkdirSync(dbDir, { recursive: true });
@@ -391,7 +352,7 @@ safeOn('db-set', (e, key, value) => {
   const db = readDB();
   if (value === undefined) {
     delete db[key];
-    if (SECRET_KEYS.includes(key)) delete db[`${key}Enc`];
+    if (SECRET_KEYS.includes(key)) kasa.sil(db, key);
   } else db[key] = value;
   if (SECRET_KEYS.includes(key)) encryptSecrets(db);
   scheduleWrite();
@@ -1150,9 +1111,10 @@ app.on('second-instance', () => {
 });
 
 // Açılışta tek seferlik geçiş: düz metin anahtarlar şifrelenir; eski yedekte de düz metin kalmaz
-function migrateSecretsSync() {
+async function migrateSecrets() {
   const db = readDB();
-  if (!encryptSecrets(db)) return;
+  const yeniApi = await kasa.hazirla(); // Electron 46+; 45'te hemen false döner
+  if (!(yeniApi ? await kasa.gecir(db) : encryptSecrets(db))) return;
   try {
     const json = JSON.stringify(db, null, 2);
     ensureDbDir();
@@ -1169,10 +1131,10 @@ function migrateSecretsSync() {
   }
 }
 
-app.whenReady().then(() => {
+app.whenReady().then(async () => {
   if (!gotLock) return;
   readDB();
-  migrateSecretsSync();
+  await migrateSecrets();
   if (dirty) scheduleWrite();
   setupDisplayMediaHandler();
   createWindow();
