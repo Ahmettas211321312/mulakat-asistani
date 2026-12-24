@@ -71,11 +71,19 @@
    */
   const TANITIM_GOVDE = 'Hi, I\'m Ahmet. I have four years of general accounting experience, mainly in outsourcing. I earned my Business Administration degree from Anadolu University while working. I started at Satguru for one and a half years using Logo Tiger. I began in pre-accounting, then moved to general accounting and routine tax returns. I left to take on more responsibility and grow my career. Next, I spent a year at Crowe, an accounting and audit firm. Using Orka and Luca, I handled accounting and setups for seven clients, payroll for one. I also joined internal audits and year-end inventory counts there. I moved on to step into a larger corporate environment. Most recently, I worked at KPMG for one and a half years. My payroll was at KPMG, serving Borusan Holding and its group companies. I used SAP FI, MM, and Flovo for invoices, taxes, and month-end closings. I left in June 2026 because the salary policy didn\'t match my workload. Right now, I\'m studying for the SMMM entrance exam and can start immediately.';
   const tanitimMetni = (nazali) => `${TANITIM_GOVDE} ${nazali ? 'NAZALI\'s international outsourcing team feels like a natural next step for me.' : 'I\'m now looking for a long-term role where I can keep growing in accounting.'}`;
+  // Türkçe sabit metin (24.12.2026 21:53)
+  const TANITIM_GOVDE_TR = 'Merhaba, ben Ahmet. Ağırlıklı olarak outsource tarafında dört yıllık genel muhasebe deneyimim var. Anadolu Üniversitesi İşletme Yönetimi lisansımı çalışırken tamamladım. Kariyerime Satguru\'da başladım ve bir buçuk yıl Logo Tiger kullandım. İlk altı ay ön muhasebe, ardından genel muhasebe ve rutin beyannameleri yürüttüm. Daha fazla sorumluluk alıp gelişmek için ayrıldım. Sonrasında mali müşavirlik ve denetim ofisi olan Crowe\'da bir yıl çalıştım. Orka ve Luca ile yedi müşterinin muhasebe ve kuruluş süreçlerini, birinin de bordrosunu yönettim. Ayrıca iç denetimlere ve yıl sonu stok sayımlarına katıldım. Daha kurumsal bir yapıya geçmek için ayrıldım. En son KPMG\'de bir buçuk yıl görev yaptım. Bordrom KPMG\'ye bağlı olarak Borusan Holding ve grup şirketlerine outsource hizmet verdim. SAP FI, MM ve Flovo ile fatura, vergi ve kapanış süreçlerini yürüttüm. Ücret politikası sorumluluklarımla örtüşmediği için Haziran 2026\'da ayrıldım. Şu an SMMM Staja Giriş Sınavı\'na hazırlanıyorum ve hemen başlayabilirim.';
+  const tanitimMetniTr = (nazali) => `${TANITIM_GOVDE_TR} ${nazali ? 'NAZALI\'nin uluslararası outsource ekibi benim için çok doğal bir sonraki adım.' : 'Şu an muhasebe alanında uzun vadeli büyüyebileceğim kurumsal bir rol arıyorum.'}`;
   const TANIT_RE = / (?:(?:tell|talk to) (?:me|us)(?: (?:a )?(?:little|bit|more|something|briefly))*(?: bit)? about (?:yourself|your (?:professional |work |career )?(?:background|experience|career))|talk about yourself|introduce yourself|(?:walk|take|run|talk) (?:me|us) through your (?:professional |work |career )?(?:resume|cv|background|experience|career|history)|tell (?:me|us) who you are|describe yourself)(?= )/g;
   const TANIT_DOLGU = /^(so|okay|ok|well|hi|hello|good|morning|afternoon|evening|ahmet|bey|mr|tas|please|could|can|would|will|you|your|let|lets|us|me|we|start|begin|first|firstly|with|to|by|and|also|maybe|just|quickly|briefly|shortly|short|brief|in|english|for|a|an|the|few|minutes|sentences|career|background|education|experience|accounting|professional|now|then|today|welcome|thank|thanks|great|nice|meeting|like|want|d|i|kindly|again|once|more|bit|little)$/;
+  const TR_KONU = / (kendinizden|kendinden|kendinizi|kendini|(is |calisma )?gecmisinizden|(is )?gecmisinizi|kariyerinizden|kariyerinizi|cv ?nizden|cv ?nizi|ozgecmisinizden|ozgecmisinizi|sizi (biraz |kisaca |daha yakindan )*taniya\w*) /;
+  const TR_EYLEM = / (bahse\w*|tanit\w*|anlat\w*|taniya\w*|soz ed\w*|ozetle\w*) /;
+  const TR_DOLGU = /^(kendi\w*|is|isleriniz\w*|calisma|gecmis\w*|kariyer\w*|cv|cvniz\w*|niz\w*|ozgecmis\w*|egitim\w*|tecrube\w*|deneyim\w*|mesleki|muhasebe|bahse\w*|tanit\w*|anlat\w*|taniya\w*|soz|ed\w*|ozetle\w*|m[iu]s[iu]n[iu]z|m[iu]s[iu]n|m[iu]y[iu]z|lutfen|bize|bana|biraz|kisaca|oncelikle|once|ilk|olarak|siz|sizi|seni|sizden|daha|yakindan|merhaba\w*|selam|hos|geldiniz|gunaydin|iyi|gunler|ahmet|emre|bey|peki|tamam|simdi|evet|hemen|baslayalim|baslamak|ister\w*|istiyor\w*|isterim|rica|edecegim|ve|de|da|bir|birkac|cumleyle|cumle|ile|kadar|bugune|genel|hatlariyla|acaba|tesekkurler|tesekkur|ederim|ederiz|memnun|oldum|oldu\w*|eder)$/;
+  const tanitimTrMi = (n) => TR_KONU.test(n) && TR_EYLEM.test(n) && n.trim().split(/\s+/).every((w) => TR_DOLGU.test(w));
   // Soru yalnız kendini tanıtma mı? Başka konu eklendiyse ("... at KPMG", "... and your salary expectation") false
   function tanitimMi(soru) {
     const n = muhApi().norm(soru);
+    if (tanitimTrMi(n)) return true;
     if (!n.match(TANIT_RE)) return false;
     return n.replace(TANIT_RE, ' ').trim().split(/\s+/).filter(Boolean).every((w) => TANIT_DOLGU.test(w));
   }
@@ -86,9 +94,9 @@
   const NAZALI = [
     { id: 'hazir:nazali_intro', allowErp: true, aninda: true, sabit: true, uzun: true, q: 'Could you tell me about yourself and your career background?',
       cevap: tanitimMetni(true),
-      cevapTr: 'Toplam dört yıl muhasebe tecrübem var, çoğu dış kaynak hizmeti tarafında. Satguru\'da bir buçuk yıl çalıştım ve Logo Tiger kullandım. Ardından Crowe\'da bir yıl yedi müşteri firmaya hizmet verdim. Orada genel muhasebe, şirket kuruluşu ve tasfiye işlerini yürüttüm. Son bir buçuk yılda KPMG\'de çalıştım. KPMG üzerinden Borusan Holding ve grup şirketlerine hizmet verdim. İşletme Yönetimi lisans mezunuyum.',
+      cevapTr: tanitimMetniTr(true),
       must: { 'four years': /four years|dört yıl/i, 'outsourcing': /outsourc|dış kaynak/i, 'Satguru / Logo Tiger': /satguru/i, 'Crowe clients': /crowe/i, 'KPMG payroll, Borusan service': /kpmg[\s\S]*borusan/i, 'degree': /degree|lisans/i },
-      match: (n) => tanitimMi(n) || / (kendinizden|kendinden|kendinizi tanit\w*|ozgecmisiniz\w*|kariyeriniz\w*) /.test(n) && !/ (goals?|hedef\w*|gap|bosluk\w*) /.test(n) },
+      match: (n) => tanitimMi(n) },
     { id: 'hazir:nazali_why', aninda: true, q: 'Why NAZALI, and why Outsourcing Services?',
       cevap: 'NAZALI brings tax, legal and accounting services together under one roof. You also have offices abroad and work with international clients. I already know outsourcing from my work at Crowe and KPMG. I want to build on that experience in your Outsourcing team. Your motto is about growing with knowledge, and I share that idea. I am also preparing for the SMMM entrance exam. So this role fits my career plan very well.',
       cevapTr: 'NAZALI vergi, hukuk ve muhasebeyi tek çatı altında topluyor. Yurt dışında da ofisleriniz var ve uluslararası müşterilerle çalışıyorsunuz. Dış kaynak hizmetini Crowe ve KPMG\'deki işlerimden biliyorum. Bu tecrübeyi sizin ekibinizde büyütmek istiyorum. Bilgiyle büyüme anlayışınız bana da uyuyor. Ayrıca SMMM Staja Giriş Sınavı\'na hazırlanıyorum. Bu görev kariyer planıma çok uygun.',
@@ -186,5 +194,5 @@
       : `Adayın kendi hazırladığı cevap (aynı olguları ve sırayı kullan, yalnız sorulan kısmı söyle, uydurma ekleme): ${item.cevap}\n`;
   }
 
-  return { KONU, LIST, FIBA_KONU, FIBA, NAZALI_KONU, NAZALI, NAZALI_EK, tanitimMi, tanitimMetni, isDeliDeli, isFiba, isNazali, setIlan, anindaMi, metin, forQuestion, promptBlock };
+  return { KONU, LIST, FIBA_KONU, FIBA, NAZALI_KONU, NAZALI, NAZALI_EK, tanitimMi, tanitimMetni, tanitimMetniTr, isDeliDeli, isFiba, isNazali, setIlan, anindaMi, metin, forQuestion, promptBlock };
 }));

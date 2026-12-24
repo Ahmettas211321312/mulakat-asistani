@@ -379,7 +379,9 @@
       const k = normalizeText(t);
       if (k && !out.some((x) => normalizeText(x) === k)) out.push(t);
     };
-    for (const sentence of splitSentences(text)) {
+    // "Kendinizden bahseder misiniz ve maaş beklentiniz nedir?": Türkçe soru eki + bağlaç iki ayrı sorudur
+    const ayrik = String(text || '').replace(/((?:^|\s)(?:m[ıiuü]s[ıiuü]n[ıiuü]z|m[ıiuü]s[ıiuü]n|m[ıiuü]y[ıiuü]z|nedir|nelerdir))\s*,?\s+(?:ve|ayrıca|bir de|peki)\s+(?=\S)/gi, '$1? ');
+    for (const sentence of splitSentences(ayrik)) {
       if (!isRealQuestion(sentence)) {
         if (out.length && isShortFollowUp(sentence)) ekle(sentence);
         continue;

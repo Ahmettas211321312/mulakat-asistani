@@ -191,7 +191,9 @@
       must: { 'bizzat yaptım': /bizzat/i, 'Borusan EnBW Enerji': /enbw/i, 'EPİAŞ faturası': /EPİAŞ/i, 'YEKDEM geliri': /yekdem/i, '181 / 600 tahakkuku': /\b181\b[\s\S]*\b600\b/ } },
     // Adayın sabit İngilizce tanıtımı (hazir.js): NAZALI dışındaki görüşmelerde genel kapanışla
     { id: 'gecmis:tanitim', uzun: true, q: 'Could you briefly introduce yourself?', cevap: HAZIR ? HAZIR.tanitimMetni(false) : '',
-      must: { 'four years': /four years/i, 'degree': /degree/i, 'Satguru / Logo Tiger': /satguru[\s\S]*logo tiger/i, 'Crowe, seven clients': /crowe[\s\S]*seven clients/i, 'KPMG payroll, Borusan service': /kpmg[\s\S]*borusan/i, 'June 2026': /june 2026/i, 'entrance exam / start': /entrance exam[\s\S]*immediately/i, 'closing': /long-term role/i } }
+      must: { 'four years': /four years/i, 'degree': /degree/i, 'Satguru / Logo Tiger': /satguru[\s\S]*logo tiger/i, 'Crowe, seven clients': /crowe[\s\S]*seven clients/i, 'KPMG payroll, Borusan service': /kpmg[\s\S]*borusan/i, 'June 2026': /june 2026/i, 'entrance exam / start': /entrance exam[\s\S]*immediately/i, 'closing': /long-term role/i } },
+    { id: 'gecmis:tanitim_tr', uzun: true, q: 'Kendinizden bahseder misiniz?', cevap: HAZIR ? HAZIR.tanitimMetniTr(false) : '', cevapEn: HAZIR ? HAZIR.tanitimMetni(false) : '',
+      must: { 'dört yıl': /dört yıl/i, 'lisans': /lisans/i, 'Satguru / Logo Tiger': /satguru[\s\S]*logo tiger/i, 'Crowe, yedi müşteri': /crowe[\s\S]*yedi müşteri/i, 'KPMG bordro, Borusan hizmet': /bordrom kpmg[\s\S]*borusan/i, 'Haziran 2026': /haziran 2026/i, 'sınav / hemen başlar': /giriş sınavı[\s\S]*hemen/i, 'kapanış': /uzun vadeli/i } }
   ].map((x) => ({ konu: GECMIS_KONU, allowErp: true, ...x }));
 
   // İngilizce karşılıklar: aynı gerçekler, B1 düzeyinde kısa cümleler
@@ -211,9 +213,9 @@
     enerji: 'Yes, I do. Through KPMG, I provided general accounting services to Borusan EnBW Energy. The company produces and sells electricity. I handled invoices, bank records, reconciliations and tax returns. I also worked on construction in progress and asset revaluation there. I booked EPIAS sales invoices and YEKDEM income accruals myself.',
     epias: 'Yes, I did it myself at Borusan EnBW Energy. I booked EPIAS sales invoices and settlement accruals. I also recorded YEKDEM income and its accruals. At month-end, we debit 181 and credit 600 with settlement data. The final invoice closes 181 and adds VAT.'
   };
-  GECMIS.forEach((x) => { x.cevapEn = GECMIS_EN[x.id.slice(7)] || x.cevap; });
-  // İngilizce "Tell me about yourself": sabit metin. Aday iş geçmişini değiştirdiyse kullanılmaz
-  const tanitim = (soru, kayit = null) => (HAZIR && HAZIR.tanitimMi(soru) && varsayilanGecmis(profil(kayit)) ? GECMIS.find((x) => x.id === 'gecmis:tanitim') : null);
+  GECMIS.forEach((x) => { x.cevapEn = GECMIS_EN[x.id.slice(7)] || x.cevapEn || x.cevap; });
+  // "Tell me about yourself" / "Kendinizden bahseder misiniz?": sabit metin. Aday iş geçmişini değiştirdiyse kullanılmaz
+  const tanitim = (soru, kayit = null, isEn = true) => (HAZIR && HAZIR.tanitimMi(soru) && varsayilanGecmis(profil(kayit)) ? GECMIS.find((x) => x.id === (isEn ? 'gecmis:tanitim' : 'gecmis:tanitim_tr')) : null);
 
   const AYRILMA = / (ayrildiniz|ayrildin|ayrilma (neden|sebeb|sebep)\w*|ayrilmak istediniz|ayrilis\w*|biraktiniz|biraktin|ciktiniz|did you leave|you left|reason for leaving) /;
   const NE_IS_EN = / (did you do|were you doing|your (role|job|duties|tasks|responsibilit\w*)|responsible for|tell me about your (time|work|job|role)|what was your) /;
@@ -319,7 +321,7 @@
   function yanit(soru, kayit, { isEn = false, cv = '', teknik = false } = {}) {
     const p = profil(kayit);
     const n = duz(soru);
-    const t = isEn ? tanitim(soru, kayit) : null;
+    const t = tanitim(soru, kayit, isEn);
     if (t) return { konu: 'gecmis', cevap: t.cevap, uyari: '' };
     const g = gecmis(soru, kayit, teknik);
     if (g) return { konu: 'gecmis', cevap: isEn ? g.cevapEn : g.cevap, uyari: '' };

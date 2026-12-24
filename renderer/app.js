@@ -2240,7 +2240,7 @@ function matchPool(text, hint = '', dryRun = false) {
   // Deli Deli görüşmesinde adayın hazırladığı cevap varsa genel havuz cevabı onun önüne geçmez
   if (typeof HAZIR !== 'undefined' && HAZIR.forQuestion(text, activeCompanyKey)) return null;
   // "5 yıl tecrübeniz var mı?" kariyer hedefi kalemine düşmesin: kişisel gerçek ve kapanış sorusu kendi yolundan gider
-  if (typeof KIM !== 'undefined' && KIM && (KIM.konular(text).length || KIM.gecmis(text, kimlikKayit()) || (KIM.tanitim && KIM.tanitim(text, kimlikKayit()) && isEnglishText(text, hint, false)) || KIM.kapanisSorusu(text))) return null;
+  if (typeof KIM !== 'undefined' && KIM && (KIM.konular(text).length || KIM.gecmis(text, kimlikKayit()) || (KIM.tanitim && KIM.tanitim(text, kimlikKayit())) || KIM.kapanisSorusu(text))) return null;
   // Teknik/mevzuat sorusu → Gemini + mevzuat referansı; havuz yalnızca kişisel/İK soruları içindir
   if (MUH && (MUH.selectAccountingContext(text).length || MUH.isTechnicalQuestion(text))) return null;
   const item = NLP.findPoolItem(POOL, text);
