@@ -18,21 +18,26 @@
     il: 'İstanbul',
     smmm: 'SMMM stajı henüz başlamadı; Staja Giriş Sınavı\'na (SGS) hazırlanıyor',
     sirketler: 'Borusan, KPMG, Crowe, Satguru',
-    programlar: 'SAP, Logo Tiger, Orka, İleri Excel',
-    isler: 'fiş ve fatura kaydı, banka ve cari mutabakat, mizan kontrolü, ay sonu kapanış, personel masrafları, kur değerlemesi, KDV mahsubu ve tahakkuku, rutin beyannameler (KDV-1, KDV-2, MUHSGK, damga), gelir ve gider tahakkukları (181, 381, 180, 280), 258 yapılmakta olan yatırımlar ve aktifleştirme, duran varlık yeniden değerleme, enflasyon düzeltmesi (698), kurumlar vergisi taslağı ve KKEG hazırlığı',
+    programlar: 'SAP, Logo Tiger, Orka, İleri Excel, Flovo',
+    isler: 'fiş ve fatura kaydı, banka ve cari mutabakat, mizan kontrolü, ay sonu kapanış, personel masrafları, kur değerlemesi, KDV mahsubu ve tahakkuku, rutin beyannameler (KDV-1, KDV-2, MUHSGK, damga), gelir ve gider tahakkukları (181, 381, 180, 280), 258 yapılmakta olan yatırımlar ve aktifleştirme, duran varlık yeniden değerleme, enflasyon düzeltmesi (698); kurumlar vergisi ve KKEG hazırlığına destek',
+    detay: 'Borusan: SAP FI ve SAP MM (MIRO ile fatura kaydı). Alış ve satış faturalarının kaydı, cari hesap mutabakatı, personel masraflarının kaydı (Flovo masraf uygulaması), banka ekstresi kaydı ve banka kur değerlemesi. KDV, MUHSGK (muhtasar) ve damga vergisi beyannamelerini hazırladı. DESTEK verdiği işler: geçici ve kurumlar vergisi beyannameleri, transfer fiyatlandırması, e-Defter, ay sonu kapanış ve TFRS (IFRS) değerlemeleri',
     askerlik: 'Muaf',
     ingilizce: 'B1',
     baslama: 'Hemen',
     ek: ''
   };
   const ALANLAR = Object.keys(VARSAYILAN);
-  const SINIR = { ek: 600, isler: 700 };
+  const SINIR = { ek: 600, isler: 700, detay: 900 };
   /*
    * İlk sürümün varsayılanları (24.12.2026 15:13). Ayarlar kaydedilince bütün alanlar yazıldığından, kullanıcının
    * hiç değiştirmediği eski varsayılan yeni kesinleşen bilgiyi gölgeler. Sürümsüz kayıtta yalnız birebir eski değer yenilenir;
    * kullanıcının kendi yazdığına dokunulmaz.
    */
-  const SURUM = '2';
+  const SURUM = '3';
+  const ESKI_2 = {
+    programlar: 'SAP, Logo Tiger, Orka, İleri Excel',
+    isler: 'fiş ve fatura kaydı, banka ve cari mutabakat, mizan kontrolü, ay sonu kapanış, personel masrafları, kur değerlemesi, KDV mahsubu ve tahakkuku, rutin beyannameler (KDV-1, KDV-2, MUHSGK, damga), gelir ve gider tahakkukları (181, 381, 180, 280), 258 yapılmakta olan yatırımlar ve aktifleştirme, duran varlık yeniden değerleme, enflasyon düzeltmesi (698), kurumlar vergisi taslağı ve KKEG hazırlığı'
+  };
   const ESKI = {
     universite: 'Anadolu Üniversitesi Açıköğretim Fakültesi (AÖF) İşletme Yönetimi',
     sirketler: 'Crowe, KPMG, Borusan, Satguru',
@@ -49,7 +54,8 @@
     const p = {};
     ALANLAR.forEach((k) => {
       let v = kayit && typeof kayit === 'object' && typeof kayit[k] === 'string' ? kayit[k] : VARSAYILAN[k];
-      if (kayit && kayit.surum !== SURUM && ESKI[k] && v.trim() === ESKI[k]) v = VARSAYILAN[k];
+      const eski = kayit && (kayit.surum === '2' ? ESKI_2 : !kayit.surum ? ESKI : null);
+      if (eski && eski[k] && v.trim() === eski[k]) v = VARSAYILAN[k];
       p[k] = String(v).replace(/\s+/g, ' ').trim().slice(0, SINIR[k] || 160);
     });
     return p;
@@ -71,7 +77,7 @@
   /* ---------- Programlar ---------- */
   const PROGRAM = [
     ['SAP', 'sap(?: ?(?:fi\\/mm|fi|mm|co|s\\/4hana|s4hana|hana|ecc))?'], ['Logo Tiger', 'logo tiger|tiger'], ['Logo', 'logo'], ['Orka', 'orka'], ['Luca', 'luca'], ['Netsis', 'netsis'], ['Mikro', 'mikro (?:yazılım|yazilim|program|erp|jump|fly)'],
-    ['Zirve', 'zirve (?:yazılım|yazilim|program|müşavir|musavir|ticari)'], ['Paraşüt', 'paraşüt|parasut'], ['Oracle', 'oracle'], ['NetSuite', 'netsuite'], ['Dynamics 365', '(?:microsoft )?(?:dynamics(?: 365)?|d365)'], ['Navision', 'navision'], ['Eta', 'eta (?:yazılım|yazilim|program|sql)']
+    ['Zirve', 'zirve (?:yazılım|yazilim|program|müşavir|musavir|ticari)'], ['Paraşüt', 'paraşüt|parasut'], ['Oracle', 'oracle'], ['NetSuite', 'netsuite'], ['Dynamics 365', '(?:microsoft )?(?:dynamics(?: 365)?|d365)'], ['Navision', 'navision'], ['Eta', 'eta (?:yazılım|yazilim|program|sql)'], ['Flovo', 'flovo']
   ];
   const H = 'a-zçğıöşüâîû0-9';
   const progRe = (kalip, b = 'gi') => new RegExp(`(^|[^${H}])(${kalip})(?:(['’])([a-zçğıöşü]+))?(?![${H}])`, b);
@@ -108,7 +114,7 @@
       || (/ (lokasyon\w*|ulasim\w*|ofisimiz\w*|ofise) /.test(n) && / (baktiniz|bakti|uygun|sorun|zor|nasil gel\w*|gidip gel\w*|gelebilir\w*|uzak|yakin|siz) /.test(n))) k.push('ikamet');
     if (/ (tecrube\w*|deneyim\w*|experience|calisiyorsunuz|calistiniz) /.test(n) && / (kac (yil|sene)\w*|(4|5|bes|dort) yil\w*|toplam|yeterli|how many years|years of) /.test(n) && !gecen(soru).length && !/ (excel|program\w*|sakla\w*) /.test(n)) k.push('sure');
     const pr = gecen(soru);
-    if ((pr.length && KULLANIM.test(n) && !TEKNIK.test(n)) || / (hangi (muhasebe |erp )?(program\w*|yazilim\w*|sistem\w*|erp\w*)|which (erp|accounting|software)\w*) /.test(n)) k.push('program');
+    if ((pr.length && (KULLANIM.test(n) || / (neler yaptiniz|hangi isleri yaptiniz|hangi modul\w*) /.test(n)) && !TEKNIK.test(n)) || / (hangi (muhasebe |erp )?(program\w*|yazilim\w*|sistem\w*|erp\w*)|which (erp|accounting|software)\w*) /.test(n)) k.push('program');
     return k;
   }
 
@@ -117,7 +123,7 @@
   function gercek(konu, p, soru, en) {
     const n = yilSayi(p);
     const prog = liste(p.programlar);
-    const erp = prog.filter((x) => !/excel|word|office/i.test(x));
+    const erp = prog.filter((x) => !/excel|word|office|flovo/i.test(x));
     switch (konu) {
       case 'staj':
         if (!p.smmm) return '';
@@ -140,6 +146,11 @@
         if (!erp.length) return '';
         const yok = kayitsiz(soru, p);
         const var_ = gecen(soru).map(([ad]) => ad).filter((ad, i, l) => izinli(ad, p) && !(ad === 'Logo' && l.includes('Logo Tiger')));
+        // Borusan'daki SAP deneyimi (adayın beyanı): modül ve iş adıyla somut cevap
+        if (!yok.length && var_.length === 1 && var_[0] === 'SAP' && /borusan/i.test(p.detay) && /SAP FI/.test(p.detay) && /MIRO/.test(p.detay)) {
+          return en ? 'Yes, I used SAP at Borusan, in FI and MM. I posted invoices with MIRO. I also handled bank statements, FX valuation and vendor reconciliations.'
+            : 'Evet, SAP\'yi Borusan\'da FI ve MM tarafında kullandım. MIRO ile fatura kaydı yaptım. Banka ekstresi, kur değerlemesi ve cari mutabakat işlerini yürüttüm.';
+        }
         if (!yok.length && var_.length) {
           const diger = erp.filter((x) => !var_.some((v) => fold(x).includes(fold(v))));
           return en ? `Yes, I have used ${var_.join(' and ')}.${diger.length ? ` I have also worked with ${diger.join(' and ')}.` : ''}` : `Evet, ${say(var_)} kullandım.${diger.length ? ` Ayrıca ${say(diger)} ile de çalıştım.` : ''}`;
@@ -166,7 +177,8 @@
     if (k.length > 1 || n.trim().split(' ').length > 32) return null;
     if (k.length === 1) {
       const cevap = gercek(k[0], p, soru, isEn);
-      return cevap ? { konu: k[0], cevap, uyari: '' } : eksik({ staj: 'SMMM staj durumu', lise: 'lise', egitim: 'eğitim', ikamet: 'ikamet', sure: 'tecrübe süresi', program: 'kullandığın programlar', askerlik: 'askerlik durumu', ingilizce: 'İngilizce düzeyi', baslama: 'işe başlama tarihi' }[k[0]], isEn);
+      const sureSor = k[0] === 'program' && / (kac (yil|ay|sene)\w*|ne kadar (sure|zaman)\w*|how long) /.test(n);
+      return cevap ? { konu: k[0], cevap, uyari: sureSor ? 'Profilinde bu programın kullanım süresi yok: süreyi kendin ekle.' : '' } : eksik({ staj: 'SMMM staj durumu', lise: 'lise', egitim: 'eğitim', ikamet: 'ikamet', sure: 'tecrübe süresi', program: 'kullandığın programlar', askerlik: 'askerlik durumu', ingilizce: 'İngilizce düzeyi', baslama: 'işe başlama tarihi' }[k[0]], isEn);
     }
     const d = DIGER.find((x) => x[1].test(n));
     if (!d || d[2].test(fold(`${p.ek} ${cv}`))) return null; // bilgi kayıtlı: model oradan söyler
@@ -209,6 +221,8 @@
     [/virman(?:larını|ları|lar|ını|ı)?\s+gerçekleştir(dim|irim|iyorum|iyordum)/gi, (m, e) => `aktar${{ dim: 'dım', irim: 'ırım', iyorum: 'ıyorum', iyordum: 'ıyordum' }[e.toLowerCase()]}`],
     [/(kişisel )?yetkinliklerimi (?:hem de [^,.;]{0,40} )?(?:daha )?geniş bir perspektifle/gi, 'kendimi daha rahat'],
     [/(?:T\.?C\.? )?merkez bankası(?:nın)? (?:döviz )?(kurlarını|kurları|kurunu|kuruyla|kuruna|kuru)(?![a-zçğıöşü])/gi, (m, e) => `TCMB döviz alış ${e}`],
+    // Oranla çarpmak artış tutarını verir; yeni değer için doğru ifade "oranında artırmak"
+    [/yeniden değerleme oranı(?:yla| ile) çarp(arım|arız|arak|ıp|tım|ıyorum|ıyordum|ılır)/gi, (m, e) => `yeniden değerleme oranında ${e.toLowerCase() === 'ılır' ? 'artırılır' : 'artır' + { arım: 'ırım', arız: 'ırız', arak: 'arak', 'ıp': 'ıp', 'tım': 'dım', 'ıyorum': 'ıyorum', 'ıyordum': 'ıyordum' }[e.toLowerCase()]}`],
     [/uçtan uca yönet(tim|iyorum|iyordum)/gi, (m, e) => `baştan sona yap${{ tim: 'tım', iyorum: 'ıyorum', iyordum: 'ıyordum' }[e.toLowerCase()]}`]
   ];
   const ROBOTIK = /(tam merkezinde yer al|yetki matris|çift kontrollü|raporlama hiyerarşi|neticelendir|hata payını sıfıra|virmanlarını gerçekleştir|geniş bir perspektif|dijital dönüşüm hedef|dijitalleşme (?:ve|yaklaşım)|çok aydınlatıcı oldu|değer katan bir)/i;
@@ -225,16 +239,16 @@
   };
 
   /* ---------- İstem kilidi ---------- */
-  const DEGERLEME = 'YENİDEN DEĞERLEME AYRIMI: VUK mük. 298/Ç\'de Yİ-ÜFE\'ye dayanan yeniden değerleme oranı kullanılır, uzman raporu yoktur. Uzman raporu yalnız TMS 16\'dadır ve vergi matrahını değiştirmez.';
+  const DEGERLEME = 'YENİDEN DEĞERLEME AYRIMI: VUK mük. 298/Ç\'de Yİ-ÜFE\'ye dayanan yeniden değerleme oranı kullanılır, uzman raporu yoktur; yalnız enflasyon düzeltmesi uygulanmayan dönemde isteğe bağlıdır. Değer "oranla çarpılmaz", "oranında artırılır". Uzman raporu yalnız TMS 16\'dadır ve vergi matrahını değiştirmez.';
   function istem(kayit, isEn = false) {
     const p = profil(kayit);
     const s = (e, v) => (v ? `${e}: ${v}` : '');
     if (isEn) {
-      return ['PERSONAL FACTS LOCK (overrides CV, notes, memory and earlier answers):', s('total experience', p.yil && `${p.yil} years (never more)`), s('high school', p.lise), s('university', p.universite), s('lives in', [p.ilce, p.il].filter(Boolean).join(', ')), s('CPA internship', p.smmm), s('employers ONLY', p.sirketler), s('software ONLY', p.programlar), s('work actually done (may say "I did")', p.isler), s('military service', p.askerlik), s('English', p.ingilizce), s('can start', p.baslama), s('other', p.ek)].filter(Boolean).join(' | ')
-        + '\nNever invent a personal fact, employer, project, software or figure that is not here or in the CV. If asked whether the candidate did something not listed, do not claim it; say briefly how it is done ("the way I know it is ...").\n' + DIL_KURALI.en;
+      return ['PERSONAL FACTS LOCK (overrides CV, notes, memory and earlier answers):', s('total experience', p.yil && `${p.yil} years (never more)`), s('high school', p.lise), s('university', p.universite), s('lives in', [p.ilce, p.il].filter(Boolean).join(', ')), s('CPA internship', p.smmm), s('employers ONLY', p.sirketler), s('software ONLY', p.programlar), s('work actually done (may say "I did")', p.isler), s('by employer', p.detay), s('military service', p.askerlik), s('English', p.ingilizce), s('can start', p.baslama), s('other', p.ek)].filter(Boolean).join(' | ')
+        + '\nNever invent a personal fact, employer, project, software or figure that is not here or in the CV. For tasks marked DESTEK say "I supported", never "I prepared". If asked whether the candidate did something not listed, do not claim it; say briefly how it is done ("the way I know it is ...").\n' + DIL_KURALI.en;
     }
-    return ['KİŞİSEL GERÇEKLER KİLİDİ (CV, not, hafıza ve önceki cevapların üstündedir)', s('toplam tecrübe', p.yil && `${p.yil} yıl (asla daha fazla deme)`), s('lise', p.lise), s('üniversite', p.universite), s('ikamet', [p.ilce, p.il].filter(Boolean).join(', ')), s('SMMM', p.smmm), s('çalıştığı yerler YALNIZ', p.sirketler), s('kullandığı programlar YALNIZ', p.programlar), s('bizzat yaptığı işler ("yaptım" denebilir)', p.isler), s('askerlik', p.askerlik && `${p.askerlik} (başka ayrıntı verme)`), s('İngilizce', p.ingilizce), s('işe başlama', p.baslama), s('diğer', p.ek)].filter(Boolean).join(' | ')
-      + '\nBurada ya da CV\'de olmayan kişisel bilgi, şirket, proje, program ve rakam UYDURMA. "Yaptınız mı / kullandınız mı" sorusunda iş bu listede yoksa "yaptım, kullandım, rol aldım" DEME; "Kaydın mantığını şöyle bilirim" diye kısaca nasıl yapıldığını anlat.\n' + (/değerleme/i.test(p.isler) ? `${DEGERLEME}\n` : '') + DIL_KURALI.tr;
+    return ['KİŞİSEL GERÇEKLER KİLİDİ (CV, not, hafıza ve önceki cevapların üstündedir)', s('toplam tecrübe', p.yil && `${p.yil} yıl (asla daha fazla deme)`), s('lise', p.lise), s('üniversite', p.universite), s('ikamet', [p.ilce, p.il].filter(Boolean).join(', ')), s('SMMM', p.smmm), s('çalıştığı yerler YALNIZ', p.sirketler), s('kullandığı programlar YALNIZ', p.programlar), s('bizzat yaptığı işler ("yaptım" denebilir)', p.isler), s('şirket ayrıntısı', p.detay), s('askerlik', p.askerlik && `${p.askerlik} (başka ayrıntı verme)`), s('İngilizce', p.ingilizce), s('işe başlama', p.baslama), s('diğer', p.ek)].filter(Boolean).join(' | ')
+      + '\nBurada ya da CV\'de olmayan kişisel bilgi, şirket, proje, program ve rakam UYDURMA. DESTEK yazan işlerde "destek verdim" de, "ben hazırladım" deme. 258, yeniden değerleme ve 698 için şirket, tutar ya da varlık örneği uydurma; kaydı ve kuralı referanstan anlat. "Yaptınız mı / kullandınız mı" sorusunda iş bu listede yoksa "yaptım, kullandım, rol aldım" DEME; "Kaydın mantığını şöyle bilirim" diye kısaca nasıl yapıldığını anlat.\n' + (/değerleme/i.test(p.isler) ? `${DEGERLEME}\n` : '') + DIL_KURALI.tr;
   }
 
   // CV metninden kayıtlı olmayan program adlarını çıkarır (istem için; depodaki CV'ye dokunulmaz)
@@ -338,7 +352,7 @@
     let konu = kokler(soru);
     if (!konu.length) konu = kokler(baglam);
     if (!konu.length) return '';
-    const var_ = new Set(kokler(`${p.isler} ${p.ek} ${p.programlar} ${kaynak}`));
+    const var_ = new Set(kokler(`${p.isler} ${p.detay} ${p.ek} ${p.programlar} ${kaynak}`));
     return konu.filter((w) => var_.has(w)).length / konu.length >= 0.5 ? '' : 'Bu deneyim profilinde kayıtlı değil. Yaptıysan kendi örneğini söyle; yapmadıysan "yaptım" deme, nasıl yapıldığını anlat.';
   }
 

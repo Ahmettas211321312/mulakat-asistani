@@ -110,6 +110,7 @@
     'kayit_detay:temel_kavram': ['Muhasebenin temel kavramları', 'Muhasebenin temel kavramları nelerdir?', 'Peşin ödenen gider nasıl kaydedilir?', 'Şüpheli alacak karşılığı nasıl ayrılır?'],
     'kayit_detay:cek_senet': ['Çek ve senet', 'Çek ve senet kayıtları nasıl yapılır?', 'Karşılıksız çek nasıl kaydedilir?', 'Reeskont nasıl hesaplanır?'],
     'kayit_detay:kasa': ['Kasa', 'Kasa sayım farkı nasıl kaydedilir?', 'Ortaklardan alacaklarda adat nasıl hesaplanır?', '30.000 TL üstü nakit ödeme yapılabilir mi?'],
+    'kayit_detay:yatirim_258': ['Yapılmakta olan yatırımlar', '258 hesabı aktifleştirmede nasıl kapatılır?', 'Amortisman nasıl hesaplanır?', 'Yeniden değerleme nasıl yapılır?'],
     'kayit_detay:pesin_tahakkuk': ['Peşin gider ve tahakkuk', 'Peşin ödenen gider nasıl kaydedilir?', 'Ay sonu kapanışını nasıl yaparsın?', 'Peşin tahsil edilen gelir 380 hesabında nasıl izlenir?'],
     'kayit_detay:iskonto_prim': ['İskonto ve ciro primi', 'İskonto ve ciro primi nasıl kaydedilir?', 'TFRS 15 beş adım modeli nedir?', 'Fiyat farkı faturasını nasıl kaydedersin?'],
     'kayit_detay:hata_duzeltme': ['Hata düzeltme', 'Hatalı kaydı nasıl düzeltirsin?', 'Düzeltme beyannamesi nasıl verilir?', 'Mizan kontrolü nasıl yapılır?'],

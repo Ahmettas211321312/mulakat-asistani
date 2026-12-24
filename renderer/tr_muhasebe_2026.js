@@ -981,7 +981,7 @@
         { group: 'detay', id: 'yeniden_degerleme',
           strip: 'VUK mük. 298/Ç: YDO ile (2026: %27,83), uzman raporu yok · Artış 522 · Uzman raporu TMS 16\'da, vergiyi etkilemez',
           mustCodes: ['522'],
-          text: 'Yeniden değerleme (VUK mük. md. 298/Ç): bilanço esasındaki mükellef, amortismana tabi kıymetini ve birikmiş amortismanını Yİ-ÜFE\'ye dayanan yeniden değerleme oranıyla (2026: %27,83) isteğe bağlı artırır; uzman raporu aranmaz. Net artış 522 M.D.V. Yeniden Değerleme Artışları\'na (A) alınır, amortisman yeni değerden ayrılıp vergiden düşülür. Enflasyon düzeltmesinin ertelendiği 2025-2027 dönemlerinde yapılabilir (VUK Geçici md. 37). TMS 16 yeniden değerleme modeli ayrıdır: uzman raporundaki gerçeğe uygun değer kullanılır, VUK matrahını ve vergi amortismanını değiştirmez, ertelenmiş vergi doğurur.',
+          text: 'Yeniden değerleme (VUK mük. md. 298/Ç): yalnız enflasyon düzeltmesinin (298/A) uygulanmadığı dönemde isteğe bağlıdır; 2025-2027 böyledir (Geçici md. 37). Kıymetin değeri ve birikmiş amortismanı, Yİ-ÜFE\'ye dayanan yeniden değerleme ORANINDA artırılır (2026: %27,83, 599 sıra no.lu Tebliğ); uzman raporu aranmaz. Net artış 522 M.D.V. Yeniden Değerleme Artışları\'na (A) alınır, amortisman yeni değerden ayrılır. Boş arsa, 258\'deki yatırım ve o yıl aktife giren kıymet kapsam dışıdır (537 sıra no.lu Tebliğ). TMS 16 yeniden değerleme modeli ayrıdır: uzman raporundaki gerçeğe uygun değer kullanılır, VUK matrahını ve vergi amortismanını değiştirmez, ertelenmiş vergi doğurur.',
           forbid: [{ label: 'VUK yeniden değerlemesi uzman raporuna dayandırılıyor (oran YDO; uzman raporu TMS 16\'da)', re: /(?:298|vuk|vergisel|522)[^.;]{0,90}(?:uzman|ekspertiz|değerleme) rapor(?!u (?:aranmaz|gerekmez|istenmez|yok))|(?:uzman|ekspertiz) rapor[^.;]{0,90}(?:\b522\b|vergi planlama|vergi avantaj)/i }],
           keys: [['yeniden degerleme', 9], ['298 c', 8], ['ydo$', 8], ['revaluation rate', 8]] },
         { group: 'detay', id: 'sermaye',
@@ -1045,6 +1045,11 @@
           strip: 'Saklama: VUK md. 253 5 yıl · TTK md. 82 10 yıl · e-Belge elektronik saklanır · Fiş no–belge eşleşmesi',
           text: 'Tasnif ve arşiv: belgeler dönem, belge türü ve fiş numarasına göre sıralanır; her fişin dayanağı (fatura, sözleşme, dekont, beyanname tahakkuku) ekinde bulunur. VUK md. 253\'e göre defter ve belgeler izleyen yılbaşından başlayarak 5 yıl, TTK md. 82\'ye göre 10 yıl saklanır; amortisman ve devreden zarar gibi sonraki yılları etkileyen belgeler daha uzun tutulur. e-Fatura ve e-Defter elektronik ortamda, yedekli saklanır; kâğıt çıktı tek başına yetmez. Eksik belge listesi ay sonunda kapatılır.',
           keys: [['arsivle', 11], ['belge arsiv', 11], ['muhasebe arsiv', 11], ['tasnif', 11], ['belgeleri kac yil', 13], ['kac yil sakla', 13], ['document retention', 11], ['filing and archiv', 11]] },
+        { group: 'detay', id: 'yatirim_258',
+          strip: 'Harcama 258+191 (B)/320 (A) · Avans 259 · Faiz/kur farkı aktifleştirme yılı sonuna kadar maliyet · 252-253 (B)/258 (A)',
+          mustCodes: ['258', '252|253', '320'],
+          text: '258 Yapılmakta Olan Yatırımlar: tamamlanmamış yatırımın malzeme, işçilik ve montaj faturası proje bazında 258 (B), 191 İndirilecek KDV (B) / 320 Satıcılar (A) kaydedilir; yatırım avansı 259 Verilen Avanslar (B) / 102 (A) ile izlenip faturada kapatılır. Yatırım kredisinin faizi ve kur farkı, aktifleştirildiği hesap döneminin sonuna kadar maliyete eklenir; sonrası gider yazılır ya da maliyete alınır (163 ve 334 sıra no.lu VUK Tebliğleri). Varlık kullanıma hazır olunca 252, 253 veya ilgili hesap (B) / 258 (A) yapılır ve amortisman bununla başlar. 258\'de bekleyen tutara amortisman ayrılmaz, yeniden değerleme yapılmaz.',
+          keys: [['yapilmakta olan yatirim', 14], ['258$', 10], ['259$', 8], ['aktiflestir', 9], ['yatirim hesap', 10], ['yatirim kredi', 10], ['montaj', 6], ['construction in progress', 12], ['capitaliz', 8]] },
         { group: 'ana', id: 'mizan_temel',
           strip: 'Mizan: borç = alacak · Ters bakiye taraması · Alt hesap ayrıntısı · 12 temel kavram · Bilanço anlık, gelir tablosu dönemlik',
           text: 'Mizan kontrolü: borç ve alacak toplamı eşit olmalı, ters bakiyeler (ör. 100 alacak, 120 alacak, 320 borç veremez) taranır, 191/391/360 beyannameyle, 102 ekstreyle, 335-361 bordroyla, stok sayımla karşılaştırılır, önceki aya göre olağandışı değişim açıklanır; ardından geçici ve kesin mizan alınır. Bilanço (1-5. sınıf) belirli tarihteki varlık ve kaynakları, gelir tablosu (6. sınıf) dönemin gelir ve giderini gösterir.',
@@ -1622,7 +1627,7 @@
       }
       if (e && e.score >= 14) {
         const p = e.hitParts.map((x) => x.id);
-        ranked = ranked.filter((x) => x.id === 'enerji_uretim' || (!(x.id === 'diger_hesap_vergiler' && p.some((y) => ['santral', 'beyanname'].includes(y))) && !(p.includes('tesvik_vergi') && ['kurumlar_vergisi', 'vergi_uygulama'].includes(x.id)) && x.id !== 'aylik_4_hafta' && !(x.id === 'kayit_detay' && x.hitParts.length === 1 && x.hitParts[0].id === 'rutin_beyan')));
+        ranked = ranked.filter((x) => x.id === 'enerji_uretim' || (!(x.id === 'diger_hesap_vergiler' && p.some((y) => ['santral', 'beyanname'].includes(y))) && !(p.includes('tesvik_vergi') && ['kurumlar_vergisi', 'vergi_uygulama'].includes(x.id)) && x.id !== 'aylik_4_hafta' && !(x.id === 'kayit_detay' && x.hitParts.length === 1 && ['rutin_beyan', 'yatirim_258'].includes(x.hitParts[0].id))));
       }
     }
     const byId = (id) => ranked.find((x) => x.id === id) || { id, score: 0, hitParts: [] };
