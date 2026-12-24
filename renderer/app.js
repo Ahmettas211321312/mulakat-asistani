@@ -335,6 +335,9 @@ function getPace() {
  * Neden: Türkçe tek dilli model İngilizce soruyu bozuk yazıyor → soru algılanmıyor, cevap gelmiyordu.
  */
 let multiBroken = false;       // TR+EN çok dilli bağlantı açılamadı → bu oturum Türkçe Nova-3
+let diarizeEski = false;       // diarize_model reddedildi → eski diarize=true denenir
+let kisaKapanis = 0;           // konuşmacı ayrımlı bağlantı açılıp hiç sonuç vermeden kapandı
+const dgAcilan = new Set();    // bu oturumda en az bir kez açılmış bağlantı ayarları
 let diarizeBroken = false;     // konuşmacı ayrımı reddedildi → etiketsiz devam
 let langHintsBroken = false;   // language_hint reddedildi → çok dilli model ipucusuz
 let multiWarnShown = false;
@@ -878,6 +881,7 @@ function modelChain() {
  * oluşan hata yukarı fırlatılır (kısmi metin korunur).
  */
 async function streamWithFallback({ body, signal, onChunk, firstTokenMs = FIRST_TOKEN_TIMEOUT_MS, fastThinking = true, background = false }) {
+  const STREAM_IDLE_MS = 8000; // akış başladıktan sonra en uzun sessizlik
   const chain = modelChain();
   let goneRetried = false;
   const groundingRetried = {};
@@ -897,6 +901,8 @@ async function streamWithFallback({ body, signal, onChunk, firstTokenMs = FIRST_
     signal.addEventListener('abort', onOuter, { once: true });
     let gotFirst = false;
     let stalled = false;
+    let bosta = null; // akış başladıktan sonra veri kesilirse 20 sn beklemeden kısmi cevap gösterilir
+    let koptu = false;
     const ft = setTimeout(() => {
       if (!gotFirst) { stalled = true; att.abort(); }
     }, firstTokenMs);
@@ -944,6 +950,8 @@ async function streamWithFallback({ body, signal, onChunk, firstTokenMs = FIRST_
       }
       const meta = await streamGeminiSSE(res, (chunk) => {
         if (!gotFirst) { gotFirst = true; clearTimeout(ft); }
+        clearTimeout(bosta);
+        bosta = setTimeout(() => { koptu = true; att.abort(); }, STREAM_IDLE_MS);
         return onChunk(chunk, model);
       }, att.signal);
       meta.model = model;
@@ -956,6 +964,7 @@ async function streamWithFallback({ body, signal, onChunk, firstTokenMs = FIRST_
       return meta;
     } catch (err) {
       if (signal.aborted) throw abortError();
+      if (koptu) throw new Error(`Cevap akışı yarıda kesildi (${model}).`);
       if (stalled && !gotFirst) {
         lastErr = new Error(`İlk yanıt ${Math.round(firstTokenMs / 1000)} sn içinde gelmedi (${model}).`);
         if (!isLast) continue;
@@ -965,6 +974,7 @@ async function streamWithFallback({ body, signal, onChunk, firstTokenMs = FIRST_
       throw err;
     } finally {
       clearTimeout(ft);
+      clearTimeout(bosta);
       signal.removeEventListener('abort', onOuter);
     }
   }
@@ -3142,7 +3152,7 @@ function yerelCevap(q, isEn) {
       const h = NLP.findPoolItem(POOL, q);
       if (h) return { id: `havuz:${h.id}`, cevap: isEn ? h.en : h.tr, uyari: '' };
     }
-    if (y) return { id: hz ? hz.id : `${y.konu}:${y.cevap}`, cevap: y.konu === 'eksik' ? '' : y.cevap, uyari: y.uyari || '' };
+    if (y) return { id: hz ? hz.id : `${y.konu}:${y.cevap}`, cevap: y.konu === 'eksik' ? '' : y.cevap, uyari: y.uyari || '', ucret: y.konu === 'ucret' };
   } catch (err) { console.warn('[Panel]', err && err.message); }
   return null;
 }
@@ -3232,6 +3242,9 @@ function buildAnswerBody(job) {
   // Vergi/harç/istisna gibi terim geçip DOĞAL'a düşen sorular (ör. "Veraset vergisi istisna tutarı ne kadar?") da kapsanır
   const taxy = /(vergi|harç|harc|istisna|muafiyet|sgk primi|asgari|kdv|ötv|stopaj|tevkifat|amortisman|reeskont|gecikme zammı|ceza|\btax|\bvat\b|duty|withholding|exemption|penalt)/i.test(job.q);
   const unsure = !isStar && (isTech || taxy) && !acc.ref && !calcBlock && !!H && H.isFigureQuestion(job.q);
+  // Yıl içinde değişebilen oran (gecikme zammı, tecil faizi): referans rakamı verir, arama doğrular; yine uydurma yok
+  const oynak = useSearch && !unsure && (job.mevzuat || []).some((s) => /:parts:gecikme$/.test(s));
+  const oynakSatir = !oynak ? '' : job.isEn ? 'This rate can change during the year: use the reference figure unless the search clearly shows a newer one; never invent one.\n' : 'Bu oran yıl içinde değişebilir: referanstaki oranı ver, daha yenisini uydurma (arama net doğrulamıyorsa); "ödeme günü teyit ederim" de.\n';
   // STAR hikâye bankası (renderer/ozellikler.js): deneyim/STAR sorularında en uygun hikâye
   let story = '';
   try { story = typeof pickStarStory === 'function' && (isStar || NLP.isExperienceQuestion(job.q)) ? pickStarStory(job.q) : ''; } catch { story = ''; }
@@ -3274,12 +3287,12 @@ function buildAnswerBody(job) {
     const liveLine = useSearch ? 'Current threshold/rate/penalty question: verify the 2026 value with Google Search; for fixed rules rely on the reference. If the new year\'s Official Gazette communique is not yet published, never present YDO-projected or decimal figures as final legal thresholds: give the last confirmed year\'s amount and say the new figures become final with the communique (GVK repeated art. 123 rounding).\n' + MUH_RULES.lang.en.search : '';
     const unsureLine = unsure ? `No reference for this figure: never invent an exact amount/rate/date${useSearch ? ' unless the search clearly confirms it' : ''}; give the general rule and say "I would confirm the current figure".\n` : '';
     const starFmt = 'EXACTLY three lines and nothing else, each on its own line and max 15 words:\nSituation: ...\nAction: ...\nResult: ...\nUse ONLY real facts from the personal lock, the CV and the story (KPMG serving Borusan, Crowe with seven clients, Satguru). '
-      + (story ? '' : 'No specific event is recorded, so describe the usual real work situation and how the candidate handles it; do NOT invent an event, client, amount, date or outcome figure. For deadlines, the true routine is: a monthly calendar of tax and SSI deadlines, asking for missing documents early, informing the manager right away. ')
+      + (story ? 'Do not add any other event, client name, amount or date; never say the candidate caused the error unless the story says so. ' : 'No specific event is recorded, so describe the usual real work situation and how the candidate handles it; do NOT invent an event, client, amount, date or outcome figure. For deadlines, the true routine is: a monthly calendar of tax and SSI deadlines, asking for missing documents early, informing the manager right away. ')
       + 'Start the first line directly with "Situation:".';
     const nazaliHazir = !!prepared && prepared.includes('B1-B2 wording');
     const fmt = nazaliHazir ? '4-7 short sentences in plain B1-B2 English (max 85 words, max 15 words each). Complete every sentence.' : !isTech ? job.cfg.enRule : (shortRef ? '2-3 punchy sentences, 35-55 words; no padding.' : wideRef ? '80-95 words (never exceed 95) in 6-8 short sentences, max 15 words each; do not drop any ZORUNLU code.' : '60-80 words (never exceed 85) in 5-6 short sentences, max 15 words each; complete every sentence.');
     const fmtSon = star3 ? starFmt : sorular.length ? `Answer EVERY question separately and in order, each on its own new line starting with "1) ", "2) "${sorular.length > 2 ? ', "3) "' : ''}. For each one: 2-3 short sentences, max 15 words per sentence, plain B1-B2 English, direct answer first. Start directly with "1) ": the screen already shows an opening sentence. Never skip, merge or answer only the last question. If a ZORUNLU code is needed, say it inside these sentences.` : fmt;
-    user = `${memory ? 'Memory:\n' + memory + '\n' : ''}${notes ? 'Notes:\n' + notes + '\n' : ''}${refBlock}${sectorBlock}${liveLine}${unsureLine}${calcBlock}${storyBlock}${companyBlock}${panelBlok}Interviewer: "${q}"\n${job.isManual ? '' : 'If NOT a question/request to the candidate, reply ONLY: SKIP\n'}Format: ${fmtSon}${compound && !sorular.length && !star3 ? '\nCompound question: Answer ALL parts of the compound question concisely in order, do not skip the first part. You may use up to ~1.6x the word limit; finish every sentence.' : ''}`;
+    user = `${memory ? 'Memory:\n' + memory + '\n' : ''}${notes ? 'Notes:\n' + notes + '\n' : ''}${refBlock}${sectorBlock}${liveLine}${unsureLine}${oynakSatir}${calcBlock}${storyBlock}${companyBlock}${panelBlok}Interviewer: "${q}"\n${job.isManual ? '' : 'If NOT a question/request to the candidate, reply ONLY: SKIP\n'}Format: ${fmtSon}${compound && !sorular.length && !star3 ? '\nCompound question: Answer ALL parts of the compound question concisely in order, do not skip the first part. You may use up to ~1.6x the word limit; finish every sentence.' : ''}`;
   } else {
     sys = [
       'Canlı mülakat asistanı. Adayın yüksek sesle söyleyeceği cevabı birinci tekil şahısla, SADECE Türkçe AYNEN yaz.',
@@ -3300,7 +3313,7 @@ function buildAnswerBody(job) {
     const unsureLine = unsure ? `Bu rakam için referans yok: kesin tutar/oran/tarih UYDURMA${useSearch ? ' (arama net doğrulamıyorsa)' : ''}; genel kuralı söyle ve "güncel tutarı teyit ederim" de.\n` : '';
     const fmt = !isTech ? job.cfg.trRule : (shortRef ? '2-3 vurucu cümle, 35-55 kelime; dolgu yok.' : wideRef ? '80-95 kelime (95\'i asla aşma), 6-8 kısa cümle, cümle başına en çok 15 kelime; hiçbir ZORUNLU kodu atlama.' : '60-80 kelime (85\'i asla aşma), 5-7 kısa cümle; cümle başına en çok 15 kelime; cümleyi asla yarım bırakma.');
     const fmtSon = sorular.length ? `HER soruyu sırayla ve ayrı ayrı cevapla; her biri yeni satırda "1) ", "2) "${sorular.length > 2 ? ', "3) "' : ''} ile başlasın. Her biri için 2-3 kısa cümle, cümle başına en çok 15 kelime, önce doğrudan cevap. En başa tek kısa geçiş cümlesi koyabilirsin ("${sorular.length === 2 ? 'İkisine de' : 'Hepsine'} kısaca cevap vereyim."). Hiçbir soruyu atlama, birleştirme, yalnız sonuncuyu cevaplama. ZORUNLU kod gerekiyorsa bu cümlelerin içinde söyle.` : fmt;
-    user = `${memory ? 'Hafıza:\n' + memory + '\n' : ''}${notes ? 'Notlar:\n' + notes + '\n' : ''}${refBlock}${sectorBlock}${liveLine}${unsureLine}${calcBlock}${storyBlock}${companyBlock}${panelBlok}Görüşmeci: "${q}"\n${job.isManual ? '' : 'Adaya yöneltilen soru/istek değilse SADECE SKIP yaz.\n'}Biçim: ${fmtSon}${compound && !sorular.length ? '\nBirleşik soru: Birleşik sorunun TÜM kısımlarını sırasıyla kısa ve net cevapla, ilk kısmı asla atlama. Kelime sınırını ~1,6 katına kadar aşabilirsin; her cümleyi tamamla.' : ''}`;
+    user = `${memory ? 'Hafıza:\n' + memory + '\n' : ''}${notes ? 'Notlar:\n' + notes + '\n' : ''}${refBlock}${sectorBlock}${liveLine}${unsureLine}${oynakSatir}${calcBlock}${storyBlock}${companyBlock}${panelBlok}Görüşmeci: "${q}"\n${job.isManual ? '' : 'Adaya yöneltilen soru/istek değilse SADECE SKIP yaz.\n'}Biçim: ${fmtSon}${compound && !sorular.length ? '\nBirleşik soru: Birleşik sorunun TÜM kısımlarını sırasıyla kısa ve net cevapla, ilk kısmı asla atlama. Kelime sınırını ~1,6 katına kadar aşabilirsin; her cümleyi tamamla.' : ''}`;
   }
   // Uzunluk istemdeki kelime sınırıyla denetlenir; tavan yalnızca güvenlik (düşünme + cevap ortak kota)
   const maxOut = Math.max(MIN_OUTPUT_TOKENS, compound || sorular.length ? 1280 : 0);
@@ -3402,6 +3415,8 @@ function eksikMaddeleriTamamla(job) {
     const y = job.yerel[i];
     if (y && y.cevap && !(y.turkce && job.isEn)) p.maddeler.push({ no: i + 1, metin: NLP.splitTeleprompterSentences(y.cevap).slice(0, 3).join(' ') }); else eksik.push(`${i + 1}) ${s}`);
   });
+  // Ücret rakamı eklendiyse aday bunu görerek okusun
+  job.sorular.forEach((s, i) => { if (job.yerel[i] && job.yerel[i].ucret && !NLP.parseNumbered(job.text).maddeler.some((m) => m.no === i + 1 && m.metin)) uyar(`Cevaplanmayan soru: ${i + 1}) ${s} (kayıtlı ücret beklentin eklendi).`); });
   p.maddeler.sort((a, b) => a.no - b.no);
   job.text = [p.giris, ...p.maddeler.map((m) => `${m.no}) ${m.metin}`)].filter(Boolean).join('\n');
   if (eksik.length) uyar(`Cevaplanmayan soru: ${eksik.join(' ')}`);
@@ -3410,6 +3425,15 @@ function eksikMaddeleriTamamla(job) {
 function yerelPanel(job) {
   if (!job.sorular || !job.sorular.length || !job.yerel.some((y) => y && y.cevap)) return '';
   return job.sorular.map((s, i) => `${i + 1}) ${job.yerel[i] && job.yerel[i].cevap ? job.yerel[i].cevap : `[${s}]`}`).join('\n');
+}
+
+// Tek soruda: gerçek STAR örneği, kilitli/hazır cevap ya da havuz metni (model yanıt vermezse boş kart kalmaz)
+function yerelTek(job) {
+  try {
+    if (job.star3 && KON) { const o = KON.starOrnek(job.q); if (o) return o.en; }
+    const y = yerelCevap(job.q, !!job.isEn);
+    return y && y.cevap && !(y.turkce && job.isEn) ? y.cevap : '';
+  } catch { return ''; }
 }
 
 function abortVisibleJob(keepPartial = false) {
@@ -3492,6 +3516,7 @@ function presentJob(job, displayQ, triggerAt, sttMs = null) {
     // Ö13: cevap hiç gelmediyse (ağ/Gemini hatası, zaman aşımı) referans şeridi + ilk adımlar çevrimdışı kart olarak gösterilir
     let fb = '';
     if (allowFallback && !partial) fb = yerelPanel(job);
+    if (!fb && allowFallback && !partial) fb = yerelTek(job);
     if (!fb && allowFallback && !partial && MUH && typeof MUH.offlineFallback === 'function') {
       try { fb = MUH.offlineFallback(job.accBlocks || [], !!job.isEn, job.calc || ''); } catch (err) { fb = ''; console.warn('[Çevrimdışı]', err); }
     }
@@ -4475,6 +4500,7 @@ function teardownChannel(role) {
   if (!h) return;
   delete channelHandles[role];
   clearTimeout(h.reconnectTimer);
+  clearTimeout(h.acilisTimer);
   clearInterval(h.keepAliveTimer);
   h.reconnectTimer = null;
   h.keepAliveTimer = null;
@@ -4672,6 +4698,7 @@ async function autoRecover(label, quiet = false) {
 setInterval(() => {
   if (!isListening || isStarting || audioRefreshing) return;
   const now = Date.now();
+  try { soketNabzi(now); } catch (err) { console.warn('[Deepgram]', err && err.message); }
   for (const role of Object.keys(pipelines)) {
     const p = pipelines[role];
     const st = audioStats[role];
@@ -4816,7 +4843,7 @@ function buildDeepgramUrl(kind, withTerms, diarize = false) {
     `utterance_end_ms=${pace.utteranceEndMs}`,
     'vad_events=true'
   ];
-  if (diarize) params.push('diarize_model=latest'); // panel: kelime başına konuşmacı etiketi (eski diarize=true kaldırılıyor)
+  if (diarize) params.push(diarize === 'eski' ? 'diarize=true' : 'diarize_model=latest'); // panel: kelime başına konuşmacı etiketi (eski diarize=true kaldırılıyor)
   if (kind === 'pcm') params.push(`encoding=linear16&sample_rate=${PCM_SAMPLE_RATE}&channels=1`);
   // Nova-3 keyterm (Türkçe, İngilizce ve çok dilli): çok kelimeli terimler de ("IFRS 16", "month-end close") gider
   if (withTerms) getKeyterms().forEach((t) => params.push(`keyterm=${encodeURIComponent(t)}`));
@@ -4825,6 +4852,7 @@ function buildDeepgramUrl(kind, withTerms, diarize = false) {
 
 function handleSocketMessage(role, handle, msg) {
   if (channelHandles[role] !== handle) return;
+  handle.sonMesajAt = Date.now();
   if (typeof msg.data !== 'string') return;
   let data;
   try { data = JSON.parse(msg.data); } catch { return; }
@@ -4860,6 +4888,8 @@ function handleSocketMessage(role, handle, msg) {
     }
     if (data.type && data.type !== 'Results') return;
 
+    handle.sonuc = true;
+    kisaKapanis = 0;
     const alt = data.channel?.alternatives?.[0];
     const ham = (role === 'interviewer' && NLP.speakerText(alt && alt.words)) || (typeof alt?.transcript === 'string' ? alt.transcript : '');
     const text = KIM ? KIM.sttDuzelt(ham, kimlikKayit()) : ham;
@@ -4899,6 +4929,37 @@ function scheduleReconnect(role, handle, pipeline, dgKey, nextRetry) {
   }, wait);
 }
 
+const DG_ACILIS_MS = 8000;
+const DG_SESSIZ_MS = 30000;      // ses giderken Deepgram'dan hiç mesaj gelmezse
+const DG_BIRIKME_BAYT = 128000;  // gönderilemeyen ~4 sn ses
+function dgYedekSifirla() {
+  keytermsBroken = false;
+  diarizeBroken = false;
+  diarizeEski = false;
+  kisaKapanis = 0;
+  fluxBroken = false;
+  fluxV15Broken = false;
+  multiBroken = false;
+  langHintsBroken = false;
+}
+// Yarı açık bağlantı (Wi-Fi değişimi, uyku): soket "açık" görünür ama veri gitmez/gelmez → yalnız o soket yenilenir
+function soketNabzi(now = Date.now()) {
+  Object.keys(pipelines).forEach((role) => {
+    const h = channelHandles[role];
+    const st = audioStats[role];
+    if (!h || h.state !== 'open' || !h.socket) return;
+    const bekleme = now - (h.sonMesajAt || h.openedAt);
+    const sesVar = !!st && now - st.lastSoundAt < 3000;
+    if (!((h.socket.bufferedAmount || 0) > DG_BIRIKME_BAYT && bekleme > 5000) && !(sesVar && bekleme > DG_SESSIZ_MS)) return;
+    const dgKey = String(store.get('dgKey', '') || '');
+    if (!dgKey) return;
+    console.warn('[Deepgram] Bağlantı yanıt vermiyor; yenileniyor:', role);
+    connectChannel(role, dgKey, 1);
+  });
+}
+
+const agSorunu = (role, handle, pipeline, dgKey, deneme) => scheduleReconnect(role, handle, pipeline, dgKey, deneme + 1);
+
 function connectChannel(role, dgKey, retryCount = 0) {
   const pipeline = pipelines[role];
   if (!pipeline || pipeline.closed || !isListening) return;
@@ -4913,13 +4974,15 @@ function connectChannel(role, dgKey, retryCount = 0) {
     state: retryCount > 0 ? 'retrying' : 'connecting', retry: retryCount, usedTerms: useTerms,
     flux, fluxLast: '', fluxBuf: [], fluxBytes: 0, lastAudioAt: 0,
     trMulti, usedHints: trMulti && sttLangHints().length > 0,
-    fluxV15: flux && !fluxV15Broken
+    fluxV15: flux && !fluxV15Broken, sonMesajAt: 0, acilisTimer: null, asildi: false
   };
+  // Ayar imzası: aynı ayarla daha önce açıldıysa açılamama ret değil ağ sorunudur
+  handle.imza = [role, sttLang(), flux, handle.fluxV15, useTerms, diarize && (diarizeEski ? 'eski' : 'yeni'), handle.usedHints].join('|');
   channelHandles[role] = handle;
 
   let socket;
   try {
-    socket = new WebSocket(flux ? buildFluxUrl(useTerms) : buildDeepgramUrl(pipeline.kind, useTerms, diarize), ['token', dgKey]);
+    socket = new WebSocket(flux ? buildFluxUrl(useTerms) : buildDeepgramUrl(pipeline.kind, useTerms, diarize && diarizeEski ? 'eski' : diarize), ['token', dgKey]);
   } catch {
     handle.state = 'failed';
     refreshConnStatus();
@@ -4928,6 +4991,12 @@ function connectChannel(role, dgKey, retryCount = 0) {
   }
   socket.binaryType = 'arraybuffer';
   handle.socket = socket;
+  // Bağlantı kurulurken asılı kalırsa (ağ paketi yutuyorsa) kapatıp yeniden dene
+  handle.acilisTimer = setTimeout(() => {
+    if (channelHandles[role] !== handle || handle.openedAt) return;
+    handle.asildi = true;
+    try { socket.close(); } catch {}
+  }, DG_ACILIS_MS);
   refreshConnStatus();
 
   socket.onopen = () => {
@@ -4935,7 +5004,10 @@ function connectChannel(role, dgKey, retryCount = 0) {
       try { socket.close(); } catch {}
       return;
     }
+    clearTimeout(handle.acilisTimer);
     handle.openedAt = Date.now();
+    handle.sonMesajAt = handle.openedAt;
+    dgAcilan.add(handle.imza);
     handle.state = 'open';
     handle.retry = 0;
     slowRetryToastShown = false;
@@ -5008,6 +5080,7 @@ function connectChannel(role, dgKey, retryCount = 0) {
   };
 
   socket.onclose = () => {
+    clearTimeout(handle.acilisTimer);
     clearInterval(handle.keepAliveTimer);
     handle.keepAliveTimer = null;
     if (handle.recorder) {
@@ -5018,6 +5091,16 @@ function connectChannel(role, dgKey, retryCount = 0) {
       handle.recorder = null;
     }
     if (!isListening || channelHandles[role] !== handle) return;
+    // Ağ sorunu: bu ayar daha önce açılmıştı ya da bağlantı asılı kaldı → özellik kapatılmaz, aynı ayarla yeniden denenir
+    if (handle.openedAt === 0 && (handle.asildi || dgAcilan.has(handle.imza))) {
+      agSorunu(role, handle, pipeline, dgKey, retryCount);
+      return;
+    }
+    // Konuşmacı ayrımı kabul edilip hiç sonuç gelmeden iki kez kapandıysa etiketsiz devam
+    if (handle.openedAt > 0 && handle.diarize && !handle.sonuc && Date.now() - handle.openedAt < 5000 && !diarizeBroken && ++kisaKapanis >= 2) {
+      diarizeBroken = true;
+      console.warn('Deepgram konuşmacı ayrımlı bağlantı hemen kapanıyor; etiketsiz devam ediliyor.');
+    }
     // Flux v1.5 hiç açılmadıysa → önce v1.0 takma adı (flux-general-en) denenir
     if (handle.openedAt === 0 && handle.flux && handle.fluxV15 && navigator.onLine && !fluxV15Broken) {
       fluxV15Broken = true;
@@ -5031,6 +5114,15 @@ function connectChannel(role, dgKey, retryCount = 0) {
     if (handle.openedAt === 0 && handle.flux && navigator.onLine && !fluxBroken) {
       fluxBroken = true;
       console.warn('Deepgram Flux bağlantısı açılmadı; Nova-3 İngilizce ile devam ediliyor.');
+      handle.reconnectTimer = setTimeout(() => {
+        if (isListening && channelHandles[role] === handle) connectChannel(role, dgKey, retryCount);
+      }, 100);
+      return;
+    }
+    // Canlı uçta diarize_model reddedildiyse önce eski diarize=true denenir
+    if (handle.openedAt === 0 && handle.diarize && navigator.onLine && !diarizeEski && !diarizeBroken) {
+      diarizeEski = true;
+      console.warn('Deepgram diarize_model reddedildi; diarize=true deneniyor.');
       handle.reconnectTimer = setTimeout(() => {
         if (isListening && channelHandles[role] === handle) connectChannel(role, dgKey, retryCount);
       }, 100);
@@ -5072,6 +5164,8 @@ function connectChannel(role, dgKey, retryCount = 0) {
       }, 100);
       return;
     }
+    // Bütün yedekler de açılmadıysa sorun ayarda değil ağda/anahtardadır: sonraki deneme tam ayarla başlar
+    if (handle.openedAt === 0 && navigator.onLine && ![...dgAcilan].some((x) => x.startsWith(`${role}|`))) dgYedekSifirla();
     const stableSession = handle.openedAt > 0 && (Date.now() - handle.openedAt > 5000);
     scheduleReconnect(role, handle, pipeline, dgKey, stableSession ? 1 : retryCount + 1);
   };
@@ -5082,6 +5176,9 @@ function restartSocketsOnly() {
   if (!dgKey || !isListening) return;
   cancelFallback();
   keytermsBroken = false;
+  diarizeEski = false;
+  kisaKapanis = 0;
+  dgAcilan.clear();
   diarizeBroken = false;
   keytermWarnShown = false;
   fluxBroken = false;
@@ -5133,6 +5230,9 @@ async function startListening() {
   isStarting = true;
   isListening = true;
   keytermsBroken = false;
+  diarizeEski = false;
+  kisaKapanis = 0;
+  dgAcilan.clear();
   diarizeBroken = false;
   keytermWarnShown = false;
   fluxBroken = false;
@@ -5271,6 +5371,7 @@ window.addEventListener('online', () => {
   Object.keys(pipelines).forEach((role) => {
     const h = channelHandles[role];
     if (!h || h.state !== 'open') connectChannel(role, dgKey, h ? h.retry : 0);
+    else h.sonMesajAt = Math.min(h.sonMesajAt || 0, Date.now() - DG_SESSIZ_MS + 4000); // ağ değişti: 4 sn içinde yanıt yoksa nabız yeniler
   });
 });
 window.addEventListener('offline', () => {

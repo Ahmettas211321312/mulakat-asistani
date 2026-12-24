@@ -25,6 +25,25 @@
   ];
   const davranissal = (q) => { const t = alt(q); return DAVRANIS.some((r) => r.test(t)); };
 
+  // Adayın verdiği iki gerçek örnek (24.12.2026 22:48). Bunların dışında olay, müşteri adı, tutar ya da tarih eklenmez
+  const ORNEK = [
+    { id: 'takvim', re: /\b(deadlines?|pressure|stress\w*|workload|busy|prioriti[sz]\w*|on time|difficult (?:clients?|customers?)|late documents?|missing documents?|yogun\w*|baski\w*|stres\w*|yetis\w*|son tarih\w*|sikisik\w*|zor musteri\w*|eksik belge\w*)\b/,
+      en: 'Situation: At Crowe, I had seven clients with the same monthly VAT and withholding deadlines.\nAction: I kept a calendar, asked for missing documents early and told my manager about delays.\nResult: The returns were filed on time.',
+      tr: 'Durum: Crowe\'da yedi müşterinin aylık KDV ve MUHSGK takvimi aynı günlere geliyordu. Eylem: Takvim tuttum, eksik belgeleri erken istedim, gecikmeyi yöneticime bildirdim. Sonuç: Beyannameler zamanında verildi.' },
+    { id: 'mutabakat', re: /\b(mistakes?|errors?|wrong|problems?|challeng\w*|difficult situations?|difference|discrepanc\w*|reconcil\w*|solved?|hata\w*|sorun\w*|problem\w*|zorlan\w*|zorluk\w*|fark(?:i|ini)? (?:bul|yakala)\w*)\b/,
+      en: 'Situation: At KPMG, serving Borusan, I found a difference in a month-end account reconciliation.\nAction: I checked the SAP FI and MM records and found the cause.\nResult: With my manager\'s approval, I corrected it before closing.',
+      tr: 'Durum: KPMG üzerinden Borusan\'da ay sonu cari mutabakatında bir fark gördüm. Eylem: SAP FI ve MM kayıtlarını karşılaştırıp nedenini buldum. Sonuç: Kapanıştan önce yönetici onayıyla düzelttim.' }
+  ];
+  const katla = (q) => alt(q).replace(/ı/g, 'i').replace(/ş/g, 's').replace(/ğ/g, 'g').replace(/ç/g, 'c').replace(/ö/g, 'o').replace(/ü/g, 'u').replace(/\u0307/g, '');
+  // İnsan ilişkisi (çatışma, anlaşmazlık) için kayıtlı örnek yoktur: null döner, kart dürüst uyarıyı gösterir
+  function starOrnek(q) {
+    const t = katla(q);
+    if (/\b(conflict\w*|disagree\w*|argument|colleagues?|teammates?|catisma\w*|anlasmazlik\w*|tartis\w*)\b/.test(t)) return null;
+    return ORNEK.find((o) => o.re.test(t)) || (davranissal(q) ? ORNEK[1] : null);
+  }
+  const TR_DAVRANIS = /\b(anlat\w*|bahse\w*|ornek ver\w*|ne yaptiniz|nasil (basa ciktiniz|yonettiniz|cozdunuz|yetistirdiniz)|hic hata\w*|yasadiginiz|yaptiginiz bir)\b/;
+  const trDavranissal = (q) => TR_DAVRANIS.test(katla(q));
+
   // Satır düzeni: model etiketleri aynı satıra yazdıysa ayırır. Etiket yoksa metne dokunmaz
   function starDuzelt(t) {
     const s = String(t || '');
@@ -38,6 +57,7 @@
     if (soruSayisi >= 3) return 'Let me address each point briefly...';
     if (soruSayisi === 2) return 'Let me address both points briefly...';
     if (star || davranissal(q)) return 'A good example comes to mind...';
+    if (/\b(?:did|have) you\b/.test(t) && !/\b(?:how|what|which)\b/.test(t)) return 'Sure—in my previous role...';
     if (isTech) return /\b(?:how|which|what) (?:do|did|would|are|were) you\b|\byour (?:routine|process|closing|work)\b/.test(t) && !/\bwhat is\b/.test(t) ? 'Good question—in my daily routine...' : 'Sure, let me explain briefly...';
     if (/\b(?:experience|previous|last (?:job|role|company)|worked?|responsib\w*|did you|have you|kpmg|crowe|satguru|borusan)\b/.test(t)) return 'Sure—in my previous role...';
     return 'Sure, let me explain briefly...';
@@ -129,5 +149,5 @@
       .filter((x) => x.i >= 0).sort((a, b) => a.i - b.i).slice(0, max).map((x) => ({ terim: x.k, okunus: x.o }));
   }
 
-  return { kopru, davranissal, starDuzelt, vurguSec, parcala, sadelestir, telaffuz };
+  return { kopru, davranissal, trDavranissal, starOrnek, ORNEK, starDuzelt, vurguSec, parcala, sadelestir, telaffuz };
 }));

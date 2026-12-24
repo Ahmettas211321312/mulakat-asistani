@@ -102,6 +102,8 @@
     'vergi_uygulama:sorumluluk': ['Kamu borcundan sorumluluk', 'Limited şirket ortağı vergi borcundan sorumlu mu?', 'Vergi incelemesine nasıl hazırlanırsın?', 'Teknik iflas nedir?'],
     'vergi_uygulama:kdv_oran': ['KDV oranları', 'KDV oranları nelerdir?', 'KDV-1 beyannamesi nasıl hazırlanır?', 'Kısmi tevkifat oranı nasıl uygulanır?'],
     'vergi_uygulama:kur_farki_kdv': ['Kur, vade ve fiyat farkı faturası', "Kur farkı faturası KDV'ye tabi mi?", 'Dönem sonu kur değerlemesini nasıl yaparsın?', 'Ciro primi nasıl kaydedilir?'],
+    'vergi_uygulama:gecikme': ['Gecikme zammı', 'Gecikme zammı oranı kaç?', 'Vergi ziyaı cezası, pişmanlık ve uzlaşma nasıl işler?', 'Düzeltme beyannamesi nasıl verilir?'],
+    'vergi_uygulama:hadler': ['Yıllık hadler', '2026 fatura düzenleme sınırı ne kadar?', 'Yeniden değerleme oranı nedir?', 'e-Fatura ile e-Arşiv arasındaki fark nedir?'],
     'vergi_uygulama:damga_sozlesme': ['Sözleşme damga vergisi', 'Sözleşmede damga vergisi oranı nedir?', 'Damga vergisi ne zaman beyan edilir?', 'Kira stopajı nasıl kaydedilir?'],
     'vergi_uygulama:yatirim_tesvik': ['Yatırım teşviki', 'Yatırım teşvik belgesi nasıl kullanılır?', 'Asgari kurumlar vergisi nedir?', 'Üretim kazancında 2027 kurumlar vergisi oranı nedir?'],
     'vergi_uygulama:dijital_reklam': ['Yurt dışı reklam ödemeleri', 'Google reklam ödemesinde stopaj var mı?', 'KDV-2 ne zaman ödenir ve indirilir?', 'Yurt dışından alınan yazılım lisansında KDV nasıl beyan edilir?'],

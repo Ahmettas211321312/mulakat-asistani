@@ -163,7 +163,7 @@
       notes: [
         { id: 'enflasyon', title: 'VUK Enflasyon Düzeltmesi',
           strip: 'VUK Geçici md. 37 (7571 s.K.): 2025-2026-2027 enflasyon düzeltmesi ertelendi (altın/gümüş hariç)',
-          text: '7571 sayılı Kanunla eklenen VUK Geçici md. 37 uyarınca VUK enflasyon düzeltmesi 2025, 2026 ve 2027 hesap dönemlerinde (geçici vergi dönemleri dahil) ertelendi; münhasıran sürekli işlenmiş altın/gümüş alım-satımı ve imali yapanlar (VUK mük. 298/A-9) hariç mali tablolar enflasyona göre düzeltilmez. Düzeltme yapılan yıllarda farklar 698 Enflasyon Düzeltme Hesabı\'nda toplandı: 31.12.2023 bilançosunda 570 (olumlu) veya 580 (olumsuz) hesabına, 2024\'te 648 (olumlu) veya 658 (olumsuz) hesabına aktarıldı.',
+          text: '7571 sayılı Kanunla eklenen VUK Geçici md. 37 uyarınca VUK enflasyon düzeltmesi 2025, 2026 ve 2027 hesap dönemlerinde (geçici vergi dönemleri dahil) ertelendi; münhasıran sürekli işlenmiş altın/gümüş alım-satımı ve imali yapanlar (VUK mük. 298/A-9) hariç mali tablolar enflasyona göre düzeltilmez. Düzeltme yapılan yıllarda farklar 698 Enflasyon Düzeltme Hesabı\'nda toplandı: 31.12.2023 bilançosunda 570 (olumlu) veya 580 (olumsuz) hesabına, 2024\'te 648 (olumlu) veya 658 (olumsuz) hesabına aktarıldı. TMS 29 ayrı kuraldır: TFRS tablolarında VUK ertelemesi uygulanmaz.',
           forbid: [
             { label: '2026\'da genel VUK enflasyon düzeltmesi uygulanır deniyor (VUK Geçici 37 hatası)', re: /enflasyon[^.]{0,60}(2026|bu yıl)[^.]{0,40}(uygulanır|uygulanacak|zorunludur)|(2026|bu yıl)[^.]{0,40}enflasyon[^.]{0,40}(uygulanır|uygulanacak|zorunludur)/i } // yalnız enflasyon cümlesinde (KV oranı cümlesi yanlış alarm vermesin)
           ],
@@ -507,7 +507,7 @@
         { group: 'hesap', id: 'reeskont',
           strip: 'VUK 281/285: Alacak 657(B)/122(A), Borç 322(B)/647(A) · Yeni yılda: 122(B)/647(A) ve 657(B)/322(A)',
           mustCodes: ['657', '122', '322', '647'],
-          text: 'Reeskont (VUK md. 281, 285): vadeli senet ve çeklerde iç iskonto ve TCMB reeskont faiz oranıyla alacak senetlerinde 657 (B) / 122 (A), borç senetlerinde 322 (B) / 647 (A) ayrılır (alacağa yapan borca da yapmak zorundadır); izleyen dönem başında 122 (B) / 647 (A) ve 657 (B) / 322 (A) ile kapatılır.',
+          text: 'Reeskont (VUK md. 281, 285): vadeli senet ve çeklerde iç iskonto ve TCMB reeskont faiz oranıyla alacak senetlerinde 657 (B) / 122 (A), borç senetlerinde 322 (B) / 647 (A) ayrılır (alacağa yapan borca da yapmak zorundadır). TCMB oranları 17.12.2026\'dan beri reeskontta %36,75, avansta %37,75\'tir; değerleme günündeki oran teyit edilir. İzleyen dönem başında 122 (B) / 647 (A) ve 657 (B) / 322 (A) ile kapatılır.',
           forbid: [
             { label: 'Dönem başında 657 alacak / 647 borç çalıştırılır deniyor (TDHP 6xx hatası)', re: /122[^.]{0,25}657\s*\(?a|647\s*\(?b[^.]{0,25}322|657 alacaklandırıl|647 borçlandırıl/i }
           ],
@@ -968,6 +968,14 @@
           strip: 'Vergi ziyaı 1 kat (kaçakçılıkta 3 kat) · Pişmanlık VUK 371: 15 gün, ceza yok · İzaha davet %20 · Uzlaşma yalnız ceza',
           text: 'Vergi cezaları: vergi ziyaı cezası ziyaa uğratılan verginin 1 katıdır, VUK md. 359 kaçakçılık fiillerinde 3 kat (VUK md. 344); incelemeden önce kendiliğinden verilen kanuni süresinden sonraki beyanda %50 uygulanır. Pişmanlıkta (VUK md. 371) 15 gün içinde beyan ve ödeme yapılırsa vergi ziyaı cezası kesilmez, pişmanlık zammı ödenir. İzaha davette (VUK md. 370) ceza %20 oranındadır. 7524 sayılı Kanundan beri uzlaşma yalnızca cezayı kapsar, vergi aslı uzlaşma konusu değildir (dava süresi 30 gün); ödenen vergi cezası KKEG\'dir (689 ve 950/951).',
           keys: [['vergi ziyai', 10], ['usulsuzluk', 8], ['pismanlik', 10], ['izaha davet', 10], ['uzlasma', 9], ['vergi ceza', 9], ['duzeltme beyan', 9], ['tax penalt', 9], ['tax settlement', 8]] },
+        { group: 'detay', id: 'gecikme',
+          strip: 'Gecikme zammı/faizi aylık %3,2 · Tecil faizi yıllık %29 (27.11.2026\'dan) · KKEG: 689, 950/951',
+          text: 'Gecikme zammı (6183 sayılı Kanun md. 51): 27.11.2026\'dan itibaren aylık %3,2\'dir (12028 sayılı CK, önceden %3,7); gecikme faizi ve pişmanlık zammı da bu orana bağlıdır. Tecil faizi yıllık %29\'dur (önceden %39). Eski borçta oran değişmeden önceki aylara eski oran uygulanır. Ödenen gecikme zammı KKEG\'dir: 689 (B) / 102 (A), nazımda 950/951. Oranlar yıl içinde değişebilir; ödeme günü GİB\'den teyit edilir.',
+          keys: [['gecikme zammi', 12], ['gecikme faizi', 12], ['tecil faizi', 12], ['pismanlik zammi', 9]] },
+        { group: 'detay', id: 'hadler',
+          strip: '2026: fatura ve doğrudan gider sınırı 12.000 TL · YDO %27,83 · 2027 hadleri tebliğle kesinleşir',
+          text: 'Yıllık hadler: 2026\'da fatura düzenleme (VUK md. 232) ve doğrudan gider yazma (VUK md. 313) sınırı 12.000 TL\'dir. Hadler her yıl yeniden değerleme oranıyla artar; 2026 oranı %27,83\'tür (599 sıra no.lu VUK Tebliği, RG 24.11.2026). 2027 tutarları Resmî Gazete\'deki yıl sonu tebliğleriyle kesinleşir; tebliğ çıkmadan hesaplanan rakam kesin had gibi söylenmez.',
+          keys: [['vuk had', 10], ['yillik had', 10], ['fatura duzenleme sinir', 14], ['fatura duzenleme had', 14], ['fatura kesme sinir', 14], ['dogrudan gider', 8], ['demirbas sinir', 10], ['demirbas had', 10]] },
         { group: 'detay', id: 'inceleme',
           strip: 'Defter ibrazı en az 15 gün · Tam inceleme 1 yıl, sınırlı 6 ay · Zamanaşımı 5 yıl (VUK 114) · TTK saklama 10 yıl',
           text: 'Vergi incelemesi: incelemeye başlama tutanağı düzenlenir, defter ve belge ibrazı için en az 15 gün süre verilir; tam inceleme 1 yıl, sınırlı inceleme 6 ay içinde bitirilir (VUK md. 140). Tarh zamanaşımı vergiyi doğuran olayı izleyen yıl başından 5 yıldır (VUK md. 114); belgeler VUK\'a göre 5, TTK md. 82\'ye göre 10 yıl saklanır. Hazırlıkta mizan, beyanname ve e-Defter uyumu kontrol edilir, istenen belge tek elden ve tutanakla verilir, itiraz tutanağa yazdırılır.',
@@ -1548,7 +1556,51 @@
     } catch { return question; }
   }
 
+  /*
+   * İngilizce soru köprüsü: "What is VAT 2?" gibi sorularda Türkçe anahtar bulunmadığından referans boş kalıyordu.
+   * Terim Türkçe karşılığıyla yeniden aranır; yalnız ilk arama boşsa ya da VAT 1 / VAT 2 açıkça geçiyorsa devreye girer.
+   */
+  const EN_KOPRU = [
+    [/ (vat|form) (return )?(no |number )?1 | vat one /, 'kdv 1'], [/ (vat|form) (return )?(no |number )?2 | vat two /, 'kdv 2'],
+    [/ (vat withholding|withholding on vat|withheld vat|withhold vat) /, 'kdv tevkifat'],
+    [/ (company|passenger) (car|vehicle)s? /, 'binek arac gider kisitlamasi'],
+    [/ rent\w* /, 'kira stopaj', / (withholding|withhold|stopaj) /],
+    [/ (withholding tax\w*|withholding return|withholding and (ssi|social)|wht) /, 'muhsgk muhtasar stopaj'],
+    [/ stamp tax\w* /, 'sozlesmede damga', / (contract\w*|agreement\w*|rate|lease) /], [/ stamp tax\w* /, 'damga vergisi'],
+    [/ (ssi|social security) (premium\w*|declaration\w*|return\w*|payment\w*|contribution\w*) /, 'sgk muhsgk'],
+    [/ (statutory|tax|filing|monthly tax|legal) (deadline\w*|calendar|due dates?) | deadlines? for (tax|vat) /, 'hangi beyannameleri verirsiniz'],
+    [/ (foreign currency|currency|fx|exchange rate|forex) (re)?valuation\w* | (re)?value (foreign currency|fx) /, 'kur degerleme'],
+    [/ (invoice|invoicing) (limit|threshold)\w* | (direct expense|fixed asset|capitali[sz]ation) (limit|threshold)\w* /, 'fatura duzenleme sinir'],
+    [/ fixed asset\w* (re)valuation | revaluation of (fixed )?assets? | revalue (fixed )?assets? /, 'yeniden degerleme'],
+    [/ depreciat\w* /, 'amortisman'], [/ (hyperinflation\w*|inflation (accounting|adjustment)|ias 29) /, 'enflasyon duzeltmesi'],
+    [/ (close|closing) (a|the|your|each|every) month | monthly clos\w* | month close /, 'ay sonu kapanis'],
+    [/ (late payment|default|delay) (interest|surcharge|charge|penalt\w*)\w* /, 'gecikme zammi'],
+    [/ (file|submit|filing|submitting) (\w+ ){0,4}late | late (filing|submission|return|declaration) | missed? a (tax )?deadline /, 'vergi ceza'],
+    [/ non ?deductible | disallowed expense\w* /, 'kkeg']
+  ];
+  const EN_SORU = / (what|how|when|why|which|who|is|are|do|does|can|could|explain|describe|tell) /;
+  // "Have you prepared...?" deneyim sorusudur: cevabı mevzuat değil, kişisel kilit verir
+  const EN_DENEYIM = / (have you|did you|had you|your experience|are you familiar|tell (me|us) about|were you|a time) /;
+  function ingilizceKarsilik(soru) {
+    const n = norm(soru);
+    if (!EN_SORU.test(n) || EN_DENEYIM.test(n)) return null;
+    const l = [];
+    for (const [re, tr, sart] of EN_KOPRU) {
+      if (re.test(n) && (!sart || sart.test(n)) && !(tr === 'damga vergisi' && l.length) && !(tr === 'amortisman' && l.length) && !(tr.startsWith('muhsgk') && l.includes('kira stopaj'))) l.push(tr);
+    }
+    return l.length ? { tr: l.slice(0, 2).join(' '), zorla: / vat (return )?[12] | vat (one|two) /.test(n) } : null;
+  }
+
   function selectAccountingContext(soru, opts = {}) {
+    const en = opts.kopru === false ? null : ingilizceKarsilik(soru);
+    if (en && en.zorla) { const r = baglamSec(en.tr, { now: opts.now }); if (r.length) return r; }
+    const ilk = baglamSec(soru, opts);
+    if (!en || (ilk.length && !ilk.every((x) => x.followUp))) return ilk;
+    const r = baglamSec(en.tr, { now: opts.now });
+    return r.length ? r : ilk;
+  }
+
+  function baglamSec(soru, opts = {}) {
     const now = opts.now;
     const question = sektorEki(soru);
     const n = norm(question);
@@ -1800,8 +1852,9 @@
     [/yansıtma/i, 'yansıtma = cost allocation to the income statement'], [/İBKB/, 'İBKB = export proceeds certificate'],
     [/GÇB/, 'GÇB = customs export declaration'], [/ihraç kayıtlı/i, 'ihraç kayıtlı satış = sale with export registration'],
     [/terkin/i, 'terkin = cancellation of deferred VAT'], [/Şüpheli/i, 'şüpheli alacak = doubtful receivable'],
-    [/Reeskont/i, 'reeskont = discounting of notes'], [/Damga/i, 'Damga Vergisi = stamp duty'],
+    [/Reeskont/i, 'reeskont = discounting of notes'], [/Damga/i, 'Damga Vergisi = Stamp Tax (stamp duty)'],
     [/kıdem tazminatı/i, 'kıdem tazminatı = severance pay'], [/mutabakat/i, 'mutabakat = reconciliation'],
+    [/Tek Düzen|TDHP/i, 'Tek Düzen Hesap Planı = Uniform Chart of Accounts'], [/mizan/i, 'mizan = trial balance'], [/tahakkuk/i, 'tahakkuk = accrual'],
     [/BA-BS/, 'BA-BS = Form Ba/Bs (abolished purchase/sales reporting)'], [/Defter-Beyan/i, 'Defter-Beyan Sistemi = Ledger-Declaration System']
   ];
 

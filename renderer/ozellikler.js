@@ -32,7 +32,14 @@ function starPlaceholderCount() {
 
 // Soruyla en alakalı tek hikâye ('' → eşleşme yok, prompt'a hiçbir şey eklenmez)
 function pickStarStory(question, storiesOverride = null) {
-  const stories = Array.isArray(storiesOverride) ? storiesOverride : getStarStories();
+  if (!Array.isArray(storiesOverride)) {
+    const kendi = pickStarStory(question, getStarStories()); // adayın kendi yazdığı hikâye önceliklidir
+    if (kendi) return kendi;
+    const K = typeof KONUSMA !== 'undefined' ? KONUSMA : null;
+    const o = K && (K.davranissal(question) || K.trDavranissal(question)) ? K.starOrnek(question) : null;
+    return o ? (K.davranissal(question) ? o.en : o.tr).replace(/\n/g, ' ') : '';
+  }
+  const stories = storiesOverride;
   if (!stories.length || !question || !_NLP) return '';
   const ranked = _NLP.rankDocs(question, stories, (s) => s, 1, 0.5);
   if (!ranked.length) return '';

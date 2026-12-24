@@ -612,7 +612,7 @@ function sanitizeHeaders(h) {
 
 async function runLlmJob(sender, id, req) {
   const send = (msg) => {
-    if (!sender.isDestroyed()) sender.send('llm-event', id, msg);
+    try { if (!sender.isDestroyed()) sender.send('llm-event', id, msg); } catch {} // pencere yenilenirken çerçeve kapanmış olabilir
   };
   const method = req && req.method === 'GET' ? 'GET' : 'POST';
   if (!req || !isAllowedLlmUrl(req.url) || (method === 'GET' && !isModelListUrl(req.url))) {
