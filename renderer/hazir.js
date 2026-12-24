@@ -157,6 +157,26 @@
     { id: 'hazir:nazali_clients', konu: NAZALI_KONU, en: true, kisa: true, aninda: true, cevap: 'At Crowe, I handled seven client companies. At KPMG, I served Borusan Holding and its group companies.', cevapTr: 'Crowe\'da yedi müşteri firmaya baktım. KPMG üzerinden Borusan Holding ve grup şirketlerine hizmet verdim.',
       match: (n) => (/ how many (different )?(clients?|compan(y|ies)|customers?) /.test(n) || / kac (tane |farkli )?(musteri\w*|firma\w*|mukellef\w*) /.test(n)) && / (you|your|baktiniz|bakiyordunuz|ilgilendiniz|calistiniz|yurutuyordunuz|hizmet\w*|crowe\w*) /.test(n) && !/ (set up|setups?|establish|form|kurulus\w*) /.test(n) }];
 
+  // Adayın prova mülakatındaki üç cevap (24.12.2026 23:33); uzun cümleler 15 kelime sınırına göre bölündü, olgular aynı
+  const VERGI_AD = [/ (reverse charge|vat 2|kdv 2|vat) /, / (withholding|muhsgk|muhtasar) /, / (provisional|gecici vergi) /];
+  const NAZALI_PROVA = [
+    { id: 'hazir:nazali_kapanis', q: 'Can you walk me through your month-end closing routine?',
+      cevap: 'Sure. First, I record all invoices, expenses and bank entries completely. Next, I post monthly accruals and finish bank and current account reconciliations. Before statutory deadlines, I review the trial balance. I also check receivable and payable balances and support e-Ledger controls.',
+      cevapTr: 'Önce bütün fatura, masraf ve banka kayıtlarını eksiksiz işlerim. Sonra aylık tahakkukları kaydeder, banka ve cari mutabakatlarını bitiririm. Yasal süre dolmadan mizanı kontrol ederim. Alacak ve borç bakiyelerine de bakar, e-Defter kontrollerine destek veririm.',
+      must: { 'records first': /invoices|fatura/i, 'accruals': /accrual|tahakkuk/i, 'reconciliations': /reconcil|mutabakat/i, 'trial balance': /trial balance|mizan/i, 'e-Ledger: support': /support|destek/i },
+      match: (n) => / (month end|monthly|period end|ay sonu) /.test(n) && / (clos\w*|kapanis\w*) /.test(n) && / (your|you|siz\w*|kapanisi\w*|misiniz) /.test(n) && / (routine|walk (me|us)|trial balance|accruals?|rutin\w*|anlat\w*|mizan\w*) /.test(n) && !/ (kpmg\w*|crowe\w*|borusan\w*|satguru\w*|sap|time|mistake|hata\w*|durum\w*) /.test(n) },
+    { id: 'hazir:nazali_uyum', q: 'How do you ensure tax compliance for reverse-charge VAT, withholding tax and provisional tax?',
+      cevap: 'I always follow Turkish tax legislation closely. For reverse-charge VAT, I check foreign service and partial withholding invoices. Then I match the deduction in VAT 1. For withholding tax, I compare payroll with accounts 335, 360 and 361. For provisional tax, I check depreciation, FX revaluation and journal entries.',
+      cevapTr: 'Türk vergi mevzuatını yakından takip ederim. KDV-2\'de yurt dışı hizmet ve kısmi tevkifatlı faturaları kontrol ederim. Sonra KDV-1\'deki indirimle eşleştiririm. Muhtasarda bordroyu 335, 360 ve 361 hesaplarla karşılaştırırım. Geçici vergide amortismanı, kur değerlemesini ve yevmiye kayıtlarını kontrol ederim.',
+      must: { 'legislation': /legislation|mevzuat/i, 'VAT 2 → VAT 1 deduction': /vat 1|kdv-1/i, '335 / 360 / 361': /335[\s\S]*360[\s\S]*361/, 'provisional tax checks': /depreciation|amortisman/i, 'FX revaluation': /fx revaluation|kur değerleme/i },
+      match: (n) => !/ (what is|what are|when|nedir|ne zaman|difference|fark\w*|rates?|orani) /.test(n) && ((/ (ensure|comply|compliance|compliant|uyum\w*) /.test(n) && / (tax\w*|vergi\w*|vat) /.test(n)) || (/ (how do you|nasil) /.test(n) && VERGI_AD.filter((r) => r.test(n)).length === 3)) },
+    { id: 'hazir:nazali_grup', q: 'Did you handle inventory counts, Trade Registry setups or liquidation processes?',
+      cevap: 'Yes. At KPMG, I served Borusan Holding and its subsidiaries using SAP FI and MM. Earlier at Crowe, I handled general accounting for seven clients. I did full payroll for one e-commerce client with 20 to 25 employees. I also completed one Trade Registry company setup and supported liquidation processes. I joined year-end inventory counts too.',
+      cevapTr: 'Evet. KPMG üzerinden Borusan Holding ve grup şirketlerine SAP FI ve MM ile hizmet verdim. Öncesinde Crowe\'da yedi müşterinin genel muhasebesine baktım. 20-25 çalışanlı bir e-ticaret müşterisinin bordrosunu yaptım. Ticaret sicilinde bir şirket kuruluşu tamamladım, tasfiye süreçlerine destek verdim. Yıl sonu stok sayımlarına da katıldım.',
+      must: { 'KPMG → Borusan': /kpmg[\s\S]*borusan/i, 'seven clients': /seven clients|yedi müşteri/i, 'one payroll client': /one e-commerce|bir e-ticaret/i, 'one setup': /one trade registry|bir şirket kuruluşu/i, 'inventory counts': /inventory count|stok sayım/i },
+      match: (n) => / (did you|have you|were you|do you have|your|yaptiniz\w*|katildiniz\w*|calistiniz\w*) /.test(n) && !/ (how many|how do|nasil|kac) /.test(n) && [/ (inventory|stock) counts?\w* | stok sayim\w* /, / (trade registry|company (setups?|formations?)|registry setups?|ticaret sicil\w*|sirket kurulus\w*) /, / (liquidat\w*|tasfiye\w*) /].filter((r) => r.test(n)).length >= 2 }
+  ].map((x) => ({ konu: NAZALI_KONU, en: true, aninda: true, ...x }));
+
   // İlan metni NAZALI ise şirket seçilmemiş (Genel) olsa da hazırlık devrededir
   let ilan = () => '';
   const setIlan = (f) => { if (typeof f === 'function') ilan = f; };
@@ -176,7 +196,7 @@
 
   // Aktif şirket Deli Deli ya da Fiba değilse her zaman null: diğer görüşmelerde istem ve cevap yolu aynen kalır
   function forQuestion(question, company) {
-    const liste = isDeliDeli(company) ? LIST : isFiba(company) ? FIBA : isNazali(company) ? [...NAZALI_EK, ...NAZALI] : null;
+    const liste = isDeliDeli(company) ? LIST : isFiba(company) ? FIBA : isNazali(company) ? [...NAZALI_PROVA, ...NAZALI_EK, ...NAZALI] : null;
     if (!question || !liste) return null;
     const n = muhApi().norm(question);
     return liste.find((x) => x.match(n)) || null;
@@ -194,5 +214,5 @@
       : `Adayın kendi hazırladığı cevap (aynı olguları ve sırayı kullan, yalnız sorulan kısmı söyle, uydurma ekleme): ${item.cevap}\n`;
   }
 
-  return { KONU, LIST, FIBA_KONU, FIBA, NAZALI_KONU, NAZALI, NAZALI_EK, tanitimMi, tanitimMetni, tanitimMetniTr, isDeliDeli, isFiba, isNazali, setIlan, anindaMi, metin, forQuestion, promptBlock };
+  return { KONU, LIST, FIBA_KONU, FIBA, NAZALI_KONU, NAZALI, NAZALI_EK, NAZALI_PROVA, tanitimMi, tanitimMetni, tanitimMetniTr, isDeliDeli, isFiba, isNazali, setIlan, anindaMi, metin, forQuestion, promptBlock };
 }));

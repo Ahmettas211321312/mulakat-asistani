@@ -2327,7 +2327,7 @@ function telaffuzEkle(card, ansEl, metin) {
     if (!l.length) return;
     const el = document.createElement('div');
     el.className = 'telaffuz';
-    el.textContent = `Telaffuz: ${l.map((x) => `${x.terim} (${x.okunus})`).join(' · ')}`;
+    el.textContent = `Telaffuz: ${l.map((x) => `${x.terim} (${x.vurgulu})`).join(' · ')}`;
     ansEl.insertAdjacentElement('afterend', el);
   } catch (err) { console.warn('[Telaffuz]', err && err.message); }
 }
@@ -3252,6 +3252,7 @@ function buildAnswerBody(job) {
   let prepared = '';
   try { prepared = typeof HAZIR !== 'undefined' ? HAZIR.promptBlock(HAZIR.forQuestion(job.q, companyName), !!job.isEn) : ''; } catch { prepared = ''; }
   if (star3 && !story) job.deneyimNot = 'Kayıtlı bir olay örneğin yok: kendi gerçek örneğini söyle, yaşamadığın olayı anlatma.';
+  if (star3 && story && typeof KON.starOrnek === 'function') { const o = KON.starOrnek(job.q); if (o && o.teyit && story === o.en.replace(/\n/g, ' ')) job.deneyimNot = 'Genel örnek: yaşadığın bir olayla örtüşüyorsa söyle; işyeri ya da isim sorulursa uydurma.'; }
   if (sorular.length) prepared = ''; // çoklu soruda her sorunun dayanağı ayrı satırda verilir
   if (prepared) story = '';
   // İngilizce mülakatta Türkçe referans terimlerinin standart karşılıkları

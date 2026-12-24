@@ -21,6 +21,9 @@
     /\bgive (?:me|us) an example of (?:a time|when|how you)\b/,
     /\bhow (?:did|do|would) you (?:handle|deal with|manage|react to|cope with|work under|respond to|solve) (?:\w+ ){0,3}(?:mistakes?|errors?|tight deadlines?|difficult (?:clients?|customers?|situations?|people|colleagues?)|angry clients?|pressure|stress|conflicts?|disagreements?)\b/,
     /\bhave you ever (?:made|missed|had|faced|experienced) (?:a|an|any) (?:\w+ ){0,3}(?:mistake|error|deadline|conflict|problem|challenge)\b/,
+    /\b(?:tell (?:me|us) about|describe|share|give (?:me|us) an example of) (?:a|an|any|your last) (?:\w+ ){0,3}(?:conflict|disagreement|argument)\b/,
+    /\b(?:have you ever|did you ever) (?:disagreed?|argued?|had an argument)\b/,
+    /\bhow (?:did|do|would) you (?:handle|deal with|manage|resolve|solve) (?:\w+ ){0,3}(?:conflicts?|disagreements?|arguments?)\b/,
     /\bwhat (?:was|is) (?:the|your) (?:biggest|most difficult|hardest) (?:\w+ )?(?:mistake|challenge|problem|situation)\b/
   ];
   const davranissal = (q) => { const t = alt(q); return DAVRANIS.some((r) => r.test(t)); };
@@ -35,10 +38,21 @@
       tr: 'Durum: KPMG üzerinden Borusan\'da ay sonu cari mutabakatında bir fark gördüm. Eylem: SAP FI ve MM kayıtlarını karşılaştırıp nedenini buldum. Sonuç: Kapanıştan önce yönetici onayıyla düzelttim.' }
   ];
   const katla = (q) => alt(q).replace(/ı/g, 'i').replace(/ş/g, 's').replace(/ğ/g, 'g').replace(/ç/g, 'c').replace(/ö/g, 'o').replace(/ü/g, 'u').replace(/\u0307/g, '');
-  // İnsan ilişkisi (çatışma, anlaşmazlık) için kayıtlı örnek yoktur: null döner, kart dürüst uyarıyı gösterir
+  // Uyuşmazlık örneği (adayın metni, 24.12.2026 23:28). İşyeri ve isim yoktur; teyit=true → kart "kendi yaşadığınla örtüşsün" notunu taşır
+  const uyusmazlik = (kim, is, kimTr, isTr) => ({ id: 'uyusmazlik', teyit: true,
+    en: `Situation: During a busy month-end, ${kim} and I disagreed on how to prioritize ${is}.\nAction: I stayed calm, listened first, and we checked the deadlines together to split the work.\nResult: We didn't miss the deadline, finished with zero errors, and worked more smoothly afterward.`,
+    tr: `Durum: Yoğun bir ay sonunda ${kimTr} ${isTr} önceliği konusunda anlaşamadık. Eylem: Sakin kaldım, önce dinledim; son tarihlere birlikte bakıp işi paylaştık. Sonuç: Tarihi kaçırmadık, hatasız bitirdik ve sonrasında daha uyumlu çalıştık.` });
+  const UYUSMAZLIK = {
+    ekip: uyusmazlik('a teammate', 'pending reconciliations', 'bir ekip arkadaşımla', 'bekleyen mutabakatların'),
+    musteri: uyusmazlik('a client', 'late invoices', 'bir müşteriyle', 'geciken faturaların'),
+    departman: uyusmazlik('another department', 'late invoices', 'başka bir departmanla', 'geciken faturaların')
+  };
   function starOrnek(q) {
     const t = katla(q);
-    if (/\b(conflict\w*|disagree\w*|argument|colleagues?|teammates?|catisma\w*|anlasmazlik\w*|tartis\w*)\b/.test(t)) return null;
+    if (/\b(conflict\w*|disagree\w*|argument|colleagues?|teammates?|coworkers?|catisma\w*|anlasmazlik\w*|uyusmazlik\w*|tartis\w*)\b/.test(t)) {
+      if (/\b(manager|boss|supervisor|yonetici\w*|mudur\w*)\b/.test(t)) return null; // yöneticiyle uyuşmazlık için örnek yok: kart uyarır
+      return /\b(clients?|customers?|musteri\w*)\b/.test(t) ? UYUSMAZLIK.musteri : /\b(departments?|departman\w*|birim\w*)\b/.test(t) ? UYUSMAZLIK.departman : UYUSMAZLIK.ekip;
+    }
     return ORNEK.find((o) => o.re.test(t)) || (davranissal(q) ? ORNEK[1] : null);
   }
   const TR_DAVRANIS = /\b(anlat\w*|bahse\w*|ornek ver\w*|ne yaptiniz|nasil (basa ciktiniz|yonettiniz|cozdunuz|yetistirdiniz)|hic hata\w*|yasadiginiz|yaptiginiz bir)\b/;
@@ -138,16 +152,20 @@
   }
 
   /* ---------- 4) Telaffuz şeridi ---------- */
+  // [terim, düz okunuş, vurgulu okunuş (BÜYÜK hece vurguludur; adayın kartı 24.12.2026 23:33), diğer yazımlar]
   const OKUNUS = [
-    ['reconciliation', 'rekınsilieyşın'], ['accrual', 'ekruıl'], ['statutory', 'steçütöri'], ['liquidation', 'likvideyşın'], ['withholding', 'vitholding'], ['provisional', 'provijınıl'],
-    ['receivable', 'risivıbıl'], ['payable', 'peyıbıl'], ['depreciation', 'diprişieyşın'], ['compliance', 'kımplayıns'], ['revaluation', 'rivalyueyşın'], ['legislation', 'lecisleyşın'],
-    ['registry', 'recistri'], ['subsidiary', 'sıbsidyeri', 'subsidiaries'], ['inventory', 'invıntori', 'inventories']
+    ['reconciliation', 'rekınsilieyşın', 're-kın-si-li-EY-şın'], ['accrual', 'ekruıl', 'e-KRU-ıl'], ['statutory', 'steçütöri', 'STE-çü-tö-ri'], ['liquidation', 'likvideyşın', 'lik-vi-DEY-şın'],
+    ['withholding', 'vitholding', 'vit-HOL-ding'], ['provisional', 'provijınıl', 'prı-Vİ-jı-nıl'], ['receivable', 'risivıbıl', 'ri-Sİ-vı-bıl'], ['payable', 'peyıbıl', 'PEY-ı-bıl'],
+    ['depreciation', 'diprişieyşın', 'di-pri-şi-EY-şın'], ['compliance', 'kımplayıns', 'kım-PLA-yıns'], ['revaluation', 'rivalyueyşın', 'ri-vel-yu-EY-şın'], ['legislation', 'lecisleyşın', 'le-cis-LEY-şın'],
+    ['registry', 'recistri', 'RE-cis-tri'], ['subsidiary', 'sıbsidyeri', 'sıb-SİD-ye-ri', 'subsidiaries'], ['inventory', 'invıntori', 'İN-vın-to-ri', 'inventories'], ['prioritize', 'prayorıtayz', 'pray-OR-ı-tayz', 'prioritizing'],
+    ['reverse-charge', 'rivörs çarc', 'ri-VÖRS çarc', 'reverse charge'], ['deduction', 'didakşın', 'di-DAK-şın'], ['trial balance', 'trayıl belıns', 'TRA-yıl BE-lıns'], ['journal entry', 'cörnıl entri', 'CÖR-nıl ENT-ri', 'journal entries'],
+    ['debt', 'det', 'det'], ['receipt', 'risiit', 'ri-SİİT'], ['mortgage', 'morgıc', 'MOR-gıc'], ['ledger', 'lecır', 'LE-cır']
   ];
   function telaffuz(metin, max = 4) {
     const t = String(metin || '');
-    return OKUNUS.map(([k, o, cogul]) => ({ k, o, i: t.search(new RegExp(`\\b(?:${k}s?${cogul ? `|${cogul}` : ''})\\b`, 'i')) }))
-      .filter((x) => x.i >= 0).sort((a, b) => a.i - b.i).slice(0, max).map((x) => ({ terim: x.k, okunus: x.o }));
+    return OKUNUS.map(([k, o, v, cogul]) => ({ k, o, v, i: t.search(new RegExp(`\\b(?:${k}s?${cogul ? `|${cogul}` : ''})\\b`, 'i')) }))
+      .filter((x) => x.i >= 0).sort((a, b) => a.i - b.i).slice(0, max).map((x) => ({ terim: x.k, okunus: x.o, vurgulu: x.v }));
   }
 
-  return { kopru, davranissal, trDavranissal, starOrnek, ORNEK, starDuzelt, vurguSec, parcala, sadelestir, telaffuz };
+  return { kopru, davranissal, trDavranissal, starOrnek, ORNEK, UYUSMAZLIK, starDuzelt, vurguSec, parcala, sadelestir, telaffuz, OKUNUS };
 }));

@@ -386,7 +386,9 @@
         if (out.length && isShortFollowUp(sentence)) ekle(sentence);
         continue;
       }
-      const clauses = sentence.split(COMPOUND_SPLIT_RE).map((c) => c.trim()).filter((c) => countWords(c) >= 2);
+      const clauses = sentence.split(COMPOUND_SPLIT_RE).map((c) => c.trim()).filter((c) => countWords(c) >= 2)
+        // "…, especially how you review the trial balance" ayrı soru değil, önceki parçanın açıklamasıdır
+        .reduce((l, c) => { const AC = /(?:^|, )(?:especially|particularly|specifically|including|özellikle)\b/i; if (l.length && (AC.test(c.slice(0, 14)) || (AC.test(l[l.length - 1]) && !/^(?:and |also |ve |ayrıca )?(?:what|how|why|which|when|where|who|can|could|would|do|does|did|have|are|were|is|will|also|ayrıca|hangi|nasıl|neden|ne|kaç|kim)\b/i.test(c)))) l[l.length - 1] += `, ${c}`; else l.push(c); return l; }, []);
       if (clauses.length >= 2 && clauses.filter((c) => questionScore(c) >= Q_THRESHOLD).length >= 2) {
         // Soru olmayan parça ("ay sonunda, …") kendinden sonraki soruya eklenir
         let on = '';
