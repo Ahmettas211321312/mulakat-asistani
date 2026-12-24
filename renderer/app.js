@@ -2946,7 +2946,7 @@ function getModeConfig(questionText) {
  * Havuzdaki eski statik teknik cevaplar da (önceden bankanın gölgesinde kalıyordu) aynı nedenle
  * 0 ms basılmaz; havuz yalnızca kişisel/İK soruları için kullanılır.
  */
-const DEFAULT_CV = 'Ahmet Emre Taş, 25. Anadolu Üniversitesi İşletme Yönetimi lisans (çalışırken tamamladı). 4 yıl muhasebe: KPMG bordrosunda Borusan Holding ve grup şirketlerine dış kaynak genel muhasebe (1,5 yıl, SAP FI/MM; Borusan EnBW Enerji dahil), Crowe (1 yıl, Orka ve Luca), Satguru (1,5 yıl, Logo Tiger). İleri Excel. İngilizce B1.';
+const DEFAULT_CV = 'Ahmet Emre Taş, 25. Anadolu Üniversitesi İşletme Yönetimi lisans (çalışırken tamamladı). 4 yıl muhasebe: KPMG bordrosunda Borusan Holding ve grup şirketlerine dış kaynak genel muhasebe (1,5 yıl, SAP FI/MM; Borusan EnBW Enerji dahil: EPİAŞ, YEKDEM), Crowe (1 yıl, Orka ve Luca), Satguru (1,5 yıl, Logo Tiger). İleri Excel. İngilizce B1.';
 
 // Kişisel Gerçekler Kilidi (renderer/kimlik.js): biyografik bilgi yalnız profilden gelir; model cevabı ekrana ve hafızaya süzülerek girer
 const KIM = (typeof window !== 'undefined' && window.KIMLIK) || null;
