@@ -402,7 +402,7 @@
 
   const DIL_KURALI = {
     tr: 'KONUŞMA DİLİ (KESİN): cümleler kısa, her biri en çok 15 kelime; sesli okurken takılmayan günlük profesyonel Türkçe. "253 hesaba virmanlarını gerçekleştirdim" değil "253\'e aktardım" de. YASAK kalıplar: tam merkezinde yer aldım, yetki matrisi, çift kontrollü mekanizma, raporlama hiyerarşisi, neticelendiririm, hata payını sıfıra indirmek, geniş bir perspektifle, dijital dönüşüm, çok aydınlatıcı oldu, değer katan yönetici. Döviz kuru denince her zaman "TCMB döviz alış kuru" de.',
-    en: 'SPOKEN STYLE (HARD RULE): max 15 words per sentence, max 7 sentences, max 85 words. Plain B1-B2 English with common accounting words, easy to read aloud; no rare or academic words. No corporate clichés ("at the very center of", "authorization matrix", "broader perspective", "digital transformation goals").'
+    en: 'SPOKEN STYLE (HARD RULE): max 15 words per sentence, max 7 sentences, max 85 words. Plain B1-B2 English with common accounting words, easy to read aloud; no rare or academic words. Talk, do not write an e-mail: use contractions (I\'m, didn\'t, don\'t, can\'t, it\'s); never use furthermore, moreover, additionally, consequently, nevertheless, in conclusion or "ensure compliance with"; say also, so, still, follow. No corporate clichés ("at the very center of", "authorization matrix", "broader perspective", "digital transformation goals").'
   };
 
   /* ---------- İstem kilidi ---------- */
@@ -443,7 +443,8 @@
   const bildirimKayitli = (p) => BILDIRIM.test(duz(`${p.isler} ${p.ek}`));
 
   function ihlal(cumle, p, soruProg, soruMetni = '') {
-    const n = duz(cumle);
+    // Kısaltmalar açılır ("haven't" → "have not"): dürüst olumsuz cümle iddia sanılmasın, "I've used" da kaçmasın
+    const n = duz(cumle).replace(/ (have|has|had|did|do|does|is|are|was|were|would|could|should)nt(?= )/g, ' $1 not').replace(/ cant(?= )/g, ' can not').replace(/ wont(?= )/g, ' will not').replace(/ ive(?= )/g, ' i have').replace(/ im(?= )/g, ' i am');
     const b = [];
     const y = yilSayi(p);
     if (y) {

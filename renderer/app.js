@@ -2293,7 +2293,43 @@ function getRaw(el) {
 }
 
 // Akıllı Teleprompter (Ö1): kısaltma korumalı cümle satırları, tam 1. cümle vurgusu, TDHP kod/oran çipleri (XSS-güvenli DOM)
-function renderHighlightedLine(lineEl, sentence) {
+// Okuma yardımları (renderer/konusma.js): hata olursa düz metin gösterilir, cevap hiçbir zaman kaybolmaz
+const KON = (typeof window !== 'undefined' && window.KONUSMA) || null;
+const ingilizceMi = (t) => NLP.detectLang(t, '', 'tr') === 'en';
+function vurguSecimi(text) {
+  try { return KON && ingilizceMi(text) ? KON.vurguSec(text) : null; } catch { return null; }
+}
+// Terimleri DOM düğümleriyle vurgular (innerHTML yok); textContent girdinin aynısı kalır
+function vurguluYaz(el, metin, secim) {
+  for (const p of KON.parcala(metin, secim)) {
+    if (p.tur === 'metin') { el.appendChild(document.createTextNode(p.metin)); continue; }
+    const s = document.createElement('span');
+    s.className = p.tur === 'etiket' ? 'star-e' : 'kv';
+    s.textContent = p.metin;
+    el.appendChild(s);
+  }
+}
+// Zor terimlerin okunuşu: cevabın altında ayrı, soluk tek satır (cevap metnine dokunmaz)
+function telaffuzEkle(card, ansEl, metin) {
+  try {
+    if (!KON || !card || !ansEl || !ingilizceMi(metin)) return;
+    const l = KON.telaffuz(metin);
+    if (!l.length) return;
+    const el = document.createElement('div');
+    el.className = 'telaffuz';
+    el.textContent = `Telaffuz: ${l.map((x) => `${x.terim} (${x.okunus})`).join(' · ')}`;
+    ansEl.insertAdjacentElement('afterend', el);
+  } catch (err) { console.warn('[Telaffuz]', err && err.message); }
+}
+// Modelin canlı yazdığı metin: kişisel kilit + (İngilizcede) konuşma dili. Hazır/kilitli sabit metinler buradan geçmez
+function canliBicim(text, job, kismi = false) {
+  const s = kilitle(text, job, kismi);
+  if (!KON || !job || !job.isEn) return s;
+  try { const d = KON.sadelestir(s); return job.star3 ? KON.starDuzelt(d) : d; } catch { return s; }
+}
+
+function renderHighlightedLine(lineEl, sentence, secim = null) {
+  if (secim) { vurguluYaz(lineEl, sentence, secim); return; }
   const segs = typeof NLP.tokenizeHighlights === 'function'
     ? NLP.tokenizeHighlights(sentence)
     : [{ type: 'text', text: sentence }];
@@ -2313,8 +2349,10 @@ function setAnswerText(el, raw) {
   const text = String(raw || '');
   el.dataset.raw = text;
   el.classList.toggle('tp', teleprompter);
+  const secim = vurguSecimi(text);
   if (!teleprompter || !text || text === '...' || text === 'Güncelleniyor...') {
-    el.textContent = text;
+    el.textContent = secim ? '' : text;
+    if (secim) vurguluYaz(el, text, secim);
     return;
   }
   const sentences = typeof NLP.splitTeleprompterSentences === 'function'
@@ -2326,7 +2364,7 @@ function setAnswerText(el, raw) {
   sentences.forEach((s, idx) => {
     const row = document.createElement('div');
     row.className = 'tp-line' + (idx === 0 ? ' tp-lead' : '') + (idx <= doneIdx ? ' tp-done' : (doneIdx >= 0 && idx === doneIdx + 1 ? ' tp-next' : ''));
-    renderHighlightedLine(row, s);
+    renderHighlightedLine(row, s, secim);
     el.appendChild(row);
   });
   if (card) card._tpSentences = sentences;
@@ -2925,6 +2963,7 @@ function showCard(questionText, replyText, type = 'instant', badgeText = '0ms AN
   }
   if (actionMode === 'full') attachActions(card, String(questionText).trim(), ansEl, false, entry);
   else if (actionMode === 'simple') attachActions(card, String(questionText).trim(), ansEl, true, null);
+  if (type !== 'screen') telaffuzEkle(card, ansEl, replyText);
   appendCard(card);
   scrollCardIntoView(card);
   return { card, ansEl, entry };
@@ -3152,7 +3191,11 @@ function buildAnswerBody(job) {
   if (sorular.length) job.deneyimNot = [...new Set(sorular.map((x, i) => (job.yerel[i] ? job.yerel[i].uyari : kimlik ? kimlik.deneyimUyari(x, kayit, hamCv, '') : '')).filter(Boolean))].join(' ');
   const techQ = rawAcc.blocks.length > 0 || rawAcc.live || (!!MUH && MUH.isTechnicalQuestion(job.q));
   const personalStar = /(?:bir durum|zor bir|hata yaptığın|hata yakaladığın|çatışma|anlaşmazlık|başardığın|krizi nasıl|nasıl çözdün|kimlerle|hangi ekiplerle|analiz yaptığın|baskı altında|yetişmeyen|yaşadığın|karşılaştığın|tell me about a time|describe a situation|share a time|walk me through a time|challenging|conflict|mistake|error|caught|handled a difficult|who did you work with|under pressure|tight deadline|disagree)/i.test(job.q);
-  const isStar = !sorular.length && job.cfg.cardType === 'star' && (!techQ || personalStar || !!job.cfg.forced);
+  // İngilizce davranışsal soru: Situation / Action / Result satırları. Çoklu soru akışı önceliklidir
+  const star3 = !sorular.length && !!job.isEn && typeof KON !== 'undefined' && !!KON && KON.davranissal(job.q);
+  job.star3 = star3;
+  if (star3 && job.cfg.cardType !== 'star') job.cfg = { ...job.cfg, cardType: 'star', badge: 'STAR' };
+  const isStar = star3 || !sorular.length && job.cfg.cardType === 'star' && (!techQ || personalStar || !!job.cfg.forced);
   const isTech = !isStar && (job.cfg.cardType === 'tech' || techQ);
   if (isTech && job.cfg.cardType === 'star') job.cfg = { ...job.cfg, cardType: 'tech', badge: 'TEKNİK' };
   // Referans/teknik sinyal varsa (ör. yazım hatalı "kapnış", "sipariş-irsaliye-fatura") kart da TEKNİK görünsün; DOĞAL rozeti kalmasın
@@ -3195,6 +3238,7 @@ function buildAnswerBody(job) {
   // Deli Deli hazırlığı (renderer/hazir.js): yalnız o şirkette ve eşleşen soruda; hazırlanan cevap hikâyenin yerini alır
   let prepared = '';
   try { prepared = typeof HAZIR !== 'undefined' ? HAZIR.promptBlock(HAZIR.forQuestion(job.q, companyName), !!job.isEn) : ''; } catch { prepared = ''; }
+  if (star3 && !story) job.deneyimNot = 'Kayıtlı bir olay örneğin yok: kendi gerçek örneğini söyle, yaşamadığın olayı anlatma.';
   if (sorular.length) prepared = ''; // çoklu soruda her sorunun dayanağı ayrı satırda verilir
   if (prepared) story = '';
   // İngilizce mülakatta Türkçe referans terimlerinin standart karşılıkları
@@ -3229,10 +3273,13 @@ function buildAnswerBody(job) {
     const storyBlock = story ? `Candidate's own story (use the same facts and numbers; add nothing invented): ${story}\n` : prepared;
     const liveLine = useSearch ? 'Current threshold/rate/penalty question: verify the 2026 value with Google Search; for fixed rules rely on the reference. If the new year\'s Official Gazette communique is not yet published, never present YDO-projected or decimal figures as final legal thresholds: give the last confirmed year\'s amount and say the new figures become final with the communique (GVK repeated art. 123 rounding).\n' + MUH_RULES.lang.en.search : '';
     const unsureLine = unsure ? `No reference for this figure: never invent an exact amount/rate/date${useSearch ? ' unless the search clearly confirms it' : ''}; give the general rule and say "I would confirm the current figure".\n` : '';
+    const starFmt = 'EXACTLY three lines and nothing else, each on its own line and max 15 words:\nSituation: ...\nAction: ...\nResult: ...\nUse ONLY real facts from the personal lock, the CV and the story (KPMG serving Borusan, Crowe with seven clients, Satguru). '
+      + (story ? '' : 'No specific event is recorded, so describe the usual real work situation and how the candidate handles it; do NOT invent an event, client, amount, date or outcome figure. For deadlines, the true routine is: a monthly calendar of tax and SSI deadlines, asking for missing documents early, informing the manager right away. ')
+      + 'Start the first line directly with "Situation:".';
     const nazaliHazir = !!prepared && prepared.includes('B1-B2 wording');
     const fmt = nazaliHazir ? '4-7 short sentences in plain B1-B2 English (max 85 words, max 15 words each). Complete every sentence.' : !isTech ? job.cfg.enRule : (shortRef ? '2-3 punchy sentences, 35-55 words; no padding.' : wideRef ? '80-95 words (never exceed 95) in 6-8 short sentences, max 15 words each; do not drop any ZORUNLU code.' : '60-80 words (never exceed 85) in 5-6 short sentences, max 15 words each; complete every sentence.');
-    const fmtSon = sorular.length ? `Answer EVERY question separately and in order, each on its own new line starting with "1) ", "2) "${sorular.length > 2 ? ', "3) "' : ''}. For each one: 2-3 short sentences, max 15 words per sentence, plain B1-B2 English, direct answer first. You may start with ONE short transition line such as "Let me answer ${sorular.length === 2 ? 'both' : `all ${sorular.length}`} questions briefly." Never skip, merge or answer only the last question. If a ZORUNLU code is needed, say it inside these sentences.` : fmt;
-    user = `${memory ? 'Memory:\n' + memory + '\n' : ''}${notes ? 'Notes:\n' + notes + '\n' : ''}${refBlock}${sectorBlock}${liveLine}${unsureLine}${calcBlock}${storyBlock}${companyBlock}${panelBlok}Interviewer: "${q}"\n${job.isManual ? '' : 'If NOT a question/request to the candidate, reply ONLY: SKIP\n'}Format: ${fmtSon}${compound && !sorular.length ? '\nCompound question: Answer ALL parts of the compound question concisely in order, do not skip the first part. You may use up to ~1.6x the word limit; finish every sentence.' : ''}`;
+    const fmtSon = star3 ? starFmt : sorular.length ? `Answer EVERY question separately and in order, each on its own new line starting with "1) ", "2) "${sorular.length > 2 ? ', "3) "' : ''}. For each one: 2-3 short sentences, max 15 words per sentence, plain B1-B2 English, direct answer first. Start directly with "1) ": the screen already shows an opening sentence. Never skip, merge or answer only the last question. If a ZORUNLU code is needed, say it inside these sentences.` : fmt;
+    user = `${memory ? 'Memory:\n' + memory + '\n' : ''}${notes ? 'Notes:\n' + notes + '\n' : ''}${refBlock}${sectorBlock}${liveLine}${unsureLine}${calcBlock}${storyBlock}${companyBlock}${panelBlok}Interviewer: "${q}"\n${job.isManual ? '' : 'If NOT a question/request to the candidate, reply ONLY: SKIP\n'}Format: ${fmtSon}${compound && !sorular.length && !star3 ? '\nCompound question: Answer ALL parts of the compound question concisely in order, do not skip the first part. You may use up to ~1.6x the word limit; finish every sentence.' : ''}`;
   } else {
     sys = [
       'Canlı mülakat asistanı. Adayın yüksek sesle söyleyeceği cevabı birinci tekil şahısla, SADECE Türkçe AYNEN yaz.',
@@ -3329,6 +3376,7 @@ async function runAnswerJob(job) {
         if (trimmed && trimmed !== fin) { job.text = trimmed; job.fillerStripped = true; }
       }
       if (typeof kilitle === 'function') job.text = kilitle(cleanResponseText(job.text), job);
+      if (typeof canliBicim === 'function' && KON && job.isEn) { try { const d = KON.sadelestir(job.text); job.text = job.star3 ? KON.starDuzelt(d) : d; } catch (err) { console.warn('[Konuşma dili]', err && err.message); } }
       if (job.sorular && job.sorular.length) eksikMaddeleriTamamla(job);
     }
   } catch (err) {
@@ -3381,6 +3429,16 @@ function presentJob(job, displayQ, triggerAt, sttMs = null) {
   const badgeLabel = `${job.cfg.badge} · ${job.isEn ? 'EN' : 'TR'}`;
   const { card, ansEl, latEl } = createCardDOM(displayQ, '...', job.cfg.cardType, badgeLabel, job.strip || '');
   if (job.calc) addCalcLine(card, ansEl, job.calc);
+  // Köprü: İngilizce cevap beklenirken okunacak ilk cümle, 0 ms. Cevap hazırsa (ön-hazır iş) gösterilmez
+  let kopruEl = null;
+  if (KON && job.isEn && job.state === 'running' && !/\S/.test(job.text)) {
+    try {
+      kopruEl = document.createElement('div');
+      kopruEl.className = 'kopru';
+      kopruEl.textContent = KON.kopru(job.q, { soruSayisi: (job.sorular || []).length, isTech: !!job.isTech, star: !!job.star3 });
+      card.insertBefore(kopruEl, ansEl);
+    } catch (err) { kopruEl = null; console.warn('[Köprü]', err && err.message); }
+  }
   let cardAdded = false;
   let finished = false;
   let firstPaint = true;
@@ -3421,14 +3479,16 @@ function presentJob(job, displayQ, triggerAt, sttMs = null) {
   };
   const renderer = createRenderScheduler(() => {
     if (!cardAdded) return;
-    setAnswerText(ansEl, kilitle(cleanResponseText(job.text), job, true) || '...');
+    if (kopruEl) kopruEl.classList.add('sonuk');
+    setAnswerText(ansEl, canliBicim(cleanResponseText(job.text), job, true) || '...');
     scrollCardIntoView(card);
   });
   const showError = (msg, allowFallback = false) => {
     if (bridge.mobil) msg = String(msg).replace('Ctrl+Shift+A ile', 'Cevapla düğmesiyle'); // telefonda kısayol yok
     if (job.historyRef !== sessionHistory) { removeCard(); return; }
     addCard();
-    const partial = kilitle(cleanResponseText(job.text), job, true);
+    if (kopruEl) { kopruEl.remove(); kopruEl = null; }
+    const partial = canliBicim(cleanResponseText(job.text), job, true);
     // Ö13: cevap hiç gelmediyse (ağ/Gemini hatası, zaman aşımı) referans şeridi + ilk adımlar çevrimdışı kart olarak gösterilir
     let fb = '';
     if (allowFallback && !partial) fb = yerelPanel(job);
@@ -3454,7 +3514,7 @@ function presentJob(job, displayQ, triggerAt, sttMs = null) {
       job.abort();
     } else if (job.state === 'running') {
       if (!/\S/.test(job.text)) return;
-      if (!job.isManual && !cardAdded && maybeSkip()) return;
+      if (!job.isManual && maybeSkip()) return;
       addCard();
       markLatency();
       if (firstPaint) { firstPaint = false; renderer.now(); } else renderer.schedule();
@@ -3468,7 +3528,9 @@ function presentJob(job, displayQ, triggerAt, sttMs = null) {
           const finalText = job.meta && job.meta.finishReason === 'MAX_TOKENS' && !/[.!?…]$/.test(fin) ? `${fin} …` : fin;
           addCard();
           markLatency();
+          if (kopruEl) kopruEl.classList.add('sonuk');
           setAnswerText(ansEl, finalText);
+          if (job.isEn) telaffuzEkle(card, ansEl, finalText);
           {
             const totalMs = Math.max(0, Math.round(performance.now() - triggerAt));
             latEl.textContent += ` · ✓ ${(totalMs / 1000).toFixed(1)}sn`;
@@ -3527,6 +3589,7 @@ function presentJob(job, displayQ, triggerAt, sttMs = null) {
     addCard();
     scrollCardIntoView(card);
   }
+  if (kopruEl && !cardAdded) { addCard(); scrollCardIntoView(card); } // köprü cümlesi modeli beklemez
   onUpdate();
 }
 

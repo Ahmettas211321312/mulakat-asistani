@@ -71,6 +71,14 @@
     .edit-item-meta { display: flex; justify-content: space-between; align-items: center; gap: 6px; }
     .edit-item-meta button { font-size: 10px; padding: 2px 8px; }
     .qa-a { font-size: var(--ans-font); color: #f8fafc; font-weight: 500; line-height: 1.44; }
+    /* Dar okuma sütunu: geniş pencerede göz satır boyunca kaymaz; dar pencerede etkisizdir */
+    .qa-a, .kopru, .telaffuz { max-width: 56ch; overflow-wrap: break-word; }
+    .kv { font-weight: 700; color: #bae6fd; }
+    .tp-lead .kv { color: #fef9c3; }
+    .star-e { font-weight: 700; color: #fbbf24; }
+    .kopru { font-size: calc(var(--ans-font) + 1px); line-height: 1.45; color: #a7f3d0; font-weight: 600; margin-bottom: 3px; transition: opacity 0.35s ease; }
+    .kopru.sonuk { opacity: 0.4; font-weight: 400; }
+    .telaffuz { font-size: 10px; line-height: 1.35; color: #94a3b8; opacity: 0.75; margin-top: 4px; }
     .card-actions { display: flex; gap: 5px; margin-top: 6px; flex-wrap: wrap; align-items: center; }
     .card-actions button { font-size: 9.5px; padding: 2px 6px; background: #0f172a; border-color: #334155; color: #cbd5e1; }
     .card-actions button:hover { background: #334155; color: #fff; }
@@ -548,6 +556,7 @@
   <script src="renderer/hazir.js"></script>
   <script src="renderer/gorusme.js"></script>
   <script src="renderer/kimlik.js"></script>
+  <script src="renderer/konusma.js"></script>
   <script src="renderer/app.js"></script>
   <script src="renderer/ozellikler.js"></script>
   <script src="renderer/sorularim.js"></script>
