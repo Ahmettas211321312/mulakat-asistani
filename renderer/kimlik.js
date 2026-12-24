@@ -17,24 +17,31 @@
     ilce: 'Şişli',
     il: 'İstanbul',
     smmm: 'SMMM stajı henüz başlamadı; Staja Giriş Sınavı\'na (SGS) hazırlanıyor',
-    sirketler: 'Borusan, KPMG, Crowe, Satguru',
-    programlar: 'SAP, Logo Tiger, Orka, İleri Excel, Flovo',
-    isler: 'fiş ve fatura kaydı, banka ve cari mutabakat, mizan kontrolü, ay sonu kapanış, personel masrafları, kur değerlemesi, KDV mahsubu ve tahakkuku, rutin beyannameler (KDV-1, KDV-2, MUHSGK, damga), gelir ve gider tahakkukları (181, 381, 180, 280), 258 yapılmakta olan yatırımlar ve aktifleştirme, duran varlık yeniden değerleme, enflasyon düzeltmesi (698); kurumlar vergisi ve KKEG hazırlığına destek',
-    detay: 'Borusan: SAP FI ve SAP MM (MIRO ile fatura kaydı). Alış ve satış faturalarının kaydı, cari hesap mutabakatı, personel masraflarının kaydı (Flovo masraf uygulaması), banka ekstresi kaydı ve banka kur değerlemesi. KDV, MUHSGK (muhtasar) ve damga vergisi beyannamelerini hazırladı. DESTEK verdiği işler: geçici ve kurumlar vergisi beyannameleri, transfer fiyatlandırması, e-Defter, ay sonu kapanış ve TFRS (IFRS) değerlemeleri',
+    sirketler: 'KPMG (hizmet verdiği yer: Borusan Holding ve grup şirketleri), Crowe, Satguru, Asset GLİ',
+    programlar: 'SAP, Logo Tiger, Orka, Luca, İleri Excel, Flovo',
+    isler: 'fiş ve fatura kaydı, banka ve cari mutabakat, mizan kontrolü, ay sonu kapanış, personel masrafları, kur değerlemesi, KDV mahsubu ve tahakkuku, rutin beyannameler (KDV-1, KDV-2, MUHSGK, damga), gelir ve gider tahakkukları (181, 381, 180, 280), 258 yapılmakta olan yatırımlar ve aktifleştirme, duran varlık yeniden değerleme, enflasyon düzeltmesi (698), geçici ve kurumlar vergisi beyannameleri, KKEG hazırlığı, bordro',
+    detay: 'KPMG (son işyeri, 1,5 yıl, Haziran 2026\'da ayrıldı; SAP FI, SAP MM, Flovo): bordrosu KPMG\'de, hizmeti Borusan Holding ve grup şirketlerine verdi; İKİSİ TEK İŞTİR. MIRO ile alış faturası, FI\'da satış faturası ve banka ekstresi, Flovo ile personel masrafı, cari mutabakat, rutin beyannameler, geçici ve kurumlar vergisi beyannameleri, 258 yatırımlar, yeniden değerleme. DESTEK: transfer fiyatlandırması, e-Defter, ay sonu banka kur ve TFRS (IFRS) değerlemeleri. Ayrılma: ücret ve zam politikası sorumluluğuyla örtüşmedi. Crowe (1 yıl; Orka, Luca; müşteri firmalara hizmet veren mali müşavirlik ve denetim ofisi): genel muhasebe, bordro, şirket kuruluşu, kapanış ve tasfiye, denetçiyle iç denetim çalışması, yıl sonu stok sayımı. Ayrılma: daha geniş sorumluluk. Satguru (1,5 yıl; Logo Tiger; turizm): ilk 6 ay ön muhasebe (fatura, banka kontrolü, cari mutabakat, arşiv), sonra genel muhasebe sorumlusu (rutin beyannameler, gelir gider tabloları, ek raporlar, acente komisyonu, dövizli fatura, konaklama vergisi). Ayrılma: sorumluluğunu büyütmek. Asset GLİ (2 ay; muhasebe dışı denizyolu lojistik operasyonu; YALNIZ SORULURSA söyle): gemi teslim tarihi, mal cinsi, adet ve tonaj girişi, günlük rapor. Ayrılma: şirket küçüldü',
     askerlik: 'Muaf',
     ingilizce: 'B1',
     baslama: 'Hemen',
     ek: ''
   };
   const ALANLAR = Object.keys(VARSAYILAN);
-  const SINIR = { ek: 600, isler: 700, detay: 900 };
+  const SINIR = { ek: 600, isler: 700, detay: 1800 };
   /*
    * İlk sürümün varsayılanları (24.12.2026 15:13). Ayarlar kaydedilince bütün alanlar yazıldığından, kullanıcının
    * hiç değiştirmediği eski varsayılan yeni kesinleşen bilgiyi gölgeler. Sürümsüz kayıtta yalnız birebir eski değer yenilenir;
    * kullanıcının kendi yazdığına dokunulmaz.
    */
-  const SURUM = '3';
+  const SURUM = '4';
+  const ESKI_3 = {
+    sirketler: 'Borusan, KPMG, Crowe, Satguru',
+    programlar: 'SAP, Logo Tiger, Orka, İleri Excel, Flovo',
+    isler: 'fiş ve fatura kaydı, banka ve cari mutabakat, mizan kontrolü, ay sonu kapanış, personel masrafları, kur değerlemesi, KDV mahsubu ve tahakkuku, rutin beyannameler (KDV-1, KDV-2, MUHSGK, damga), gelir ve gider tahakkukları (181, 381, 180, 280), 258 yapılmakta olan yatırımlar ve aktifleştirme, duran varlık yeniden değerleme, enflasyon düzeltmesi (698); kurumlar vergisi ve KKEG hazırlığına destek',
+    detay: 'Borusan: SAP FI ve SAP MM (MIRO ile fatura kaydı). Alış ve satış faturalarının kaydı, cari hesap mutabakatı, personel masraflarının kaydı (Flovo masraf uygulaması), banka ekstresi kaydı ve banka kur değerlemesi. KDV, MUHSGK (muhtasar) ve damga vergisi beyannamelerini hazırladı. DESTEK verdiği işler: geçici ve kurumlar vergisi beyannameleri, transfer fiyatlandırması, e-Defter, ay sonu kapanış ve TFRS (IFRS) değerlemeleri'
+  };
   const ESKI_2 = {
+    sirketler: 'Borusan, KPMG, Crowe, Satguru',
     programlar: 'SAP, Logo Tiger, Orka, İleri Excel',
     isler: 'fiş ve fatura kaydı, banka ve cari mutabakat, mizan kontrolü, ay sonu kapanış, personel masrafları, kur değerlemesi, KDV mahsubu ve tahakkuku, rutin beyannameler (KDV-1, KDV-2, MUHSGK, damga), gelir ve gider tahakkukları (181, 381, 180, 280), 258 yapılmakta olan yatırımlar ve aktifleştirme, duran varlık yeniden değerleme, enflasyon düzeltmesi (698), kurumlar vergisi taslağı ve KKEG hazırlığı'
   };
@@ -54,7 +61,7 @@
     const p = {};
     ALANLAR.forEach((k) => {
       let v = kayit && typeof kayit === 'object' && typeof kayit[k] === 'string' ? kayit[k] : VARSAYILAN[k];
-      const eski = kayit && (kayit.surum === '2' ? ESKI_2 : !kayit.surum ? ESKI : null);
+      const eski = kayit && (kayit.surum === '3' ? ESKI_3 : kayit.surum === '2' ? ESKI_2 : !kayit.surum ? ESKI : null);
       if (eski && eski[k] && v.trim() === eski[k]) v = VARSAYILAN[k];
       p[k] = String(v).replace(/\s+/g, ' ').trim().slice(0, SINIR[k] || 160);
     });
@@ -118,8 +125,65 @@
     return k;
   }
 
+  /* ---------- İş geçmişi: şirket bazlı kısa hazır cevaplar (adayın kesin beyanı, 24.12.2026 16:27) ----------
+   * Yalnız "Şirket ayrıntısı" alanı değiştirilmediyse kullanılır; aday metni değiştirirse model o metinden anlatır.
+   * must: Prova ölçütleri. KPMG ile Borusan TEK iştir. Asset GLİ yalnız sorulursa anlatılır.
+   */
+  const GECMIS_KONU = 'İş Geçmişi';
+  const GECMIS = [
+    { id: 'gecmis:genel', q: 'Daha önce çalıştığınız yerlerde neler yaptınız?',
+      cevap: 'Toplam dört yıl muhasebe tecrübem var. İlk olarak Satguru\'da bir buçuk yıl çalıştım. Ön muhasebeyle başladım, altı ay sonra genel muhasebenin sorumluluğunu aldım. Ardından Crowe\'da bir yıl müşteri firmaların muhasebesini ve bordrosunu yürüttüm. Son olarak bir buçuk yıl KPMG\'de çalıştım. KPMG üzerinden Borusan Holding ve grup şirketlerine genel muhasebe hizmeti verdim. Orada SAP kullandım; beyannameleri, 258 yatırımlarını ve yeniden değerlemeyi yürüttüm.',
+      must: { 'dört yıl': /dört yıl|4 yıl/i, 'Satguru': /satguru/i, 'Crowe': /crowe/i, 'KPMG üzerinden Borusan': /kpmg üzerinden borusan/i, 'SAP': /\bsap\b/i } },
+    { id: 'gecmis:kpmg', q: 'KPMG\'de ne iş yaptınız, Borusan\'da hangi işlerden sorumluydunuz?',
+      cevap: 'Son işyerim KPMG\'ydi, bordrom da oradaydı. KPMG üzerinden Borusan Holding ve grup şirketlerine genel muhasebe hizmeti verdim. Bir buçuk yıl SAP FI ve MM kullandım. MIRO\'da alış faturalarını, FI\'da satış faturalarını ve banka ekstrelerini işledim. Rutin beyannameler ile geçici ve kurumlar vergisi beyannamelerini hazırladım. 258 yatırımlarını ve yeniden değerlemeyi de yürüttüm. Transfer fiyatlandırması, e-Defter ve ay sonu değerlemelerine destek verdim.',
+      must: { 'bordro KPMG': /bordro/i, 'KPMG üzerinden Borusan': /kpmg üzerinden borusan/i, 'SAP FI / MM': /\bFI\b[\s\S]*\bMM\b/, 'MIRO': /miro/i, 'beyannameler': /beyanname/i, '258 / yeniden değerleme': /258[\s\S]*yeniden değerleme/i, 'destek ayrımı': /destek/i } },
+    { id: 'gecmis:kpmg_borusan', q: 'KPMG ve Borusan iki ayrı işyeri mi, bordronuz neredeydi?',
+      cevap: 'KPMG ve Borusan tek bir iş, iki ayrı işyeri değil. Bordrom KPMG\'deydi. Hizmeti ise Borusan Holding ve grup şirketlerine veriyordum. Denetim değil, dış kaynak genel muhasebe hizmetiydi.',
+      must: { 'tek iş': /tek bir iş|aynı iş/i, 'bordro KPMG': /bordro[\s\S]*kpmg/i, 'hizmet Borusan': /borusan/i } },
+    { id: 'gecmis:kpmg_ayrilma', q: 'KPMG\'den neden ayrıldınız?',
+      cevap: 'Haziran 2026\'da ayrıldım. Ücret ve zam politikası, üstlendiğim sorumlulukla örtüşmedi. Sorumlulukla karşılığın dengeli olduğu bir yerde devam etmek istiyorum.',
+      must: { 'Haziran 2026': /haziran 2026/i, 'ücret ve zam politikası': /ücret|zam/i, 'sorumluluk': /sorumlulu/i } },
+    { id: 'gecmis:crowe', q: 'Crowe\'da ne iş yaptınız?',
+      cevap: 'Crowe\'da bir yıl çalıştım, Orka ve Luca kullandım. Müşteri firmalara hizmet veren bir mali müşavirlik ve denetim ofisiydi. Firmaların genel muhasebesini ve bordrosunu baştan sona yürüttüm. Şirket kuruluşu, kapanış ve tasfiye işlemlerini yaptım. Denetçiyle birlikte iç denetim çalışmalarına ve yıl sonu stok sayımlarına katıldım.',
+      must: { 'bir yıl': /bir yıl|1 yıl/i, 'Orka ve Luca': /orka[\s\S]*luca|luca[\s\S]*orka/i, 'genel muhasebe / bordro': /bordro/i, 'kuruluş / tasfiye': /kuruluş|tasfiye/i, 'iç denetim / sayım': /iç denetim|sayım/i } },
+    { id: 'gecmis:crowe_ayrilma', q: 'Crowe\'dan neden ayrıldınız?',
+      cevap: 'Daha geniş sorumluluk almak ve mesleki olarak gelişmek istedim. Crowe\'dan bu nedenle ayrıldım.',
+      must: { 'daha geniş sorumluluk': /sorumluluk/i, 'mesleki gelişim': /geliş/i } },
+    { id: 'gecmis:satguru', q: 'Satguru\'da ne iş yaptınız?',
+      cevap: 'Satguru\'da bir buçuk yıl çalıştım, Logo Tiger kullandım. İlk altı ay fatura kayıtları, banka kontrolleri, cari mutabakat ve arşivle ilgilendim. Altıncı aydan sonra genel muhasebenin sorumlusu oldum. Rutin beyannameleri, gelir gider tablolarını ve istenen ek raporları hazırladım. Turizm tarafında acente komisyonu, dövizli fatura ve konaklama vergisi kayıtlarını yaptım.',
+      must: { 'bir buçuk yıl': /bir buçuk yıl|1,5 yıl/i, 'Logo Tiger': /logo tiger/i, 'ilk altı ay ön muhasebe': /altı ay/i, 'genel muhasebe sorumlusu': /genel muhasebe/i, 'turizm muhasebesi': /acente|konaklama/i } },
+    { id: 'gecmis:satguru_ayrilma', q: 'Satguru\'dan neden ayrıldınız?',
+      cevap: 'Sorumluluk alanımı büyütmek ve kariyerimi geliştirmek istedim. Orada ön muhasebeden genel muhasebe sorumluluğuna kadar gelmiştim.',
+      must: { 'sorumluluğu büyütmek': /sorumluluk/i, 'kariyer gelişimi': /kariyer|geliş/i } },
+    { id: 'gecmis:asset', q: 'CV\'nizdeki Asset GLİ dönemini ve kısa boşluğu anlatır mısınız?',
+      cevap: 'Asset GLİ\'de iki ay, denizyolu lojistik operasyonunda çalıştım. Gemilerin teslim tarihi, mal cinsi, adet ve tonaj bilgilerini sisteme giriyordum. Yöneticiye günlük rapor veriyordum. Şirket ticari kararla küçülmeye gitti, ben de asıl alanım olan muhasebeye döndüm.',
+      must: { 'iki ay': /iki ay|2 ay/i, 'denizyolu lojistik': /denizyolu|lojistik/i, 'küçülme': /küçül/i, 'muhasebeye dönüş': /muhasebeye dön/i } },
+    { id: 'gecmis:simdi', q: 'Şu an çalışıyor musunuz, Haziran\'dan beri ne yapıyorsunuz?',
+      cevap: 'Şu an çalışmıyorum, Haziran 2026\'da KPMG\'den ayrıldım. SMMM Staja Giriş Sınavı\'na hazırlanıyorum. Hemen başlayabilirim.',
+      must: { 'Haziran 2026': /haziran 2026/i, 'sınav hazırlığı': /staja giriş/i, 'hemen başlar': /hemen/i } }
+  ].map((x) => ({ konu: GECMIS_KONU, allowErp: true, ...x }));
+
+  const AYRILMA = / (ayrildiniz|ayrildin|ayrilma (neden|sebeb|sebep)\w*|ayrilmak istediniz|ayrilis\w*|biraktiniz|biraktin|ciktiniz|did you leave|reason for leaving) /;
+  const NE_IS = / (neler|ne is|ne yap\w*|hangi is\w*|gorev\w*|sorumlu\w*|anlat\w*|bahse\w*|calistiniz|calistin|calismissiniz|kac (yil|ay)\w*|ne kadar (sure|calis)\w*|deneyim\w*|tecrube\w*) /;
+  // Şirket geçmişi sorusu → GECMIS kalemi; teknik=true ise yalnız adı geçen şirket ve ayrılma soruları
+  function gecmis(soru, kayit = null, teknik = false) {
+    if (profil(kayit).detay !== VARSAYILAN.detay || gecen(soru).length) return null;
+    const n = duz(soru);
+    const al = (id) => GECMIS.find((x) => x.id === `gecmis:${id}`);
+    const s = / satguru\w* /.test(n); const c = / crowe\w* /.test(n); const k = / kpmg\w* /.test(n); const b = / borusan\w* /.test(n);
+    if (s + c + (k || b) > 1) return null; // birden çok şirket: model hepsini sırayla anlatır
+    if (/ (asset|assetgli|gli) /.test(n) || (/ (cv\w*|ozgecmis\w*|kariyer\w*|arada|calisma) /.test(n) && / (bosluk\w*|bosluga|boslugu) /.test(n) && !/ haziran\w* /.test(n))) return al('asset');
+    if (/ (su an\w*|suan|halen|hala) (calisiyor\w*|bir yerde calis\w*|nerede calis\w*)/.test(n) || (/ (haziran\w*|alti aydir|son alti ay\w*) /.test(n) && / (beri|neden calismi\w*|ne yap\w*|neler yap\w*|calismi\w*) /.test(n))) return al('simdi');
+    if (AYRILMA.test(n)) return s ? al('satguru_ayrilma') : c ? al('crowe_ayrilma') : k || b || / (neden|niye|nicin|sebeb\w*|sebep\w*|why|reason) /.test(n) ? al('kpmg_ayrilma') : null;
+    if ((k || b) && (/ (bordro\w*|sigorta\w*|ayri|ayni|hangisi\w*|dis kaynak|outsource|kadro\w*) /.test(n) || (k && b && / m[iu] /.test(n)) || (k && / (denetci\w*|denetim\w*) /.test(n) && / m[iu]\w* /.test(n)))) return al('kpmg_borusan');
+    if ((s || c || k || b) && NE_IS.test(n) && !TEKNIK.test(n) && !/ (beyanname\w*|kdv|258|degerleme\w*|mutabakat\w*|hata\w*|zorlan\w*|durum\w*|ornek\w*) /.test(n)) return s ? al('satguru') : c ? al('crowe') : al('kpmg');
+    if (!teknik && !/ (hedef\w*|gelecek\w*|beyanname\w*) /.test(n) && / (daha once|onceki|bugune kadar|gecmis\w*|is deneyim\w*|tecrubeleriniz\w*|calistiginiz (yer|kurum|sirket|firma|is)\w*) /.test(n) && / (neler yap\w*|ne yaptiniz|ne is yap\w*|neler vardi|gorev\w*|anlat\w*|bahse\w*) /.test(n)) return al('genel');
+    return null;
+  }
+
   const istenen = (soru) => { const m = duz(soru).match(/ (\d{1,2}|bes|alti|yedi|sekiz|dokuz|on|five|six|seven|eight|ten) (yil|years?)/); return m ? Number(m[1]) || YAZIYLA[m[1]] || 0 : 0; };
-  const sirketOzet = (p) => say(liste(p.sirketler).slice(0, 3));
+  const varsayilanGecmis = (p) => p.detay === VARSAYILAN.detay;
+  const sirketOzet = (p) => say(liste(p.sirketler).slice(0, 3).map((x) => x.replace(/\s*\([^)]*\)/, '')));
   function gercek(konu, p, soru, en) {
     const n = yilSayi(p);
     const prog = liste(p.programlar);
@@ -141,16 +205,18 @@
       case 'ingilizce': return !p.ingilizce ? '' : en ? `My English is at ${p.ingilizce} level.` : `İngilizcem ${p.ingilizce} düzeyinde.`;
       case 'baslama': return !p.baslama ? '' : /hemen/i.test(p.baslama) ? (en ? 'I can start immediately.' : 'Hemen başlayabilirim.') : en ? '' : `İşe başlama durumum: ${p.baslama.replace(/[.\s]+$/, '')}.`;
       case 'ikamet': return !p.ilce ? '' : en ? `I live in ${p.ilce}, ${p.il || 'Istanbul'}. The commute works for me.` : `${bulunma(p.ilce)} oturuyorum. Ofisinize ulaşım benim için sorun olmaz.`;
-      case 'sure': return !n ? '' : en ? `I have ${SAYI_EN[n] || n} years of experience in total${istenen(soru) > n ? ', slightly below what you asked for' : ''}, mainly at ${liste(p.sirketler).slice(0, 3).join(', ')}.` : `Toplam ${yaz(n)} yıl tecrübem var.${istenen(soru) > n ? ' İstediğiniz sürenin biraz altındayım.' : ''}${sirketOzet(p) ? ` Bu sürede ${sirketOzet(p)} tarafında çalıştım.` : ''} Kayıt, mutabakat ve beyanname işlerinin içindeydim.`;
+      case 'sure': return !n ? '' : en ? `I have ${SAYI_EN[n] || n} years of experience in total${istenen(soru) > n ? ', slightly below what you asked for' : ''}, mainly at ${liste(p.sirketler).slice(0, 3).map((x) => x.replace(/\s*\([^)]*\)/, '')).join(', ')}.` : varsayilanGecmis(p) ? `Toplam ${yaz(n)} yıl muhasebe tecrübem var.${istenen(soru) > n ? ' İstediğiniz sürenin biraz altındayım.' : ''} Satguru'da bir buçuk, Crowe'da bir, KPMG'de bir buçuk yıl çalıştım. KPMG'deyken Borusan Holding ve grup şirketlerine hizmet verdim.` : `Toplam ${yaz(n)} yıl tecrübem var.${istenen(soru) > n ? ' İstediğiniz sürenin biraz altındayım.' : ''}${sirketOzet(p) ? ` Bu sürede ${sirketOzet(p)} tarafında çalıştım.` : ''} Kayıt, mutabakat ve beyanname işlerinin içindeydim.`;
       case 'program': {
         if (!erp.length) return '';
         const yok = kayitsiz(soru, p);
         const var_ = gecen(soru).map(([ad]) => ad).filter((ad, i, l) => izinli(ad, p) && !(ad === 'Logo' && l.includes('Logo Tiger')));
         // Borusan'daki SAP deneyimi (adayın beyanı): modül ve iş adıyla somut cevap
-        if (!yok.length && var_.length === 1 && var_[0] === 'SAP' && /borusan/i.test(p.detay) && /SAP FI/.test(p.detay) && /MIRO/.test(p.detay)) {
-          return en ? 'Yes, I used SAP at Borusan, in FI and MM. I posted invoices with MIRO. I also handled bank statements, FX valuation and vendor reconciliations.'
-            : 'Evet, SAP\'yi Borusan\'da FI ve MM tarafında kullandım. MIRO ile fatura kaydı yaptım. Banka ekstresi, kur değerlemesi ve cari mutabakat işlerini yürüttüm.';
+        if (!yok.length && var_.length === 1 && var_[0] === 'SAP' && varsayilanGecmis(p)) {
+          return en ? 'Yes, I used SAP FI and MM for a year and a half. I was employed by KPMG and served Borusan Holding. I posted purchase invoices with MIRO, and sales invoices and bank statements in FI.'
+            : 'Evet, SAP\'yi bir buçuk yıl kullandım. KPMG üzerinden Borusan\'a hizmet verirken FI ve MM tarafındaydım. MIRO ile alış faturalarını, FI\'da satış faturalarını ve banka ekstrelerini işledim.';
         }
+        const YER = { 'Logo Tiger': ['Logo Tiger\'ı Satguru\'da bir buçuk yıl', 'Logo Tiger at Satguru for a year and a half'], Logo: ['Logo Tiger\'ı Satguru\'da bir buçuk yıl', 'Logo Tiger at Satguru for a year and a half'], Orka: ['Orka\'yı Crowe\'da bir yıl', 'Orka at Crowe for a year'], Luca: ['Luca\'yı Crowe\'da bir yıl', 'Luca at Crowe for a year'], Flovo: ['Flovo\'yu Borusan\'ın personel masrafları için bir buçuk yıl', 'Flovo for Borusan expense claims'] };
+        if (!yok.length && var_.length === 1 && YER[var_[0]] && varsayilanGecmis(p)) return en ? `Yes, I used ${YER[var_[0]][1]}.` : `Evet, ${YER[var_[0]][0]} kullandım.`;
         if (!yok.length && var_.length) {
           const diger = erp.filter((x) => !var_.some((v) => fold(x).includes(fold(v))));
           return en ? `Yes, I have used ${var_.join(' and ')}.${diger.length ? ` I have also worked with ${diger.join(' and ')}.` : ''}` : `Evet, ${say(var_)} kullandım.${diger.length ? ` Ayrıca ${say(diger)} ile de çalıştım.` : ''}`;
@@ -160,6 +226,8 @@
           : `Günlük işte ${say(erp)} kullandım.${/excel/i.test(p.programlar) ? (/ileri/.test(fold(p.programlar)) ? ' Excel\'i de ileri düzeyde kullanıyorum.' : ' Kontrol ve eşleştirmede Excel\'i yoğun kullanıyorum.') : ''}`;
       }
       case 'degerleme': return en ? 'For tax purposes I used the PPI-based revaluation rate, not an appraisal report. Appraisal reports belong to IAS 16.' : `VUK'ta Yİ-ÜFE'ye dayanan yeniden değerleme ${/değerleme/i.test(p.isler) ? 'oranını kullandım' : 'oranı kullanılır'}, artış 522 hesaba alınır. Uzman raporu yalnız TMS 16'dadır, vergi matrahını değiştirmez.`;
+      case 'kpmg': return en ? 'I was on KPMG payroll and provided outsourced general accounting to Borusan Holding and its group companies.' : 'KPMG üzerinden Borusan Holding ve grup şirketlerine genel muhasebe hizmeti verdim.';
+      case 'isyeri': return en ? 'I used Logo Tiger at Satguru, Orka and Luca at Crowe, and SAP at KPMG for Borusan.' : 'Satguru\'da Logo Tiger, Crowe\'da Orka ve Luca kullandım. KPMG üzerinden Borusan\'da SAP ile çalıştım.';
       default: return '';
     }
   }
@@ -170,15 +238,17 @@
    * Tek konulu biyografik soru → { konu, cevap, uyari }. Birden çok konu sorulduysa null (modele kilitle birlikte gider).
    * Profilde/CV'de karşılığı olmayan kişisel soruda uyari dolu gelir.
    */
-  function yanit(soru, kayit, { isEn = false, cv = '' } = {}) {
+  function yanit(soru, kayit, { isEn = false, cv = '', teknik = false } = {}) {
     const p = profil(kayit);
     const n = duz(soru);
+    const g = isEn ? null : gecmis(soru, kayit, teknik);
+    if (g) return { konu: 'gecmis', cevap: g.cevap, uyari: '' };
     const k = konular(soru);
     if (k.length > 1 || n.trim().split(' ').length > 32) return null;
     if (k.length === 1) {
       const cevap = gercek(k[0], p, soru, isEn);
       const sureSor = k[0] === 'program' && / (kac (yil|ay|sene)\w*|ne kadar (sure|zaman)\w*|how long) /.test(n);
-      return cevap ? { konu: k[0], cevap, uyari: sureSor ? 'Profilinde bu programın kullanım süresi yok: süreyi kendin ekle.' : '' } : eksik({ staj: 'SMMM staj durumu', lise: 'lise', egitim: 'eğitim', ikamet: 'ikamet', sure: 'tecrübe süresi', program: 'kullandığın programlar', askerlik: 'askerlik durumu', ingilizce: 'İngilizce düzeyi', baslama: 'işe başlama tarihi' }[k[0]], isEn);
+      return cevap ? { konu: k[0], cevap, uyari: sureSor && !varsayilanGecmis(p) ? 'Profilinde bu programın kullanım süresi yok: süreyi kendin ekle.' : '' } : eksik({ staj: 'SMMM staj durumu', lise: 'lise', egitim: 'eğitim', ikamet: 'ikamet', sure: 'tecrübe süresi', program: 'kullandığın programlar', askerlik: 'askerlik durumu', ingilizce: 'İngilizce düzeyi', baslama: 'işe başlama tarihi' }[k[0]], isEn);
     }
     const d = DIGER.find((x) => x[1].test(n));
     if (!d || d[2].test(fold(`${p.ek} ${cv}`))) return null; // bilgi kayıtlı: model oradan söyler
@@ -223,6 +293,9 @@
     [/(?:T\.?C\.? )?merkez bankası(?:nın)? (?:döviz )?(kurlarını|kurları|kurunu|kuruyla|kuruna|kuru)(?![a-zçğıöşü])/gi, (m, e) => `TCMB döviz alış ${e}`],
     // Oranla çarpmak artış tutarını verir; yeni değer için doğru ifade "oranında artırmak"
     [/yeniden değerleme oranı(?:yla| ile) çarp(arım|arız|arak|ıp|tım|ıyorum|ıyordum|ılır)/gi, (m, e) => `yeniden değerleme oranında ${e.toLowerCase() === 'ılır' ? 'artırılır' : 'artır' + { arım: 'ırım', arız: 'ırız', arak: 'arak', 'ıp': 'ıp', 'tım': 'dım', 'ıyorum': 'ıyorum', 'ıyordum': 'ıyordum' }[e.toLowerCase()]}`],
+    // KPMG ile Borusan tek iştir: "KPMG ve Borusan'da" → "KPMG üzerinden Borusan'da"
+    [/(?:KPMG ve Borusan|Borusan ve KPMG)(?: Holding)?(?: gibi (?:kurumsal )?(?:yapı|şirket|firma|yer|kurum)lar(?:da|ında)|['’]?[dt]a)(?![a-zçğıöşü])/g, 'KPMG üzerinden Borusan\'da'],
+    [/(?:KPMG, Borusan(?: Holding)?|Borusan(?: Holding)?, KPMG)(?=,| ve )/g, 'KPMG'],
     [/uçtan uca yönet(tim|iyorum|iyordum)/gi, (m, e) => `baştan sona yap${{ tim: 'tım', iyorum: 'ıyorum', iyordum: 'ıyordum' }[e.toLowerCase()]}`]
   ];
   const ROBOTIK = /(tam merkezinde yer al|yetki matris|çift kontrollü|raporlama hiyerarşi|neticelendir|hata payını sıfıra|virmanlarını gerçekleştir|geniş bir perspektif|dijital dönüşüm hedef|dijitalleşme (?:ve|yaklaşım)|çok aydınlatıcı oldu|değer katan bir)/i;
@@ -240,15 +313,18 @@
 
   /* ---------- İstem kilidi ---------- */
   const DEGERLEME = 'YENİDEN DEĞERLEME AYRIMI: VUK mük. 298/Ç\'de Yİ-ÜFE\'ye dayanan yeniden değerleme oranı kullanılır, uzman raporu yoktur; yalnız enflasyon düzeltmesi uygulanmayan dönemde isteğe bağlıdır. Değer "oranla çarpılmaz", "oranında artırılır". Uzman raporu yalnız TMS 16\'dadır ve vergi matrahını değiştirmez.';
-  function istem(kayit, isEn = false) {
+  // kisa: teknik soruda iş geçmişi ayrıntısı gönderilmez (ilk token süresi)
+  function istem(kayit, isEn = false, { kisa = false } = {}) {
     const p = profil(kayit);
+    if (kisa) p.detay = '';
+    const tekIs = /kpmg/i.test(p.sirketler) && /borusan/i.test(p.sirketler);
     const s = (e, v) => (v ? `${e}: ${v}` : '');
     if (isEn) {
       return ['PERSONAL FACTS LOCK (overrides CV, notes, memory and earlier answers):', s('total experience', p.yil && `${p.yil} years (never more)`), s('high school', p.lise), s('university', p.universite), s('lives in', [p.ilce, p.il].filter(Boolean).join(', ')), s('CPA internship', p.smmm), s('employers ONLY', p.sirketler), s('software ONLY', p.programlar), s('work actually done (may say "I did")', p.isler), s('by employer', p.detay), s('military service', p.askerlik), s('English', p.ingilizce), s('can start', p.baslama), s('other', p.ek)].filter(Boolean).join(' | ')
-        + '\nNever invent a personal fact, employer, project, software or figure that is not here or in the CV. For tasks marked DESTEK say "I supported", never "I prepared". If asked whether the candidate did something not listed, do not claim it; say briefly how it is done ("the way I know it is ...").\n' + DIL_KURALI.en;
+        + '\nNever invent a personal fact, employer, project, software or figure that is not here or in the CV. For tasks marked DESTEK say "I supported", never "I prepared". If asked whether the candidate did something not listed, do not claim it; say briefly how it is done ("the way I know it is ...").\n' + (tekIs ? 'KPMG and Borusan are ONE job: payroll at KPMG, outsourced general accounting for Borusan Holding group companies. Never present them as two employers and never call it audit work. Mention Asset GLI only if asked.\n' : '') + DIL_KURALI.en;
     }
     return ['KİŞİSEL GERÇEKLER KİLİDİ (CV, not, hafıza ve önceki cevapların üstündedir)', s('toplam tecrübe', p.yil && `${p.yil} yıl (asla daha fazla deme)`), s('lise', p.lise), s('üniversite', p.universite), s('ikamet', [p.ilce, p.il].filter(Boolean).join(', ')), s('SMMM', p.smmm), s('çalıştığı yerler YALNIZ', p.sirketler), s('kullandığı programlar YALNIZ', p.programlar), s('bizzat yaptığı işler ("yaptım" denebilir)', p.isler), s('şirket ayrıntısı', p.detay), s('askerlik', p.askerlik && `${p.askerlik} (başka ayrıntı verme)`), s('İngilizce', p.ingilizce), s('işe başlama', p.baslama), s('diğer', p.ek)].filter(Boolean).join(' | ')
-      + '\nBurada ya da CV\'de olmayan kişisel bilgi, şirket, proje, program ve rakam UYDURMA. DESTEK yazan işlerde "destek verdim" de, "ben hazırladım" deme. 258, yeniden değerleme ve 698 için şirket, tutar ya da varlık örneği uydurma; kaydı ve kuralı referanstan anlat. "Yaptınız mı / kullandınız mı" sorusunda iş bu listede yoksa "yaptım, kullandım, rol aldım" DEME; "Kaydın mantığını şöyle bilirim" diye kısaca nasıl yapıldığını anlat.\n' + (/değerleme/i.test(p.isler) ? `${DEGERLEME}\n` : '') + DIL_KURALI.tr;
+      + '\nBurada ya da CV\'de olmayan kişisel bilgi, şirket, proje, program ve rakam UYDURMA. DESTEK yazan işlerde "destek verdim" de, "ben hazırladım" deme. 258 ve yeniden değerlemeyi KPMG üzerinden Borusan\'da yaptı. Tutar ya da varlık örneği uydurma; kaydı ve kuralı referanstan anlat. "Yaptınız mı / kullandınız mı" sorusunda iş bu listede yoksa "yaptım, kullandım, rol aldım" DEME; "Kaydın mantığını şöyle bilirim" diye kısaca nasıl yapıldığını anlat.\n' + (tekIs ? 'KPMG VE BORUSAN TEK İŞTİR: bordro KPMG\'de, dış kaynak genel muhasebe hizmeti Borusan Holding ve grup şirketlerine. "KPMG üzerinden Borusan\'da" de; iki ayrı işyeri gibi sayma, KPMG için "denetim yaptım" deme. Asset GLİ\'yi yalnız sorulursa söyle.\n' : '') + (/değerleme/i.test(p.isler) ? `${DEGERLEME}\n` : '') + DIL_KURALI.tr;
   }
 
   // CV metninden kayıtlı olmayan program adlarını çıkarır (istem için; depodaki CV'ye dokunulmaz)
@@ -267,7 +343,7 @@
   const IDDIA = /(kullandim|kullaniyor(um|dum)|kullanarak|calistim|deneyimim|tecrubem|gerceklestir(dim|iyordum)|yurut(tum|uyorum|uyordum)|hakimim|hakimiyet|yaptim|uzerinden|i used|i worked|my experience)/;
   const OLUMSUZ = /(kullanmadim|calismadim|degil|yok(tur)?\b|dogrudan|have not|haven t|never)/;
 
-  function ihlal(cumle, p, soruProg) {
+  function ihlal(cumle, p, soruProg, soruMetni = '') {
     const n = duz(cumle);
     const b = [];
     const y = yilSayi(p);
@@ -286,6 +362,15 @@
     }
     if (/hemen/i.test(p.baslama) && / (basla\w*|start) /.test(n) && !/ (hemen|immediately) /.test(n) && / (ihbar\w*|(bir|iki|uc|dort|\d+) (hafta|ay)\w* (sonra|icinde)|notice) /.test(n)) b.push('baslama');
     if (lisansMi(p) && / (on ?lisans)\w* /.test(n) && / (mezunuyum|bitirdim|okudum) /.test(n) && !/ degil /.test(n)) b.push('egitim');
+    if (varsayilanGecmis(p)) {
+      if (/ kpmg\w* /.test(n) && / (denetci\w*|bagimsiz denetim\w*|denetim (disiplin|ekib|ekip|tecrube|deneyim|yaptim|surec)\w*|audit\w*) /.test(n) && !/ (degil\w*|crowe\w*|not) /.test(n)) b.push('kpmg');
+      if (/ (kpmg\w*(dan|den) sonra borusan\w*|borusan\w*(dan|den) sonra kpmg\w*|borusan\w* gectim|kpmg ve borusan iki|borusan ve kpmg iki) /.test(n) && !/ degil\w* /.test(n)) b.push('kpmg');
+      // Program yanlış işyerine yazılmasın (cümlede tek işyeri geçiyorsa)
+      const yer = [/ satguru\w* /.test(n) && 'satguru', / crowe\w* /.test(n) && 'crowe', / (kpmg|borusan)\w* /.test(n) && 'kpmg'].filter(Boolean);
+      const YERINDE = { satguru: ['Logo', 'Logo Tiger'], crowe: ['Orka', 'Luca'], kpmg: ['SAP', 'Flovo'] };
+      if (yer.length === 1 && !OLUMSUZ.test(n) && gecen(cumle).some(([ad]) => izinli(ad, p) && !YERINDE[yer[0]].includes(ad))) b.push('isyeri');
+      if (/ asset (gli|glide|gli de)\w* /.test(n) && !/ (asset|gli|bosluk\w*|boslug\w*|lojistik\w*) /.test(duz(soruMetni))) b.push('asset');
+    }
     // VUK yeniden değerlemesi uzman raporuna bağlanamaz (rapor TMS 16'dadır)
     if (/ (uzman|ekspertiz|degerleme) rapor\w* /.test(n) && / (vuk|298|522|vergi (planlama|avantaj|matrah)\w*) /.test(n) && !/ (tms|tfrs|aranmaz|gerekmez|yok\w*|degil|istenmez|degistirmez|kullanmadim|kullanilmaz) /.test(n)) b.push('degerleme');
     // Soruda adı geçen, kayıtlı olmayan programı kullanmış gibi anlatmak
@@ -315,7 +400,7 @@
     const sp = gecen(soru).map(([ad]) => ad);
     const ihlaller = [];
     let s = cumleler(isEn ? metin : dilDuzelt(metin)).map((c) => {
-      const i = ihlal(c, p, sp);
+      const i = ihlal(c, p, sp, soru);
       const ilk = i.includes('degerleme') && !ihlaller.includes('degerleme');
       i.forEach((x) => { if (!ihlaller.includes(x)) ihlaller.push(x); });
       if (ilk && !kismi) return `${gercek('degerleme', p, soru, isEn)} `; // yanlış cümlenin yerine doğrusu, aynı sırada
@@ -335,7 +420,7 @@
     }
     return { metin: s, ihlaller };
   }
-  const IHLAL_AD = { sure: 'tecrübe süresi', lise: 'lise', ikamet: 'ikamet', staj: 'SMMM staj durumu', program: 'kayıtlı olmayan program', askerlik: 'askerlik', ingilizce: 'İngilizce düzeyi', baslama: 'işe başlama', egitim: 'eğitim', degerleme: 'VUK / TMS 16 yeniden değerleme ayrımı' };
+  const IHLAL_AD = { sure: 'tecrübe süresi', lise: 'lise', ikamet: 'ikamet', staj: 'SMMM staj durumu', program: 'kayıtlı olmayan program', askerlik: 'askerlik', ingilizce: 'İngilizce düzeyi', baslama: 'işe başlama', egitim: 'eğitim', kpmg: 'KPMG–Borusan tek iş', isyeri: 'program ve işyeri eşleşmesi', asset: 'Asset GLİ yalnız sorulursa', degerleme: 'VUK / TMS 16 yeniden değerleme ayrımı' };
   const ihlalMetni = (l) => (l && l.length ? `Kişisel kilit düzeltti: ${l.map((x) => IHLAL_AD[x] || x).join(', ')}.` : '');
 
   /*
@@ -375,5 +460,5 @@
     return s;
   }
 
-  return { VARSAYILAN, ALANLAR, SURUM, profil, bulunma, konular, yanit, sohbet, kapanisSorusu, istem, cvTemizle, temizle, ihlalMetni, dilDuzelt, uzunCumle, ROBOTIK, DIL_KURALI, deneyimSorusu, deneyimUyari, sttDuzelt, kayitsiz: (t, k) => kayitsiz(t, profil(k)), cumleler };
+  return { VARSAYILAN, ALANLAR, SURUM, GECMIS, GECMIS_KONU, gecmis, profil, bulunma, konular, yanit, sohbet, kapanisSorusu, istem, cvTemizle, temizle, ihlalMetni, dilDuzelt, uzunCumle, ROBOTIK, DIL_KURALI, deneyimSorusu, deneyimUyari, sttDuzelt, kayitsiz: (t, k) => kayitsiz(t, profil(k)), cumleler };
 }));

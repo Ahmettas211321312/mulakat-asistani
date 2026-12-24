@@ -2217,7 +2217,7 @@ function matchPool(text, hint = '', dryRun = false) {
   // Deli Deli görüşmesinde adayın hazırladığı cevap varsa genel havuz cevabı onun önüne geçmez
   if (typeof HAZIR !== 'undefined' && HAZIR.forQuestion(text, activeCompanyKey)) return null;
   // "5 yıl tecrübeniz var mı?" kariyer hedefi kalemine düşmesin: kişisel gerçek ve kapanış sorusu kendi yolundan gider
-  if (typeof KIM !== 'undefined' && KIM && (KIM.konular(text).length || KIM.kapanisSorusu(text))) return null;
+  if (typeof KIM !== 'undefined' && KIM && (KIM.konular(text).length || KIM.gecmis(text, kimlikKayit()) || KIM.kapanisSorusu(text))) return null;
   // Teknik/mevzuat sorusu → Gemini + mevzuat referansı; havuz yalnızca kişisel/İK soruları içindir
   if (MUH && (MUH.selectAccountingContext(text).length || MUH.isTechnicalQuestion(text))) return null;
   const item = NLP.findPoolItem(POOL, text);
@@ -2946,7 +2946,7 @@ function getModeConfig(questionText) {
  * Havuzdaki eski statik teknik cevaplar da (önceden bankanın gölgesinde kalıyordu) aynı nedenle
  * 0 ms basılmaz; havuz yalnızca kişisel/İK soruları için kullanılır.
  */
-const DEFAULT_CV = 'Ahmet Emre Taş, 25. Anadolu Üniversitesi İşletme Yönetimi lisans (çalışırken tamamladı). 4 yıl: Borusan, KPMG, Crowe, Satguru; muhasebe, vergi, ay sonu kapanış, denetim. SAP, Logo Tiger, Orka, ileri Excel. İngilizce B1.';
+const DEFAULT_CV = 'Ahmet Emre Taş, 25. Anadolu Üniversitesi İşletme Yönetimi lisans (çalışırken tamamladı). 4 yıl muhasebe: KPMG bordrosunda Borusan Holding ve grup şirketlerine dış kaynak genel muhasebe (1,5 yıl, SAP FI/MM), Crowe (1 yıl, Orka ve Luca), Satguru (1,5 yıl, Logo Tiger). İleri Excel. İngilizce B1.';
 
 // Kişisel Gerçekler Kilidi (renderer/kimlik.js): biyografik bilgi yalnız profilden gelir; model cevabı ekrana ve hafızaya süzülerek girer
 const KIM = (typeof window !== 'undefined' && window.KIMLIK) || null;
@@ -2965,7 +2965,7 @@ function anlikYanit(q, hint = '') {
   try {
     const isEn = isEnglishText(q, hint, false);
     if (typeof HAZIR !== 'undefined' && HAZIR.forQuestion(q, activeCompanyKey)) return null; // o şirkete hazırlanan cevap önceliklidir
-    return KIM.sohbet(q, isEn) || KIM.yanit(q, kimlikKayit(), { isEn, cv: `${store.get('cvText', '') || ''} ${store.get('starStories', '') || ''}` });
+    return KIM.sohbet(q, isEn) || KIM.yanit(q, kimlikKayit(), { isEn, teknik: !!(MUH && MUH.isTechnicalQuestion(q)), cv: `${store.get('cvText', '') || ''} ${store.get('starStories', '') || ''}` });
   } catch (err) { console.warn('[Kimlik]', err && err.message); return null; }
 }
 function addNotLine(card, metin) {
@@ -3115,6 +3115,7 @@ function buildAnswerBody(job) {
   // İngilizce mülakatta Türkçe referans terimlerinin standart karşılıkları
   const glossary = job.isEn && acc.ref && MUH && MUH.glossaryFor ? MUH.glossaryFor(acc.ref) : '';
   job.grounded = useSearch;
+  const kisaKilit = isTech && !(kimlik && kimlik.deneyimSorusu(job.q)) && !/(kpmg|borusan|crowe|satguru|asset|çalıştı|deneyim|tecrübe)/i.test(job.q);
   let sys;
   let user;
   if (job.isEn) {
@@ -3124,7 +3125,7 @@ function buildAnswerBody(job) {
       'No markdown, bullets, preamble or labels; the FIRST sentence answers directly and punchily.',
       ...(isTech ? MUH_RULES.en : []),
       'Stay consistent with CV, notes and what the candidate actually said; reuse the same stories and numbers. Never invent employers/titles.',
-      kimlik ? kimlik.istem(kayit, true) : '',
+      kimlik ? kimlik.istem(kayit, true, { kisa: kisaKilit }) : '',
       `CV: ${cv}`,
       jd ? `Job: ${jd}` : ''
     ].filter(Boolean).join('\n');
@@ -3144,7 +3145,7 @@ function buildAnswerBody(job) {
       'Markdown, madde işareti, giriş cümlesi, etiket yok; ilk cümle doğrudan cevaplar.',
       ...(isTech ? MUH_RULES.tr : []),
       'CV, notlar ve adayın gerçekten söyledikleriyle tutarlı kal; aynı hikâye ve rakamları kullan. Yeni işveren/unvan uydurma.',
-      kimlik ? kimlik.istem(kayit) : '',
+      kimlik ? kimlik.istem(kayit, false, { kisa: kisaKilit }) : '',
       `CV: ${cv}`,
       jd ? `İlan: ${jd}` : ''
     ].filter(Boolean).join('\n');
@@ -4515,7 +4516,7 @@ function refreshConnStatus() {
 
 const BASE_KEYTERMS = ['SAP', 'SAP FI', 'SAP MM', 'S/4HANA', 'IFRS', 'TFRS', 'UFRS', 'VUK', 'EBITDA', 'FAVÖK', 'KDV', 'KKEG', 'e-Defter',
   'e-Fatura', 'mutabakat', 'mizan', 'tahakkuk', 'reeskont', 'amortisman', 'konsolidasyon', 'accrual', 'reconciliation', 'month-end close',
-  'accounts payable', 'accounts receivable', 'yeniden değerleme', 'virman', 'SMMM stajı', 'Flovo', 'Logo', 'Luca', 'Excel', 'XLOOKUP', 'VLOOKUP', 'pivot table', 'KPMG', 'Crowe', 'Borusan', 'Satguru'];
+  'accounts payable', 'accounts receivable', 'yeniden değerleme', 'virman', 'SMMM stajı', 'Flovo', 'Logo', 'Luca', 'Excel', 'XLOOKUP', 'VLOOKUP', 'pivot table', 'KPMG', 'Crowe', 'Borusan', 'Satguru', 'Asset GLİ'];
 
 // İlandan otomatik terimler (Deepgram doğru yazsın): SAP modülü/işlem kodu, ERP, standart, şirket adı
 function getJdKeyterms() {

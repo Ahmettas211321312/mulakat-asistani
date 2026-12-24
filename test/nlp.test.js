@@ -196,7 +196,7 @@ check('Tek soru + anlatım compound değil', N.isCompoundQuestion('Şirketimiz 1
   check('havuz: "What are your strengths and weaknesses?" yalnız weakness kalemine DÜŞMEZ', comboOk('What are your strengths and weaknesses?') && both('What are your strengths and weaknesses?') === 'guclu_zayif', true);
   check('havuz: birleşik kalem iki yönü de veriyor (TR/EN)', (() => { const g = POOL.find((i) => i.id === 'guclu_zayif'); return /güçlü yönüm/i.test(g.tr) && /gelişime açık yönüm/i.test(g.tr) && /strength/i.test(g.en) && /development area/i.test(g.en); })(), true);
   check('havuz: başka bir şeyin artı/eksisi havuza düşmez (LLM)', both('Uzaktan çalışmanın artı ve eksi yönleri neler?') === null && both('What are the strengths and weaknesses of remote work?') === null, true);
-  check('havuz: Crowe Big4 sayılmaz (yalnız KPMG Big4) — mülakatta olgu hatası', POOL.every((i) => !/big ?4 (?:audit )?(?:rigor )?from kpmg and crowe|crowe \(big ?4\)|big ?4 firms? (?:kpmg and )?crowe/i.test(i.tr + ' ' + i.en)) && /KPMG \(Big4\) and Crowe/.test(POOL.find((i) => i.id === 'hire').en), true);
+  check('havuz: KPMG denetim işi ya da Borusan ayrı işyeri gibi anlatılmaz (tek iş: KPMG üzerinden Borusan)', POOL.every((i) => !/big ?4 (?:audit )?(?:rigor )?from kpmg and crowe|crowe \(big ?4\)|big ?4 firms? (?:kpmg and )?crowe/i.test(i.tr + ' ' + i.en)) && POOL.every((i) => !/big ?4|audit rigor|denetim disiplin/i.test(i.tr + ' ' + i.en)) && /through KPMG, for the Borusan group/.test(POOL.find((i) => i.id === 'hire').en), true);
   check('havuz: "güçlü" geçen tekil zayıf yön sorusu birleşik sayılmaz', both('Güçlü ve dinamik bir ekibiz, zayıf yönün nedir?'), 'weakness');
 }
 
