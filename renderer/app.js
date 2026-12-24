@@ -2240,7 +2240,7 @@ function matchPool(text, hint = '', dryRun = false) {
   // Deli Deli görüşmesinde adayın hazırladığı cevap varsa genel havuz cevabı onun önüne geçmez
   if (typeof HAZIR !== 'undefined' && HAZIR.forQuestion(text, activeCompanyKey)) return null;
   // "5 yıl tecrübeniz var mı?" kariyer hedefi kalemine düşmesin: kişisel gerçek ve kapanış sorusu kendi yolundan gider
-  if (typeof KIM !== 'undefined' && KIM && (KIM.konular(text).length || KIM.gecmis(text, kimlikKayit()) || KIM.kapanisSorusu(text))) return null;
+  if (typeof KIM !== 'undefined' && KIM && (KIM.konular(text).length || KIM.gecmis(text, kimlikKayit()) || (KIM.tanitim && KIM.tanitim(text, kimlikKayit()) && isEnglishText(text, hint, false)) || KIM.kapanisSorusu(text))) return null;
   // Teknik/mevzuat sorusu → Gemini + mevzuat referansı; havuz yalnızca kişisel/İK soruları içindir
   if (MUH && (MUH.selectAccountingContext(text).length || MUH.isTechnicalQuestion(text))) return null;
   const item = NLP.findPoolItem(POOL, text);
@@ -3001,7 +3001,7 @@ function anlikYanit(q, hint = '') {
     const isEn = isEnglishText(q, hint, false);
     const hz = typeof HAZIR !== 'undefined' ? HAZIR.forQuestion(q, activeCompanyKey) : null; // o şirkete hazırlanan cevap önceliklidir
     if (hz) {
-      if (!HAZIR.anindaMi(hz, q) || (hz.id === hazirSon.id && Date.now() - hazirSon.at < 180000)) return null; // aynı soru yeniden sorulursa model farklı sözle anlatır
+      if (!HAZIR.anindaMi(hz, q) || (!hz.sabit && hz.id === hazirSon.id && Date.now() - hazirSon.at < 180000)) return null; // aynı soru yeniden sorulursa model farklı sözle anlatır
       return { konu: 'hazir', id: hz.id, cevap: HAZIR.metin(hz, isEn), uyari: hz.uyari || '' };
     }
     return KIM.sohbet(q, isEn) || KIM.yanit(q, kimlikKayit(), { isEn, teknik: !!(MUH && MUH.isTechnicalQuestion(q)), cv: `${store.get('cvText', '') || ''} ${store.get('starStories', '') || ''}` });
@@ -3099,6 +3099,10 @@ function yerelCevap(q, isEn) {
     const y = kimlik ? kimlik.yanit(q, store.get('kimlikProfil', null), { isEn, teknik: !!(MUH && MUH.isTechnicalQuestion(q)), cv: String(store.get('cvText', '') || '') }) : null;
     // Tek maddelik soruda kısa kilit cevabı, uzun hazır metinden iyidir
     if (hz && !(y && ['staj', 'program', 'bildirim', 'askerlik', 'baslama'].includes(y.konu))) return { id: hz.id, cevap: HAZIR.metin(hz, isEn), uyari: hz.uyari || '', turkce: !hz.en };
+    if (!y && typeof POOL !== 'undefined' && NLP.findPoolItem) { // ücret beklentisi, güçlü yön gibi sorular: havuz metni dayanak olur
+      const h = NLP.findPoolItem(POOL, q);
+      if (h) return { id: `havuz:${h.id}`, cevap: isEn ? h.en : h.tr, uyari: '' };
+    }
     if (y) return { id: hz ? hz.id : `${y.konu}:${y.cevap}`, cevap: y.konu === 'eksik' ? '' : y.cevap, uyari: y.uyari || '' };
   } catch (err) { console.warn('[Panel]', err && err.message); }
   return null;
@@ -3227,7 +3231,7 @@ function buildAnswerBody(job) {
     const unsureLine = unsure ? `No reference for this figure: never invent an exact amount/rate/date${useSearch ? ' unless the search clearly confirms it' : ''}; give the general rule and say "I would confirm the current figure".\n` : '';
     const nazaliHazir = !!prepared && prepared.includes('B1-B2 wording');
     const fmt = nazaliHazir ? '4-7 short sentences in plain B1-B2 English (max 85 words, max 15 words each). Complete every sentence.' : !isTech ? job.cfg.enRule : (shortRef ? '2-3 punchy sentences, 35-55 words; no padding.' : wideRef ? '80-95 words (never exceed 95) in 6-8 short sentences, max 15 words each; do not drop any ZORUNLU code.' : '60-80 words (never exceed 85) in 5-6 short sentences, max 15 words each; complete every sentence.');
-    const fmtSon = sorular.length ? `Answer EVERY question separately and in order, each on its own new line starting with "1) ", "2) "${sorular.length > 2 ? ', "3) "' : ''}. For each one: 2-3 short sentences, max 15 words per sentence, plain B1-B2 English, direct answer first. You may start with ONE short transition line such as "Let me address ${sorular.length === 2 ? 'both' : `all ${sorular.length}`} points briefly." Never skip, merge or answer only the last question. If a ZORUNLU code is needed, say it inside these sentences.` : fmt;
+    const fmtSon = sorular.length ? `Answer EVERY question separately and in order, each on its own new line starting with "1) ", "2) "${sorular.length > 2 ? ', "3) "' : ''}. For each one: 2-3 short sentences, max 15 words per sentence, plain B1-B2 English, direct answer first. You may start with ONE short transition line such as "Let me answer ${sorular.length === 2 ? 'both' : `all ${sorular.length}`} questions briefly." Never skip, merge or answer only the last question. If a ZORUNLU code is needed, say it inside these sentences.` : fmt;
     user = `${memory ? 'Memory:\n' + memory + '\n' : ''}${notes ? 'Notes:\n' + notes + '\n' : ''}${refBlock}${sectorBlock}${liveLine}${unsureLine}${calcBlock}${storyBlock}${companyBlock}${panelBlok}Interviewer: "${q}"\n${job.isManual ? '' : 'If NOT a question/request to the candidate, reply ONLY: SKIP\n'}Format: ${fmtSon}${compound && !sorular.length ? '\nCompound question: Answer ALL parts of the compound question concisely in order, do not skip the first part. You may use up to ~1.6x the word limit; finish every sentence.' : ''}`;
   } else {
     sys = [

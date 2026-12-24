@@ -202,10 +202,10 @@
     let s = Math.round(facts * 100) - off.length * 10 - (vague ? 15 : 0) - (erp ? 15 : 0) - (markdown ? 10 : 0);
     s -= Math.min(30, codesMissing.length * 5);
     s -= Math.min(30, codeName.length * 15);
-    const maxW = opts.short ? 55 : opts.wide ? 95 : 85;
-    const minW = opts.short ? 30 : opts.wide ? 75 : 65;
+    const maxW = g.uzun ? 210 : opts.short ? 55 : opts.wide ? 95 : 85;
+    const minW = g.uzun ? 120 : opts.short ? 30 : opts.wide ? 75 : 65;
     const minSent = opts.short ? 2 : 3;
-    const maxSent = opts.short ? 5 : 8; // kısa konuşma cümleleri (≤15 kelime)
+    const maxSent = g.uzun ? 20 : opts.short ? 5 : 8; // kısa konuşma cümleleri (≤15 kelime)
     const long = !!opts.checkLength && words > maxW;
     const shortAns = !!opts.checkLength && words > 0 && words < minW;
     const badSentences = !!opts.checkLength && sentences > 0 && (sentences < minSent || sentences > maxSent);

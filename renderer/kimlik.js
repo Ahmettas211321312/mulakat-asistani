@@ -6,10 +6,10 @@
  *  - Profilde olmayan kişisel bilgi uydurulmaz; uyarı ve dürüst geçiş cümlesi döner.
  * ============================================================ */
 (function (root, factory) {
-  const api = factory();
+  const api = factory(typeof module === 'object' && module.exports ? require('./hazir.js') : root.HAZIR);
   if (typeof module === 'object' && module.exports) module.exports = api;
   else root.KIMLIK = api;
-}(typeof self !== 'undefined' ? self : this, () => {
+}(typeof self !== 'undefined' ? self : this, (HAZIR) => {
   const VARSAYILAN = {
     yil: '4',
     lise: 'düz lise (Uğur Okulları)',
@@ -20,7 +20,7 @@
     sirketler: 'KPMG (hizmet verdiği yer: Borusan Holding ve grup şirketleri), Crowe, Satguru, Asset GLİ',
     programlar: 'SAP, Logo Tiger, Orka, Luca, İleri Excel, Flovo',
     isler: 'fiş ve fatura kaydı, banka ve cari mutabakat, mizan kontrolü, ay sonu kapanış, personel masrafları, kur değerlemesi, KDV mahsubu ve tahakkuku, rutin beyannameler (KDV-1, KDV-2, MUHSGK, damga), gelir ve gider tahakkukları (181, 381, 180, 280), 258 yapılmakta olan yatırımlar ve aktifleştirme, duran varlık yeniden değerleme, enflasyon düzeltmesi (698), geçici ve kurumlar vergisi beyannameleri, KKEG hazırlığı, bordro, EPİAŞ satış faturaları ve uzlaştırma tahakkukları, YEKDEM gelir/tahakkuk kayıtları',
-    detay: 'KPMG (son işyeri, 1,5 yıl, Haziran 2026\'da ayrıldı; SAP FI, SAP MM, Flovo): bordrosu KPMG\'de, hizmeti Borusan Holding ve grup şirketlerine verdi; İKİSİ TEK İŞTİR. Bu şirketlerden biri Borusan EnBW Enerji (elektrik üretimi ve satışı): orada fatura, banka, cari mutabakat, beyanname, 258, yeniden değerleme, EPİAŞ ve YEKDEM kayıtlarını bizzat yaptı. MIRO ile alış faturası, FI\'da satış faturası ve banka ekstresi, Flovo ile personel masrafı, cari mutabakat, rutin beyannameler, geçici ve kurumlar vergisi beyannameleri, 258 yatırımlar, yeniden değerleme. DESTEK: transfer fiyatlandırması, e-Defter, ay sonu banka kur ve TFRS (IFRS) değerlemeleri. Ayrılma: ücret ve zam politikası sorumluluğuyla örtüşmedi. Crowe (1 yıl; Orka, Luca; mali müşavirlik ve denetim ofisi; 7 müşteri firmaya baktı): genel muhasebe, bordro, şirket kuruluşu, kapanış ve tasfiye, denetçiyle iç denetim çalışması, yıl sonu stok sayımı. Ayrılma: daha geniş sorumluluk. Satguru (1,5 yıl; Logo Tiger; turizm): ilk 6 ay ön muhasebe (fatura, banka kontrolü, cari mutabakat, arşiv), sonra genel muhasebe sorumlusu (rutin beyannameler, gelir gider tabloları, ek raporlar, acente komisyonu, dövizli fatura, konaklama vergisi). Ayrılma: sorumluluğunu büyütmek. Asset GLİ (2 ay; muhasebe dışı denizyolu lojistik operasyonu; YALNIZ SORULURSA söyle): gemi teslim tarihi, mal cinsi, adet ve tonaj girişi, günlük rapor. Ayrılma: şirket küçüldü',
+    detay: 'KPMG (son işyeri, 1,5 yıl, Haziran 2026\'da ayrıldı; SAP FI, SAP MM, Flovo): bordrosu KPMG\'de, hizmeti Borusan Holding ve grup şirketlerine verdi; İKİSİ TEK İŞTİR. Bu şirketlerden biri Borusan EnBW Enerji (elektrik üretimi ve satışı): orada fatura, banka, cari mutabakat, beyanname, 258, yeniden değerleme, EPİAŞ ve YEKDEM kayıtlarını bizzat yaptı. MIRO ile alış faturası, FI\'da satış faturası ve banka ekstresi, Flovo ile personel masrafı, cari mutabakat, rutin beyannameler, geçici ve kurumlar vergisi beyannameleri. DESTEK: transfer fiyatlandırması, e-Defter, ay sonu banka kur ve TFRS (IFRS) değerlemeleri. Ayrılma: ücret ve zam politikası sorumluluğuyla örtüşmedi. Crowe (1 yıl; Orka, Luca; mali müşavirlik ve denetim ofisi; 7 müşteri: 2 lojistik, turizm, otomotiv, inşaat, e-ticaret perakende, teknoloji): genel muhasebe, bordro (YALNIZ perakende müşterisi), şirket kuruluşu, kapanış ve tasfiye, denetçiyle iç denetim çalışması, yıl sonu stok sayımı. Ayrılma: daha geniş sorumluluk. Satguru (1,5 yıl; Logo Tiger; turizm): ilk 6 ay ön muhasebe (fatura, banka kontrolü, cari mutabakat), sonra genel muhasebe sorumlusu (rutin beyannameler, gelir gider tabloları, acente komisyonu, dövizli fatura, konaklama vergisi). Ayrılma: sorumluluğunu büyütmek. Asset GLİ (2 ay; muhasebe dışı denizyolu lojistik operasyonu): gemi teslim tarihi, mal cinsi, adet ve tonaj girişi, günlük rapor. Ayrılma: şirket küçüldü',
     askerlik: 'Muaf',
     ingilizce: 'B1',
     baslama: 'Hemen',
@@ -33,9 +33,12 @@
    * hiç değiştirmediği eski varsayılan yeni kesinleşen bilgiyi gölgeler. Sürümsüz kayıtta yalnız birebir eski değer yenilenir;
    * kullanıcının kendi yazdığına dokunulmaz.
    */
-  const SURUM = '8';
+  const SURUM = '9';
   // 24.12.2026 21:25: Crowe'daki müşteri sayısı (7) eklendi
-  const DETAY_7 = VARSAYILAN.detay.replace('(1 yıl; Orka, Luca; mali müşavirlik ve denetim ofisi; 7 müşteri firmaya baktı)', '(1 yıl; Orka, Luca; müşteri firmalara hizmet veren mali müşavirlik ve denetim ofisi)');
+  // 24.12.2026 21:41: müşteri sektörleri ve bordronun yalnız bir müşteriye yapıldığı kesinleşti
+  const DETAY_8 = 'KPMG (son işyeri, 1,5 yıl, Haziran 2026\'da ayrıldı; SAP FI, SAP MM, Flovo): bordrosu KPMG\'de, hizmeti Borusan Holding ve grup şirketlerine verdi; İKİSİ TEK İŞTİR. Bu şirketlerden biri Borusan EnBW Enerji (elektrik üretimi ve satışı): orada fatura, banka, cari mutabakat, beyanname, 258, yeniden değerleme, EPİAŞ ve YEKDEM kayıtlarını bizzat yaptı. MIRO ile alış faturası, FI\'da satış faturası ve banka ekstresi, Flovo ile personel masrafı, cari mutabakat, rutin beyannameler, geçici ve kurumlar vergisi beyannameleri, 258 yatırımlar, yeniden değerleme. DESTEK: transfer fiyatlandırması, e-Defter, ay sonu banka kur ve TFRS (IFRS) değerlemeleri. Ayrılma: ücret ve zam politikası sorumluluğuyla örtüşmedi. Crowe (1 yıl; Orka, Luca; mali müşavirlik ve denetim ofisi; 7 müşteri firmaya baktı): genel muhasebe, bordro, şirket kuruluşu, kapanış ve tasfiye, denetçiyle iç denetim çalışması, yıl sonu stok sayımı. Ayrılma: daha geniş sorumluluk. Satguru (1,5 yıl; Logo Tiger; turizm): ilk 6 ay ön muhasebe (fatura, banka kontrolü, cari mutabakat, arşiv), sonra genel muhasebe sorumlusu (rutin beyannameler, gelir gider tabloları, ek raporlar, acente komisyonu, dövizli fatura, konaklama vergisi). Ayrılma: sorumluluğunu büyütmek. Asset GLİ (2 ay; muhasebe dışı denizyolu lojistik operasyonu; YALNIZ SORULURSA söyle): gemi teslim tarihi, mal cinsi, adet ve tonaj girişi, günlük rapor. Ayrılma: şirket küçüldü';
+  const ESKI_8 = { detay: DETAY_8 };
+  const DETAY_7 = DETAY_8.replace('(1 yıl; Orka, Luca; mali müşavirlik ve denetim ofisi; 7 müşteri firmaya baktı)', '(1 yıl; Orka, Luca; müşteri firmalara hizmet veren mali müşavirlik ve denetim ofisi)');
   const ESKI_7 = { detay: DETAY_7 };
   // 24.12.2026 20:46: enerji şirketi adıyla ve yapılan işlerle kesinleşti (sürüm 5'te adsızdı, sürüm 4'te yoktu)
   const ENERJI_6 = ' Bu şirketlerden biri Borusan EnBW Enerji Yatırımları ve Üretim A.Ş. (elektrik üretimi ve satışı): orada fatura, banka, cari mutabakat, beyanname, 258 yatırımlar ve yeniden değerleme işlerini yaptı; EPİAŞ ve YEKDEM kaydına yalnız hazırlandı, yaptığını söyleme.';
@@ -73,7 +76,7 @@
     const p = {};
     ALANLAR.forEach((k) => {
       let v = kayit && typeof kayit === 'object' && typeof kayit[k] === 'string' ? kayit[k] : VARSAYILAN[k];
-      const eski = kayit && (kayit.surum === '7' ? ESKI_7 : kayit.surum === '6' ? ESKI_6 : kayit.surum === '5' ? ESKI_5 : kayit.surum === '4' ? ESKI_4 : kayit.surum === '3' ? ESKI_3 : kayit.surum === '2' ? ESKI_2 : !kayit.surum ? ESKI : null);
+      const eski = kayit && (kayit.surum === '8' ? ESKI_8 : kayit.surum === '7' ? ESKI_7 : kayit.surum === '6' ? ESKI_6 : kayit.surum === '5' ? ESKI_5 : kayit.surum === '4' ? ESKI_4 : kayit.surum === '3' ? ESKI_3 : kayit.surum === '2' ? ESKI_2 : !kayit.surum ? ESKI : null);
       if (eski && eski[k] && v.trim() === eski[k]) v = VARSAYILAN[k];
       p[k] = String(v).replace(/\s+/g, ' ').trim().slice(0, SINIR[k] || 160);
     });
@@ -145,7 +148,7 @@
   const GECMIS_KONU = 'İş Geçmişi';
   const GECMIS = [
     { id: 'gecmis:genel', q: 'Daha önce çalıştığınız yerlerde neler yaptınız?',
-      cevap: 'Toplam dört yıl muhasebe tecrübem var. İlk olarak Satguru\'da bir buçuk yıl çalıştım. Ön muhasebeyle başladım, altı ay sonra genel muhasebenin sorumluluğunu aldım. Ardından Crowe\'da bir yıl müşteri firmaların muhasebesini ve bordrosunu yürüttüm. Son olarak bir buçuk yıl KPMG\'de çalıştım. KPMG üzerinden Borusan Holding ve grup şirketlerine genel muhasebe hizmeti verdim. Orada SAP kullandım; beyannameleri, 258 yatırımlarını ve yeniden değerlemeyi yürüttüm.',
+      cevap: 'Toplam dört yıl muhasebe tecrübem var. İlk olarak Satguru\'da bir buçuk yıl çalıştım. Ön muhasebeyle başladım, altı ay sonra genel muhasebenin sorumluluğunu aldım. Ardından Crowe\'da bir yıl yedi müşteri firmanın muhasebesini yürüttüm. Son olarak bir buçuk yıl KPMG\'de çalıştım. KPMG üzerinden Borusan Holding ve grup şirketlerine genel muhasebe hizmeti verdim. Orada SAP kullandım; beyannameleri, 258 yatırımlarını ve yeniden değerlemeyi yürüttüm.',
       must: { 'dört yıl': /dört yıl|4 yıl/i, 'Satguru': /satguru/i, 'Crowe': /crowe/i, 'KPMG üzerinden Borusan': /kpmg üzerinden borusan/i, 'SAP': /\bsap\b/i } },
     { id: 'gecmis:kpmg', q: 'KPMG\'de ne iş yaptınız, Borusan\'da hangi işlerden sorumluydunuz?',
       cevap: 'Son işyerim KPMG\'ydi, bordrom da oradaydı. KPMG üzerinden Borusan Holding ve grup şirketlerine genel muhasebe hizmeti verdim. Borusan EnBW Enerji\'de EPİAŞ satış faturalarını ve YEKDEM tahakkuklarını kaydettim. Bir buçuk yıl SAP FI ve MM kullandım. MIRO\'da alış faturalarını, FI\'da satış faturalarını ve banka ekstrelerini işledim. Rutin beyannameler ile geçici ve kurumlar vergisi beyannamelerini hazırladım. 258 yatırımlarını ve yeniden değerlemeyi de yürüttüm. Transfer fiyatlandırması, e-Defter ve ay sonu değerlemelerine destek verdim.',
@@ -157,7 +160,7 @@
       cevap: 'Haziran 2026\'da ayrıldım. Ücret ve zam politikası, üstlendiğim sorumlulukla örtüşmedi. Sorumlulukla karşılığın dengeli olduğu bir yerde devam etmek istiyorum.',
       must: { 'Haziran 2026': /haziran 2026/i, 'ücret ve zam politikası': /ücret|zam/i, 'sorumluluk': /sorumlulu/i } },
     { id: 'gecmis:crowe', q: 'Crowe\'da ne iş yaptınız?',
-      cevap: 'Crowe\'da bir yıl çalıştım, Orka ve Luca kullandım. Orası bir mali müşavirlik ve denetim ofisiydi, yedi müşteri firmaya bakıyordum. Firmaların genel muhasebesini ve bordrosunu baştan sona yürüttüm. Şirket kuruluşu, kapanış ve tasfiye işlemlerini yaptım. Denetçiyle birlikte iç denetim çalışmalarına ve yıl sonu stok sayımlarına katıldım.',
+      cevap: 'Crowe\'da bir yıl çalıştım, Orka ve Luca kullandım. Orası bir mali müşavirlik ve denetim ofisiydi, yedi müşteri firmaya bakıyordum. Firmaların genel muhasebesini baştan sona yürüttüm. Bordroyu ise yalnız e-ticaret perakende müşterimize yaptım. Şirket kuruluşu, kapanış ve tasfiye işlemlerini yaptım. Denetçiyle birlikte iç denetim çalışmalarına ve yıl sonu stok sayımlarına katıldım.',
       must: { 'bir yıl': /bir yıl|1 yıl/i, 'Orka ve Luca': /orka[\s\S]*luca|luca[\s\S]*orka/i, 'genel muhasebe / bordro': /bordro/i, 'kuruluş / tasfiye': /kuruluş|tasfiye/i, 'iç denetim / sayım': /iç denetim|sayım/i } },
     { id: 'gecmis:crowe_ayrilma', q: 'Crowe\'dan neden ayrıldınız?',
       cevap: 'Daha geniş sorumluluk almak ve mesleki olarak gelişmek istedim. Crowe\'dan bu nedenle ayrıldım.',
@@ -178,14 +181,17 @@
       cevap: 'Satguru\'dan sonra iki ay Asset GLİ\'de, lojistik operasyonunda çalıştım. Ardından muhasebeye döndüm ve Crowe\'a geçtim. Crowe\'dan sonra KPMG\'ye geçtim. KPMG üzerinden Borusan Holding ve grup şirketlerine hizmet verdim.',
       must: { 'Asset GLİ kısa dönem': /asset/i, 'Crowe': /crowe/i, 'KPMG üzerinden Borusan': /kpmg üzerinden borusan/i } },
     { id: 'gecmis:sik_degisim', q: 'Neden bu kadar sık iş değiştirdiniz?',
-      cevap: 'Her geçişte sorumluluğum arttı. Satguru\'da ön muhasebeden genel muhasebe sorumluluğuna geldim. Crowe\'da müşteri firmaların muhasebesini ve bordrosunu yürüttüm. KPMG üzerinden Borusan Holding\'e SAP ile hizmet verdim. Şimdi uzun süre çalışacağım bir şirket arıyorum.',
+      cevap: 'Her geçişte sorumluluğum arttı. Satguru\'da ön muhasebeden genel muhasebe sorumluluğuna geldim. Crowe\'da yedi müşteri firmanın muhasebesini yürüttüm. KPMG üzerinden Borusan Holding\'e SAP ile hizmet verdim. Şimdi uzun süre çalışacağım bir şirket arıyorum.',
       must: { 'artan sorumluluk': /sorumlulu/i, 'Satguru': /satguru/i, 'Crowe': /crowe/i, 'KPMG üzerinden Borusan': /kpmg üzerinden borusan/i, 'uzun süreli hedef': /uzun süre/i } },
     { id: 'gecmis:enerji', q: 'Enerji sektöründe deneyiminiz var mı?',
       cevap: 'Evet, var. KPMG üzerinden Borusan EnBW Enerji\'ye genel muhasebe hizmeti verdim. Şirket elektrik üretimi ve satışı yapıyor. Fatura ve banka kayıtlarını, cari mutabakatları ve beyannameleri yürüttüm. 258 yatırımlarını ve yeniden değerlemeyi de orada yaptım. EPİAŞ satış faturalarını ve YEKDEM gelir tahakkuklarını bizzat kaydettim.',
       must: { 'Borusan EnBW Enerji': /enbw/i, 'fatura / banka / mutabakat': /mutabakat/i, 'KPMG üzerinden': /kpmg üzerinden/i, '258 / aktifleştirme': /258|aktifleştir/i, 'EPİAŞ ve YEKDEM kaydı': /EPİAŞ[\s\S]*YEKDEM/i } },
     { id: 'gecmis:epias', q: 'EPİAŞ ve YEKDEM kayıtlarını bizzat yaptınız mı?',
       cevap: 'Evet, Borusan EnBW Enerji\'de bizzat yaptım. EPİAŞ satış faturalarını ve uzlaştırma tahakkuklarını kaydettim. YEKDEM gelirini ve tahakkuklarını da ben işledim. Ay sonunda uzlaştırma verisiyle 181 borç, 600 alacak çalışır. Kesin faturada 181 kapanır, 391\'e KDV yazılır.',
-      must: { 'bizzat yaptım': /bizzat/i, 'Borusan EnBW Enerji': /enbw/i, 'EPİAŞ faturası': /EPİAŞ/i, 'YEKDEM geliri': /yekdem/i, '181 / 600 tahakkuku': /\b181\b[\s\S]*\b600\b/ } }
+      must: { 'bizzat yaptım': /bizzat/i, 'Borusan EnBW Enerji': /enbw/i, 'EPİAŞ faturası': /EPİAŞ/i, 'YEKDEM geliri': /yekdem/i, '181 / 600 tahakkuku': /\b181\b[\s\S]*\b600\b/ } },
+    // Adayın sabit İngilizce tanıtımı (hazir.js): NAZALI dışındaki görüşmelerde genel kapanışla
+    { id: 'gecmis:tanitim', uzun: true, q: 'Could you briefly introduce yourself?', cevap: HAZIR ? HAZIR.tanitimMetni(false) : '',
+      must: { 'four years': /four years/i, 'degree': /degree/i, 'Satguru / Logo Tiger': /satguru[\s\S]*logo tiger/i, 'Crowe, seven clients': /crowe[\s\S]*seven clients/i, 'KPMG payroll, Borusan service': /kpmg[\s\S]*borusan/i, 'June 2026': /june 2026/i, 'entrance exam / start': /entrance exam[\s\S]*immediately/i, 'closing': /long-term role/i } }
   ].map((x) => ({ konu: GECMIS_KONU, allowErp: true, ...x }));
 
   // İngilizce karşılıklar: aynı gerçekler, B1 düzeyinde kısa cümleler
@@ -194,18 +200,20 @@
     kpmg: 'KPMG was my last employer, and I was on their payroll. Through KPMG, I provided general accounting services to Borusan Holding and its group companies. I used SAP FI and MM for a year and a half. At Borusan EnBW Energy, I booked EPIAS sales invoices and YEKDEM accruals. I posted invoices and bank statements, and I prepared tax returns. I also worked on construction in progress and asset revaluation.',
     kpmg_borusan: 'KPMG and Borusan were one job, not two. I was on KPMG payroll. I provided outsourced accounting services to Borusan Holding. It was general accounting, not audit.',
     kpmg_ayrilma: 'I left KPMG in June 2026. The salary policy did not match my responsibilities. I am looking for a better balance now.',
-    crowe: 'I worked at Crowe for a year, and I used Orka and Luca. I handled general accounting and payroll for seven client companies. I also worked on company formation, closing and liquidation. I joined internal audit work and year-end stock counts.',
+    crowe: 'I worked at Crowe for a year, and I used Orka and Luca. I handled general accounting for seven client companies. I did payroll for one of them, an e-commerce retailer. I also worked on company formation, closing and liquidation. I joined internal audit work and year-end stock counts.',
     crowe_ayrilma: 'I left Crowe because I wanted broader responsibility. I also wanted to grow professionally.',
     satguru: 'I worked at Satguru for a year and a half, and I used Logo Tiger. For the first six months, I handled invoices, bank checks and account reconciliations. After that, I became responsible for general accounting. I prepared monthly tax returns and income and expense reports.',
     satguru_ayrilma: 'I left Satguru because I wanted more responsibility. I had already moved from basic bookkeeping to general accounting there.',
     asset: 'I worked at Asset GLI for two months, in sea freight operations. I entered delivery dates, cargo type and tonnage. The company downsized, so I went back to accounting.',
     simdi: 'I am not working at the moment. I left KPMG in June 2026. I am preparing for the CPA internship entrance exam. I can start immediately.',
     sira: 'After Satguru, I worked at Asset GLI for two months, in logistics operations. Then I went back to accounting and joined Crowe. After Crowe, I moved to KPMG. Through KPMG, I served Borusan Holding.',
-    sik_degisim: 'I took on more responsibility with each move. At Satguru, I moved from basic bookkeeping to general accounting. At Crowe, I handled accounting and payroll for client companies. Through KPMG, I served Borusan Holding with SAP. Now I want to stay with one company for a long time.',
+    sik_degisim: 'I took on more responsibility with each move. At Satguru, I moved from basic bookkeeping to general accounting. At Crowe, I handled accounting for seven client companies. Through KPMG, I served Borusan Holding with SAP. Now I want to stay with one company for a long time.',
     enerji: 'Yes, I do. Through KPMG, I provided general accounting services to Borusan EnBW Energy. The company produces and sells electricity. I handled invoices, bank records, reconciliations and tax returns. I also worked on construction in progress and asset revaluation there. I booked EPIAS sales invoices and YEKDEM income accruals myself.',
     epias: 'Yes, I did it myself at Borusan EnBW Energy. I booked EPIAS sales invoices and settlement accruals. I also recorded YEKDEM income and its accruals. At month-end, we debit 181 and credit 600 with settlement data. The final invoice closes 181 and adds VAT.'
   };
-  GECMIS.forEach((x) => { x.cevapEn = GECMIS_EN[x.id.slice(7)]; });
+  GECMIS.forEach((x) => { x.cevapEn = GECMIS_EN[x.id.slice(7)] || x.cevap; });
+  // İngilizce "Tell me about yourself": sabit metin. Aday iş geçmişini değiştirdiyse kullanılmaz
+  const tanitim = (soru, kayit = null) => (HAZIR && HAZIR.tanitimMi(soru) && varsayilanGecmis(profil(kayit)) ? GECMIS.find((x) => x.id === 'gecmis:tanitim') : null);
 
   const AYRILMA = / (ayrildiniz|ayrildin|ayrilma (neden|sebeb|sebep)\w*|ayrilmak istediniz|ayrilis\w*|biraktiniz|biraktin|ciktiniz|did you leave|you left|reason for leaving) /;
   const NE_IS_EN = / (did you do|were you doing|your (role|job|duties|tasks|responsibilit\w*)|responsible for|tell me about your (time|work|job|role)|what was your) /;
@@ -295,6 +303,7 @@
       }
       case 'degerleme': return en ? 'For tax purposes I used the PPI-based revaluation rate, not an appraisal report. Appraisal reports belong to IAS 16.' : `VUK'ta Yİ-ÜFE'ye dayanan yeniden değerleme ${/değerleme/i.test(p.isler) ? 'oranını kullandım' : 'oranı kullanılır'}, artış 522 hesaba alınır. Uzman raporu yalnız TMS 16'dadır, vergi matrahını değiştirmez.`;
       case 'bildirim': return en ? 'I have not prepared TURKSTAT or CBRT reports, or tax cross-checks, myself. But I understand the logic of legal reporting and can adapt quickly.' : 'TÜİK, TCMB bildirimi ve karşıt incelemeyi bizzat yapmadım. Ama yasal bildirim ve belge toplama mantığına hâkimim, hızlı uyum sağlarım.';
+      case 'bordro': return en ? 'I handled payroll for one Crowe client, an e-commerce retail company.' : 'Crowe\'da bordroyu yalnız bir müşteriye, e-ticaret perakende şirketine yaptım.';
       case 'kpmg': return en ? 'I was on KPMG payroll and provided outsourced general accounting to Borusan Holding and its group companies.' : 'KPMG üzerinden Borusan Holding ve grup şirketlerine genel muhasebe hizmeti verdim.';
       case 'isyeri': return en ? 'I used Logo Tiger at Satguru, Orka and Luca at Crowe, and SAP at KPMG for Borusan.' : 'Satguru\'da Logo Tiger, Crowe\'da Orka ve Luca kullandım. KPMG üzerinden Borusan\'da SAP ile çalıştım.';
       default: return '';
@@ -310,6 +319,8 @@
   function yanit(soru, kayit, { isEn = false, cv = '', teknik = false } = {}) {
     const p = profil(kayit);
     const n = duz(soru);
+    const t = isEn ? tanitim(soru, kayit) : null;
+    if (t) return { konu: 'gecmis', cevap: t.cevap, uyari: '' };
     const g = gecmis(soru, kayit, teknik);
     if (g) return { konu: 'gecmis', cevap: isEn ? g.cevapEn : g.cevap, uyari: '' };
     const k = konular(soru);
@@ -445,6 +456,8 @@
     // TÜİK / TCMB bildirimi ve karşıt inceleme bizzat yapılmadı (adayın beyanı, 24.12.2026)
     if (bildirimMi(n) && !bildirimKayitli(p) && / (i|we) (\w+ ){0,2}(prepared|submitted|handled|completed|filed|sent|managed|did|made|reported|performed|carried out)| (hazirladim|hazirliyordum|verdim|gonderdim|yaptim|yapiyordum|yurutuyordum|yuruttum|tamamladim|ilgilendim) /.test(n) && !/ (not|never|myself either|bizzat (hazirlamadim|yurutmedim)|degil\w*) /.test(n)) b.push('bildirim');
     if (varsayilanGecmis(p)) {
+      // Bordro yalnız bir Crowe müşterisine yapıldı: "bütün müşterilerin bordrosu" denmesin
+      if (/ (payroll|bordro\w*) /.test(n) && / (seven|7|all|clients|client companies|companies|multiple|several|yedi|hepsi\w*|tum|butun|musterilerin\w*|musteri firmalar\w*|firmalarin|sirketlerin) /.test(n) && / (i|we|yaptim|yuruttum|hazirladim|yapiyordum|yurutuyordum|yonettim|bakiyordum) /.test(n) && !/ (one|single|only|not|retail\w*|yalniz|sadece|tek|bir musteri\w*|birine|birinin|perakende\w*|kpmg\w*|borusan\w*) /.test(n)) b.push('bordro');
       if (/ (borusan payroll|employed by borusan|joined borusan|moved to borusan|left kpmg (for|to join) borusan|hired by borusan) /.test(n) && !/ not /.test(n)) b.push('kpmg');
       if (/ kpmg\w* /.test(n) && / (denetci\w*|bagimsiz denetim\w*|denetim (disiplin|ekib|ekip|tecrube|deneyim|yaptim|surec)\w*|audit\w*) /.test(n) && !/ (degil\w*|crowe\w*|not) /.test(n)) b.push('kpmg');
       if (/ (kpmg\w*(dan|den) sonra borusan\w*|borusan\w*(dan|den) sonra kpmg\w*|borusan\w* gectim|kpmg ve borusan iki|borusan ve kpmg iki) /.test(n) && !/ degil\w* /.test(n)) b.push('kpmg');
@@ -505,7 +518,7 @@
     }
     return { metin: s, ihlaller };
   }
-  const IHLAL_AD = { sure: 'tecrübe süresi', lise: 'lise', ikamet: 'ikamet', staj: 'SMMM staj durumu', program: 'kayıtlı olmayan program', askerlik: 'askerlik', ingilizce: 'İngilizce düzeyi', baslama: 'işe başlama', egitim: 'eğitim', kpmg: 'KPMG–Borusan tek iş', isyeri: 'program ve işyeri eşleşmesi', asset: 'Asset GLİ yalnız sorulursa', degerleme: 'VUK / TMS 16 yeniden değerleme ayrımı', bildirim: 'TÜİK / TCMB / karşıt inceleme bizzat yapılmadı' };
+  const IHLAL_AD = { sure: 'tecrübe süresi', lise: 'lise', ikamet: 'ikamet', staj: 'SMMM staj durumu', program: 'kayıtlı olmayan program', askerlik: 'askerlik', ingilizce: 'İngilizce düzeyi', baslama: 'işe başlama', egitim: 'eğitim', kpmg: 'KPMG–Borusan tek iş', isyeri: 'program ve işyeri eşleşmesi', asset: 'Asset GLİ yalnız sorulursa', degerleme: 'VUK / TMS 16 yeniden değerleme ayrımı', bildirim: 'TÜİK / TCMB / karşıt inceleme bizzat yapılmadı', bordro: 'bordro yalnız bir müşteriye yapıldı' };
   const ihlalMetni = (l) => (l && l.length ? `Kişisel kilit düzeltti: ${l.map((x) => IHLAL_AD[x] || x).join(', ')}.` : '');
 
   /*
@@ -555,5 +568,5 @@
     return s;
   }
 
-  return { VARSAYILAN, ALANLAR, SURUM, GECMIS, GECMIS_KONU, gecmis, profil, bulunma, konular, yanit, sohbet, kapanisSorusu, istem, cvTemizle, temizle, ihlalMetni, dilDuzelt, uzunCumle, ROBOTIK, DIL_KURALI, deneyimSorusu, deneyimUyari, sttDuzelt, kayitsiz: (t, k) => kayitsiz(t, profil(k)), cumleler };
+  return { VARSAYILAN, ALANLAR, SURUM, GECMIS, GECMIS_KONU, gecmis, tanitim, profil, bulunma, konular, yanit, sohbet, kapanisSorusu, istem, cvTemizle, temizle, ihlalMetni, dilDuzelt, uzunCumle, ROBOTIK, DIL_KURALI, deneyimSorusu, deneyimUyari, sttDuzelt, kayitsiz: (t, k) => kayitsiz(t, profil(k)), cumleler };
 }));

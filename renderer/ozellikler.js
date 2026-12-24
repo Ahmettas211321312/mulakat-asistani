@@ -299,6 +299,7 @@ function renkliYaz(el, s) {
 }
 
 function provaFormat(g) {
+  if (g && g.uzun) return { short: false, wide: false, range: '120-200', minHint: 120 }; // sabit kendini tanıtma
   if (g && g.kisa) return { short: true, wide: false, range: '35-55', minHint: 30 };
   if (g && g.cevap) return { short: false, wide: false, range: '65-85', minHint: 65 };
   const M = _MUH;
