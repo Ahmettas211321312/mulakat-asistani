@@ -74,6 +74,7 @@ html.pwa, html.pwa body { height: 100vh; height: 100dvh; background: #121216; ov
   .pwa .badge, .pwa .lat, .pwa .code-tracker, .pwa .takip-lab, .pwa .vu-wrap { font-size: 11.5px; }
   .pwa .card-actions { gap: 8px; }
   .pwa .takip { gap: 8px; }
+  .pwa .soru-dayanak { font-size: 12.5px; }
   .pwa .takip-q { flex: 1 1 100%; }
   .pwa #latPanel { font-size: 13px; }
   .pwa #latStatus { padding: 10px 4px; }

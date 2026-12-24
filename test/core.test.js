@@ -1542,7 +1542,7 @@ test('R15-2: ana sistem istemi (TR/EN, teknik + kişisel), Google aramalı istem
 
   // Ekran analizi ve görüşmeciye soru önerisi
   assert.ok(appSrc.includes("langInstruction = 'SADECE Türkçe yaz.' + MUH_RULES.lang.tr.short") && appSrc.includes("langInstruction = 'STRICTLY IN ENGLISH ONLY.' + MUH_RULES.lang.en.short"));
-  assert.ok(appSrc.includes("'STRICTLY ENGLISH.' + MUH_RULES.lang.en.short : 'Türkçe.' + MUH_RULES.lang.tr.short"));
+  assert.ok(fs.readFileSync(path.join(__dirname, '..', 'renderer', 'sorularim.js'), 'utf8').includes("dil: MUH_RULES.lang[isEn ? 'en' : 'tr'].short"));
 });
 
 console.log('\nR17: Takip sorusu tahmini ve ilana göre çalışma planı');
@@ -1634,11 +1634,94 @@ test('R17-7: arayüz bağları: betik sırası, satır içi JS yok, onay kutusu 
   assert.ok(!/\son(click|change|input)=/i.test(h));
 });
 
+const KIMLIK28 = require('../renderer/kimlik.js');
+test('R28: Fiba hazırlığı: 4 yıl ve beyanname cevabı yalnız Fiba\'da; Deli Deli ve diğer şirketler etkilenmez; dürüst süre', () => {
+  const H = require('../renderer/hazir.js'); const f = 'Fiba Yenilenebilir Enerji'; const id = (q, c) => { const x = H.forQuestion(q, c); return x && x.id; };
+  H.FIBA.forEach((g) => { const r = KALITE17.score(g, g.cevap, { checkLength: true, specs: [] }); assert.ok(r.score === 100 && r.pass && r.words >= 60 && r.words <= 85 && r.sentences <= 7 && !KIMLIK28.uzunCumle(g.cevap, 16).length, `${g.id}: ${r.score}/${r.words}/${r.sentences}/${r.missing}`); assert.strictEqual(id(g.q, f), g.id); assert.strictEqual(id(g.q, 'Genel'), null); });
+  ['Toplam kaç yıl tecrübeniz var?', 'İlanda en az beş yıl deneyim arıyoruz, sizinki yeterli mi?', 'How many years of experience do you have?'].forEach((q) => assert.strictEqual(id(q, f), 'hazir:fiba_tecrube', q));
+  ['Hangi beyannameleri hazırladınız?', 'Beyanname deneyiminiz var mı?'].forEach((q) => assert.strictEqual(id(q, f), 'hazir:fiba_beyanname', q));
+  ['Belgeler kaç yıl saklanır?', 'KDV-1 beyannamesi ne zaman verilir?', 'Dynamics 365 deneyiminiz kaç yıl?', 'Rüzgâr santralinin amortismanı kaç yıl?', 'Kendinizden bahseder misiniz?'].forEach((q) => assert.strictEqual(id(q, f), null, q));
+  assert.ok(/dört yıl/.test(H.FIBA[0].cevap) && /beş yılın biraz altındayım/.test(H.FIBA[0].cevap)); assert.strictEqual(id('Toplam kaç yıl tecrübeniz var?', 'Deli Deli'), null);
+});
+
+
+console.log('\nR30: Fiba gerçek görüşme kaydı (24.12.2026): kişisel kilit, konuşma dili, STT, yarım soru, kapanış');
+const KIM30 = require('../renderer/kimlik.js');
+const Y30 = (q, o) => { const r = KIM30.yanit(q, null, o); return r && r.konu; };
+const T30 = (a, soru = '') => KIM30.temizle(a, null, { soru });
+test('R30-1: SMMM stajı, lise, ikamet, süre ve program sorusu profilden cevaplanır (modelsiz)', () => {
+  const c = (q) => KIM30.yanit(q).cevap;
+  assert.ok(/henüz başlamadı/.test(c('Ne kadar kaldı stajınız? Onu soracaktım.')) && /Staja Giriş Sınavı/.test(c('Ne kadar kaldı stajınız?')) && !/yeterlilik|bitti/i.test(c('Ne kadar kaldı stajınız?')));
+  const l = c('Bu işletmeden önce meslek lisesi mezunu musunuz yoksa normal lise mi?'); assert.ok(/^Meslek lisesi değil, düz lise/.test(l) && /Uğur Okulları/.test(l) && /Anadolu Üniversitesi/.test(l));
+  assert.ok(/^Şişli'de oturuyorum/.test(c(KIM30.sttDuzelt('Siz çiftlidesiniz, hiç lokasyonunuza baktınız mı?')))); assert.ok(/Toplam dört yıl/.test(c('Toplam kaç yıl tecrübeniz var?')) && !/altındayım/.test(c('Toplam kaç yıl tecrübeniz var?')) && /biraz altındayım/.test(c('En az 5 yıl tecrübe istiyoruz, kaç yıl tecrübeniz var?')));
+  assert.ok(/SAP programını doğrudan kullanmadım/.test(c('SAP kullandınız mı?')) && /Logo Tiger ve Orka/.test(c('Hangi programları kullandınız?')));
+  ['SAP de satın alma sürecini hangi işlem kodlarıyla yürütürsün?', 'Stajyer bordrosu nasıl yapılır?', 'Yeni lokasyon açılışında muhasebe kaydı nasıl olur?', 'Kendinizden bahseder misiniz?', 'Belgeler kaç yıl saklanır?', 'Önümüzdeki 5 yıl içinde hedefiniz nedir?'].forEach((q) => assert.strictEqual(Y30(q), null, q));
+});
+test('R30-2: profilde olmayan kişisel bilgi uydurulmaz: uyarı + dürüst geçiş; bilgi eklenince uyarı kalkar; boş alan uydurulmaz', () => {
+  const r = KIM30.yanit('Askerlik durumunuz nedir?'); assert.ok(r.konu === 'eksik' && /askerlik/.test(r.uyari) && !/tamamladım|muaf|tecil/.test(r.cevap));
+  assert.strictEqual(KIM30.yanit('Askerlik durumunuz nedir?', { ek: 'Askerlik: yapıldı' }), null); assert.strictEqual(KIM30.yanit('Nerede oturuyorsunuz?', { ilce: '' }).konu, 'eksik');
+  assert.ok(/Kadıköy'de/.test(KIM30.yanit('Nerede oturuyorsunuz?', { ilce: 'Kadıköy' }).cevap) && KIM30.bulunma('Beşiktaş') === "Beşiktaş'ta" && KIM30.bulunma('Maslak') === "Maslak'ta");
+});
+test('R30-3: kayıttaki uydurma cümleler ekrana gelmeden düşer, doğrusu konur', () => {
+  let r = T30('Ticaret meslek lisesi mezunuyum. Muhasebe temellerimi erken attım.', 'Meslek lisesi mezunu musunuz?'); assert.ok(!/Ticaret meslek/.test(r.metin) && /düz lise/.test(r.metin));
+  r = T30('Benim staj dönemim aslında çoktan bitti ve şu an beş yılı aşkın bir mesleki tecrübeye sahibim. Çalışmaya hazırım.', 'Ne kadar kaldı stajınız?'); assert.deepStrictEqual(r.ihlaller.sort(), ['staj', 'sure']); assert.ok(!/bitti|beş yıl/.test(r.metin) && /henüz başlamadı/.test(r.metin));
+  r = T30("Çengelköy'de ikamet ettiğim için sorun yaşamam.", 'Lokasyonumuza baktınız mı?'); assert.ok(!/Çengelköy/.test(r.metin) && /Şişli'de/.test(r.metin));
+  r = T30('Hesaplamaları genellikle SAP ve Logo Tiger sistemleri üzerinden yaptım. Luca ve SAP gibi sistemlerde kayıt attım.', 'Hangi platform?'); assert.ok(!/SAP|Luca/.test(r.metin) && /Logo Tiger/.test(r.metin), r.metin);
+  r = T30("SAP'yi iki yıl kullandım.", 'SAP kullandınız mı?'); assert.ok(/doğrudan kullanmadım/.test(r.metin) && !/iki yıl/.test(r.metin));
+  assert.strictEqual(KIM30.temizle("Çengelköy'de ikamet", null, { kismi: true }).metin, "Çengelköy'de ikamet"); assert.strictEqual(KIM30.temizle("Çengelköy'de ikamet ettiğim için", null, { kismi: true }).metin, '');
+});
+test('R30-4: doğru cümleye dokunulmaz (süre, ilan şartı, TMS/VUK numaraları, ondalık, işlem kodu)', () => {
+  ['Toplam dört yıl tecrübem var; ilandaki beş yılın biraz altındayım.', "Crowe'da bir yıl çalıştım.", 'Defterler VUK md. 253 gereği 5 yıl saklanır.', 'Kur 41.250 TL, oran %27,83 olarak alınır.', 'Önümüzdeki 5 yıl içinde yönetici olmayı hedefliyorum.', 'Meslek lisesi mezunu değilim.', '333 sıra no.lu Tebliğde ömür 10 yıldır.', 'SMMM stajım henüz başlamadı.'].forEach((a) => assert.deepStrictEqual(T30(a), { metin: a, ihlaller: [] }));
+  const sap = "SAP'de MIRO ile fatura girer, F110 ile ödeme listesini çalıştırırım."; assert.strictEqual(KIM30.temizle(sap, null, { soru: 'SAP de satın alma süreci nasıl?', teknik: true }).metin, sap);
+  [...KALITE17.GOLD.map((g) => g.cevap).filter(Boolean), ...require('../renderer/hazir.js').LIST.map((x) => x.cevap), ...require('../renderer/hazir.js').FIBA.map((x) => x.cevap)].forEach((a) => assert.deepStrictEqual(T30(a).ihlaller, [], a.slice(0, 60)));
+});
+test('R30-5: robotik kalıplar yumuşatılır; istem 15 kelime sınırını ve yasak listesini taşır; TCMB döviz alış kuru', () => {
+  const r = KIM30.dilDuzelt('Denetim süreçlerinin tam merkezinde yer aldım. 253 hesaba virmanlarını gerçekleştirdim. Belirlenen yetki matrisine göre onaylanır, çift kontrollü bir denetim mekanizmasıyla çalışırdık. Hata payını sıfıra indiriyordum. 590 hesapta neticelendiririm. Merkez bankası kurlarını baz aldım.');
+  assert.ok(!KIM30.ROBOTIK.test(r) && /253 hesaba aktardım/.test(r) && /590 hesapta kapatırım/.test(r) && /TCMB döviz alış kurlarını/.test(r), r);
+  const p = KIM30.istem(null); assert.ok(/en çok 15 kelime/.test(p) && /yetki matrisi/.test(p) && /4 yıl \(asla/.test(p) && /Logo Tiger, Orka/.test(p) && !/SAP|Luca/.test(p) && p.length < 1700, String(p.length));
+  assert.deepStrictEqual(KIM30.uzunCumle('Kısa cümle. ' + 'kelime '.repeat(16) + '.').length, 1);
+});
+test('R30-6: iltifat ve süreç bilgisine en çok 2 kısa cümle; gerçek sorular etkilenmez', () => {
+  const S = KIM30.sohbet; assert.strictEqual(S('Hesaplara çok hakimsiniz de o yüzden merak ettim özellikle').konu, 'iltifat');
+  ['Değerlendirme sürecimiz benim bir iki haftayı buluyor, onu söyleyebilirim.', "GMY'si ya da direktörü kim varsa. Onlar da hem sizi tanımaya yönelik hem de teknik anlamda", 'Bize alınmaya şekilde dönüş alacaksınız. Aklınıza takılan bir şey olursa bu süre zarfında'].forEach((q) => { const r = S(q); assert.strictEqual(r.konu, 'surec', q); assert.ok(KIM30.cumleler(r.cevap).length <= 2 && r.cevap.split(' ').length <= 12); });
+  ['KDV mahsubunu nasıl yaparsınız?', 'Mevzuata ne kadar hakimsiniz?', 'İki haftada kapanışı nasıl bitirirsiniz?', 'Genel müdür için hangi raporu hazırladınız?'].forEach((q) => assert.strictEqual(S(q), null, q));
+});
+test('R30-7: kapanış sorusu tanınır ve görüşme hafızasına bağlanır; uydurma konu yok, tekrar yok', () => {
+  ['Sizin sormak istediğiniz herhangi bir şey var mı Ahmet Bey?', 'Sizin aklınıza gelen, açmamı istediğiniz herhangi bir konu varsa açabilirim.', 'Bize sorunuz var mı?', 'Do you have any questions for us?'].forEach((q) => assert.ok(KIM30.kapanisSorusu(q), q));
+  ['Size bir soru sormak istiyorum, KDV nedir?', 'Aklınıza takılan bir şey olursa bize yazın.', 'Ay sonu kapanışını nasıl yaparsınız?'].forEach((q) => assert.ok(!KIM30.kapanisSorusu(q), q));
+  const s = fs.readFileSync(path.join(__dirname, '..', 'renderer', 'sorularim.js'), 'utf8'); assert.ok(/SORULARIM_KAPANIS/.test(s) && /GORUSME\.denetle\(text/.test(s)); const G = require('../renderer/gorusme.js'); const y = s.slice(s.indexOf('const YEDEK'), s.indexOf('window.SORULARIM_KAPANIS')).match(/'[^']+\?'/g); assert.strictEqual(y.length, 6); y.forEach((q) => assert.ok(!G.yasakli(q) && !/bahsett|söyledi|aydınlat|mentioned/i.test(q), q));
+});
+test('R30-8: ses düzeltme: yeniden derleme, bir mal, çiftli; ticari mal ve çiftlik bozulmaz', () => {
+  const d = (t) => KIM30.sttDuzelt(t); assert.strictEqual(d('hangi platform üzerinden yeniden derlemeleri yapıyordunuz?'), 'hangi platform üzerinden yeniden değerlemeleri yapıyordunuz?'); assert.strictEqual(d('yeniden derleme yaptınız mı'), 'yeniden değerleme yaptınız mı');
+  assert.strictEqual(d('253 hesaplara bir mallarını gerçekleştiriyorum'), '253 hesaplara virmanlarını gerçekleştiriyorum'); ['Bir mal aldık 153 hesaba kaydettik', 'Çiftlikte çalıştım', 'Derleme toplama işi', 'Mizanı kontrol ettim'].forEach((t) => assert.strictEqual(d(t), t));
+  ['Siz çiftlidesiniz', 'Siz sislidesiniz', 'Siz şişlidesiniz'].forEach((t) => assert.strictEqual(d(t), "Siz Şişli'desiniz")); assert.ok(!/Şişli/.test(KIM30.sttDuzelt('Siz çiftlidesiniz', { ilce: 'Kadıköy' })));
+});
+test('R30-9: ucu açık parça 1,4 sn bekletilir, tam soru bekletilmez; devamı gelince eski kart kalkar', () => {
+  ['Neler yaptınız bugüne kadar? Nasıl bir kariyer', 'Kayıtları fişi üzerinden mi oluşturuyordunuz yoksa hani', 'Kayıtlar entegrasyon mu onu merak', 'Ön muhasebe mi yoksa'].forEach((t) => assert.ok(NLP.isOpenEnded(t) && NLP.isIncompleteUtterance(t), t));
+  ['Nasıl bir ekip arıyorsunuz', 'Nasıl bir yol izlersiniz', 'KDV mahsubunu nasıl yaparsınız', 'Logo mu yoksa SAP mi', 'Nasıl bir kariyer hedefliyorsunuz?', 'Kaç yıl tecrübeniz var'].forEach((t) => assert.ok(!NLP.isOpenEnded(t), t));
+  assert.ok(/const UCU_ACIK_MS = 1[0-5]00;/.test(appSrc) && /if \(ucuAcikBekle\(\)\) return;/.test(extractFn(appSrc, 'handleUtteranceEnd')) && /oncekininDevami\(candidateQ\)\) retirePreviousForCompound/.test(extractFn(appSrc, 'triggerNow')));
+});
+test('R30-10: öznesiz deneyim sorusu bağlamdan okunur; kayıtlı olmayan deneyimde uyarı çıkar', () => {
+  const u = (q, b) => KIM30.deneyimUyari(q, null, '', b); assert.ok(/kayıtlı değil/.test(u('Yatırım hesaplarını kullandınız mı?'))); assert.ok(/kayıtlı değil/.test(u('Hiç yapmış mıydınız çalıştığınız kurumlarda?', 'Bizde yeniden değerleme işlemleri oluyor.'))); assert.strictEqual(u('Banka mutabakatı yaptınız mı?'), ''); assert.strictEqual(u('KDV mahsubu nasıl yapılır?'), '');
+  const b = extractFn(appSrc, 'buildAnswerBody'); assert.ok(b.includes('kimlik.istem(kayit)') && b.includes('kimlik.cvTemizle(') && b.includes('recentStatementContext')); const m = extractFn(appSrc, 'buildRecentContext'); assert.ok(!/String\(h\.a \|\| ''\)/.test(m) && /suz\(h\.a\)/.test(m), 'eski yanlış cevap hafızadan taşınmaz');
+});
+test('R30-11: uygulamanın kendi metinlerinde uydurma kaynak kalmadı: yedek CV, havuz ve biçim kuralları; profil yedeğe girer, STAR rakam dayatmaz', () => {
+  const cv = appSrc.match(/const DEFAULT_CV = '([^\n]+)';/)[1]; assert.ok(!/SAP|Luca/.test(cv) && /4 yıl/.test(cv)); const pool = fs.readFileSync(path.join(__dirname, '..', 'renderer', 'pool.js'), 'utf8'); assert.ok(!/SAP|Luca/.test(pool)); assert.ok(!/SAP/.test(extractFn(appSrc, 'getModeConfig')) && /uydurma/.test(extractFn(appSrc, 'getModeConfig')));
+  assert.strictEqual(KIM30.cvTemizle('KPMG/Crowe; SAP FI/MM, Logo, Luca, Excel.'), 'KPMG/Crowe; Logo, Excel.'); assert.ok(/kimlikProfil/.test(fs.readFileSync(path.join(__dirname, '..', 'renderer', 'yedek.js'), 'utf8')));
+  const h = fs.readFileSync(path.join(__dirname, '..', 'index.html'), 'utf8'); KIM30.ALANLAR.forEach((k) => assert.ok(h.includes('id="kimlik_' + k + '"'), k)); assert.ok(h.indexOf('renderer/kimlik.js') < h.indexOf('renderer/app.js')); assert.ok(!/innerHTML|eval\(|localStorage|fetch\(/.test(fs.readFileSync(path.join(__dirname, '..', 'renderer', 'kimlik.js'), 'utf8')));
+});
+test('R30-12: mevzuat: mahsup ayın son günü, 298/Ç oranla TMS 16 raporla, 698 → 570/580 ve 648/658, TCMB döviz alış, 180/280 ile 181/381 ayrımı', () => {
+  const ref = (q) => MUH.formatReference(MUH.selectAccountingContext(q)); const has = (t, l) => l.forEach((x) => assert.ok(t.includes(x), x));
+  has(ref('KDV mahsubunu ne zaman yaparsın?'), ['SON GÜNÜ', "28'i"]); has(ref('Yeniden değerleme nasıl yapılır?'), ['Yİ-ÜFE', 'uzman raporu aranmaz', 'TMS 16', 'VUK matrahını']); has(ref('Enflasyon düzeltmesi yaptınız mı?'), ['698', '570', '580', '648', '658', '2025, 2026 ve 2027']);
+  has(ref('Gelir ve gider tahakkuku hesaplarını kullanmış mıydınız?'), ['PEŞİN ÖDENEN', 'TAHAKKUK', '381', '280']); ['Yeniden değerleme nasıl yapılır?', 'Enflasyon düzeltmesi yaptınız mı?', 'KDV mahsubunu ne zaman yaparsın?', 'Gider tahakkuku nasıl yapılır?'].forEach((q) => MUH.selectAccountingContext(q).forEach((b) => assert.ok(MUH.formatReference([b]).length <= 1000, q)));
+  assert.ok(MUH.findForbidden("KDV mahsubunu her ayın 28'ine kadar tamamlarım.", ['kdv1']).length);
+});
+
 console.log('\nR18: Deli Deli hazırlığı — 5 hazır soru-cevap');
 const HAZIR18 = require('../renderer/hazir.js');
-test('R18-1: 5 cevap Türkçe, 65-85 kelime, kendi ölçütünden tam puan; içeriksiz cevap geçmez; altın set 43 kalır', () => {
+test('R18-1: 5 cevap Türkçe, 65-85 kelime, kendi ölçütünden tam puan; içeriksiz cevap geçmez; altın set 52', () => {
   assert.strictEqual(HAZIR18.LIST.length, 5);
-  assert.strictEqual(KALITE17.GOLD.length, 43);
+  assert.strictEqual(KALITE17.GOLD.length, 52);
   const EN = /\b(royalty|xlookup|vlookup|sumifs?|countifs?|ifs?|pivot|table|payment|report|aging|match|closing|reconciliation|franchise|the|and)\b/i;
   HAZIR18.LIST.forEach((g) => {
     const r = KALITE17.score(g, g.cevap, { checkLength: true, specs: [] });

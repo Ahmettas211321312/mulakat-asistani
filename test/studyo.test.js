@@ -206,6 +206,12 @@ test('exceljs tek yeni paket; tarayıcı paketi kurulum dosyasına girmez; kırp
   const pre = src('preload.js'); const m = src('index.js'); ['crop-screen', 'xlsx-write', 'xlsx-read', 'studio-save'].forEach((k) => assert.ok(pre.includes(`'${k}'`) && m.includes(`safeHandle('${k}'`), k)); assert.ok(m.indexOf("require('exceljs')") > m.indexOf('function excelJs()'), 'exceljs tembel yüklenir');
 });
 
+test('enerji senaryoları: RES katkı payı farkı iki yönde ve santral aktifleştirme + %10 amortisman denk', () => {
+  const S = require('../renderer/tr_sektor_yevmiye.js'); const e = S.SEKTORLER.find((x) => x.id === 'enerji'); const al = (id) => e.senaryolar.find((x) => x.id === id);
+  const denk = (r) => [...new Set(r.map((x) => x[0]))].forEach((no) => { const t = r.filter((x) => x[0] === no).reduce((a, x) => a + (x[1] === 'B' ? x[4] : -x[4]), 0); assert.ok(Math.abs(t) < 0.011 && r.every((x) => x[4] > 0), String(t)); });
+  const k = al('res_katki'); [4100000, 3900000, 4000000].forEach((f) => denk(k.fis({ mwh: 100000, birim: 40, fatura: f, kdv: 20 }))); const s = al('santral').fis({ maliyet: 50000000, omur: 10 }); denk(s); assert.ok(s.some((x) => x[2] === '257' && x[4] === 5000000));
+});
+
 (async () => {
   for (const [n, f] of queue) { if (!f) { console.log(`\n${n}`); continue; } try { await f(); passed++; console.log(`  ✓ ${n}`); } catch (e) { failed++; console.log(`  ✗ ${n}\n    ${e && e.stack}`); } }
   console.log(`\n${passed} geçti, ${failed} başarısız`); process.exit(failed ? 1 : 0);

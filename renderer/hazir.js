@@ -36,13 +36,28 @@
       match: (n) => / (logo|tiger|orka) /.test(n) || (/ kpmg/.test(n) && / (ayril|neden|niye|sebep|sebeb|birak|leave|left|leaving)/.test(n)) }
   ];
 
+  // Fiba Yenilenebilir Enerji (24.12.2026): süre ve beyanname bilgisi adayın kendi beyanıdır; yalnız bu şirkette kullanılır
+  const FIBA_KONU = 'Fiba Hazırlığı';
+  const FIBA = [
+    { id: 'hazir:fiba_tecrube', konu: FIBA_KONU, q: 'İlanda en az 5 yıl tecrübe istiyoruz, sizin toplam kaç yıl deneyiminiz var?',
+      cevap: 'Toplam dört yıl tecrübem var; ilandaki beş yılın biraz altındayım. Crowe’da kayıt, cari mutabakat ve beyanname öncesi mizan kontrolü yaptım. KPMG’de yoğun takvimde çalışıp denetim disiplini kazandım. Borusan grubunda kurumsal muhasebe tarafında çalıştım. Rutin beyannamelerin hemen hepsini hazırladım, yani bu görevin ana işlerine yabancı değilim. Enerji tarafında EPİAŞ satışı, YEKDEM ve santral yatırımı kayıtlarına ayrıca hazırlandım. Aradaki farkı hızlı öğrenerek ve terminlere bağlı çalışarak kapatırım.',
+      must: { 'dört yıl': /dört yıl|4 yıl/i, 'beş yılın altında (dürüst)': /altında|beş yıl|5 yıl/i, 'Crowe / KPMG / Borusan': /crowe|kpmg|borusan/i, 'beyanname': /beyanname/i, 'enerji hazırlığı': /epiaş|yekdem|enerji/i },
+      match: (n) => / (tecrube\w*|deneyim\w*|experience|calistiniz|calisiyorsunuz) /.test(n) && / (kac yil\w*|kac sene\w*|4 yil\w*|5 yil\w*|bes yil\w*|dort yil\w*|toplam|yeterli|az|how many|years) /.test(n) && !/ (dynamics|d365|sap|logo|orka|luca|netsuite|excel|program\w*) /.test(n) },
+    { id: 'hazir:fiba_beyanname', konu: FIBA_KONU, q: 'Bugüne kadar hangi beyannameleri bizzat hazırladınız?',
+      cevap: 'Dört yılda rutin beyannamelerin hemen hepsini hazırladım. Önce mizanı ters bakiye ve eksik kayıt açısından tek tek kontrol ediyordum. Sonra ayın son günü 391’i 191 ve 190 ile mahsup edip vergiyi 360’a alıyordum. Burada da aynı düzeni aynen sürdürürüm. KDV-2 her ayın 25’inde, MUHSGK ve damga 26’sında, KDV-1 28’inde verilir. Geçici vergi ile kurumlar vergisini de ayrıca takvime bağlarım. Rüzgâr ve güneş santralinde ÖTV beyannamesi çıkmaz.',
+      must: { 'rutin beyannameler': /beyanname/i, 'mizan kontrolü': /mizan/i, 'KDV tahakkuku': /391|191|360/, 'takvim': /25|26|28/, 'geçici / kurumlar': /geçici|kurumlar/i },
+      match: (n) => / (beyanname\w*|tax returns?) /.test(n) && / (hazirladiniz|hazirladin|verdiniz|verdin|duzenlediniz|duzenledin|yaptiniz|yaptin|bizzat|kendiniz|deneyim\w*|tecrube\w*|have you|did you) /.test(n) }
+  ];
+  const isFiba = (company) => / fiba /.test(muhApi().norm(company || ''));
+
   const isDeliDeli = (company) => / deli ?deli /.test(muhApi().norm(company || ''));
 
-  // Aktif şirket Deli Deli değilse her zaman null: diğer görüşmelerde istem ve cevap yolu aynen kalır
+  // Aktif şirket Deli Deli ya da Fiba değilse her zaman null: diğer görüşmelerde istem ve cevap yolu aynen kalır
   function forQuestion(question, company) {
-    if (!question || !isDeliDeli(company)) return null;
+    const liste = isDeliDeli(company) ? LIST : isFiba(company) ? FIBA : null;
+    if (!question || !liste) return null;
     const n = muhApi().norm(question);
-    return LIST.find((x) => x.match(n)) || null;
+    return liste.find((x) => x.match(n)) || null;
   }
 
   function promptBlock(item, isEn) {
@@ -52,5 +67,5 @@
       : `Adayın kendi hazırladığı cevap (aynı olguları ve sırayı kullan, yalnız sorulan kısmı söyle, uydurma ekleme): ${item.cevap}\n`;
   }
 
-  return { KONU, LIST, isDeliDeli, forQuestion, promptBlock };
+  return { KONU, LIST, FIBA_KONU, FIBA, isDeliDeli, isFiba, forQuestion, promptBlock };
 }));

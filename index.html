@@ -134,6 +134,14 @@
     #starStories { min-height: 80px; }
     /* Takip sorusu tahmini */
     .takip { display: flex; flex-wrap: wrap; gap: 4px; align-items: center; margin-top: 6px; }
+    .kimlik { border: 1px solid #334155; border-radius: 6px; padding: 5px 8px; }
+    .kimlik summary { cursor: pointer; font-size: 11px; color: #7dd3fc; }
+    .kimlik-l { display: flex; flex-direction: column; gap: 2px; font-size: 10px; color: #94a3b8; margin-top: 5px; }
+    #kimlikUyari { color: #fbbf24; }
+    .kimlik-not { font-size: 10px; color: #fbbf24; margin-top: 5px; line-height: 1.35; }
+    .soru-satir { margin-bottom: 7px; }
+    .soru-metin { line-height: 1.4; }
+    .soru-dayanak { font-size: 10px; color: #94a3b8; opacity: 0.8; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
     .takip-lab { font-size: 9.5px; color: #94a3b8; }
     .takip-q { font-size: 10.5px; padding: 2px 7px; text-align: left; white-space: normal; background: #0f172a; border: 1px dashed #475569; color: #cbd5e1; border-radius: 10px; }
     .takip-q:hover { border-color: #38bdf8; color: #fff; }
@@ -215,7 +223,7 @@
         <button id="listenBtn">Dinle</button>
         <button id="askBtn" class="primary" title="Ctrl+Shift+A">Cevapla</button>
         <button id="screenBtn" class="purple" title="Ctrl+Shift+S">Ekran</button>
-        <button id="qGenBtn" class="teal" title="Bize sorunuz var mı?">Soru</button>
+        <button id="qGenBtn" class="teal" title="Sorularım: görüşmede geçenlere ve ilana göre soracağın sorular">Soru</button>
         <button id="notesBtn" class="amber" title="Hızlı Not / Kopya Kartı">Not</button>
         <button id="exportBtn" title="Görüşmeyi .txt olarak Masaüstüne kaydet">Kaydet</button>
         <button id="summaryBtn">Özet</button>
@@ -400,6 +408,20 @@
         <label class="chk" title="Çift kanalda hoparlör sızıntısı / kendi sesinin sistem sesine karışmasını filtreler"><input id="echoChk" type="checkbox" checked> Yankı koruması (Çift)</label>
       </div>
       <textarea id="cvText" rows="5" placeholder="Kısa CV özetin..."></textarea>
+      <details id="kimlikKutu" class="kimlik">
+        <summary>Kişisel Gerçekler Kilidi (cevaplar bunların dışına çıkmaz)</summary>
+        <label class="kimlik-l" for="kimlik_yil">Tecrübe (yıl)<input id="kimlik_yil" maxlength="160"></label>
+        <label class="kimlik-l" for="kimlik_ilce">İlçe<input id="kimlik_ilce" maxlength="160"></label>
+        <label class="kimlik-l" for="kimlik_il">İl<input id="kimlik_il" maxlength="160"></label>
+        <label class="kimlik-l" for="kimlik_lise">Lise<input id="kimlik_lise" maxlength="160"></label>
+        <label class="kimlik-l" for="kimlik_universite">Üniversite<input id="kimlik_universite" maxlength="160"></label>
+        <label class="kimlik-l" for="kimlik_smmm">SMMM / staj durumu<input id="kimlik_smmm" maxlength="160"></label>
+        <label class="kimlik-l" for="kimlik_sirketler">Çalıştığın yerler<input id="kimlik_sirketler" maxlength="160"></label>
+        <label class="kimlik-l" for="kimlik_programlar">Kullandığın programlar<input id="kimlik_programlar" maxlength="160"></label>
+        <label class="kimlik-l" for="kimlik_isler">Bizzat yaptığın işler<textarea id="kimlik_isler" rows="2" maxlength="400"></textarea></label>
+        <label class="kimlik-l" for="kimlik_ek">Diğer kişisel bilgiler (askerlik, ehliyet, İngilizce, işe başlama…)<textarea id="kimlik_ek" rows="2" maxlength="600"></textarea></label>
+        <div id="kimlikUyari" class="hint"></div>
+      </details>
       <textarea id="starStories" rows="4" placeholder="STAR hikâye bankası: her hikâyeyi boş bir satırla ayır (Başlık | Durum | Eylem | Sonuç-rakam). Deneyim/STAR sorularında en uygun hikâye cevaba eklenir, rakamlar tutarlı kalır."></textarea>
       <div class="row">
         <button id="starDraftBtn" class="teal" style="flex:1;" title="CV'den 5 STAR hikâyesi taslağı oluşturur; kutuya yazar, Kaydet'e basana kadar kaydedilmez">CV'den STAR Taslağı Oluştur</button>
@@ -509,8 +531,11 @@
   <script src="renderer/takip.js"></script>
   <script src="renderer/plan.js"></script>
   <script src="renderer/hazir.js"></script>
+  <script src="renderer/gorusme.js"></script>
+  <script src="renderer/kimlik.js"></script>
   <script src="renderer/app.js"></script>
   <script src="renderer/ozellikler.js"></script>
+  <script src="renderer/sorularim.js"></script>
   <script src="renderer/yedek.js"></script>
   <script src="renderer/finans.js"></script>
   <script src="renderer/tr_sektor_yevmiye.js"></script>

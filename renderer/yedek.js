@@ -68,6 +68,7 @@
     speechLang: { clean: pick((v) => ['trauto', 'multi', 'tr', 'en'].includes(v)) },
     answerMode: { clean: pick((v) => ['auto', 'personal', 'star', 'tech'].includes(v)) },
     speculative: flag, echoGuard: flag, teleprompter: flag, takipSorusu: flag,
+    kimlikProfil: { clean: cleanMap(isStr), merge: mergeMap },
     planGun: { clean: pick((v) => Number(v) >= 1 && Number(v) <= 30) },
     planHazir: { clean: cleanMap((v) => !!v && !isObj(v)), merge: mergeMap },
     jdProfiles: { clean: cleanMap(isStr), merge: mergeMap },

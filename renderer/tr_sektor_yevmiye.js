@@ -227,7 +227,7 @@
     },
     {
       id: 'enerji', ad: 'Enerji',
-      anahtar: ['enerji', 'epias', 'yekdem', 'elektrik uretim', 'santral', 'uzlastirma', 'dengesizlik', 'ptf', 'gop', 'dogalgaz', 'mwh'],
+      anahtar: ['enerji', 'epias', 'yekdem', 'teias', 'turbin', 'elektrik uretim', 'santral', 'uzlastirma', 'dengesizlik', 'ptf', 'gop', 'dogalgaz', 'mwh'],
       senaryolar: [
         {
           id: 'epias', ad: 'EPİAŞ uzlaştırma tahakkuku ve faturası', alanlar: [['mwh', 'Satış (MWh)', 500], ['fiyat', 'Fiyat (TL/MWh)', 2500], KDV],
@@ -236,6 +236,14 @@
         {
           id: 'yekdem', ad: 'Tedarikçi: YEKDEM maliyeti tahakkuku', alanlar: [['tutar', 'Tahmini YEKDEM payı', 300000], ['fatura', 'Kesin fatura (KDV hariç)', 310000], KDV],
           fis: (p) => { const d = r2(p.fatura - p.tutar); return [[1, 'B', '740', 'Hizmet Üretim Maliyeti – YEKDEM', p.tutar], [1, 'A', '381', 'Gider Tahakkukları', p.tutar], [2, 'B', '381', 'Gider Tahakkukları', p.tutar], ...(d > 0 ? [[2, 'B', '740', 'Hizmet Üretim Maliyeti – YEKDEM farkı', d]] : []), [2, 'B', '191', 'İndirilecek KDV', y(p.fatura, p.kdv)], ...(d < 0 ? [[2, 'A', '740', 'Hizmet Üretim Maliyeti – YEKDEM farkı', -d]] : []), [2, 'A', '320', 'Satıcılar – EPİAŞ', p.fatura + y(p.fatura, p.kdv)]]; }
+        },
+        {
+          id: 'res_katki', ad: 'RES katkı payı (TEİAŞ) tahakkuku ve faturası', alanlar: [['mwh', 'Yıllık üretim (MWh)', 100000], ['birim', 'Güncel birim bedel (TL/MWh)', 40], ['fatura', 'Kesin fatura (KDV hariç)', 4100000], KDV],
+          fis: (p) => { const t = r2(p.mwh * p.birim); const d = r2(p.fatura - t); return [[1, 'B', '740', 'Hizmet Üretim Maliyeti – RES Katkı Payı', t, 'Dönemsellik: üretim yılının gideri'], [1, 'A', '381', 'Gider Tahakkukları', t], [2, 'B', '381', 'Gider Tahakkukları', t, 'Ocak ayında TEİAŞ faturası'], ...(d > 0 ? [[2, 'B', '740', 'Hizmet Üretim Maliyeti – RES Katkı Payı farkı', d]] : []), [2, 'B', '191', 'İndirilecek KDV', y(p.fatura, p.kdv)], ...(d < 0 ? [[2, 'A', '740', 'Hizmet Üretim Maliyeti – RES Katkı Payı farkı', -d]] : []), [2, 'A', '320', 'Satıcılar – TEİAŞ', p.fatura + y(p.fatura, p.kdv)]]; }
+        },
+        {
+          id: 'santral', ad: 'Santralin aktifleştirilmesi ve amortismanı (RES/GES)', alanlar: [['maliyet', '258\'de biriken santral maliyeti', 50000000], ['omur', 'Faydalı ömür (yıl)', 10]],
+          fis: (p) => [[1, 'B', '253', 'Tesis, Makine ve Cihazlar – Santral', p.maliyet, 'Geçici kabul tarihinde'], [1, 'A', '258', 'Yapılmakta Olan Yatırımlar', p.maliyet], [2, 'B', '740', 'Hizmet Üretim Maliyeti – Amortisman', r2(p.maliyet / p.omur), 'VUK 333 S.No. GT listesi 45.1.7 ve 45.1.9: 10 yıl, %10'], [2, 'A', '257', 'Birikmiş Amortismanlar', r2(p.maliyet / p.omur)]]
         },
         {
           id: 'tms23', ad: 'Santral yatırım kredisi faizi (TMS 23)', alanlar: [['kredi', 'Kullanılan kredi', 10000000], ['aktif', 'İnşaat dönemi faizi', 1500000], ['gider', 'Kullanıma hazır olduktan sonraki faiz', 400000]],

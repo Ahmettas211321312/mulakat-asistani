@@ -363,8 +363,8 @@ test('missingCodes: cevapta geçmeyen zorunlu kodlar', () => {
 
 console.log('\nOrtak kalite ölçütleri (kalite.js)');
 const K = require('../renderer/kalite.js');
-test('43 altın soru, her birinde konu etiketi ve tüm 39 blok kapsanır; eval_gold aynı modülü kullanır', () => {
-  assert.strictEqual(K.GOLD.length, 43);
+test('52 altın soru, her birinde konu etiketi ve tüm 41 blok kapsanır; eval_gold aynı modülü kullanır', () => {
+  assert.strictEqual(K.GOLD.length, 52);
   assert.ok(K.GOLD.every((g) => g.id && g.konu && g.q && Object.keys(g.must).length));
   assert.strictEqual(require('./eval_gold.js'), K);
   const covered = new Set();
@@ -381,12 +381,12 @@ test('SAP sorusunda ERP adı cezası yok, diğerlerinde var', () => {
 });
 
 console.log('\nYapı');
-test('39 izole blok, benzersiz id', () => {
+test('41 izole blok, benzersiz id', () => {
   assert.deepStrictEqual(M.BLOCKS.map((b) => b.id), ['kdv1', 'kdv2_tevkifat', 'bordro_muhsgk', 'gecici_vergi', 'kurumlar_vergisi', 'gelir_vergisi',
     'kapanis_aylik_3aylik_yillik', 'yillara_sari_insaat', 'edefter_etds', 'aylik_4_hafta', 'mutabakat_babs', 'uclu_eslestirme', 'dis_ticaret', 'ithalat_detay', 'ihracat_detay', 'diger_hesap_vergiler',
     'ufrs_vuk', 'kidem_izin', 'ertelenmis_vergi', 'sap_fi', 'tfrs16', 'tfrs15', 'tms36', 'excel',
     'stok_tms2', 'efatura_earsiv', 'binek_gider_kisiti', 'sabit_kiymet_yenileme', 'finansal_analiz', 'ic_kontrol', 'stok_deger_dusen', 'kredi_karti_masraf', 'ap_odeme', 'netsuite_erp',
-    'vergi_uygulama', 'kayit_detay', 'bordro_detay', 'denetim_tfrs', 'maliyet_butce']);
+    'vergi_uygulama', 'kayit_detay', 'bordro_detay', 'denetim_tfrs', 'maliyet_butce', 'enerji_uretim', 'dynamics365']);
 });
 
 console.log('\nYeni bloklar: TFRS 16, TFRS 15, TMS 36, Excel');
@@ -522,7 +522,7 @@ test('Takip sorusunda alt-parça ve not bağlamı korunur (Şüpheli alacak taki
 });
 
 console.log('\nÖ2 (0 ms Yevmiye Şeridi), Ö4 (Canlı Zorunlu Kod Kontrolü) ve İ8 (kalite.js kuralları)');
-test('Ö2 quickJournalStrip: tüm 39 blok, alt parça ve notlarda ≤ 125 karakter, İK sorusunda boş', () => {
+test('Ö2 quickJournalStrip: tüm 41 blok, alt parça ve notlarda ≤ 125 karakter, İK sorusunda boş', () => {
   M.BLOCKS.forEach((b) => {
     assert.ok(b.strip && b.strip.length >= 20 && b.strip.length <= 125, `${b.id} strip (${b.strip && b.strip.length}): ${b.strip}`);
     (b.parts || []).forEach((p) => { if (p.strip) assert.ok(p.strip.length <= 125, `${b.id}:parts:${p.id} strip (${p.strip.length})`); });
@@ -601,6 +601,10 @@ test('Her mustCodes kodu kendi bloğunun referans metninde gerçekten geçer (uy
   });
 });
 const FORBID_CASES = [
+  ['kdv1', "KDV mahsubunu 391 ve 191 üzerinden her ayın 28'ine kadar tamamlarım.", "KDV mahsubunu ayın son günü yaparım, 28'inde beyan ederim."],
+  ['kapanis_aylik_3aylik_yillik', "KDV mahsubunu 391 ve 191 üzerinden her ayın 28'ine kadar tamamlarım.", "KDV mahsubunu ayın son günü yaparım; beyan ve ödeme 28'inde."],
+  ['vergi_uygulama:parts:yeniden_degerleme', 'Makineler için uzman raporlarını baz alarak değer artışını 522 hesaba alırım.', 'VUK yeniden değerlemesinde uzman raporu aranmaz; artış 522 hesaba alınır. TMS 16 modelinde uzman raporu kullanılır.'],
+  ['enerji_uretim:parts:beyanname', 'Rüzgâr santrali elektrik satışı için ÖTV beyannamesi verir.', 'Rüzgâr ve güneş santrali elektrik satışı için ÖTV beyannamesi vermez.'],
   ['kdv1', "KKEG'ye ait KDV de 191'de indirim konusu yapılır.", "KKEG niteliğindeki giderlerin KDV'si 191'de indirim konusu yapılamaz."],
   ['kdv1', "KDV-1 beyannamesi izleyen ayın 26'sında verilir.", "KDV-1 beyannamesi izleyen ayın 28'inde verilir."],
   ['kdv1', "KDV-1 ayın 24'ü verilir.", "Beyan günleri: KDV-1 28'i, MUHSGK 26'sı, KDV-2 25'i."],
@@ -773,10 +777,10 @@ test('Regresyon 8 (mali müşavir denetimi): İngilizce/Türkçe sık sorular do
   assert.deepStrictEqual(ids('Şahıs şirketi mi limited mi daha avantajlı?'), ['gelir_vergisi', 'kurumlar_vergisi'], 'karşılaştırma iki bloğu da alır');
 });
 
-test('forbid: her kural kendi yanlış cümlesini yakalar, doğru cümlede alarm vermez (55 kural, 54 vaka)', () => {
+test('forbid: her kural kendi yanlış cümlesini yakalar, doğru cümlede alarm vermez (59 kural, 58 vaka)', () => {
   let rules = 0;
   M.BLOCKS.forEach((b) => { rules += (b.forbid || []).length; (b.parts || []).forEach((p) => { rules += (p.forbid || []).length; }); (b.notes || []).forEach((n) => { rules += (n.forbid || []).length; }); });
-  assert.strictEqual(rules, 55);
+  assert.strictEqual(rules, 59);
   for (const [spec, wrong, right] of FORBID_CASES) {
     assert.ok(M.findForbidden(wrong, [spec]).length > 0, `${spec} yakalamadı: ${wrong}`);
     assert.deepStrictEqual(M.findForbidden(right, [spec]), [], `${spec} yanlış alarm: ${right}`);
@@ -1145,7 +1149,7 @@ test('R14-3: NetSuite / ERP geçişi → netsuite_erp; tamamen Türkçe: hesap p
   const r = ref('NetSuite deneyiminiz var mı?');
   has(r, ['TDHP–grup hesap planı eşleştirme', 'bağlı ortaklık yapısı', 'ana verisi temizlenir', 'Toplu veri aktarımıyla', 'açılış mizanı devredilir', 'paralel çalışılıp', 'mutabık kılınır',
     'tedarikçi faturası ve ödeme akışı', 'personel masraf formu', 'kur değerleme', 'ay sonu kapanış kontrol listesi',
-    'doğrudan kullanmadığını dürüstçe söyle', 'özel modül veya ekran adı ASLA sayma', 'SAP FI/MM, Logo ve Luca', 'hızla adapte']);
+    'doğrudan kullanmadığını dürüstçe söyle', 'özel modül veya ekran adı ASLA sayma', 'profilinde kayıtlı programlardaki süreç bilgisiyle', 'hızla adapte']);
   assert.ok(r.length <= 1000);
   // ERP adı yalnız bu blokta; diğer yeni bloklarda yok
   for (const q of ['Şirket kredi kartı ekstresini nasıl mutabık ederim?', 'Tedarikçi ödeme listesi nasıl hazırlanır?']) assert.ok(!K.ERP.test(ref(q)), q);
@@ -1274,5 +1278,41 @@ test('R17-1: hizmet ihracı %100, transit %95, bağımsız denetim eşikleri ve 
   has(ref('KVK 32/7 ihracat kazancı indirimli kurumlar vergisi nedir?'), ['32/7', '5 puan']);
 });
 
-console.log(`\n${passed} geçti, ${failed} başarısız`);
+console.log('\nR27: Enerji üretimi (RES/GES), Dynamics 365 ve ilan maddeleri');
+const E27 = (q) => M.selectAccountingContext(q).map((b) => b.spec);
+test('R27-1: enerji soruları doğru alt maddeye gider (TR + EN); İK, şirket ve genel vergi soruları etkilenmez', () => {
+  [['Enerji sektöründe hangi beyannameler verilir?', 'beyanname'], ['Elektrik üretim şirketi ÖTV beyannamesi verir mi?', 'beyanname'], ['Elektrik ve havagazı tüketim vergisini kim öder?', 'beyanname'], ['What tax returns does a wind energy company file?', 'beyanname'],
+    ['EPİAŞ faturası ne zaman kesilir?', 'epias'], ['Dengesizlik maliyeti nasıl kaydedilir?', 'epias'], ['YEKDEM nedir?', 'yekdem'], ['RES katkı payı nedir?', 'katki_payi'], ['Rüzgâr santralinin amortismanı kaç yıl?', 'santral'],
+    ['How do you depreciate a wind turbine?', 'santral'], ['Enerji yatırımlarında teşvik belgesi nasıl uygulanır?', 'tesvik_vergi'], ['Santral arazisi kiralandığında kayıt nasıl olur?', 'saha'], ['Enerji şirketinde muhasebe diğer sektörlerden nasıl farklıdır?', 'genel']]
+    .forEach(([q, p]) => assert.deepStrictEqual(E27(q), [`enerji_uretim:parts:${p}`], q));
+  ['Neden enerji sektöründe çalışmak istiyorsunuz?', 'Fiba Yenilenebilir Enerji hakkında ne biliyorsunuz?', 'Enerjinizi nasıl yüksek tutarsınız?', 'Bu işe harcadığınız enerjiyi nasıl yönetirsiniz?', 'Kendinizden bahseder misiniz?'].forEach((q) => assert.deepStrictEqual(E27(q), [], q));
+  assert.deepStrictEqual(E27('Kurumlar vergisi nasıl hesaplanır?'), ['kurumlar_vergisi']); assert.deepStrictEqual(E27('Yatırım teşvik belgesi nedir?'), ['vergi_uygulama:parts:yatirim_tesvik']); assert.deepStrictEqual(E27('KDV-1 beyannamesi ne zaman verilir?'), ['kdv1']);
+});
+test('R27-2: şirket/ilan enerji ise sektör adı geçmeyen beyanname sorusu enerji maddesine gider; başka şirkette rutin beyanname maddesi kalır', () => {
+  const q = 'Hangi beyannameleri vereceğimizi biliyor musunuz?';
+  assert.deepStrictEqual(E27(q), ['kayit_detay:parts:rutin_beyan']);
+  try {
+    M.setSektorKaynak(() => 'Fiba Yenilenebilir Enerji'); assert.deepStrictEqual(E27(q), ['enerji_uretim:parts:beyanname']); assert.deepStrictEqual(E27('Kurumlar vergisi nasıl hesaplanır?'), ['kurumlar_vergisi']); assert.deepStrictEqual(E27('Kendinizden bahseder misiniz?'), []);
+    M.setSektorKaynak(() => 'Deli Deli Gıda'); assert.deepStrictEqual(E27(q), ['kayit_detay:parts:rutin_beyan']);
+    M.setSektorKaynak(() => { throw new Error('x'); }); assert.deepStrictEqual(E27(q), ['kayit_detay:parts:rutin_beyan']);
+  } finally { M.setSektorKaynak(null); }
+});
+test('R27-3: içerik: ÖTV yok, tüketim vergisi 20\'si ve yalnız son tüketici, lisans harcı yalnız hidrolik, 10 yıl amortisman; referans ≤ 1000 karakter', () => {
+  has(ref('Enerji sektöründe hangi beyannameler verilir?'), ['ÖTV beyannamesi vermez', "20'sine kadar belediyeye", 'yalnız hidrolik', '17 Şubat']);
+  has(ref('Enerji yatırımında vergi teşviki nasıl uygulanır?'), ['KVK md. 32/8) üretim lisansı, sanayi sicil belgesi', 'IV/43', 'geçici md. 4']);
+  has(ref('EPİAŞ uzlaştırma kaydı nasıl yapılır?'), ['181 Gelir Tahakkukları (B) / 600', '7 gün']); has(ref('Rüzgâr santralinin amortismanı kaç yıl?'), ['10 yıl ve %10', '258 (A)', '257']);
+  ['YEKDEM gelirini hangi hesapta izlersiniz?', 'Enerji yatırımlarında yatırım teşvik belgesi nasıl uygulanır?', 'Enerji şirketinde santral yatırımı, kira ve satış gelirini anlatın', 'Dynamics 365 kullandınız mı?', 'Rutin beyannameler nelerdir?'].forEach((q) => M.selectAccountingContext(q).forEach((b) => { const t = M.formatReference([b]); assert.ok(t.length > 100 && t.length <= 1000, `${q}: ${t.length}`); }));
+  ['enerji_uretim', 'kayit_detay'].forEach((id) => { assert.deepStrictEqual(M.findCodeNameMismatches(M.blockFullText(id)), [], id); M.BLOCKS.find((b) => b.id === id).parts.forEach((p) => { assert.ok(p.strip.length >= 20 && p.strip.length <= 125 && p.text.length <= 720, p.id); assert.ok(!K.ERP.test(p.text + p.strip), p.id); (p.mustCodes || []).forEach((g) => assert.ok(M.codeGroupSatisfied(p.text, g), `${p.id} ${g}`)); }); });
+});
+test('R27-4: Dynamics 365 sorusu kendi bloğunda; deneyim uydurmama notu var; sorulmadan adı geçen cevap ceza alır', () => {
+  ['Dynamics 365 kullandınız mı?', 'Microsoft Dynamics biliyor musunuz?', 'Have you used Dynamics 365?'].forEach((q) => assert.deepStrictEqual(E27(q), ['dynamics365'], q)); has(ref('Dynamics 365 kullandınız mı?'), ['uydurma', 'adapte']); assert.deepStrictEqual(E27('NetSuite deneyiminiz var mı?'), ['netsuite_erp']);
+  assert.strictEqual(K.score(K.GOLD[0], 'Dynamics 365 ile 28 191 391 190 360').erp, true);
+});
+test('R27-5: ilan maddeleri: rutin beyanname, geçici + kurumlar, fatura/masraf akışı, mizan, arşiv', () => {
+  assert.deepStrictEqual(E27('Tüm rutin beyannameleri nasıl düzenler ve kontrol edersiniz?'), ['kayit_detay:parts:rutin_beyan']); assert.deepStrictEqual(E27('Fatura ve masraf belgelerinin sistem akışını nasıl sağlarsınız?'), ['kayit_detay:parts:belge_akisi']);
+  assert.deepStrictEqual(E27('Geçici ve kurumlar vergisi beyannamesini nasıl hazırlarsınız?').sort(), ['gecici_vergi', 'kurumlar_vergisi']); assert.deepStrictEqual(E27('Belgeleri nasıl tasnif edip arşivlersiniz?'), ['kayit_detay:parts:arsiv']); assert.deepStrictEqual(E27('Mizan ve hesap kontrollerini nasıl yaparsınız?'), ['kayit_detay:parts:mizan_temel']);
+});
+
+console.log(`
+${passed} geçti, ${failed} başarısız`);
 process.exit(failed ? 1 : 0);

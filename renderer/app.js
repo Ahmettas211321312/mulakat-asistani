@@ -236,6 +236,30 @@ dgKeytermsInput.value = store.get('dgKeyterms', '');
 specChk.checked = store.get('speculative', true) !== false;
 echoChk.checked = store.get('echoGuard', true) !== false;
 cvInput.value = store.get('cvText', '');
+// Kişisel Gerçekler Kilidi alanları (Ayarlar)
+const kimlikAlan = (k) => $(`kimlik_${k}`);
+function kimlikYaz() {
+  if (!window.KIMLIK) return;
+  const p = window.KIMLIK.profil(store.get('kimlikProfil', null));
+  window.KIMLIK.ALANLAR.forEach((k) => { if (kimlikAlan(k)) kimlikAlan(k).value = p[k]; });
+  kimlikUyari();
+}
+function kimlikOku() {
+  const p = {};
+  window.KIMLIK.ALANLAR.forEach((k) => { if (kimlikAlan(k)) p[k] = kimlikAlan(k).value.trim(); });
+  return p;
+}
+function kimlikUyari() {
+  const el = $('kimlikUyari');
+  if (!el || !window.KIMLIK) return;
+  const f = window.KIMLIK.kayitsiz(cvInput.value, kimlikOku());
+  el.textContent = f.length ? `CV kutunda ${f.join(', ')} yazıyor ama program listesinde yok: cevaplarda söylenmez. Gerçekten kullandıysan listeye ekle.` : '';
+}
+kimlikYaz();
+if (window.KIMLIK) {
+  cvInput.addEventListener('input', kimlikUyari);
+  window.KIMLIK.ALANLAR.forEach((k) => { const e = kimlikAlan(k); if (e) e.addEventListener('change', () => { store.set('kimlikProfil', kimlikOku()); kimlikUyari(); }); });
+}
 jdInput.value = store.get('jdText', '');
 companyNameInput.value = activeCompanyKey === 'Genel' ? '' : activeCompanyKey;
 cheatNotes.value = store.get('cheatSheetNotes', '');
@@ -390,6 +414,14 @@ let isStarting = false;
 let listenGen = 0;
 let activeStreams = [];
 let channelHandles = {};
+// Tam görüşme hafızası (renderer/gorusme.js): YALNIZ RAM. store'a, Kaydet dosyasına ve yedeğe hiçbir zaman verilmez
+const GORUSME_HAFIZA = typeof GORUSME !== 'undefined' ? GORUSME.olustur() : null;
+const GORUSME_ARA_MS = 45 * 60 * 1000; // bu kadar aradan sonra Dinle = yeni görüşme
+function gorusmeyeEkle(kanal, metin) {
+  if (!GORUSME_HAFIZA) return;
+  const tekMik = kanal === 'interviewer' && pipelines.interviewer && pipelines.interviewer.sourceKind === 'mic';
+  GORUSME_HAFIZA.ekle(kanal === 'candidate' ? 'aday' : tekMik ? 'ortam' : 'gorusmeci', metin);
+}
 let pipelines = {};
 let audioGraphs = [];
 let pendingTranscript = '';
@@ -1391,6 +1423,7 @@ function resetConversationState() {
   ivUtteranceStartAt = 0;
   spokenTarget = null;
   recentFinals = { interviewer: [], candidate: [] };
+  if (GORUSME_HAFIZA) GORUSME_HAFIZA.temizle();
 }
 
 function ensurePlaceholder(text = PLACEHOLDER_TEXT) {
@@ -1446,6 +1479,7 @@ function historyDocText(h) {
  * + son açıklama bağlamı. Toplam karakter bütçesiyle sınırlı (token tasarrufu).
  */
 function buildRecentContext(currentQ = '') {
+  const suz = (t) => (typeof KIM !== 'undefined' && KIM ? KIM.temizle(t, kimlikKayit(), { kismi: true }).metin : String(t || ''));
   const recent = sessionHistory.slice(-2);
   const older = sessionHistory.slice(0, -2).filter((h) => h.q);
   const related = currentQ && older.length ? NLP.rankDocs(currentQ, older, historyDocText, 2) : [];
@@ -1461,14 +1495,15 @@ function buildRecentContext(currentQ = '') {
     const best = others.length ? NLP.rankDocs(currentQ, others, historyDocText, 1, 2.2) : [];
     if (best.length) {
       const h = best[0];
-      crossLine = `Earlier interview (same candidate, keep story consistent):\nQ: ${String(h.q).slice(0, 120)}\nA: ${String(h.spoken || h.a).slice(0, 220)}`;
+      crossLine = `Earlier interview (same candidate, keep story consistent):\nQ: ${String(h.q).slice(0, 120)}\nA: ${suz(h.spoken || h.a).slice(0, 220)}`;
     }
   }
 
+  // Eski (yanlış) önerilerdeki kişisel bilgiler yeni cevaba taşınmaz
   const fmt = (h) => {
-    if (h.type === 'candidate') return `Candidate said: ${String(h.spoken || '').slice(0, 200)}`;
-    const said = h.spoken ? `\nCandidate actually said: ${String(h.spoken).slice(0, 200)}` : '';
-    return `Prev Q: ${String(h.q || '').slice(0, 120)}\nPrev A: ${String(h.a || '').slice(0, 200)}${said}`;
+    if (h.type === 'candidate') return `Candidate said: ${suz(h.spoken).slice(0, 200)}`;
+    const said = h.spoken ? `\nCandidate actually said: ${suz(h.spoken).slice(0, 200)}` : '';
+    return `Prev Q: ${String(h.q || '').slice(0, 120)}\nPrev A: ${suz(h.a).slice(0, 200)}${said}`;
   };
 
   const blocks = [];
@@ -1936,6 +1971,7 @@ $('saveSettings').onclick = () => {
     speculative: specChk.checked,
     echoGuard: echoChk.checked,
     cvText: cvInput.value.trim(),
+    ...(KIM ? { kimlikProfil: kimlikOku() } : {}),
     jdText: jdInput.value.trim(),
     lastCompany: newComp,
     ...($('starStories') ? { starStories: $('starStories').value.trim() } : {})
@@ -2180,6 +2216,8 @@ exportBtn.onclick = async () => {
 function matchPool(text, hint = '', dryRun = false) {
   // Deli Deli görüşmesinde adayın hazırladığı cevap varsa genel havuz cevabı onun önüne geçmez
   if (typeof HAZIR !== 'undefined' && HAZIR.forQuestion(text, activeCompanyKey)) return null;
+  // "5 yıl tecrübeniz var mı?" kariyer hedefi kalemine düşmesin: kişisel gerçek ve kapanış sorusu kendi yolundan gider
+  if (typeof KIM !== 'undefined' && KIM && (KIM.konular(text).length || KIM.kapanisSorusu(text))) return null;
   // Teknik/mevzuat sorusu → Gemini + mevzuat referansı; havuz yalnızca kişisel/İK soruları içindir
   if (MUH && (MUH.selectAccountingContext(text).length || MUH.isTechnicalQuestion(text))) return null;
   const item = NLP.findPoolItem(POOL, text);
@@ -2189,7 +2227,8 @@ function matchPool(text, hint = '', dryRun = false) {
   if (dryRun) return item.tr;
   lastPoolId = item.id;
   lastPoolTime = now;
-  return isEnglishText(text, hint) ? item.en : item.tr;
+  const havuz = isEnglishText(text, hint) ? item.en : item.tr;
+  return typeof kilitle === 'function' ? kilitle(havuz) : havuz;
 }
 
 function isDuplicateQuestion(norm, now) {
@@ -2389,7 +2428,7 @@ async function refineAnswer(q, action, ansEl, card, historyEntry, actionBtns) {
   const forced = langSelect.value === 'en' || langSelect.value === 'tr' ? langSelect.value : '';
   const ansLang = NLP.detectLang(currentAns, '', NLP.detectLang(q, '', lastDetectedLang));
   const isEn = (forced || ansLang) === 'en';
-  const erpRe = (window.KALITE && window.KALITE.ERP) || /\b(SAP|Logo|Orka|Luca|Netsis|Mikro|Tiger|Eta|Zirve|Paraşüt|Navision|Oracle|NetSuite)\b/i;
+  const erpRe = (window.KALITE && window.KALITE.ERP) || /\b(SAP|Logo|Orka|Luca|Netsis|Mikro|Tiger|Eta|Zirve|Paraşüt|Navision|Oracle|NetSuite|Dynamics|D365)\b/i;
   const techQ = !!(MUH && MUH.isTechnicalQuestion && MUH.isTechnicalQuestion(q));
   const refCtx = techQ && action !== 'translate' && MUH && MUH.formatReference && MUH.selectAccountingContext
     ? MUH.selectAccountingContext(q) : [];
@@ -2411,8 +2450,8 @@ async function refineAnswer(q, action, ansEl, card, historyEntry, actionBtns) {
         : '3-4 vurucu uzman cümlesiyle (65-80 kelime) yeniden yaz: somut TDHP hesap kodlarıyla (Borç/Alacak) rakamlı kısa bir yevmiye/uygulama örneği, beyan/kontrol adımı ve vergi/denetim riski ver.' + lockTr + ' Doğru olguları koru; sorulmadığı için SAP/Logo/Luca gibi ERP adı ASLA verme. Markdown yok. SADECE Türkçe.';
     } else {
       task = isEn
-        ? 'Rewrite in 3 crisp STAR sentences: concrete action, named stakeholders (Treasury/AP/auditors), and 1 measurable result (days saved, error prevented, or %). Keep any facts/numbers already in the answer. No markdown. STRICTLY ENGLISH.'
-        : '3 kısa STAR cümlesiyle yeniden yaz: somut adım, paydaş adı (Hazine/satıcı borçları ekibi/denetçiler) ve 1 ölçülebilir sonuç (kazanılan gün, önlenen hata veya %). Cevaptaki mevcut olgu/rakamları koru. Markdown yok. SADECE Türkçe.';
+        ? 'Rewrite in 3 crisp STAR sentences: concrete action, named stakeholders (Treasury/AP/auditors), and the result; never invent a figure that is not in the answer. Max 15 words per sentence. Keep any facts/numbers already in the answer. No markdown. STRICTLY ENGLISH.'
+        : '3 kısa STAR cümlesiyle yeniden yaz: somut adım, paydaş adı (Hazine/satıcı borçları ekibi/denetçiler) ve sonuç; cevapta olmayan rakam uydurma. Cümle başına en çok 15 kelime. Cevaptaki mevcut olgu/rakamları koru. Markdown yok. SADECE Türkçe.';
     }
   } else {
     task = techNoErp
@@ -2432,13 +2471,14 @@ async function refineAnswer(q, action, ansEl, card, historyEntry, actionBtns) {
   actionBtns.forEach((b) => { b.disabled = true; });
   ansEl.textContent = 'Güncelleniyor...';
   try {
-    const { text } = await geminiGenerateText({
+    const { text: hamMetin } = await geminiGenerateText({
       timeoutMs: 12000,
       body: {
         contents: [{ parts: [{ text: `${refText ? `Ref:\n${refText}\n` : ''}Q: ${q}\nAns: ${currentAns}\nTask: ${task}` }] }],
         generationConfig: { maxOutputTokens: 320, temperature: techQ ? 0.1 : 0.15 }
       }
     });
+    const text = typeof kilitle === 'function' ? kilitle(hamMetin, { q, isEn: outEn, isTech: techQ, mevzuat: refCtx }) : hamMetin;
     card._tpDoneIdx = -1;
     setAnswerText(ansEl, text);
     const mevSpecs = (historyEntry && historyEntry.mevzuat) || (card && card._mevzuatSpecs)
@@ -2880,21 +2920,21 @@ function getModeConfig(questionText) {
   if (activeMode === 'star') {
     return {
       cardType: 'star', badge: 'STAR', maxTokens: 340, forced: selected === 'star',
-      enRule: '3-4 short STAR sentences (max 65 words): 1) Situation/task, 2) Exact SAP FI/MM or Excel action + named stakeholders/deliverable (Treasury, AP, auditors, workpapers), 3) Measurable outcome (days saved, error prevented, or %). Complete every sentence.',
-      trRule: '3-4 kısa STAR cümlesi (maks 65 kelime): 1) Durum, 2) SAP FI/MM veya Excel adımı + paydaş/çıktı (Hazine, satıcı borçları ekibi, denetçiler, çalışma kağıdı), 3) Ölçülebilir sonuç (kazanılan gün, önlenen hata veya %). Cümleyi asla yarım bırakma.'
+      enRule: '3-4 short STAR sentences (max 65 words): 1) Situation/task, 2) Exact accounting or Excel action + stakeholder, 3) Outcome; give a figure ONLY if it is in the CV or the story, never invent one. Max 15 words per sentence; complete every sentence.',
+      trRule: '3-4 kısa STAR cümlesi (maks 65 kelime): 1) Durum, 2) Muhasebe veya Excel adımı + paydaş, 3) Sonuç; rakamı YALNIZ CV\'de ya da hikâyede varsa ver, uydurma. Cümle başına en çok 15 kelime; cümleyi asla yarım bırakma.'
     };
   }
   if (activeMode === 'tech') {
     return {
       cardType: 'tech', badge: 'TEKNİK', maxTokens: 280,
-      enRule: '2-3 sharp senior finance sentences (max 50 words): exact control/tool (SAP FI/MM, Excel), stakeholder/deliverable, and close/audit impact. Complete every sentence.',
-      trRule: '2-3 net kıdemli finans cümlesi (maks 50 kelime): SAP FI/MM veya Excel kontrolü, paydaş/çıktı ve kapanış/denetim etkisi. Cümleyi asla yarım bırakma.'
+      enRule: '2-3 sharp senior finance sentences (max 50 words): exact control, stakeholder/deliverable, and close/audit impact. Complete every sentence.',
+      trRule: '2-3 net kıdemli finans cümlesi (maks 50 kelime): yapılan kontrol, paydaş/çıktı ve kapanış/denetim etkisi. Cümleyi asla yarım bırakma.'
     };
   }
   return {
     cardType: 'personal', badge: 'DOĞAL', maxTokens: 230,
-    enRule: '2 crisp spoken sentences in first person (max 42 words). Concrete and direct.',
-    trRule: '2 akıcı, doğal cümle (maks 42 kelime). Somut ve net.'
+    enRule: '2-3 short spoken sentences in first person (max 42 words, max 15 words each). Concrete and direct. If it is only a remark, reply with 1 short sentence.',
+    trRule: '2-3 kısa, doğal cümle (toplam maks 42 kelime, cümle başına en çok 15). Somut ve net. Soru değil de bir yorum ya da bilgiyse tek kısa cümle.'
   };
 }
 
@@ -2906,7 +2946,36 @@ function getModeConfig(questionText) {
  * Havuzdaki eski statik teknik cevaplar da (önceden bankanın gölgesinde kalıyordu) aynı nedenle
  * 0 ms basılmaz; havuz yalnızca kişisel/İK soruları için kullanılır.
  */
-const DEFAULT_CV = 'Ahmet Emre Tas, 25, Business Administration (working full-time), KPMG/Crowe/Satguru/Borusan accounting, tax, month-end close, audit; SAP FI/MM, Logo, Luca, advanced Excel.';
+const DEFAULT_CV = 'Ahmet Emre Taş, 25. Anadolu Üniversitesi İşletme Yönetimi (çalışırken tamamladı). 4 yıl: KPMG, Crowe, Satguru, Borusan; muhasebe, vergi, ay sonu kapanış, denetim. Logo Tiger, Orka, ileri Excel.';
+
+// Kişisel Gerçekler Kilidi (renderer/kimlik.js): biyografik bilgi yalnız profilden gelir; model cevabı ekrana ve hafızaya süzülerek girer
+const KIM = (typeof window !== 'undefined' && window.KIMLIK) || null;
+const kimlikKayit = () => store.get('kimlikProfil', null);
+function kilitle(text, job = null, kismi = false) {
+  if (!KIM || !text) return String(text || '');
+  try {
+    const r = KIM.temizle(text, kimlikKayit(), { soru: job ? job.q : '', isEn: !!(job && job.isEn), teknik: !!(job && job.isTech && job.mevzuat && job.mevzuat.length), kismi });
+    if (job && !kismi) job.kilit = r.ihlaller;
+    return r.metin;
+  } catch (err) { console.warn('[Kimlik]', err && err.message); return String(text); }
+}
+// Modelsiz, anında cevap: iltifat/süreç bilgisi ve tek konulu biyografik soru
+function anlikYanit(q, hint = '') {
+  if (!KIM || modeSelect.value === 'star') return null;
+  try {
+    const isEn = isEnglishText(q, hint, false);
+    if (typeof HAZIR !== 'undefined' && HAZIR.forQuestion(q, activeCompanyKey)) return null; // o şirkete hazırlanan cevap önceliklidir
+    return KIM.sohbet(q, isEn) || KIM.yanit(q, kimlikKayit(), { isEn, cv: `${store.get('cvText', '') || ''} ${store.get('starStories', '') || ''}` });
+  } catch (err) { console.warn('[Kimlik]', err && err.message); return null; }
+}
+function addNotLine(card, metin) {
+  if (!card || !metin) return;
+  const el = document.createElement('div');
+  el.className = 'kimlik-not';
+  el.textContent = `⚠ ${metin}`;
+  const a = card.querySelector('.card-actions');
+  if (a) card.insertBefore(el, a); else card.appendChild(el);
+}
 
 /*
  * Prompt yükü küçük tutulur (TTFT): CV ≤ 700, JD ≤ 350 karakter, hafıza ≤ 900,
@@ -2924,6 +2993,7 @@ const PROMPT_NOTES_CHARS = 300;
  * değişebilen güncel had/oran/ceza sorularında açılır (gecikmeyi ve maliyeti düşürür).
  */
 const MUH = (typeof window !== 'undefined' && window.TR_MUHASEBE_2026) || null;
+if (MUH && MUH.setSektorKaynak) MUH.setSektorKaynak(() => `${activeCompanyKey} ${String(store.get('jdText', '') || '').slice(0, 4000)}`);
 // Ö3/Ö4/Ö12: deterministik hesap motoru + beyan takvimi (renderer/hesap.js); yoksa özellik sessizce kapalı
 const HESAP = (typeof window !== 'undefined' && window.HESAP) || null;
 // "Cevap Düzenle & Hatırla": kayıtlı soru → düzeltilmiş cevap çiftleri (renderer/duzeltme.js; kalıcı DB anahtarı answerEdits)
@@ -2979,7 +3049,10 @@ function accountingContextFor(q, remember = true) {
 }
 
 function buildAnswerBody(job) {
-  const cv = String(store.get('cvText', '') || DEFAULT_CV).slice(0, PROMPT_CV_CHARS);
+  const kimlik = typeof KIM !== 'undefined' && KIM ? KIM : null;
+  const kayit = kimlik ? store.get('kimlikProfil', null) : null;
+  const hamCv = String(store.get('cvText', '') || DEFAULT_CV);
+  const cv = (kimlik ? kimlik.cvTemizle(hamCv, kayit) : hamCv).slice(0, PROMPT_CV_CHARS);
   const companyQ = NLP.isCompanyQuestion(job.q);
   const jd = String(store.get('jdText', '') || '').slice(0, companyQ ? 600 : PROMPT_JD_CHARS);
   const memory = buildRecentContext(job.q);
@@ -2988,7 +3061,11 @@ function buildAnswerBody(job) {
   const compound = NLP.isCompoundQuestion(job.q);
   const companyName = activeCompanyKey !== 'Genel' ? activeCompanyKey : '';
   const companyInfo = companyQ ? String(getCompanyProfile(activeCompanyKey).companyInfo || '').slice(0, 900) : '';
-  const rawAcc = accountingContextFor(job.q, false);
+  let rawAcc = accountingContextFor(job.q, false);
+  // "Hiç yapmış mıydınız?" gibi öznesiz deneyim sorusu: konu görüşmecinin az önceki cümlesindedir
+  const oncekiSoz = kimlik && kimlik.deneyimSorusu(job.q) && typeof recentStatementContext === 'string' && Date.now() - recentStatementAt < STATEMENT_CONTEXT_TTL_MS ? recentStatementContext : '';
+  if (!rawAcc.blocks.length && oncekiSoz) rawAcc = accountingContextFor(`${oncekiSoz} ${job.q}`, false);
+  job.deneyimNot = kimlik ? kimlik.deneyimUyari(job.q, kayit, `${hamCv} ${store.get('starStories', '') || ''}`, oncekiSoz) : '';
   const techQ = rawAcc.blocks.length > 0 || rawAcc.live || (!!MUH && MUH.isTechnicalQuestion(job.q));
   const personalStar = /(?:bir durum|zor bir|hata yaptığın|hata yakaladığın|çatışma|anlaşmazlık|başardığın|krizi nasıl|nasıl çözdün|kimlerle|hangi ekiplerle|analiz yaptığın|baskı altında|yetişmeyen|yaşadığın|karşılaştığın|tell me about a time|describe a situation|share a time|walk me through a time|challenging|conflict|mistake|error|caught|handled a difficult|who did you work with|under pressure|tight deadline|disagree)/i.test(job.q);
   const isStar = job.cfg.cardType === 'star' && (!techQ || personalStar || !!job.cfg.forced);
@@ -3046,7 +3123,8 @@ function buildAnswerBody(job) {
       MUH_RULES.lang.en.full,
       'No markdown, bullets, preamble or labels; the FIRST sentence answers directly and punchily.',
       ...(isTech ? MUH_RULES.en : []),
-      'Stay consistent with CV, notes and earlier answers; reuse the same stories and numbers. Never invent employers/titles.',
+      'Stay consistent with CV, notes and what the candidate actually said; reuse the same stories and numbers. Never invent employers/titles.',
+      kimlik ? kimlik.istem(kayit, true) : '',
       `CV: ${cv}`,
       jd ? `Job: ${jd}` : ''
     ].filter(Boolean).join('\n');
@@ -3057,15 +3135,16 @@ function buildAnswerBody(job) {
     const storyBlock = story ? `Candidate's own story (use the same facts and numbers; add nothing invented): ${story}\n` : prepared;
     const liveLine = useSearch ? 'Current threshold/rate/penalty question: verify the 2026 value with Google Search; for fixed rules rely on the reference. If the new year\'s Official Gazette communique is not yet published, never present YDO-projected or decimal figures as final legal thresholds: give the last confirmed year\'s amount and say the new figures become final with the communique (GVK repeated art. 123 rounding).\n' + MUH_RULES.lang.en.search : '';
     const unsureLine = unsure ? `No reference for this figure: never invent an exact amount/rate/date${useSearch ? ' unless the search clearly confirms it' : ''}; give the general rule and say "I would confirm the current figure".\n` : '';
-    const fmt = !isTech ? job.cfg.enRule : (shortRef ? '2-3 punchy sentences, 35-55 words; no padding.' : wideRef ? '85-95 words (never exceed 95), 4 punchy sentences; do not drop any ZORUNLU code.' : '70-80 words (never exceed 85), 4 punchy sentences; complete every sentence.');
+    const fmt = !isTech ? job.cfg.enRule : (shortRef ? '2-3 punchy sentences, 35-55 words; no padding.' : wideRef ? '80-95 words (never exceed 95) in 6-8 short sentences, max 15 words each; do not drop any ZORUNLU code.' : '60-80 words (never exceed 85) in 5-7 short sentences, max 15 words each; complete every sentence.');
     user = `${memory ? 'Memory:\n' + memory + '\n' : ''}${notes ? 'Notes:\n' + notes + '\n' : ''}${refBlock}${sectorBlock}${liveLine}${unsureLine}${calcBlock}${storyBlock}${companyBlock}Interviewer: "${q}"\n${job.isManual ? '' : 'If NOT a question/request to the candidate, reply ONLY: SKIP\n'}Format: ${fmt}${compound ? '\nCompound question: Answer ALL parts of the compound question concisely in order, do not skip the first part. You may use up to ~1.6x the word limit; finish every sentence.' : ''}`;
   } else {
     sys = [
       'Canlı mülakat asistanı. Adayın yüksek sesle söyleyeceği cevabı birinci tekil şahısla, SADECE Türkçe AYNEN yaz.',
       MUH_RULES.lang.tr.full,
-      'Markdown, madde işareti, giriş cümlesi, etiket yok; ilk cümle doğrudan ve vurucu cevaplar.',
+      'Markdown, madde işareti, giriş cümlesi, etiket yok; ilk cümle doğrudan cevaplar.',
       ...(isTech ? MUH_RULES.tr : []),
-      'CV, notlar ve önceki cevaplarla tutarlı kal; aynı hikâye ve rakamları kullan. Yeni işveren/unvan uydurma.',
+      'CV, notlar ve adayın gerçekten söyledikleriyle tutarlı kal; aynı hikâye ve rakamları kullan. Yeni işveren/unvan uydurma.',
+      kimlik ? kimlik.istem(kayit) : '',
       `CV: ${cv}`,
       jd ? `İlan: ${jd}` : ''
     ].filter(Boolean).join('\n');
@@ -3076,7 +3155,7 @@ function buildAnswerBody(job) {
     const storyBlock = story ? `Adayın kendi hikâyesi (aynı olgu ve rakamları kullan, uydurma ekleme): ${story}\n` : prepared;
     const liveLine = useSearch ? 'Güncel had/oran/ceza sorusu: 2026 değerini Google aramasıyla doğrula; sabit kurallarda referansa dayan. Yeni yılın Resmî Gazete tebliği henüz yayımlanmadıysa YDO ile hesaplanmış tahmini/küsuratlı rakamı ASLA kesin kanuni had gibi sunma; son kesinleşmiş yılın tutarını ver, yeni hadlerin Resmî Gazete tebliğiyle (GVK mük. md. 123 yuvarlaması) kesinleşeceğini söyle.\n' + MUH_RULES.lang.tr.search : '';
     const unsureLine = unsure ? `Bu rakam için referans yok: kesin tutar/oran/tarih UYDURMA${useSearch ? ' (arama net doğrulamıyorsa)' : ''}; genel kuralı söyle ve "güncel tutarı teyit ederim" de.\n` : '';
-    const fmt = !isTech ? job.cfg.trRule : (shortRef ? '2-3 vurucu cümle, 35-55 kelime; dolgu yok.' : wideRef ? '85-95 kelime (95\'i asla aşma), 4 vurucu cümle; hiçbir ZORUNLU kodu atlama.' : '70-80 kelime (85\'i asla aşma), tek ekrana sığan 4 vurucu cümle; cümleyi asla yarım bırakma.');
+    const fmt = !isTech ? job.cfg.trRule : (shortRef ? '2-3 vurucu cümle, 35-55 kelime; dolgu yok.' : wideRef ? '80-95 kelime (95\'i asla aşma), 6-8 kısa cümle, cümle başına en çok 15 kelime; hiçbir ZORUNLU kodu atlama.' : '60-80 kelime (85\'i asla aşma), 5-7 kısa cümle; cümle başına en çok 15 kelime; cümleyi asla yarım bırakma.');
     user = `${memory ? 'Hafıza:\n' + memory + '\n' : ''}${notes ? 'Notlar:\n' + notes + '\n' : ''}${refBlock}${sectorBlock}${liveLine}${unsureLine}${calcBlock}${storyBlock}${companyBlock}Görüşmeci: "${q}"\n${job.isManual ? '' : 'Adaya yöneltilen soru/istek değilse SADECE SKIP yaz.\n'}Biçim: ${fmt}${compound ? '\nBirleşik soru: Birleşik sorunun TÜM kısımlarını sırasıyla kısa ve net cevapla, ilk kısmı asla atlama. Kelime sınırını ~1,6 katına kadar aşabilirsin; her cümleyi tamamla.' : ''}`;
   }
   // Uzunluk istemdeki kelime sınırıyla denetlenir; tavan yalnızca güvenlik (düşünme + cevap ortak kota)
@@ -3152,6 +3231,7 @@ async function runAnswerJob(job) {
         const trimmed = MUH.stripTrailingFiller(fin, job.isEn);
         if (trimmed && trimmed !== fin) { job.text = trimmed; job.fillerStripped = true; }
       }
+      if (typeof kilitle === 'function') job.text = kilitle(cleanResponseText(job.text), job);
     }
   } catch (err) {
     if (job.ctrl.signal.aborted || (err && err.name === 'AbortError')) job.state = job.timedOut ? 'timeout' : 'aborted';
@@ -3218,14 +3298,14 @@ function presentJob(job, displayQ, triggerAt, sttMs = null) {
   };
   const renderer = createRenderScheduler(() => {
     if (!cardAdded) return;
-    setAnswerText(ansEl, cleanResponseText(job.text));
+    setAnswerText(ansEl, kilitle(cleanResponseText(job.text), job, true) || '...');
     scrollCardIntoView(card);
   });
   const showError = (msg, allowFallback = false) => {
     if (bridge.mobil) msg = String(msg).replace('Ctrl+Shift+A ile', 'Cevapla düğmesiyle'); // telefonda kısayol yok
     if (job.historyRef !== sessionHistory) { removeCard(); return; }
     addCard();
-    const partial = cleanResponseText(job.text);
+    const partial = kilitle(cleanResponseText(job.text), job, true);
     // Ö13: cevap hiç gelmediyse (ağ/Gemini hatası, zaman aşımı) referans şeridi + ilk adımlar çevrimdışı kart olarak gösterilir
     let fb = '';
     if (allowFallback && !partial && MUH && typeof MUH.offlineFallback === 'function') {
@@ -3285,6 +3365,7 @@ function presentJob(job, displayQ, triggerAt, sttMs = null) {
           attachActions(card, displayQ, ansEl, false, entry);
           updateCodeTracker(card, entry.mevzuat, entry.spoken);
           updateForbidWarning(card, finalText, entry.mevzuat, entry.cal);
+          addNotLine(card, [job.deneyimNot, KIM ? KIM.ihlalMetni(job.kilit) : ''].filter(Boolean).join(' '));
           scrollCardIntoView(card);
           // Süre ölçümünden sonra, beklemeden: olası 2 takip sorusu (ozellikler.js; yüklenmemişse atlanır)
           if (typeof scheduleFollowUps === 'function') scheduleFollowUps({ specs: job.mevzuat || [], isEn: !!job.isEn }, card, displayQ, finalText);
@@ -3373,6 +3454,7 @@ function scheduleSpeculation(text, hint, immediate = false) {
   }
   if (modeSelect.value !== 'star' && matchPool(q, hint, true)) return; // havuz zaten 0ms
   if (findSavedEdit(q)) return; // kayıtlı düzeltme zaten 0ms → boşuna Gemini çağrısı yok
+  if (KIM && (KIM.kapanisSorusu(q) || anlikYanit(q, hint))) return; // modelsiz cevap
   const merged = compoundWithPrevious(q); // birleşik soruysa spekülasyon da birleşik metinle yapılır
   const norm = normalizeText(merged);
   if (merged === q && isDuplicateQuestion(norm, Date.now())) return;
@@ -3430,6 +3512,25 @@ async function generateAnswer(textToAnswer, isManual = false, capturedHint = '',
     }
   }
 
+  // Kapanış: "Sizin sormak istediğiniz bir şey var mı?" → görüşme hafızasından tek soru (renderer/sorularim.js)
+  if (KIM && KIM.kapanisSorusu(cleanQ) && typeof window.SORULARIM_KAPANIS === 'function') {
+    lastAutoJob = null;
+    cancelSpeculation();
+    abortVisibleJob();
+    window.SORULARIM_KAPANIS(cleanQ, isEnglishText(cleanQ, capturedHint));
+    return;
+  }
+  const anlik = compound ? null : anlikYanit(cleanQ, capturedHint);
+  if (anlik) {
+    lastAutoJob = null;
+    cancelSpeculation();
+    abortVisibleJob();
+    const { card } = showCard(cleanQ, anlik.cevap, 'instant', anlik.uyari ? 'BİLGİ YOK' : anlik.konu === 'iltifat' || anlik.konu === 'surec' ? 'KISA' : 'PROFİL', 'full');
+    addNotLine(card, anlik.uyari);
+    setLatencyStatus(0, 'profil');
+    return;
+  }
+
   if (modeSelect.value !== 'star' && !compound) {
     const instantReply = matchPool(cleanQ, capturedHint, false);
     if (instantReply === 'COOLDOWN') return;
@@ -3465,30 +3566,7 @@ async function generateAnswer(textToAnswer, isManual = false, capturedHint = '',
 /* ============================================================
  * 7. Soru önerisi, ekran analizi, özet
  * ============================================================ */
-qGenBtn.onclick = async () => {
-  if (!store.get('gmKey', '')) return showToast('Önce Ayarlar (⚙) kısmından Gemini API anahtarını gir.', 'err');
-  if (qGenBtn.disabled) return;
-  qGenBtn.disabled = true;
-  const jd = store.get('jdText', '') || 'Finans/Muhasebe pozisyonu';
-  const context = sessionHistory.filter((x) => x.q).slice(-4).map((x) => x.q).join(' | ');
-  const isEn = langSelect.value === 'en' || (!forcedAnswerLang() && lastDetectedLang === 'en');
-  const { card, ansEl } = showCard('Görüşmeciye Sorabileceğin Sorular', 'Hazırlanıyor...', 'screen', 'SORU', 'simple');
-  try {
-    const { text } = await geminiGenerateText({
-      body: {
-        contents: [{ parts: [{ text: `İlan: ${jd}\nKonuşulanlar: ${context || '-'}\nGörev: Mülakat sonunda adayın sorabileceği stratejik 3 kısa soru yaz (kapanış takvimi, ekip öncelikleri ve başarı metrikleri odaklı). Markdown/yıldız kullanma. Dil: ${isEn ? 'STRICTLY ENGLISH.' + MUH_RULES.lang.en.short : 'Türkçe.' + MUH_RULES.lang.tr.short}` }] }],
-        generationConfig: { maxOutputTokens: 450, temperature: 0.3 }
-      }
-    });
-    setAnswerText(ansEl, text);
-    scrollCardIntoView(card);
-  } catch (err) {
-    setAnswerText(ansEl, 'Hata: ' + err.message);
-  } finally {
-    qGenBtn.disabled = false;
-  }
-};
-
+// "Soru" düğmesi: renderer/sorularim.js (görüşme hafızası + ilan)
 async function solveScreen() {
   if (!store.get('gmKey', '')) return showToast('Önce Ayarlar (⚙) kısmından Gemini API anahtarını gir.', 'err');
   if (screenBtn.disabled) return;
@@ -3687,6 +3765,17 @@ function retirePreviousForCompound() {
   ensurePlaceholder();
 }
 
+// Yeni soru az önceki sorunun tamamlanmış hâli mi? (aday henüz cevaplamaya başlamadıysa)
+const DEVAM_MS = 12000;
+function oncekininDevami(q) {
+  const prev = lastAutoJob;
+  if (!prev || prev.historyRef !== sessionHistory || !lastTriggeredQ || prev.displayQ !== lastTriggeredQ || Date.now() - lastTriggeredAt > DEVAM_MS) return false;
+  if (prev.entry && String(prev.entry.spoken || '').length > 40) return false;
+  const a = normalizeText(lastTriggeredQ);
+  const b = normalizeText(q);
+  return !!a && b.length > a.length && b.includes(a);
+}
+
 function triggerNow(isManual = false) {
   cancelFallback();
   const __typed = (window.__manualTypedQ || '').trim();
@@ -3713,7 +3802,9 @@ function triggerNow(isManual = false) {
   }
 
   let compound = false;
-  if (!isManual) {
+  // Kendi başına anlamlı kişisel/kapanış sorusu önceki soruyla birleştirilmez ("… kaç yıl tecrübeniz var? Askerlik durumunuz nedir?")
+  const tekBasina = !isManual && KIM && (KIM.kapanisSorusu(candidateQ) || !!anlikYanit(candidateQ, capturedHint));
+  if (!isManual && !tekBasina) {
     const merged = compoundWithPrevious(candidateQ);
     if (merged !== candidateQ) {
       compound = true;
@@ -3721,6 +3812,7 @@ function triggerNow(isManual = false) {
       candidateQ = merged;
     } else {
       candidateQ = mergeFollowUp(candidateQ);
+      if (oncekininDevami(candidateQ)) retirePreviousForCompound(); // yarım soruya verilen kart yenisiyle değişir, iki kart kalmaz
     }
   }
   lastTriggeredQ = candidateQ;
@@ -3734,8 +3826,17 @@ function triggerNow(isManual = false) {
   generateAnswer(candidateQ, isManual, capturedHint, compound);
 }
 
+// Ucu açık biten cümlede ("yoksa hani", "nasıl bir kariyer") sessizlik işareti beklemeyi kısaltmaz: devamı gelebilir
+const UCU_ACIK_MS = 1400;
+function ucuAcikBekle() {
+  if (!NLP.isOpenEnded(pendingTranscript)) return false;
+  if (!fallbackTimer && pendingTranscript.trim()) armFallback(UCU_ACIK_MS - 600, () => triggerNow(false));
+  return true;
+}
+
 function handleUtteranceEnd() {
   if (!autoMode) return;
+  if (ucuAcikBekle()) return;
   if (fireFallbackNow()) return;
   if (pendingTranscript.trim()) triggerNow(false);
 }
@@ -3786,6 +3887,7 @@ function handleInterviewerResult(data, alt, text) {
   }
   if (detected) dgLangHint = detected;
   rememberFinal('interviewer', text);
+  gorusmeyeEkle('interviewer', text);
   pendingTranscript = trimAtWordBoundary(`${pendingTranscript} ${text}`.replace(/\s+/g, ' ').trim(), MAX_PENDING_CHARS);
 
   const candidateQ = extractCandidateQuestion(pendingTranscript);
@@ -3833,7 +3935,7 @@ function handleInterviewerResult(data, alt, text) {
     else commitStatementContext();
   } else if (isQ) {
     if (!incomplete) scheduleSpeculation(pendingTranscript, dgLangHint, true); // kesin soru → hemen ön-başlat
-    armFallback(incomplete ? pace.incompleteMs : pace.fallbackMs, () => triggerNow(false));
+    armFallback(NLP.isOpenEnded(candidateQ) ? Math.max(pace.incompleteMs, UCU_ACIK_MS) : incomplete ? pace.incompleteMs : pace.fallbackMs, () => triggerNow(false));
   } else {
     armFallback(pace.statementMs, () => {
       if (!pendingTranscript) return;
@@ -3855,6 +3957,7 @@ function handleCandidateResult(data, text) {
     if (clean.length > 2) {
       candidateLiveText = clean;
       rememberFinal('candidate', clean);
+      gorusmeyeEkle('candidate', clean);
       if (spokenTarget && sessionHistory.includes(spokenTarget)) {
         spokenTarget.spoken = trimAtWordBoundary((spokenTarget.spoken ? spokenTarget.spoken + ' ' : '') + clean, 600);
         syncSpokenFeedback(spokenTarget);
@@ -4412,18 +4515,21 @@ function refreshConnStatus() {
 
 const BASE_KEYTERMS = ['SAP', 'SAP FI', 'SAP MM', 'S/4HANA', 'IFRS', 'TFRS', 'UFRS', 'VUK', 'EBITDA', 'FAVÖK', 'KDV', 'KKEG', 'e-Defter',
   'e-Fatura', 'mutabakat', 'mizan', 'tahakkuk', 'reeskont', 'amortisman', 'konsolidasyon', 'accrual', 'reconciliation', 'month-end close',
-  'accounts payable', 'accounts receivable', 'Logo', 'Luca', 'Excel', 'XLOOKUP', 'VLOOKUP', 'pivot table', 'KPMG', 'Crowe', 'Borusan', 'Satguru'];
+  'accounts payable', 'accounts receivable', 'yeniden değerleme', 'virman', 'SMMM stajı', 'Logo', 'Luca', 'Excel', 'XLOOKUP', 'VLOOKUP', 'pivot table', 'KPMG', 'Crowe', 'Borusan', 'Satguru'];
 
 // İlandan otomatik terimler (Deepgram doğru yazsın): SAP modülü/işlem kodu, ERP, standart, şirket adı
 function getJdKeyterms() {
   try { return typeof NLP.extractJdTerms === 'function' ? NLP.extractJdTerms(store.get('jdText', ''), 20) : []; } catch { return []; }
 }
 
+// Enerji şirketi ya da ilanında ses tanımaya sektör kısaltmaları da öğretilir
+const ENERJI_KEYTERMS = ['EPİAŞ', 'YEKDEM', 'TEİAŞ', 'EPDK', 'RES katkı payı', 'uzlaştırma', 'dengesizlik', 'piyasa takas fiyatı', 'Dynamics 365'];
 function getKeyterms() {
   const custom = String(store.get('dgKeyterms', '') || '').split(/[,;\n]/).map((s) => s.trim()).filter(Boolean);
   const company = activeCompanyKey !== 'Genel' ? [activeCompanyKey] : [];
+  const enerji = /(enerji|energy|yekdem|epdk|rüzg[aâ]r)/i.test(`${activeCompanyKey} ${store.get('jdText', '') || ''}`) ? ENERJI_KEYTERMS : [];
   const seen = new Set();
-  return [...custom, ...company, ...getJdKeyterms(), ...BASE_KEYTERMS].filter((t) => {
+  return [...custom, ...company, ...enerji, ...getJdKeyterms(), ...BASE_KEYTERMS].filter((t) => {
     const k = t.toLowerCase();
     if (seen.has(k) || t.length > 40) return false;
     seen.add(k);
@@ -4541,9 +4647,10 @@ function handleSocketMessage(role, handle, msg) {
     if (data.type && data.type !== 'Results') return;
 
     const alt = data.channel?.alternatives?.[0];
-    const text = typeof alt?.transcript === 'string' ? alt.transcript : '';
+    const ham = typeof alt?.transcript === 'string' ? alt.transcript : '';
+    const text = KIM ? KIM.sttDuzelt(ham, kimlikKayit()) : ham;
     if (!text) {
-      if (role === 'interviewer' && autoMode && data.is_final && data.speech_final) fireFallbackNow();
+      if (role === 'interviewer' && autoMode && data.is_final && data.speech_final && !ucuAcikBekle()) fireFallbackNow();
       return;
     }
     if (role === 'candidate') handleCandidateResult(data, text);
@@ -4886,6 +4993,8 @@ listenBtn.onclick = () => {
     renderTranscript();
   } else if (!isListening) {
     recoverAttempts = [];
+    // Kısa durdur/başlat görüşmeyi bölmez; uzun aradan sonra önceki görüşme karışmasın
+    if (GORUSME_HAFIZA && GORUSME_HAFIZA.durum().son && Date.now() - GORUSME_HAFIZA.durum().son > GORUSME_ARA_MS) GORUSME_HAFIZA.temizle();
     startListening();
   }
 };

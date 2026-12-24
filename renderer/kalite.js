@@ -136,11 +136,30 @@
       must: { '500 milyon aktif': /500 milyon/i, '1 milyar satış': /1 milyar|bir milyar/i, '150 çalışan': /150/, 'iki hesap dönemi': /iki hesap dönem|2 hesap dönem|iki yıl/i },
       wrong: { 'eski eşik (300/600 milyon)': /300 milyon|600 milyon/i } },
     { id: 'basabas', konu: 'Maliyet ve Başabaş', q: 'Başabaş noktası nasıl hesaplanır?',
-      must: { 'sabit gider': /sabit (gider|maliyet)/i, 'birim değişken': /değişken (gider|maliyet)/i, 'katkı payı': /katkı payı/i } }
+      must: { 'sabit gider': /sabit (gider|maliyet)/i, 'birim değişken': /değişken (gider|maliyet)/i, 'katkı payı': /katkı payı/i } },
+    { id: 'enerji_beyan', konu: 'Enerji Sektörü', q: 'Enerji sektöründe rüzgâr ve güneş santrali olan şirket hangi beyannameleri verir?',
+      must: { "KDV-1 28'i": N.d28, "KDV-2 25'i": N.d25, "MUHSGK 26'sı": N.d26, 'geçici vergi': /geçici vergi/i, 'kurumlar / Nisan': /nisan/i, 'ÖTV verilmez': /ötv[\s\S]{0,160}(vermez|verilmez|yok|gerekmez)/i, 'tüketim vergisi ayrımı': /tüketim vergisi/i },
+      wrong: { 'RES/GES ÖTV verir sanılıyor': /(rüzg[aâ]r|güneş)[^.]{0,60}ötv beyannamesi (verir|verilir)/i } },
+    { id: 'enerji_epias', konu: 'Enerji Sektörü', q: 'EPİAŞ uzlaştırma sonucunda elektrik satışını nasıl kaydedersin?',
+      must: { '181 tahakkuk': /\b181\b/, '600 satış': /\b600\b/, '120 / 391 fatura': /\b120\b[\s\S]*\b391\b/, 'kesin uzlaştırma': /(kesin|nihai)/i, '7 gün': /7 gün|yedi gün/i, 'dengesizlik gideri': /dengesizlik/i } },
+    { id: 'enerji_yekdem', konu: 'Enerji Sektörü', q: 'YEKDEM nedir, geliri ve KDV\'si nasıl izlenir?',
+      must: { '10 yıl': /10 yıl|on yıl/i, 'destek dahil KDV': /destek[\s\S]{0,60}kdv/i, '600': /\b600\b/, 'süre bitince piyasa fiyatı': /piyasa/i } },
+    { id: 'enerji_katki', konu: 'Enerji Sektörü', q: 'RES katkı payını dönem sonunda nasıl tahakkuk ettirirsin?',
+      must: { 'TEİAŞ Ocak faturası': /ocak/i, '740 / 381': /740[\s\S]{0,60}381/, '191 / 320': /191[\s\S]{0,20}320/ } },
+    { id: 'enerji_santral', konu: 'Enerji Sektörü', q: 'Rüzgâr türbini yatırımını nasıl aktifleştirir ve amortismana tabi tutarsın?',
+      must: { '258': /\b258\b/, 'geçici kabul': /geçici kabul/i, '253': /\b253\b/, '10 yıl / %10': /10 yıl|on yıl|%\s?10|yüzde on\b/i, '257': /\b257\b/ } },
+    { id: 'rutin_beyan', konu: 'Rutin Beyannameler', q: 'Rutin beyannameleri nasıl düzenler ve kontrolünü nasıl yaparsınız?',
+      must: { "KDV-2 25'i": N.d25, "MUHSGK 26'sı": N.d26, "KDV-1 28'i": N.d28, 'geçici vergi': /geçici vergi/i, 'kurumlar vergisi': /kurumlar vergisi/i, '191/391 karşılaştırma': /191[\s\S]{0,12}391/ } },
+    { id: 'belge_akisi', konu: 'Fatura ve Masraf Akışı', q: 'Fatura ve masraf belgelerinin sistem akışını nasıl sağlarsınız?',
+      must: { 'onay': /onay/i, 'sipariş/teslim eşleşmesi': /sipariş|teslim/i, '320': /\b320\b/, '191': /\b191\b/, 'itiraz 8 gün': /8 gün|sekiz gün/i, 'faturası gelmeyen 381': /\b381\b/ } },
+    { id: 'arsiv', konu: 'Tasnif ve Arşiv', q: 'Muhasebe belgelerini nasıl tasnif edip arşivlersiniz?',
+      must: { '5 yıl (VUK)': /5 yıl|beş yıl/i, '10 yıl (TTK)': /10 yıl|on yıl/i, 'fiş–belge eşleşmesi': /fiş/i, 'elektronik saklama': /elektronik|e-fatura|e-defter/i } },
+    { id: 'dynamics365', konu: 'Dynamics 365', allowErp: true, q: 'Dynamics 365 kullandınız mı, ay sonu kapanışını nasıl yürütürsünüz?',
+      must: { 'üçlü eşleştirme': /eşleştirme|three.way/i, 'onay akışı': /onay/i, 'banka mutabakatı': /banka mutabakat|bank reconcil/i, 'dönem kapanışı': /dönem kapan|period close/i, 'mizan kontrolü': /mizan|trial balance/i } }
   ];
 
   const VAGUE = /doğru hesap kodlar|gerekli virman|yasal mevzuat|ilgili hesaplar(a|ı)|mevzuata uygun|(güncel |yürürlükteki )?mevzuata göre (yürüt|yönet|takip|tamamla)|mevzuat çerçeves|vergi uyum süreçlerini|yasal kayıt düzen|yasal çerçeve|hükümleri çerçeves|dengeyi sağlarım|eksiksiz sunarak|süreci [^.]{0,25}(eksiksiz|sorunsuz) (yönet|yürüt)|gerekli kayıtlar(ı)? yap|hatasız (kapat|tamamla|sonlandır|yönet)|sorunsuz (kapat|tamamla|sonlandır)|titizlikle/i;
-  const ERP = /\b(SAP|Logo|Orka|Luca|Netsis|Mikro|Tiger|Eta|Zirve|Paraşüt|Parasut|Navision|Oracle|NetSuite)\b/i;
+  const ERP = /\b(SAP|Logo|Orka|Luca|Netsis|Mikro|Tiger|Eta|Zirve|Paraşüt|Parasut|Navision|Oracle|NetSuite|Dynamics|D365)\b/i;
   const MARKDOWN = /(\*\*|__|^\s*(?:[-*•]|\d+[.)])\s+|^\s*#{1,4}\s+)/m;
   const ABBR_DOT_RE = /\b(?:ör|örn|vb|vs|bkz|yak|ort|md|mad|no|sn|dk|a\.ş|ltd|şti|tic|san|e\.g|i\.e)\./gi;
 
@@ -186,7 +205,7 @@
     const maxW = opts.short ? 55 : opts.wide ? 95 : 85;
     const minW = opts.short ? 30 : opts.wide ? 75 : 65;
     const minSent = opts.short ? 2 : 3;
-    const maxSent = opts.short ? 4 : 5;
+    const maxSent = opts.short ? 5 : 8; // kısa konuşma cümleleri (≤15 kelime)
     const long = !!opts.checkLength && words > maxW;
     const shortAns = !!opts.checkLength && words > 0 && words < minW;
     const badSentences = !!opts.checkLength && sentences > 0 && (sentences < minSent || sentences > maxSent);

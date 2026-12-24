@@ -30,6 +30,8 @@
     [/ (ozluk|sgk bildir|sgk islem|ucret hesap)/, 'bordro_detay:brut_net'],
     [/ (gecici vergi|provisional tax|advance tax)/, 'gecici_vergi'],
     [/ (kurumlar vergisi|corporate tax|corporate income tax)/, 'kurumlar_vergisi'],
+    [/ (rutin beyan|beyannameler|vergi mevzuat|tax compliance)/, 'kayit_detay:rutin_beyan'],
+    [/ (arsivle|tasnif)/, 'kayit_detay:arsiv'],
     [/ (beyanname|vergi mevzuat|tax return|tax declar|tax compliance)/, 'kdv1'],
     [/ (damga)/, 'diger_hesap_vergiler:damga'],
     [/ (e defter|edefter|e ledger)/, 'edefter_etds'],
@@ -55,6 +57,8 @@
     [/ (cek |cek$|cekler|senet)/, 'kayit_detay:cek_senet'],
     [/ (kredi takip|banka kredi|bank loan)/, 'diger_hesap_vergiler:kredi'],
     [/ (erp gecis|netsuite|veri aktarim|migration|altyapi kurulum)/, 'netsuite_erp'],
+    [/ (dynamics|d365|navision)/, 'dynamics365'],
+    [/ (yenilenebilir enerji|ruzgar (enerji|santral)|gunes enerji|elektrik uretim|enerji sirket|enerji sektor)/, 'enerji_uretim:beyanname'],
     [/ sap /, 'sap_fi'],
     [/ (excel|ms office)/, 'excel']
   ];
@@ -216,7 +220,7 @@
           .forEach((w) => { const stem = w.slice(0, Math.max(5, w.length - 3)); add(w, { test: (t) => String(t).toLocaleLowerCase('tr').includes(stem) }); });
       }
     }
-    return { id: `plan:${key}`, konu: info.label, q: info.ask, must, allowErp: key === 'sap_fi' || key === 'netsuite_erp' || / mikro ihracat/.test(norm(info.ask)) };
+    return { id: `plan:${key}`, konu: info.label, q: info.ask, must, allowErp: key === 'sap_fi' || key === 'netsuite_erp' || key === 'dynamics365' || / mikro ihracat/.test(norm(info.ask)) };
   }
 
   return { buildPlan, topicsOf, splitLines, scoresByTopic, practiceQuestion, READY_SCORE };

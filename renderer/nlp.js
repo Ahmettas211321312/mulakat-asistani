@@ -258,9 +258,26 @@
   ]);
   const PREFACE_END_RE = /(my question is|the question is|i'd like to ask|i want to ask|sorum şu|sorum su|şunu sormak istiyorum|sormak istediğim şu|şöyle bir soru|bir soru sorayım)\s*[:,]?\s*$/i;
 
+  // Ucu açık biten parça: konuşan nefes aldı, cümle sürüyor → isIncompleteUtterance'tan daha uzun beklenir
+  const VERB_END_RE = /(?:yor(?:sun|sunuz|lar|um|uz)?|(?:d|t)[ıiuü](?:n|nız|niz|nuz|nüz|k|m|lar|ler)?|(?:s[ıiuü]n(?:[ıiuü]z)?)|(?:[ıiuü]r|ar|er)s[ıiuü]n(?:[ıiuü]z)?|m[ıiuü](?:s[ıiuü]n(?:[ıiuü]z)?|yd[ıiuü].*)?|var|yok|nedir|gerekir|lazım|olmalı)$/;
+  const OPEN_TAIL_RE = /(?:^|\s)(?:hani|yani|şey|mesela|yoksa|ya da|veya|açıkçası|onu merak|bunu merak|hani şöyle|or|like|you know|i mean)$/;
+  function isOpenEnded(text) {
+    const t = lower(text).trim();
+    if (!t || t.endsWith('?')) return false;
+    const son = t.split(/[.!?…]\s+/).pop().replace(/[.,;:!…-]+$/, '').trim();
+    if (!son) return false;
+    if (OPEN_TAIL_RE.test(son)) return true;
+    const ws = son.split(/\s+/);
+    const m = son.match(/(?:^|\s)(?:nasıl|ne tür|ne gibi) bir((?:\s\S+){0,2})$/);      // "nasıl bir kariyer"
+    if (m && !VERB_END_RE.test(ws[ws.length - 1])) return true;
+    const y = son.match(/\syoksa((?:\s\S+){1,2})$/);                                    // "... mu yoksa daha çok"
+    return !!y && !VERB_END_RE.test(ws[ws.length - 1]);
+  }
+
   function isIncompleteUtterance(text) {
     const t = lower(text).trim();
     if (!t || t.endsWith('?')) return false;
+    if (isOpenEnded(t)) return true;
     if (/[,;:]$/.test(t) || t.endsWith('...') || t.endsWith('…') || t.endsWith('-')) return true;
     if (PREFACE_END_RE.test(t)) return true;
     const ws = t.split(/\s+/).filter(Boolean);
@@ -808,7 +825,7 @@
 
   return {
     lower, fold, normalizeText, countWords, trimAtWordBoundary, splitSentences, cleanResponseText,
-    isNoise, questionScore, isRealQuestion, Q_THRESHOLD, isIncompleteUtterance, extractCandidateQuestion, isCompoundQuestion,
+    isNoise, questionScore, isRealQuestion, Q_THRESHOLD, isOpenEnded, isIncompleteUtterance, extractCandidateQuestion, isCompoundQuestion,
     isShortFollowUp, FOLLOWUP_START_RE, detectLang, isProbingQuestion, detectQuestionType, keyMatches, findPoolItem,
     tokenSet, extractNumbers, sameNumbers, jaccard, contentTokens, echoScore, isEcho, isCompanyQuestion, poolNorm, isStrengthWeaknessQuestion,
     isExperienceQuestion, searchTerms, rankDocs, pickNoteLines,
