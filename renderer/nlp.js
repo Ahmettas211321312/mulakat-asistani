@@ -357,7 +357,7 @@
   }
 
   // Birden fazla soru cümlesi ya da virgül/"ve/and" ile bağlanmış birden fazla soru yan cümlesi
-  const COMPOUND_SPLIT_RE = /[,;]\s+|\s+(?:and|also|plus|ve|ayrıca|peki|bir de)\s+(?=(?:what|how|why|which|when|where|who|can|could|would|do|did|have|are|were|hangi|nasıl|neden|niye|ne|kaç|kim|kimlerle|nerede)\b)/i;
+  const COMPOUND_SPLIT_RE = /[,;]\s+|\s+(?:and|also|plus|ve|ayrıca|peki|bir de)\s+(?=(?:what|how|why|which|when|where|who|can|could|would|do|does|did|have|has|are|were|is|will|hangi|nasıl|neden|niye|ne|kaç|kim|kimlerle|nerede)\b)/i;
   function isCompoundQuestion(text) {
     const sentences = splitSentences(text);
     if (sentences.filter((x) => isRealQuestion(x)).length >= 2) return true;
@@ -366,6 +366,79 @@
       if (clauses.length >= 2 && clauses.filter((c) => questionScore(c) >= Q_THRESHOLD).length >= 2) return true;
     }
     return false;
+  }
+
+  /*
+   * Panel görüşmesi: metindeki ayrı soruları sırasıyla verir (en çok 4). Soru olmayan anlatım elenir;
+   * "And e-Ledger?" gibi kısa ek soru kendinden önceki soruyla birlikte ayrı madde sayılır.
+   */
+  function splitQuestions(text) {
+    const out = [];
+    const ekle = (s) => {
+      const t = String(s || '').replace(/^[\s,;]+|[\s,;]+$/g, '');
+      const k = normalizeText(t);
+      if (k && !out.some((x) => normalizeText(x) === k)) out.push(t);
+    };
+    for (const sentence of splitSentences(text)) {
+      if (!isRealQuestion(sentence)) {
+        if (out.length && isShortFollowUp(sentence)) ekle(sentence);
+        continue;
+      }
+      const clauses = sentence.split(COMPOUND_SPLIT_RE).map((c) => c.trim()).filter((c) => countWords(c) >= 2);
+      if (clauses.length >= 2 && clauses.filter((c) => questionScore(c) >= Q_THRESHOLD).length >= 2) {
+        // Soru olmayan parça ("ay sonunda, …") kendinden sonraki soruya eklenir
+        let on = '';
+        clauses.forEach((c) => { if (questionScore(c) >= Q_THRESHOLD) { ekle(on ? `${on}, ${c}` : c); on = ''; } else on = on ? `${on}, ${c}` : c; });
+        if (on && out.length) out[out.length - 1] += `, ${on}`;
+      } else ekle(sentence);
+    }
+    return out.slice(-4);
+  }
+
+  // Önceki tura atıf: "And what about VAT 2 there?", "Which clients were those?", "Orada bunu nasıl yaptınız?"
+  const REF_EN_RE = /^(?:and|also|so|but|okay|ok|then)\b|\b(?:there|that|those|these|this|it|them|they|same|what about|how about|you mentioned|you said)\b/i;
+  const REF_TR_RE = /(?:^|[\s,])(?:peki|ya|orada|orda|oradaki|bunu|bunun|bunlar\S*|onu|onun|onlar\S*|şunu|aynı|o süreç\S*|o şirket\S*|o firma\S*|bahsettiğiniz|dediğiniz|söylediğiniz)(?=$|[\s,.?!])/i;
+  const isContextRef = (text) => { const t = lower(text).trim(); return REF_EN_RE.test(t) || REF_TR_RE.test(t) || isShortFollowUp(t); };
+
+  /*
+   * Deepgram konuşmacı etiketleri (diarize): aynı parçada iki mülakatçı konuştuysa sınırına noktalama koyar ki sorular birleşmesin.
+   * 3 kelimeden kısa etiket sıçraması gürültü sayılır. Tek konuşmacıda '' döner (metin aynen kalır).
+   */
+  function speakerRuns(words) {
+    const runs = [];
+    (Array.isArray(words) ? words : []).forEach((w) => {
+      if (!w || !Number.isInteger(w.speaker)) return;
+      const son = runs[runs.length - 1];
+      const t = String(w.punctuated_word || w.word || '');
+      if (son && son.speaker === w.speaker) son.words.push(t); else runs.push({ speaker: w.speaker, words: [t] });
+    });
+    const temiz = [];
+    runs.forEach((r) => {
+      const son = temiz[temiz.length - 1];
+      if (son && (r.words.length < 3 || son.speaker === r.speaker)) son.words.push(...r.words); else temiz.push({ speaker: r.speaker, words: r.words.slice() });
+    });
+    if (temiz.length > 1 && temiz[0].words.length < 3) { temiz[1].words.unshift(...temiz[0].words); temiz.shift(); }
+    return temiz;
+  }
+  function speakerText(words) {
+    const runs = speakerRuns(words);
+    if (runs.length < 2) return '';
+    return runs.map((r) => {
+      const t = r.words.join(' ').replace(/[\s,;:]+$/, '');
+      return /[.?!…]$/.test(t) ? t : `${t}${isRealQuestion(t) ? '?' : '.'}`;
+    }).join(' ');
+  }
+
+  // Numaralı cevap: { giris, maddeler: [{ no, metin }] }
+  function parseNumbered(text) {
+    const giris = []; const maddeler = [];
+    String(text || '').split(/\n+|(?<=[.!?…])\s+(?=[1-4]\)\s)/).forEach((satir) => {
+      const m = satir.match(/^\s*(?:•\s*)?([1-4])[).]\s+(.*)$/);
+      if (m) maddeler.push({ no: Number(m[1]), metin: m[2].trim() });
+      else if (!satir.trim()) { /* boş satır */ } else if (maddeler.length) maddeler[maddeler.length - 1].metin += ` ${satir.trim()}`;
+      else giris.push(satir.trim());
+    });
+    return { giris: giris.join(' '), maddeler };
   }
 
   /* ---------- Takip soruları ---------- */
@@ -396,13 +469,19 @@
   function detectLang(text, hint = '', fallback = 'tr') {
     const clean = String(text || '').trim();
     if (!clean) return fallback;
+    // Özel adlardaki Türkçe harf (NAZALİ, EPİAŞ) dil kanıtı değildir. Metin tek dili açıkça gösteriyorsa eski ipucu onu ezemez
+    const icerik = clean.replace(/(^|[^a-zçğıöşü])(?:nazal[iİıI]|ep[iİ]aş|tü[iİ]k|te[iİ]aş|gl[iİ]|şişl[iİ])(?=$|[^a-zçğıöşü])/gi, '$1 ');
+    const trVar = (icerik.match(/[ğüşıöçĞÜŞİÖÇ]/g) || []).length + (fold(icerik).match(TR_WORDS_RE) || []).length;
+    const enVar = (lower(icerik).match(EN_WORDS_RE) || []).length;
+    if (enVar && !trVar) return 'en';
+    if (trVar && !enVar) return 'tr';
     let enScore = 0;
     let trScore = 0;
     const h = String(hint || '').toLowerCase();
     if (h.startsWith('en')) enScore += 3;
     else if (h.startsWith('tr')) trScore += 3;
-    trScore += (clean.match(/[ğüşıöçĞÜŞİÖÇ]/g) || []).length * 2;
-    trScore += (fold(clean).match(TR_WORDS_RE) || []).length * 2;
+    trScore += (icerik.match(/[ğüşıöçĞÜŞİÖÇ]/g) || []).length * 2;
+    trScore += (fold(icerik).match(TR_WORDS_RE) || []).length * 2;
     enScore += (lower(clean).match(EN_WORDS_RE) || []).length * 2;
     if (enScore > trScore) return 'en';
     if (trScore > enScore) return 'tr';
@@ -825,7 +904,7 @@
 
   return {
     lower, fold, normalizeText, countWords, trimAtWordBoundary, splitSentences, cleanResponseText,
-    isNoise, questionScore, isRealQuestion, Q_THRESHOLD, isOpenEnded, isIncompleteUtterance, extractCandidateQuestion, isCompoundQuestion,
+    isNoise, questionScore, isRealQuestion, Q_THRESHOLD, isOpenEnded, isIncompleteUtterance, extractCandidateQuestion, splitQuestions, isContextRef, speakerRuns, speakerText, parseNumbered, isCompoundQuestion,
     isShortFollowUp, FOLLOWUP_START_RE, detectLang, isProbingQuestion, detectQuestionType, keyMatches, findPoolItem,
     tokenSet, extractNumbers, sameNumbers, jaccard, contentTokens, echoScore, isEcho, isCompanyQuestion, poolNorm, isStrengthWeaknessQuestion,
     isExperienceQuestion, searchTerms, rankDocs, pickNoteLines,

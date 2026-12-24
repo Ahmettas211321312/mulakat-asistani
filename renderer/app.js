@@ -335,6 +335,7 @@ function getPace() {
  * Neden: Türkçe tek dilli model İngilizce soruyu bozuk yazıyor → soru algılanmıyor, cevap gelmiyordu.
  */
 let multiBroken = false;       // TR+EN çok dilli bağlantı açılamadı → bu oturum Türkçe Nova-3
+let diarizeBroken = false;     // konuşmacı ayrımı reddedildi → etiketsiz devam
 let langHintsBroken = false;   // language_hint reddedildi → çok dilli model ipucusuz
 let multiWarnShown = false;
 function sttLang() {
@@ -387,7 +388,8 @@ const DEDUP_WINDOW_MS = 8000;
 const FOLLOWUP_WINDOW_MS = 6000;
 const FOLLOWUP_RESCUE_MS = 60000;
 const STATEMENT_CONTEXT_TTL_MS = 15000;
-const COMPOUND_GAP_MS = 1500;      // 1. sorudan sonra 2. soru bu sürede başlarsa birleşik soru sayılır
+const COMPOUND_GAP_MS = 2500;      // 1. sorudan sonra 2. soru bu sürede başlarsa birleşik soru sayılır
+const PANEL_GAP_MS = 3500;         // araya giren FARKLI konuşmacıysa (Deepgram etiketi) süre biraz daha uzundur
 const MAX_PENDING_CHARS = 600;
 const MAX_HISTORY = 40;
 // Takip sorusu için son mevzuat konusu (3 dk geçerli) — tr_muhasebe_2026.js
@@ -405,7 +407,9 @@ const RECONNECT_DELAYS = [300, 800, 1500, 3000, 5000];
 const SLOW_RETRY_MS = 6000;
 const USER_SCROLL_HOLD_MS = 4000;
 const ECHO_WINDOW_MS = 7000;
-const CONTEXT_CHAR_BUDGET = 900;
+const CONTEXT_CHAR_BUDGET = 2600;
+const ROLLING_TURNS = 6;           // istemdeki son soru-cevap turu sayısı
+const AKIS_MS = 120000;            // canlı transkript akışı: son 2 dakika, YALNIZ RAM
 
 let sessionHistory = [];
 let lastSummaryText = '';
@@ -417,7 +421,14 @@ let channelHandles = {};
 // Tam görüşme hafızası (renderer/gorusme.js): YALNIZ RAM. store'a, Kaydet dosyasına ve yedeğe hiçbir zaman verilmez
 const GORUSME_HAFIZA = typeof GORUSME !== 'undefined' ? GORUSME.olustur() : null;
 const GORUSME_ARA_MS = 45 * 60 * 1000; // bu kadar aradan sonra Dinle = yeni görüşme
+let sonAkis = []; // son sözler (istemdeki canlı akış)
+let sonAnlik = null;        // modelsiz gösterilen son cevap (birleştirme için)
+let emekliKart = null;      // yerini birleşik cevaba bırakacak kart: yeni cevap görünene kadar ekranda kalır
+let ivKonusmaci = null;     // sıradaki sözün konuşmacı etiketi (Deepgram diarize)
+let tetikKonusmaci = null;  // son tetiklenen sorunun konuşmacısı
 function gorusmeyeEkle(kanal, metin) {
+  sonAkis.push({ kim: kanal === 'candidate' ? 'Candidate' : 'Interviewer', metin: String(metin || '').trim(), t: Date.now() });
+  if (sonAkis.length > 8) sonAkis.shift();
   if (!GORUSME_HAFIZA) return;
   const tekMik = kanal === 'interviewer' && pipelines.interviewer && pipelines.interviewer.sourceKind === 'mic';
   GORUSME_HAFIZA.ekle(kanal === 'candidate' ? 'aday' : tekMik ? 'ortam' : 'gorusmeci', metin);
@@ -1408,6 +1419,9 @@ function resetConversationState() {
   latestInterimText = '';
   recentStatementContext = '';
   recentStatementAt = 0;
+  sonAkis = [];
+  sonAnlik = null;
+  emekliKart = null;
   candidateLiveText = '';
   dgLangHint = '';
   lastSummaryText = '';
@@ -1479,9 +1493,13 @@ function historyDocText(h) {
  * + son açıklama bağlamı. Toplam karakter bütçesiyle sınırlı (token tasarrufu).
  */
 function buildRecentContext(currentQ = '') {
-  const suz = (t) => (typeof KIM !== 'undefined' && KIM ? KIM.temizle(t, kimlikKayit(), { kismi: true }).metin : String(t || ''));
-  const recent = sessionHistory.slice(-2);
-  const older = sessionHistory.slice(0, -2).filter((h) => h.q);
+  let turSorusu = ''; // cevap kendi sorusuna göre süzülür ("Mikro kullanmadım" cümlesi bozulmasın)
+  const suz = (t) => (typeof KIM !== 'undefined' && KIM ? KIM.temizle(t, kimlikKayit(), { kismi: true, soru: turSorusu, isEn: NLP.detectLang(t, '', 'tr') === 'en' }).metin : String(t || ''));
+  // Son 6 soru-cevap turu (aradaki aday konuşmalarıyla): ikinci mülakatçının atıfları kopmasın
+  let bas = sessionHistory.length;
+  for (let tur = 0; bas > 0 && tur < ROLLING_TURNS; bas--) if (sessionHistory[bas - 1].q) tur++;
+  const recent = sessionHistory.slice(bas);
+  const older = sessionHistory.slice(0, bas).filter((h) => h.q);
   const related = currentQ && older.length ? NLP.rankDocs(currentQ, older, historyDocText, 2) : [];
 
   let crossLine = '';
@@ -1500,16 +1518,20 @@ function buildRecentContext(currentQ = '') {
   }
 
   // Eski (yanlış) önerilerdeki kişisel bilgiler yeni cevaba taşınmaz
-  const fmt = (h) => {
-    if (h.type === 'candidate') return `Candidate said: ${suz(h.spoken).slice(0, 200)}`;
-    const said = h.spoken ? `\nCandidate actually said: ${suz(h.spoken).slice(0, 200)}` : '';
-    return `Prev Q: ${String(h.q || '').slice(0, 120)}\nPrev A: ${suz(h.a).slice(0, 200)}${said}`;
+  const fmt = (h, uzun = true) => {
+    turSorusu = String(h.q || '');
+    if (h.type === 'candidate') return `Candidate said: ${suz(h.spoken).slice(0, uzun ? 200 : 100)}`;
+    const said = h.spoken ? `\nCandidate actually said: ${suz(h.spoken).slice(0, uzun ? 220 : 110)}` : '';
+    return `Prev Q: ${String(h.q || '').slice(0, uzun ? 160 : 110)}\nPrev A: ${suz(h.a).slice(0, uzun ? 300 : 150)}${said}`;
   };
 
   const blocks = [];
   related.filter((h) => !recent.includes(h)).forEach((h) => blocks.push(fmt(h)));
   if (crossLine) blocks.push(crossLine);
-  recent.forEach((h) => blocks.push(fmt(h)));
+  recent.forEach((h, i) => blocks.push(fmt(h, i >= recent.length - 3))); // son turlar uzun, eskiler kısa
+  turSorusu = '';
+  const akis = (typeof sonAkis !== 'undefined' ? sonAkis : []).filter((x) => x.metin && Date.now() - x.t < AKIS_MS).slice(-6);
+  if (akis.length) blocks.push(`Live transcript (latest last): ${akis.map((x) => `${x.kim}: ${x.kim === 'Candidate' ? suz(x.metin) : x.metin}`).join(' | ').slice(-500)}`);
   if (recentStatementContext && Date.now() - recentStatementAt < STATEMENT_CONTEXT_TTL_MS) {
     blocks.push(`Interviewer context: ${recentStatementContext}`);
   }
@@ -2214,6 +2236,7 @@ exportBtn.onclick = async () => {
 
 /* ---------- Havuz, mükerrer, dil ---------- */
 function matchPool(text, hint = '', dryRun = false) {
+  if (typeof cokluSoru === 'function' && cokluSoru(text).length) return null; // çoklu soru tek havuz cevabına düşüp diğerini yutmasın
   // Deli Deli görüşmesinde adayın hazırladığı cevap varsa genel havuz cevabı onun önüne geçmez
   if (typeof HAZIR !== 'undefined' && HAZIR.forQuestion(text, activeCompanyKey)) return null;
   // "5 yıl tecrübeniz var mı?" kariyer hedefi kalemine düşmesin: kişisel gerçek ve kapanış sorusu kendi yolundan gider
@@ -2228,7 +2251,7 @@ function matchPool(text, hint = '', dryRun = false) {
   lastPoolId = item.id;
   lastPoolTime = now;
   const havuz = isEnglishText(text, hint) ? item.en : item.tr;
-  return typeof kilitle === 'function' ? kilitle(havuz) : havuz;
+  return typeof kilitle === 'function' ? kilitle(havuz, { q: text, isEn: havuz === item.en }) : havuz;
 }
 
 function isDuplicateQuestion(norm, now) {
@@ -2927,7 +2950,7 @@ function getModeConfig(questionText) {
   if (activeMode === 'tech') {
     return {
       cardType: 'tech', badge: 'TEKNİK', maxTokens: 280,
-      enRule: '2-3 sharp senior finance sentences (max 50 words): exact control, stakeholder/deliverable, and close/audit impact. Complete every sentence.',
+      enRule: '3-4 short sentences in plain B1-B2 English (max 55 words, max 15 words each): exact control, stakeholder/deliverable, and close/audit impact. Complete every sentence.',
       trRule: '2-3 net kıdemli finans cümlesi (maks 50 kelime): yapılan kontrol, paydaş/çıktı ve kapanış/denetim etkisi. Cümleyi asla yarım bırakma.'
     };
   }
@@ -2953,18 +2976,34 @@ const KIM = (typeof window !== 'undefined' && window.KIMLIK) || null;
 const kimlikKayit = () => store.get('kimlikProfil', null);
 function kilitle(text, job = null, kismi = false) {
   if (!KIM || !text) return String(text || '');
+  if (job && job.sorular && job.sorular.length && !job.tekMadde) { // her madde kendi sorusuna göre süzülür, numarası korunur
+    const p = NLP.parseNumbered(text);
+    if (p.maddeler.length) {
+      const tum = [];
+      const tek = (t, q) => { const j = { q, isEn: job.isEn, isTech: job.isTech, mevzuat: job.mevzuat, tekMadde: true }; const s = kilitle(t, j, kismi); if (j.kilit) tum.push(...j.kilit); return s; };
+      const out = [p.giris ? tek(p.giris, job.q) : '', ...p.maddeler.map((m) => `${m.no}) ${tek(m.metin, job.sorular[m.no - 1] || job.q)}`)].filter(Boolean).join('\n');
+      if (!kismi) job.kilit = [...new Set(tum)];
+      return out;
+    }
+  }
   try {
     const r = KIM.temizle(text, kimlikKayit(), { soru: job ? job.q : '', isEn: !!(job && job.isEn), teknik: !!(job && job.isTech && job.mevzuat && job.mevzuat.length), kismi });
     if (job && !kismi) job.kilit = r.ihlaller;
     return r.metin;
   } catch (err) { console.warn('[Kimlik]', err && err.message); return String(text); }
 }
+let hazirSon = { id: '', at: 0 };
 // Modelsiz, anında cevap: iltifat/süreç bilgisi ve tek konulu biyografik soru
 function anlikYanit(q, hint = '') {
   if (!KIM || modeSelect.value === 'star') return null;
   try {
+    if (cokluSoru(q).length) return null; // çoklu soru: bütün maddeler modele, dayanaklarıyla gider
     const isEn = isEnglishText(q, hint, false);
-    if (typeof HAZIR !== 'undefined' && HAZIR.forQuestion(q, activeCompanyKey)) return null; // o şirkete hazırlanan cevap önceliklidir
+    const hz = typeof HAZIR !== 'undefined' ? HAZIR.forQuestion(q, activeCompanyKey) : null; // o şirkete hazırlanan cevap önceliklidir
+    if (hz) {
+      if (!HAZIR.anindaMi(hz, q) || (hz.id === hazirSon.id && Date.now() - hazirSon.at < 180000)) return null; // aynı soru yeniden sorulursa model farklı sözle anlatır
+      return { konu: 'hazir', id: hz.id, cevap: HAZIR.metin(hz, isEn), uyari: hz.uyari || '' };
+    }
     return KIM.sohbet(q, isEn) || KIM.yanit(q, kimlikKayit(), { isEn, teknik: !!(MUH && MUH.isTechnicalQuestion(q)), cv: `${store.get('cvText', '') || ''} ${store.get('starStories', '') || ''}` });
   } catch (err) { console.warn('[Kimlik]', err && err.message); return null; }
 }
@@ -2993,6 +3032,7 @@ const PROMPT_NOTES_CHARS = 300;
  * değişebilen güncel had/oran/ceza sorularında açılır (gecikmeyi ve maliyeti düşürür).
  */
 const MUH = (typeof window !== 'undefined' && window.TR_MUHASEBE_2026) || null;
+if (typeof HAZIR !== 'undefined' && HAZIR.setIlan) HAZIR.setIlan(() => store.get('jdText', ''));
 if (MUH && MUH.setSektorKaynak) MUH.setSektorKaynak(() => `${activeCompanyKey} ${String(store.get('jdText', '') || '').slice(0, 4000)}`);
 // Ö3/Ö4/Ö12: deterministik hesap motoru + beyan takvimi (renderer/hesap.js); yoksa özellik sessizce kapalı
 const HESAP = (typeof window !== 'undefined' && window.HESAP) || null;
@@ -3048,7 +3088,37 @@ function accountingContextFor(q, remember = true) {
   }
 }
 
+/*
+ * Panel: aynı turda birden çok AYRI soru varsa soruların listesi, yoksa []. Bütün parçalar aynı hazır/kilitli cevaba
+ * gidiyorsa ("Why NAZALI, and why Outsourcing Services?") tek konu sayılır ve hazır cevap yolu aynen sürer.
+ */
+function yerelCevap(q, isEn) {
+  const kimlik = typeof KIM !== 'undefined' && KIM ? KIM : null;
+  try {
+    const hz = typeof HAZIR !== 'undefined' && HAZIR ? HAZIR.forQuestion(q, activeCompanyKey) : null;
+    const y = kimlik ? kimlik.yanit(q, store.get('kimlikProfil', null), { isEn, teknik: !!(MUH && MUH.isTechnicalQuestion(q)), cv: String(store.get('cvText', '') || '') }) : null;
+    // Tek maddelik soruda kısa kilit cevabı, uzun hazır metinden iyidir
+    if (hz && !(y && ['staj', 'program', 'bildirim', 'askerlik', 'baslama'].includes(y.konu))) return { id: hz.id, cevap: HAZIR.metin(hz, isEn), uyari: hz.uyari || '', turkce: !hz.en };
+    if (y) return { id: hz ? hz.id : `${y.konu}:${y.cevap}`, cevap: y.konu === 'eksik' ? '' : y.cevap, uyari: y.uyari || '' };
+  } catch (err) { console.warn('[Panel]', err && err.message); }
+  return null;
+}
+function cokluSoru(q) {
+  if (typeof NLP.splitQuestions !== 'function') return [];
+  const parca = NLP.splitQuestions(q);
+  if (parca.length < 2) return [];
+  const hz = typeof HAZIR !== 'undefined' && HAZIR ? HAZIR.forQuestion(q, activeCompanyKey) : null;
+  if (hz && hz.q && normalizeText(hz.q) === normalizeText(q)) return []; // prova edilen sorunun kendisi
+  if (typeof KIM !== 'undefined' && KIM && KIM.GECMIS && KIM.GECMIS.some((x) => normalizeText(x.q) === normalizeText(q))) return [];
+  const id = parca.map((x) => (yerelCevap(x, false) || {}).id || '');
+  if (id[0] && id.every((x) => x === id[0])) return [];
+  return parca;
+}
+
 function buildAnswerBody(job) {
+  const sorular = typeof cokluSoru === 'function' && !job.takip ? cokluSoru(job.q) : [];
+  job.sorular = sorular;
+  job.yerel = sorular.map((x) => yerelCevap(x, !!job.isEn));
   const kimlik = typeof KIM !== 'undefined' && KIM ? KIM : null;
   const kayit = kimlik ? store.get('kimlikProfil', null) : null;
   const hamCv = String(store.get('cvText', '') || DEFAULT_CV);
@@ -3058,17 +3128,27 @@ function buildAnswerBody(job) {
   const memory = buildRecentContext(job.q);
   const notes = NLP.pickNoteLines(store.get('cheatSheetNotes', ''), job.q, 3, PROMPT_NOTES_CHARS);
   const q = job.q.slice(-MAX_PENDING_CHARS);
-  const compound = NLP.isCompoundQuestion(job.q);
+  const compound = !job.takip && NLP.isCompoundQuestion(job.q); // takipte önceki soru yalnız bağlamdır
   const companyName = activeCompanyKey !== 'Genel' ? activeCompanyKey : '';
   const companyInfo = companyQ ? String(getCompanyProfile(activeCompanyKey).companyInfo || '').slice(0, 900) : '';
   let rawAcc = accountingContextFor(job.q, false);
   // "Hiç yapmış mıydınız?" gibi öznesiz deneyim sorusu: konu görüşmecinin az önceki cümlesindedir
   const oncekiSoz = kimlik && kimlik.deneyimSorusu(job.q) && typeof recentStatementContext === 'string' && Date.now() - recentStatementAt < STATEMENT_CONTEXT_TTL_MS ? recentStatementContext : '';
+  if (sorular.length) { // her sorunun kendi mevzuat dayanağı istemde bulunsun (en çok 3 blok)
+    const hepsi = rawAcc.blocks.slice();
+    sorular.forEach((x) => {
+      const b = accountingContextFor(x, false);
+      if (b.blocks[0] && hepsi.length < 3 && !hepsi.some((y) => (y.spec || y.id) === (b.blocks[0].spec || b.blocks[0].id))) hepsi.push(b.blocks[0]);
+      rawAcc.live = rawAcc.live || b.live;
+    });
+    if (hepsi.length > rawAcc.blocks.length) rawAcc = { blocks: hepsi, ref: MUH.formatReference(hepsi), strip: MUH.quickJournalStrip ? MUH.quickJournalStrip(hepsi) : rawAcc.strip, live: rawAcc.live };
+  }
   if (!rawAcc.blocks.length && oncekiSoz) rawAcc = accountingContextFor(`${oncekiSoz} ${job.q}`, false);
   job.deneyimNot = kimlik ? kimlik.deneyimUyari(job.q, kayit, `${hamCv} ${store.get('starStories', '') || ''}`, oncekiSoz) : '';
+  if (sorular.length) job.deneyimNot = [...new Set(sorular.map((x, i) => (job.yerel[i] ? job.yerel[i].uyari : kimlik ? kimlik.deneyimUyari(x, kayit, hamCv, '') : '')).filter(Boolean))].join(' ');
   const techQ = rawAcc.blocks.length > 0 || rawAcc.live || (!!MUH && MUH.isTechnicalQuestion(job.q));
   const personalStar = /(?:bir durum|zor bir|hata yaptığın|hata yakaladığın|çatışma|anlaşmazlık|başardığın|krizi nasıl|nasıl çözdün|kimlerle|hangi ekiplerle|analiz yaptığın|baskı altında|yetişmeyen|yaşadığın|karşılaştığın|tell me about a time|describe a situation|share a time|walk me through a time|challenging|conflict|mistake|error|caught|handled a difficult|who did you work with|under pressure|tight deadline|disagree)/i.test(job.q);
-  const isStar = job.cfg.cardType === 'star' && (!techQ || personalStar || !!job.cfg.forced);
+  const isStar = !sorular.length && job.cfg.cardType === 'star' && (!techQ || personalStar || !!job.cfg.forced);
   const isTech = !isStar && (job.cfg.cardType === 'tech' || techQ);
   if (isTech && job.cfg.cardType === 'star') job.cfg = { ...job.cfg, cardType: 'tech', badge: 'TEKNİK' };
   // Referans/teknik sinyal varsa (ör. yazım hatalı "kapnış", "sipariş-irsaliye-fatura") kart da TEKNİK görünsün; DOĞAL rozeti kalmasın
@@ -3111,11 +3191,20 @@ function buildAnswerBody(job) {
   // Deli Deli hazırlığı (renderer/hazir.js): yalnız o şirkette ve eşleşen soruda; hazırlanan cevap hikâyenin yerini alır
   let prepared = '';
   try { prepared = typeof HAZIR !== 'undefined' ? HAZIR.promptBlock(HAZIR.forQuestion(job.q, companyName), !!job.isEn) : ''; } catch { prepared = ''; }
+  if (sorular.length) prepared = ''; // çoklu soruda her sorunun dayanağı ayrı satırda verilir
   if (prepared) story = '';
   // İngilizce mülakatta Türkçe referans terimlerinin standart karşılıkları
   const glossary = job.isEn && acc.ref && MUH && MUH.glossaryFor ? MUH.glossaryFor(acc.ref) : '';
   job.grounded = useSearch;
-  const kisaKilit = isTech && !(kimlik && kimlik.deneyimSorusu(job.q)) && !/(kpmg|borusan|crowe|satguru|asset|çalıştı|deneyim|tecrübe)/i.test(job.q);
+  // Panel: soru listesi + her soru için kilitli/hazır dayanak; atıflı takip sorusunda önceki turla bağ
+  const dayanakSatir = sorular.map((x, i) => `${i + 1}) ${x}${job.yerel[i] && job.yerel[i].cevap ? `\n   ${job.isEn ? 'Verified facts (use these, add nothing)' : 'Kilitli bilgi (bunu kullan, ekleme yapma)'}: ${job.yerel[i].cevap}` : ''}`).join('\n');
+  const atif = !sorular.length && !!memory && (!!job.takip || (typeof NLP.isContextRef === 'function' && NLP.isContextRef(job.q)));
+  const panelBlok = sorular.length
+    ? `${job.isEn ? `The interviewers asked ${sorular.length} separate questions` : `Görüşmeciler ${sorular.length} ayrı soru sordu`}:\n${dayanakSatir}\n`
+    : atif ? (job.isEn
+      ? 'FOLLOW-UP to the previous turn (maybe from another interviewer): "there / that / it / those" refer to the company, software or process in the latest Prev Q / Prev A. Keep that link, name it once, and answer only this follow-up directly. If memory does not contain the detail, do not invent it.\n'
+      : 'ÖNCEKİ TURA TAKİP SORUSU (başka bir mülakatçı da sorabilir): "orada / bunu / o" ifadeleri en son Prev Q / Prev A içindeki şirkete, programa ya da sürece aittir. Bağı koru, adını bir kez an, yalnız bu takip sorusunu doğrudan cevapla. Hafızada olmayan ayrıntıyı uydurma.\n') : '';
+  const kisaKilit = isTech && !atif && !sorular.length && !(kimlik && kimlik.deneyimSorusu(job.q)) && !/(kpmg|borusan|crowe|satguru|asset|çalıştı|deneyim|tecrübe)/i.test(job.q);
   let sys;
   let user;
   if (job.isEn) {
@@ -3136,8 +3225,10 @@ function buildAnswerBody(job) {
     const storyBlock = story ? `Candidate's own story (use the same facts and numbers; add nothing invented): ${story}\n` : prepared;
     const liveLine = useSearch ? 'Current threshold/rate/penalty question: verify the 2026 value with Google Search; for fixed rules rely on the reference. If the new year\'s Official Gazette communique is not yet published, never present YDO-projected or decimal figures as final legal thresholds: give the last confirmed year\'s amount and say the new figures become final with the communique (GVK repeated art. 123 rounding).\n' + MUH_RULES.lang.en.search : '';
     const unsureLine = unsure ? `No reference for this figure: never invent an exact amount/rate/date${useSearch ? ' unless the search clearly confirms it' : ''}; give the general rule and say "I would confirm the current figure".\n` : '';
-    const fmt = !isTech ? job.cfg.enRule : (shortRef ? '2-3 punchy sentences, 35-55 words; no padding.' : wideRef ? '80-95 words (never exceed 95) in 6-8 short sentences, max 15 words each; do not drop any ZORUNLU code.' : '60-80 words (never exceed 85) in 5-7 short sentences, max 15 words each; complete every sentence.');
-    user = `${memory ? 'Memory:\n' + memory + '\n' : ''}${notes ? 'Notes:\n' + notes + '\n' : ''}${refBlock}${sectorBlock}${liveLine}${unsureLine}${calcBlock}${storyBlock}${companyBlock}Interviewer: "${q}"\n${job.isManual ? '' : 'If NOT a question/request to the candidate, reply ONLY: SKIP\n'}Format: ${fmt}${compound ? '\nCompound question: Answer ALL parts of the compound question concisely in order, do not skip the first part. You may use up to ~1.6x the word limit; finish every sentence.' : ''}`;
+    const nazaliHazir = !!prepared && prepared.includes('B1-B2 wording');
+    const fmt = nazaliHazir ? '4-7 short sentences in plain B1-B2 English (max 85 words, max 15 words each). Complete every sentence.' : !isTech ? job.cfg.enRule : (shortRef ? '2-3 punchy sentences, 35-55 words; no padding.' : wideRef ? '80-95 words (never exceed 95) in 6-8 short sentences, max 15 words each; do not drop any ZORUNLU code.' : '60-80 words (never exceed 85) in 5-6 short sentences, max 15 words each; complete every sentence.');
+    const fmtSon = sorular.length ? `Answer EVERY question separately and in order, each on its own new line starting with "1) ", "2) "${sorular.length > 2 ? ', "3) "' : ''}. For each one: 2-3 short sentences, max 15 words per sentence, plain B1-B2 English, direct answer first. You may start with ONE short transition line such as "Let me address ${sorular.length === 2 ? 'both' : `all ${sorular.length}`} points briefly." Never skip, merge or answer only the last question. If a ZORUNLU code is needed, say it inside these sentences.` : fmt;
+    user = `${memory ? 'Memory:\n' + memory + '\n' : ''}${notes ? 'Notes:\n' + notes + '\n' : ''}${refBlock}${sectorBlock}${liveLine}${unsureLine}${calcBlock}${storyBlock}${companyBlock}${panelBlok}Interviewer: "${q}"\n${job.isManual ? '' : 'If NOT a question/request to the candidate, reply ONLY: SKIP\n'}Format: ${fmtSon}${compound && !sorular.length ? '\nCompound question: Answer ALL parts of the compound question concisely in order, do not skip the first part. You may use up to ~1.6x the word limit; finish every sentence.' : ''}`;
   } else {
     sys = [
       'Canlı mülakat asistanı. Adayın yüksek sesle söyleyeceği cevabı birinci tekil şahısla, SADECE Türkçe AYNEN yaz.',
@@ -3157,10 +3248,11 @@ function buildAnswerBody(job) {
     const liveLine = useSearch ? 'Güncel had/oran/ceza sorusu: 2026 değerini Google aramasıyla doğrula; sabit kurallarda referansa dayan. Yeni yılın Resmî Gazete tebliği henüz yayımlanmadıysa YDO ile hesaplanmış tahmini/küsuratlı rakamı ASLA kesin kanuni had gibi sunma; son kesinleşmiş yılın tutarını ver, yeni hadlerin Resmî Gazete tebliğiyle (GVK mük. md. 123 yuvarlaması) kesinleşeceğini söyle.\n' + MUH_RULES.lang.tr.search : '';
     const unsureLine = unsure ? `Bu rakam için referans yok: kesin tutar/oran/tarih UYDURMA${useSearch ? ' (arama net doğrulamıyorsa)' : ''}; genel kuralı söyle ve "güncel tutarı teyit ederim" de.\n` : '';
     const fmt = !isTech ? job.cfg.trRule : (shortRef ? '2-3 vurucu cümle, 35-55 kelime; dolgu yok.' : wideRef ? '80-95 kelime (95\'i asla aşma), 6-8 kısa cümle, cümle başına en çok 15 kelime; hiçbir ZORUNLU kodu atlama.' : '60-80 kelime (85\'i asla aşma), 5-7 kısa cümle; cümle başına en çok 15 kelime; cümleyi asla yarım bırakma.');
-    user = `${memory ? 'Hafıza:\n' + memory + '\n' : ''}${notes ? 'Notlar:\n' + notes + '\n' : ''}${refBlock}${sectorBlock}${liveLine}${unsureLine}${calcBlock}${storyBlock}${companyBlock}Görüşmeci: "${q}"\n${job.isManual ? '' : 'Adaya yöneltilen soru/istek değilse SADECE SKIP yaz.\n'}Biçim: ${fmt}${compound ? '\nBirleşik soru: Birleşik sorunun TÜM kısımlarını sırasıyla kısa ve net cevapla, ilk kısmı asla atlama. Kelime sınırını ~1,6 katına kadar aşabilirsin; her cümleyi tamamla.' : ''}`;
+    const fmtSon = sorular.length ? `HER soruyu sırayla ve ayrı ayrı cevapla; her biri yeni satırda "1) ", "2) "${sorular.length > 2 ? ', "3) "' : ''} ile başlasın. Her biri için 2-3 kısa cümle, cümle başına en çok 15 kelime, önce doğrudan cevap. En başa tek kısa geçiş cümlesi koyabilirsin ("${sorular.length === 2 ? 'İkisine de' : 'Hepsine'} kısaca cevap vereyim."). Hiçbir soruyu atlama, birleştirme, yalnız sonuncuyu cevaplama. ZORUNLU kod gerekiyorsa bu cümlelerin içinde söyle.` : fmt;
+    user = `${memory ? 'Hafıza:\n' + memory + '\n' : ''}${notes ? 'Notlar:\n' + notes + '\n' : ''}${refBlock}${sectorBlock}${liveLine}${unsureLine}${calcBlock}${storyBlock}${companyBlock}${panelBlok}Görüşmeci: "${q}"\n${job.isManual ? '' : 'Adaya yöneltilen soru/istek değilse SADECE SKIP yaz.\n'}Biçim: ${fmtSon}${compound && !sorular.length ? '\nBirleşik soru: Birleşik sorunun TÜM kısımlarını sırasıyla kısa ve net cevapla, ilk kısmı asla atlama. Kelime sınırını ~1,6 katına kadar aşabilirsin; her cümleyi tamamla.' : ''}`;
   }
   // Uzunluk istemdeki kelime sınırıyla denetlenir; tavan yalnızca güvenlik (düşünme + cevap ortak kota)
-  const maxOut = Math.max(MIN_OUTPUT_TOKENS, compound ? 1280 : 0);
+  const maxOut = Math.max(MIN_OUTPUT_TOKENS, compound || sorular.length ? 1280 : 0);
   return {
     ...(useSearch ? { tools: [{ google_search: {} }] } : {}),
     systemInstruction: { parts: [{ text: sys }] },
@@ -3176,10 +3268,10 @@ let specJob = null;
 let specTimer = null;
 let specAttempts = 0;
 
-function createAnswerJob(q, { isManual = false, hint = '', speculative = false } = {}) {
+function createAnswerJob(q, { isManual = false, hint = '', speculative = false, takip = false } = {}) {
   if (typeof cancelFollowUps === 'function') cancelFollowUps(); // takip sorusu isteği yeni cevapla yarışmasın
   const job = {
-    id: ++jobSeq, q, norm: normalizeText(q), isManual, hint, speculative,
+    id: ++jobSeq, q, norm: normalizeText(q), isManual, hint, speculative, takip, sorular: [], yerel: [],
     cfg: getModeConfig(q), isEn: isEnglishText(q, hint, !speculative),
     text: '', state: 'running', meta: null, error: null, timedOut: false, keepPartial: false,
     ctrl: new AbortController(), listeners: new Set(), historyRef: sessionHistory, createdAt: Date.now()
@@ -3233,6 +3325,7 @@ async function runAnswerJob(job) {
         if (trimmed && trimmed !== fin) { job.text = trimmed; job.fillerStripped = true; }
       }
       if (typeof kilitle === 'function') job.text = kilitle(cleanResponseText(job.text), job);
+      if (job.sorular && job.sorular.length) eksikMaddeleriTamamla(job);
     }
   } catch (err) {
     if (job.ctrl.signal.aborted || (err && err.name === 'AbortError')) job.state = job.timedOut ? 'timeout' : 'aborted';
@@ -3241,6 +3334,30 @@ async function runAnswerJob(job) {
     clearTimeout(timer);
   }
   emitJob(job);
+}
+
+/*
+ * Çoklu soruda model bir soruyu atladıysa: kilitli/hazır cevabı varsa aynı numarayla eklenir, yoksa kartta uyarı çıkar.
+ * Böylece ikinci mülakatçının sorusu hiçbir durumda sessizce kaybolmaz.
+ */
+function eksikMaddeleriTamamla(job) {
+  const p = NLP.parseNumbered(job.text);
+  const uyar = (m) => { job.deneyimNot = [job.deneyimNot, m].filter(Boolean).join(' '); };
+  if (!p.maddeler.length) { uyar(`${job.sorular.length} soru soruldu, cevap maddelere ayrılmadı: hepsini cevapladığını kontrol et.`); return; }
+  const eksik = [];
+  job.sorular.forEach((s, i) => {
+    if (p.maddeler.some((m) => m.no === i + 1 && m.metin)) return;
+    const y = job.yerel[i];
+    if (y && y.cevap && !(y.turkce && job.isEn)) p.maddeler.push({ no: i + 1, metin: NLP.splitTeleprompterSentences(y.cevap).slice(0, 3).join(' ') }); else eksik.push(`${i + 1}) ${s}`);
+  });
+  p.maddeler.sort((a, b) => a.no - b.no);
+  job.text = [p.giris, ...p.maddeler.map((m) => `${m.no}) ${m.metin}`)].filter(Boolean).join('\n');
+  if (eksik.length) uyar(`Cevaplanmayan soru: ${eksik.join(' ')}`);
+}
+// Ağ ya da model hatasında kilitli cevaplar numaralı olarak gösterilir
+function yerelPanel(job) {
+  if (!job.sorular || !job.sorular.length || !job.yerel.some((y) => y && y.cevap)) return '';
+  return job.sorular.map((s, i) => `${i + 1}) ${job.yerel[i] && job.yerel[i].cevap ? job.yerel[i].cevap : `[${s}]`}`).join('\n');
 }
 
 function abortVisibleJob(keepPartial = false) {
@@ -3289,6 +3406,7 @@ function presentJob(job, displayQ, triggerAt, sttMs = null) {
     if (was) ensurePlaceholder();
   };
   const markLatency = () => {
+    if (emekliKart && !job.isManual) { if (emekliKart.isConnected && !emekliKart.classList.contains('pinned')) emekliKart.remove(); emekliKart = null; } // birleşik cevap görününce ilk sorunun kartı kalkar
     if (latEl.textContent) return;
     const ms = Math.max(0, Math.round(performance.now() - triggerAt));
     firstMs = ms;
@@ -3309,7 +3427,8 @@ function presentJob(job, displayQ, triggerAt, sttMs = null) {
     const partial = kilitle(cleanResponseText(job.text), job, true);
     // Ö13: cevap hiç gelmediyse (ağ/Gemini hatası, zaman aşımı) referans şeridi + ilk adımlar çevrimdışı kart olarak gösterilir
     let fb = '';
-    if (allowFallback && !partial && MUH && typeof MUH.offlineFallback === 'function') {
+    if (allowFallback && !partial) fb = yerelPanel(job);
+    if (!fb && allowFallback && !partial && MUH && typeof MUH.offlineFallback === 'function') {
       try { fb = MUH.offlineFallback(job.accBlocks || [], !!job.isEn, job.calc || ''); } catch (err) { fb = ''; console.warn('[Çevrimdışı]', err); }
     }
     if (fb) { card.classList.add('offline-fb'); ansEl.style.whiteSpace = 'pre-line'; }
@@ -3490,6 +3609,9 @@ function takeSpeculation(q) {
 async function generateAnswer(textToAnswer, isManual = false, capturedHint = '', compound = false, opts = null) {
   const cleanQ = String(textToAnswer || '').trim();
   if (!cleanQ) return;
+  const takip = !!(opts && opts.takip);
+  if (!compound && !takip && cokluSoru(cleanQ).length) compound = true;
+  sonAnlik = null;
   const triggerAt = performance.now();
   const sttMs = !isManual && lastIvWordsAt ? Math.max(0, Math.min(15000, Date.now() - lastIvWordsAt)) : null;
 
@@ -3514,20 +3636,23 @@ async function generateAnswer(textToAnswer, isManual = false, capturedHint = '',
   }
 
   // Kapanış: "Sizin sormak istediğiniz bir şey var mı?" → görüşme hafızasından tek soru (renderer/sorularim.js)
-  if (KIM && KIM.kapanisSorusu(cleanQ) && typeof window.SORULARIM_KAPANIS === 'function') {
+  if (!(compound && cokluSoru(cleanQ).length) && KIM && KIM.kapanisSorusu(cleanQ) && !(anlikYanit(cleanQ, capturedHint) || {}).id && typeof window.SORULARIM_KAPANIS === 'function') {
     lastAutoJob = null;
     cancelSpeculation();
     abortVisibleJob();
     window.SORULARIM_KAPANIS(cleanQ, isEnglishText(cleanQ, capturedHint));
     return;
   }
-  const anlik = compound ? null : anlikYanit(cleanQ, capturedHint);
+  const anlik = compound || takip ? null : anlikYanit(cleanQ, capturedHint);
   if (anlik) {
     lastAutoJob = null;
     cancelSpeculation();
     abortVisibleJob();
-    const { card } = showCard(cleanQ, anlik.cevap, 'instant', anlik.uyari ? 'BİLGİ YOK' : anlik.konu === 'iltifat' || anlik.konu === 'surec' ? 'KISA' : 'PROFİL', 'full');
+    if (anlik.konu === 'hazir') hazirSon = { id: anlik.id, at: Date.now() };
+    isEnglishText(cleanQ, capturedHint, true); // dil hafızası: sonraki kısa soru aynı dilde kalsın
+    const { card } = showCard(cleanQ, anlik.cevap, 'instant', anlik.konu === 'hazir' || anlik.konu === 'bildirim' ? 'HAZIR' : anlik.uyari ? 'BİLGİ YOK' : anlik.konu === 'iltifat' || anlik.konu === 'surec' ? 'KISA' : 'PROFİL', 'full');
     addNotLine(card, anlik.uyari);
+    anlikKaydet(cleanQ, card);
     setLatencyStatus(0, 'profil');
     return;
   }
@@ -3539,7 +3664,7 @@ async function generateAnswer(textToAnswer, isManual = false, capturedHint = '',
       lastAutoJob = null;
       cancelSpeculation();
       abortVisibleJob();
-      showCard(cleanQ, instantReply, 'instant', '0ms ANLIK', 'full');
+      anlikKaydet(cleanQ, showCard(cleanQ, instantReply, 'instant', '0ms ANLIK', 'full').card);
       setLatencyStatus(0, 'havuz');
       return;
     }
@@ -3555,7 +3680,7 @@ async function generateAnswer(textToAnswer, isManual = false, capturedHint = '',
   if (isManual) cancelSpeculation();
   else job = takeSpeculation(cleanQ);
   if (job) isEnglishText(cleanQ, capturedHint, true); // dil hafızasını güncelle
-  else job = createAnswerJob(cleanQ, { isManual, hint: capturedHint });
+  else job = createAnswerJob(cleanQ, { isManual, hint: capturedHint, takip });
   job.displayQ = cleanQ;
   lastAutoJob = isManual ? null : job;
 
@@ -3734,19 +3859,31 @@ function mergeFollowUp(candidateQ) {
  * tek metinde birleştirilir ve tek cevap üretilir (önceki soru kaybolmaz).
  */
 function compoundWithPrevious(q) {
-  const prev = lastAutoJob;
+  const prev = lastAutoJob || sonAnlik; // anında gösterilen cevabın hemen ardından gelen ikinci soru da birleşir
   if (!prev || prev.historyRef !== sessionHistory || !lastTriggeredQ || prev.displayQ !== lastTriggeredQ) return q;
-  const continued = ivUtteranceStartAt > 0 && ivUtteranceStartAt - lastTriggeredAt <= COMPOUND_GAP_MS;
-  if (!(prev.state === 'running' || (prev.state === 'done' && continued))) return q;
+  if (!(prev.state === 'running' || (prev.state === 'done' && panelAraligi()))) return q;
   const prevNorm = normalizeText(lastTriggeredQ);
   const curNorm = normalizeText(q);
   if (!curNorm || prevNorm.includes(curNorm) || curNorm.includes(prevNorm)) return q; // tekrar ya da zaten birleşik
   return `${lastTriggeredQ} ${q}`.slice(-MAX_PENDING_CHARS);
 }
 
+// İkinci soru, ilk soru tetiklendikten hemen sonra ve aday konuşmaya başlamadan mı geldi?
+function panelAraligi() {
+  if (!(ivUtteranceStartAt > 0) || lastCandidateVoiceAt > lastTriggeredAt + 400) return false;
+  const farkli = ivKonusmaci !== null && tetikKonusmaci !== null && ivKonusmaci !== tetikKonusmaci;
+  return ivUtteranceStartAt - lastTriggeredAt <= (farkli ? PANEL_GAP_MS : COMPOUND_GAP_MS);
+}
+function anlikKaydet(q, card) {
+  const entry = sessionHistory[sessionHistory.length - 1];
+  sonAnlik = { state: 'done', historyRef: sessionHistory, displayQ: q, card, entry: entry && entry._card === card ? entry : null };
+}
+
 function retirePreviousForCompound() {
-  const prev = lastAutoJob;
+  const anlikMi = !lastAutoJob && !!sonAnlik;
+  const prev = lastAutoJob || sonAnlik;
   lastAutoJob = null;
+  sonAnlik = null;
   if (!prev) return;
   if (prev.state === 'running') {
     if (visibleJob === prev) visibleJob = null;
@@ -3754,7 +3891,7 @@ function retirePreviousForCompound() {
     return;
   }
   if (prev.card && prev.card.classList.contains('pinned')) return; // dondurulmuş kart korunur
-  if (prev.card) prev.card.remove();
+  if (prev.card) { if (anlikMi) emekliKart = prev.card; else prev.card.remove(); }
   if (prev.entry) {
     const idx = sessionHistory.indexOf(prev.entry);
     if (idx !== -1) {
@@ -3803,28 +3940,32 @@ function triggerNow(isManual = false) {
   }
 
   let compound = false;
+  let takip = false;
   // Kendi başına anlamlı kişisel/kapanış sorusu önceki soruyla birleştirilmez ("… kaç yıl tecrübeniz var? Askerlik durumunuz nedir?")
   const tekBasina = !isManual && KIM && (KIM.kapanisSorusu(candidateQ) || !!anlikYanit(candidateQ, capturedHint));
-  if (!isManual && !tekBasina) {
+  if (!isManual && (!tekBasina || ((lastAutoJob || sonAnlik) && panelAraligi()))) {
     const merged = compoundWithPrevious(candidateQ);
     if (merged !== candidateQ) {
       compound = true;
       retirePreviousForCompound(); // önceki yarım/az önce biten cevap, birleşik cevapla değiştirilir
       candidateQ = merged;
-    } else {
+    } else if (!tekBasina) {
+      const sade = candidateQ;
       candidateQ = mergeFollowUp(candidateQ);
+      takip = candidateQ !== sade; // önceki soru yalnız bağlam için eklendi: yalnız takip sorusu cevaplanır
       if (oncekininDevami(candidateQ)) retirePreviousForCompound(); // yarım soruya verilen kart yenisiyle değişir, iki kart kalmaz
     }
   }
   lastTriggeredQ = candidateQ;
   lastTriggeredAt = Date.now();
+  tetikKonusmaci = ivKonusmaci;
 
   pendingTranscript = '';
   latestInterimText = '';
   dgLangHint = '';
   specAttempts = 0;
   renderTranscript();
-  generateAnswer(candidateQ, isManual, capturedHint, compound);
+  generateAnswer(candidateQ, isManual, capturedHint, compound, takip ? { takip: true } : null);
 }
 
 // Ucu açık biten cümlede ("yoksa hani", "nasıl bir kariyer") sessizlik işareti beklemeyi kısaltmaz: devamı gelebilir
@@ -3857,7 +3998,8 @@ function majorityWordLang(wordsArr) {
 }
 
 function handleInterviewerResult(data, alt, text) {
-  if (text.trim() && !pendingTranscript && !latestInterimText) ivUtteranceStartAt = Date.now();
+  if (text.trim() && !pendingTranscript && !latestInterimText) { ivUtteranceStartAt = Date.now(); ivKonusmaci = null; }
+  if (ivKonusmaci === null) { const r = NLP.speakerRuns(alt && alt.words); if (r.length) ivKonusmaci = r[0].speaker; }
   // STT bekleme ölçümü: yeni kelime ilk göründüğü an (final, interim ile aynıysa zamanı değiştirmez)
   if (!data.is_final && text !== lastIvInterimText) { lastIvInterimText = text; lastIvWordsAt = Date.now(); }
   else if (data.is_final && lastIvWordsAt < ivUtteranceStartAt) lastIvWordsAt = Date.now();
@@ -3895,7 +4037,7 @@ function handleInterviewerResult(data, alt, text) {
   const isQ = isRealQuestion(candidateQ);
   const incomplete = isIncompleteUtterance(candidateQ);
 
-  const poolHit = autoMode && modeSelect.value !== 'star' ? NLP.findPoolItem(POOL, candidateQ) : null;
+  const poolHit = autoMode && modeSelect.value !== 'star' && !((lastAutoJob || sonAnlik) && compoundWithPrevious(candidateQ) !== candidateQ) ? NLP.findPoolItem(POOL, candidateQ) : null;
   if (poolHit && (!incomplete || data.speech_final || poolHit.directPrompt)) {
     const instant = matchPool(candidateQ, dgLangHint, false);
     if (instant === 'COOLDOWN') {
@@ -3917,7 +4059,7 @@ function handleInterviewerResult(data, alt, text) {
       lastTriggeredAt = Date.now();
       lastAutoJob = null;
       abortVisibleJob();
-      showCard(candidateQ, instant, 'instant', '0ms ANLIK', 'full');
+      anlikKaydet(candidateQ, showCard(candidateQ, instant, 'instant', '0ms ANLIK', 'full').card);
       setLatencyStatus(0, 'havuz');
       return;
     }
@@ -4516,7 +4658,7 @@ function refreshConnStatus() {
 
 const BASE_KEYTERMS = ['SAP', 'SAP FI', 'SAP MM', 'S/4HANA', 'IFRS', 'TFRS', 'UFRS', 'VUK', 'EBITDA', 'FAVÖK', 'KDV', 'KKEG', 'e-Defter',
   'e-Fatura', 'mutabakat', 'mizan', 'tahakkuk', 'reeskont', 'amortisman', 'konsolidasyon', 'accrual', 'reconciliation', 'month-end close',
-  'accounts payable', 'accounts receivable', 'yeniden değerleme', 'virman', 'SMMM stajı', 'Flovo', 'Logo', 'Luca', 'Excel', 'XLOOKUP', 'VLOOKUP', 'pivot table', 'KPMG', 'Crowe', 'Borusan', 'Borusan EnBW', 'Satguru', 'Asset GLİ'];
+  'accounts payable', 'accounts receivable', 'yeniden değerleme', 'virman', 'SMMM stajı', 'Flovo', 'Logo', 'Logo Tiger', 'Orka', 'Luca', 'Mikro', 'Netsis', 'Excel', 'XLOOKUP', 'VLOOKUP', 'pivot table', 'KPMG', 'Crowe', 'Borusan', 'Borusan EnBW', 'Satguru', 'Asset GLİ'];
 
 // İlandan otomatik terimler (Deepgram doğru yazsın): SAP modülü/işlem kodu, ERP, standart, şirket adı
 function getJdKeyterms() {
@@ -4524,13 +4666,16 @@ function getJdKeyterms() {
 }
 
 // Enerji şirketi ya da ilanında ses tanımaya sektör kısaltmaları da öğretilir
+// NAZALI görüşmesi (İngilizce ağırlıklı): Türk muhasebesinin İngilizce terimleri öne alınır
+const NAZALI_KEYTERMS = ['NAZALI', 'Uniform Chart of Accounts', 'VAT 1', 'VAT 2', 'Withholding Tax', 'Stamp Tax', 'SSI', 'SGK', 'e-Ledger', 'TURKSTAT', 'CBRT', 'tax cross-check', 'Trade Registry', 'Mikro', 'Netsis', 'Logo Tiger', 'Orka', 'Luca', 'KPMG', 'Borusan', 'Crowe', 'Satguru', 'SMMM', 'payroll', 'outsourcing'];
 const ENERJI_KEYTERMS = ['EPİAŞ', 'YEKDEM', 'TEİAŞ', 'EPDK', 'RES katkı payı', 'uzlaştırma', 'dengesizlik', 'piyasa takas fiyatı', 'Dynamics 365'];
 function getKeyterms() {
   const custom = String(store.get('dgKeyterms', '') || '').split(/[,;\n]/).map((s) => s.trim()).filter(Boolean);
   const company = activeCompanyKey !== 'Genel' ? [activeCompanyKey] : [];
   const enerji = /(enerji|energy|yekdem|epdk|rüzg[aâ]r)/i.test(`${activeCompanyKey} ${store.get('jdText', '') || ''}`) ? ENERJI_KEYTERMS : [];
   const seen = new Set();
-  return [...custom, ...company, ...enerji, ...getJdKeyterms(), ...BASE_KEYTERMS].filter((t) => {
+  const nazali = typeof HAZIR !== 'undefined' && HAZIR.isNazali && HAZIR.isNazali(activeCompanyKey) ? NAZALI_KEYTERMS : [];
+  return [...custom, ...company, ...nazali, ...enerji, ...getJdKeyterms(), ...BASE_KEYTERMS].filter((t) => {
     const k = t.toLowerCase();
     if (seen.has(k) || t.length > 40) return false;
     seen.add(k);
@@ -4591,7 +4736,7 @@ function renderJdTermsPreview() {
   renderJdTermsPreview();
 }
 
-function buildDeepgramUrl(kind, withTerms) {
+function buildDeepgramUrl(kind, withTerms, diarize = false) {
   const lang = sttLang(); // 'tr' | 'en' | 'multi' — hepsi Nova-3 (Türkçe artık Nova-2 değil)
   const pace = getPace();
   const params = [
@@ -4604,6 +4749,7 @@ function buildDeepgramUrl(kind, withTerms) {
     `utterance_end_ms=${pace.utteranceEndMs}`,
     'vad_events=true'
   ];
+  if (diarize) params.push('diarize_model=latest'); // panel: kelime başına konuşmacı etiketi (eski diarize=true kaldırılıyor)
   if (kind === 'pcm') params.push(`encoding=linear16&sample_rate=${PCM_SAMPLE_RATE}&channels=1`);
   // Nova-3 keyterm (Türkçe, İngilizce ve çok dilli): çok kelimeli terimler de ("IFRS 16", "month-end close") gider
   if (withTerms) getKeyterms().forEach((t) => params.push(`keyterm=${encodeURIComponent(t)}`));
@@ -4648,7 +4794,7 @@ function handleSocketMessage(role, handle, msg) {
     if (data.type && data.type !== 'Results') return;
 
     const alt = data.channel?.alternatives?.[0];
-    const ham = typeof alt?.transcript === 'string' ? alt.transcript : '';
+    const ham = (role === 'interviewer' && NLP.speakerText(alt && alt.words)) || (typeof alt?.transcript === 'string' ? alt.transcript : '');
     const text = KIM ? KIM.sttDuzelt(ham, kimlikKayit()) : ham;
     if (!text) {
       if (role === 'interviewer' && autoMode && data.is_final && data.speech_final && !ucuAcikBekle()) fireFallbackNow();
@@ -4694,8 +4840,9 @@ function connectChannel(role, dgKey, retryCount = 0) {
   const useTerms = !keytermsBroken;
   const flux = useFluxFor(role, pipeline.kind);
   const trMulti = !flux && langSelect.value === 'trauto' && sttLang() === 'multi';
+  const diarize = role === 'interviewer' && !flux && !diarizeBroken; // Flux konuşmacı etiketi vermez
   const handle = {
-    role, socket: null, recorder: null, reconnectTimer: null, keepAliveTimer: null, openedAt: 0,
+    diarize, role, socket: null, recorder: null, reconnectTimer: null, keepAliveTimer: null, openedAt: 0,
     state: retryCount > 0 ? 'retrying' : 'connecting', retry: retryCount, usedTerms: useTerms,
     flux, fluxLast: '', fluxBuf: [], fluxBytes: 0, lastAudioAt: 0,
     trMulti, usedHints: trMulti && sttLangHints().length > 0,
@@ -4705,7 +4852,7 @@ function connectChannel(role, dgKey, retryCount = 0) {
 
   let socket;
   try {
-    socket = new WebSocket(flux ? buildFluxUrl(useTerms) : buildDeepgramUrl(pipeline.kind, useTerms), ['token', dgKey]);
+    socket = new WebSocket(flux ? buildFluxUrl(useTerms) : buildDeepgramUrl(pipeline.kind, useTerms, diarize), ['token', dgKey]);
   } catch {
     handle.state = 'failed';
     refreshConnStatus();
@@ -4822,6 +4969,15 @@ function connectChannel(role, dgKey, retryCount = 0) {
       }, 100);
       return;
     }
+    // Konuşmacı ayrımı reddedildiyse (plan/eşzamanlılık sınırı) → aynı ayarlarla etiketsiz devam
+    if (handle.openedAt === 0 && handle.diarize && navigator.onLine && !diarizeBroken) {
+      diarizeBroken = true;
+      console.warn('Deepgram konuşmacı ayrımı açılmadı; etiketsiz devam ediliyor.');
+      handle.reconnectTimer = setTimeout(() => {
+        if (isListening && channelHandles[role] === handle) connectChannel(role, dgKey, retryCount);
+      }, 100);
+      return;
+    }
     // TR+EN: dil ipucu reddedildiyse (400) önce ipucusuz çok dilli model denenir
     if (handle.openedAt === 0 && handle.usedHints && navigator.onLine && !langHintsBroken) {
       langHintsBroken = true;
@@ -4859,6 +5015,7 @@ function restartSocketsOnly() {
   if (!dgKey || !isListening) return;
   cancelFallback();
   keytermsBroken = false;
+  diarizeBroken = false;
   keytermWarnShown = false;
   fluxBroken = false;
   fluxWarnShown = false;
@@ -4909,6 +5066,7 @@ async function startListening() {
   isStarting = true;
   isListening = true;
   keytermsBroken = false;
+  diarizeBroken = false;
   keytermWarnShown = false;
   fluxBroken = false;
   fluxWarnShown = false;

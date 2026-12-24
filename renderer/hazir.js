@@ -60,13 +60,93 @@
       must: { 'VUK 298/Ç': /298/, 'şart: enflasyon düzeltmesi yok': /enflasyon düzeltmesi/i, 'oranında artırma': /oranında artır/i, 'Yİ-ÜFE oranı': /Yİ-ÜFE|27,83/, 'birikmiş amortisman': /birikmiş amortisman/i, '522': /\b522\b/, 'kapsam dışı': /kapsam dışı/i, 'TMS 16 ayrımı': /TMS 16/ },
       match: (n) => / yeniden (degerle\w*) /.test(n) }
   ];
+  /*
+   * NAZALI Tax & Legal Services (25.12.2026): görüşme İngilizce ağırlıklı. cevap = Prova ve İngilizce soru, cevapTr = Türkçe soru.
+   * Olgular adayın kendi beyanıdır. aninda: canlıda modele gitmeden aynen gösterilir (prova edilen metinle birebir, uydurma riski yok).
+   */
+  const NAZALI_KONU = 'NAZALI Hazırlığı (EN)';
+  const SEN = / (you|your|siz\w*|yaptiniz|yapiyor\w*|calistiniz|hazirladiniz|kullandiniz|ilgilendiniz|deneyim\w*|tecrube\w*|experience\w*|familiar|biliyor musunuz|hakim misiniz) /;
+  const BILDIRIM = / (turkstat|tuik\w*|cbrt|tcmb\w*|merkez bankasi\w*|central bank|cross ?check\w*|karsit inceleme\w*) /;
+  const KUR = / (kur\w*|doviz\w*|exchange|rates?|faiz\w*|currency) /;
+  const ESKI_IS = / (crowe\w*|satguru\w*|asset gli\w*) /;
+  const NAZALI = [
+    { id: 'hazir:nazali_intro', allowErp: true, aninda: true, q: 'Could you tell me about yourself and your career background?',
+      cevap: 'I have four years of accounting experience, mostly in outsourcing services. I started at Satguru and used Logo Tiger for a year and a half. Then I worked at Crowe for a year, serving client companies. I handled general accounting, payroll, company formation and liquidation there. My last job was at KPMG, for a year and a half. I was on KPMG payroll and served Borusan Holding and its group companies. I hold a bachelor\'s degree in Business Administration.',
+      cevapTr: 'Toplam dört yıl muhasebe tecrübem var, çoğu dış kaynak hizmeti tarafında. Satguru\'da bir buçuk yıl çalıştım ve Logo Tiger kullandım. Ardından Crowe\'da bir yıl müşteri firmalara hizmet verdim. Orada genel muhasebe, bordro, şirket kuruluşu ve tasfiye işlerini yürüttüm. Son bir buçuk yılda KPMG\'de çalıştım. KPMG üzerinden Borusan Holding ve grup şirketlerine hizmet verdim. İşletme Yönetimi lisans mezunuyum.',
+      must: { 'four years': /four years|dört yıl/i, 'outsourcing': /outsourc|dış kaynak/i, 'Satguru / Logo Tiger': /satguru/i, 'Crowe clients': /crowe/i, 'KPMG payroll, Borusan service': /kpmg[\s\S]*borusan/i, 'degree': /degree|lisans/i },
+      match: (n) => / (about yourself|introduce yourself|your (career|background|cv|resume)|career background|kendinizden|kendinden|kendinizi tanit\w*|ozgecmisiniz\w*|kariyeriniz\w*) /.test(n) && !/ (goals?|hedef\w*|gap|bosluk\w*) /.test(n) },
+    { id: 'hazir:nazali_why', aninda: true, q: 'Why NAZALI, and why Outsourcing Services?',
+      cevap: 'NAZALI brings tax, legal and accounting services together under one roof. You also have offices abroad and work with international clients. I already know outsourcing from my work at Crowe and KPMG. I want to build on that experience in your Outsourcing team. Your motto is about growing with knowledge, and I share that idea. I am also preparing for the SMMM entrance exam. So this role fits my career plan very well.',
+      cevapTr: 'NAZALI vergi, hukuk ve muhasebeyi tek çatı altında topluyor. Yurt dışında da ofisleriniz var ve uluslararası müşterilerle çalışıyorsunuz. Dış kaynak hizmetini Crowe ve KPMG\'deki işlerimden biliyorum. Bu tecrübeyi sizin ekibinizde büyütmek istiyorum. Bilgiyle büyüme anlayışınız bana da uyuyor. Ayrıca SMMM Staja Giriş Sınavı\'na hazırlanıyorum. Bu görev kariyer planıma çok uygun.',
+      must: { 'tax + legal + accounting': /tax[\s\S]*legal|vergi[\s\S]*hukuk/i, 'international': /international|abroad|uluslararası/i, 'outsourcing experience': /crowe|kpmg/i, 'growing with knowledge': /knowledge|bilgi/i, 'career fit': /career|exam|kariyer|sınav/i },
+      match: (n) => (/ (why|neden|nicin|niye) /.test(n) && / (nazali\w*|us|our (firm|company|team)|outsourc\w*|bizi|bizimle|burayi|burada|dis kaynak|this (role|position|job|company|firm)|bu (pozisyon\w*|gorev\w*|ilan\w*|sirket\w*)) /.test(n) && !/ (leave|left|leaving|ayril\w*|hire|choose you|secmeli\w*|ise alalim|tercih etmeli\w*) /.test(n)) || / (what do you know about (us|nazali|our)|nazali hakkinda ne|bizi taniyor|interested in (nazali|this|our)) /.test(n) },
+    { id: 'hazir:nazali_leave', kisa: true, aninda: true, q: 'Why did you leave KPMG?',
+      cevap: 'I left KPMG in June 2026. The salary and raise policy did not match my responsibilities. It was a professional decision, and I learned a lot there. Now I want to work long term with a fair balance.',
+      cevapTr: 'KPMG\'den Haziran 2026\'da ayrıldım. Ücret ve zam politikası üstlendiğim sorumlulukla örtüşmedi. Profesyonel bir karardı, orada çok şey öğrendim. Şimdi dengeli bir yapıda uzun süre çalışmak istiyorum.',
+      must: { 'June 2026': /june 2026|haziran 2026/i, 'salary policy': /salary|raise|ücret/i, 'professional tone': /professional|learned|profesyonel|öğrendim/i },
+      match: (n) => / (why|reason|neden|niye|nicin|sebeb\w*|sebep\w*) /.test(n) && / (leave|left|leaving|ayrildiniz|ayrilma\w*|ayrildin) /.test(n) && !ESKI_IS.test(n) && !/ (personel\w*|employee|staff) /.test(n) },
+    { id: 'hazir:nazali_turkstat', kisa: true, aninda: true, uyari: 'TÜİK, TCMB bildirimi ve karşıt incelemeyi bizzat yapmadın. "Yaptım" deme; mantığını bildiğini söyle.', q: 'Do you have experience with TURKSTAT or CBRT reports, or tax cross-checks?',
+      cevap: 'I have not prepared TURKSTAT or CBRT reports myself. I have not handled a tax cross-check myself either. But I understand the logic of legal reporting and document collection. These reports use the same accounting records I work with. I can learn your process and adapt quickly.',
+      cevapTr: 'TÜİK ve TCMB bildirimlerini bizzat hazırlamadım. Karşıt incelemeyi de bizzat yürütmedim. Ama yasal bildirim ve belge toplama mantığına hâkimim. Bu bildirimler zaten çalıştığım muhasebe kayıtlarından çıkıyor. Sürecinizi öğrenip hızlı uyum sağlarım.',
+      must: { 'honest: not myself': /not (prepared|handled)|have not|bizzat (hazırlamadım|yürütmedim)/i, 'legal reporting logic': /legal reporting|document|yasal bildirim|belge/i, 'adapt quickly': /adapt|learn|uyum/i },
+      match: (n) => BILDIRIM.test(n) && !KUR.test(n) && SEN.test(n) },
+    { id: 'hazir:nazali_software', allowErp: true, aninda: true, q: 'Which accounting software have you used? Do you know Logo, Mikro or Netsis?',
+      cevap: 'I used Logo Tiger at Satguru for a year and a half. At Crowe, I used Orka and Luca for client companies. At KPMG, I used SAP FI and MM for Borusan. I also use Excel at an advanced level. I have not used Mikro or Netsis directly. But the accounting logic is similar in these programs. With my Logo, Orka, Luca and SAP experience, I can adapt quickly.',
+      cevapTr: 'Satguru\'da bir buçuk yıl Logo Tiger kullandım. Crowe\'da müşteri firmalar için Orka ve Luca kullandım. KPMG üzerinden Borusan\'da SAP FI ve MM ile çalıştım. Excel\'i de ileri düzeyde kullanıyorum. Mikro ve Netsis\'i doğrudan kullanmadım. Ama muhasebe mantığı bu programlarda benzer. Logo, Orka, Luca ve SAP tecrübemle hızlı uyum sağlarım.',
+      must: { 'Logo Tiger': /logo tiger/i, 'Orka and Luca': /orka[\s\S]*luca/i, 'SAP FI / MM': /\bsap\b/i, 'honest: no Mikro / Netsis': /not used mikro|mikro ve netsis[^.]*kullanmadım/i, 'adapt quickly': /adapt|uyum/i },
+      match: (n) => { const ad = ['logo', 'mikro', 'netsis', 'orka', 'luca', 'sap'].filter((x) => new RegExp(` ${x}\\w* `).test(n)); return !ESKI_IS.test(n) && !/ (kpmg|borusan|how do|nasil|islem kod\w*|t ?codes?) /.test(n) && ((/ (which|what|hangi) /.test(n) && / (software|programs?|programlar\w*|programi|systems?|erp|yazilim\w*) /.test(n) && SEN.test(n)) || (ad.length > 1 && (SEN.test(n) || / (know|use|used) /.test(n)))); } },
+    { id: 'hazir:nazali_smmm', kisa: true, aninda: true, q: 'What is your SMMM status, English level and availability?',
+      cevap: 'I have not started my SMMM internship yet. I am preparing for the SMMM entrance exam, called SGS. After I pass it, I will start the internship. My English is at B1+ level. I can start immediately.',
+      cevapTr: 'SMMM stajım henüz başlamadı. Şu an Staja Giriş Sınavı\'na hazırlanıyorum. Sınavı geçince stajımı başlatacağım. İngilizcem B1+ düzeyinde. Hemen işe başlayabilirim.',
+      must: { 'internship not started': /not started|henüz başlamadı/i, 'entrance exam': /entrance exam|giriş sınavı/i, 'English B1+': /B1/, 'immediate start': /immediately|hemen/i },
+      match: (n) => (/ (smmm\w*|cpa|sgs|mali musavir\w*) /.test(n) && / (you|your|siz\w*|staj\w*|belge\w*|var mi|durum\w*|status|sinav\w*) /.test(n) && !/ (stajyer\w*|clients?|musteri\w*) /.test(n)) || (/ (english|ingilizce\w*) /.test(n) && / (start|available|availability|basla\w*) /.test(n)) },
+    { id: 'hazir:nazali_payroll', aninda: true, q: 'Do you have experience with payroll, SSI and public authorities?',
+      cevap: 'Yes, I did this work at Crowe for client companies. I handled payroll from start to finish every month. I prepared SSI declarations, which we call SGK in Turkey. I also worked on company formation, closing and liquidation. For these, I followed the tax office and Trade Registry procedures. So I know both payroll work and public authority processes. I can use this experience in your team.',
+      cevapTr: 'Evet, bu işi Crowe\'da müşteri firmalar için yaptım. Her ay bordroyu baştan sona yürüttüm. SGK bildirgelerini hazırladım. Şirket kuruluşu, kapanış ve tasfiye işlemlerinde de çalıştım. Bu işlerde vergi dairesi ve ticaret sicili süreçlerini takip ettim. Yani hem bordroyu hem resmi kurum işlemlerini biliyorum.',
+      must: { 'Crowe clients': /crowe/i, 'payroll': /payroll|bordro/i, 'SSI declarations': /ssi|sgk/i, 'formation / liquidation': /formation|liquidation|kuruluş|tasfiye/i, 'tax office / Trade Registry': /tax office|trade registry|vergi dairesi|ticaret sicil/i },
+      match: (n) => / (payroll|ssi|sgk\w*|social security|bordro\w*|trade registry|ticaret sicil\w*|public authorit\w*|tax office|vergi dairesi\w*|kamu kurum\w*|company (formation|establishment|liquidation)|sirket kurulus\w*|tasfiye\w*) /.test(n) && SEN.test(n) && !/ (kpmg\w*|borusan\w*|how do|how is|how much|rates?|nasil|kac|orani|ucret beklenti\w*|bordronuz) /.test(n) },
+    { id: 'hazir:nazali_multi', aninda: true, q: 'How do you manage multiple clients and deadlines at the same time?',
+      cevap: 'At Crowe, I worked for seven client companies at the same time. At KPMG, I served Borusan Holding and its group companies. At the start of each month, I list all deadlines in a calendar. I put tax and SSI deadlines first, because they carry penalties. I ask clients for missing documents early. If I see a risk of delay, I inform my manager immediately. This way, I finish the work on time.',
+      cevapTr: 'Crowe\'da aynı anda yedi müşteri firmaya baktım. KPMG üzerinden Borusan Holding ve grup şirketlerine hizmet verdim. Ay başında bütün son tarihleri tek takvimde listelerim. Cezası olduğu için vergi ve SGK tarihlerini öne alırım. Eksik belgeyi müşteriden erken isterim. Gecikme riski görürsem yöneticime hemen haber veririm. Böylece işi zamanında bitiririm.',
+      must: { 'seven clients (Crowe)': /crowe[\s\S]*(seven|yedi|7)|(seven|yedi|7)[\s\S]*crowe/i, 'group companies (KPMG)': /kpmg/i, 'deadline calendar': /calendar|list|takvim/i, 'priority: tax and SSI': /tax|ssi|vergi|sgk/i, 'early documents': /documents|belge/i, 'inform manager': /manager|yönetici/i },
+      match: (n) => !/ (what is|what are|when is|when are|ne zaman|nedir) /.test(n) && ((/ (multi\w*|multiple|several|many|different|(two|three|2|3) (clients|companies)|iki (musteri|firma)\w*|birden (cok|fazla)|coklu|ayni anda|same time) /.test(n) && / (clients?|compan(y|ies)|deadlines?|tasks?|musteri\w*|firma\w*|sirket\w*) /.test(n)) || (/ (deadlines?|prioriti[sz]e|priorities|manage your time|time management|termin\w*|onceliklendir\w*|zaman yonetim\w*) /.test(n) && / (you|your|siz\w*|nasil) /.test(n))) },
+    { id: 'hazir:nazali_routine', aninda: (n) => !/ (which|what|hangi) .*(returns?|declarations?|beyanname\w*) /.test(n), q: 'Can you describe your monthly accounting and tax routine?',
+      cevap: 'I record purchase, sales, bank and expense entries under the Uniform Chart of Accounts. Then I reconcile bank and customer accounts and check the trial balance. Every month, I prepare VAT 1, VAT 2, Withholding Tax and Stamp Tax returns. I have also prepared provisional and corporate tax returns. For e-Ledger, I supported the process at KPMG. At period-end, I book accruals and exchange differences. I check everything before the deadline.',
+      cevapTr: 'Alış, satış, banka ve masraf kayıtlarını Tek Düzen Hesap Planı\'na göre işlerim. Sonra banka ve cari mutabakatlarını yapar, mizanı kontrol ederim. Her ay KDV-1, KDV-2, muhtasar ve damga vergisi beyannamelerini hazırlarım. Geçici ve kurumlar vergisi beyannamelerini de hazırladım. e-Defter sürecine KPMG\'de destek verdim. Dönem sonunda tahakkukları ve kur farklarını kaydederim. Son tarihten önce hepsini kontrol ederim.',
+      must: { 'Uniform Chart of Accounts': /uniform chart|tek düzen/i, 'reconciliation': /reconcil|mutabakat/i, 'VAT 1 and VAT 2': /vat 1[\s\S]*vat 2|kdv-1[\s\S]*kdv-2/i, 'Withholding / Stamp Tax': /withholding[\s\S]*stamp|muhtasar[\s\S]*damga/i, 'provisional / corporate tax': /provisional|corporate|geçici|kurumlar/i, 'e-Ledger: supported': /e-ledger[^.]*support|e-defter[^.]*destek/i, 'period-end': /period-end|month-end|dönem sonu/i },
+      match: (n) => !/ (kpmg\w*|crowe\w*|satguru\w*|how do you (record|book)|when) /.test(n) && ((/ (routine|monthly (accounting|tasks?|work|tax|duties|process\w*)|daily (tasks?|work|duties)|typical (month|day)|your (daily|monthly|main) (tasks?|duties|responsibilities|work)|aylik (is\w*|rutin\w*|muhasebe\w*)|rutin\w*|gunluk is\w*) /.test(n) && !/ (rutin (beyanname\w*) (ne|hangi)) /.test(n)) || (/ (which|what|hangi) /.test(n) && / (tax )?(returns?|declarations?|beyanname\w*) /.test(n) && / (have you|did you|can you|hazirladiniz|verdiniz) /.test(n))) },
+    { id: 'hazir:nazali_closing', kisa: true, aninda: true, q: 'Do you have any questions for us?',
+      cevap: 'Yes, thank you. I have two short questions. How many clients does one specialist usually handle in your team? Which accounting software does the team use most? I would also like to hear about the next steps.',
+      cevapTr: 'Evet, teşekkür ederim. İki kısa sorum var. Ekibinizde bir uzman genelde kaç müşteriye bakıyor? Ekip en çok hangi muhasebe programını kullanıyor? Bir de sürecin devamını öğrenmek isterim.',
+      must: { 'number of clients': /how many clients|kaç müşteri/i, 'main software': /which accounting software|hangi muhasebe program/i },
+      match: (n) => !/ (olursa|olur ise) /.test(n) && / ((any|do you have|have you got) (\w+ )?questions?|questions? (for|to) (us|me)|(anything|something) (\w+ ){0,5}(ask|know)|sormak istedi\w*|sizin (bir )?sorunuz\w*|bize sorunuz\w*|merak ettiginiz) /.test(n) }
+  ].map((x) => ({ konu: NAZALI_KONU, en: true, ...x }));
+  // Yalnız canlıda: tek başına sorulan İngilizce düzeyi (ilan için B1+ beyanı)
+  const NAZALI_EK = [{ id: 'hazir:nazali_english', konu: NAZALI_KONU, en: true, kisa: true, aninda: true, cevap: 'My English is at B1+ level.', cevapTr: 'İngilizcem B1+ düzeyinde.',
+    match: (n) => / (english level|level of english|your english|ingilizce\w* (seviye|duzey|nasil|ne)\w*|ingilizceniz) /.test(n) && !/ (start|availab\w*|basla\w*|smmm\w*|cpa) /.test(n) },
+    { id: 'hazir:nazali_clients', konu: NAZALI_KONU, en: true, kisa: true, aninda: true, cevap: 'At Crowe, I handled seven client companies. At KPMG, I served Borusan Holding and its group companies.', cevapTr: 'Crowe\'da yedi müşteri firmaya baktım. KPMG üzerinden Borusan Holding ve grup şirketlerine hizmet verdim.',
+      match: (n) => (/ how many (different )?(clients?|compan(y|ies)|customers?) /.test(n) || / kac (tane |farkli )?(musteri\w*|firma\w*|mukellef\w*) /.test(n)) && / (you|your|baktiniz|bakiyordunuz|ilgilendiniz|calistiniz|yurutuyordunuz|hizmet\w*|crowe\w*) /.test(n) }];
+
+  // İlan metni NAZALI ise şirket seçilmemiş (Genel) olsa da hazırlık devrededir
+  let ilan = () => '';
+  const setIlan = (f) => { if (typeof f === 'function') ilan = f; };
+  function isNazali(company) {
+    if (/ nazali /.test(muhApi().norm(company || ''))) return true;
+    if (company && company !== 'Genel') return false;
+    let t = ''; try { t = String(ilan() || ''); } catch { t = ''; }
+    return /nazal[iıİI]/i.test(t);
+  }
+  const anindaMi = (item, soru) => !!item && (typeof item.aninda === 'function' ? item.aninda(muhApi().norm(soru)) : !!item.aninda);
+  // Soru dilindeki hazır metin
+  const metin = (item, isEn) => (item && item.en ? (isEn ? item.cevap : item.cevapTr) : item ? item.cevap : '');
+
   const isFiba = (company) => / fiba /.test(muhApi().norm(company || ''));
 
   const isDeliDeli = (company) => / deli ?deli /.test(muhApi().norm(company || ''));
 
   // Aktif şirket Deli Deli ya da Fiba değilse her zaman null: diğer görüşmelerde istem ve cevap yolu aynen kalır
   function forQuestion(question, company) {
-    const liste = isDeliDeli(company) ? LIST : isFiba(company) ? FIBA : null;
+    const liste = isDeliDeli(company) ? LIST : isFiba(company) ? FIBA : isNazali(company) ? [...NAZALI_EK, ...NAZALI] : null;
     if (!question || !liste) return null;
     const n = muhApi().norm(question);
     return liste.find((x) => x.match(n)) || null;
@@ -74,10 +154,15 @@
 
   function promptBlock(item, isEn) {
     if (!item) return '';
+    if (item.en) {
+      return isEn
+        ? `Candidate's own prepared answer (keep the same facts and simple B1-B2 wording, use only the part that was asked, add nothing invented): ${item.cevap}\n`
+        : `Adayın kendi hazırladığı cevap (aynı olguları kullan, yalnız sorulan kısmı söyle, uydurma ekleme): ${item.cevapTr}\n`;
+    }
     return isEn
       ? `Candidate's own prepared answer (Turkish; say it in natural English, keep the same facts, use only the part that was asked, add nothing invented): ${item.cevap}\n`
       : `Adayın kendi hazırladığı cevap (aynı olguları ve sırayı kullan, yalnız sorulan kısmı söyle, uydurma ekleme): ${item.cevap}\n`;
   }
 
-  return { KONU, LIST, FIBA_KONU, FIBA, isDeliDeli, isFiba, forQuestion, promptBlock };
+  return { KONU, LIST, FIBA_KONU, FIBA, NAZALI_KONU, NAZALI, NAZALI_EK, isDeliDeli, isFiba, isNazali, setIlan, anindaMi, metin, forQuestion, promptBlock };
 }));

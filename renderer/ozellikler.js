@@ -228,7 +228,7 @@ async function generateThankYouMail(history, btn) {
 /* ---------------- 1) Prova modu ---------------- */
 const KAL = (typeof window !== 'undefined' && window.KALITE) || (typeof require === 'function' ? require('./kalite.js') : null);
 const _HAZIR = (typeof window !== 'undefined' && window.HAZIR) || (typeof require === 'function' ? require('./hazir.js') : null);
-const provaPool = () => [...(KAL ? KAL.GOLD : []), ...(_HAZIR ? [..._HAZIR.LIST, ...(_HAZIR.FIBA || [])] : []), ...(typeof KIMLIK !== 'undefined' ? KIMLIK.GECMIS : [])]; // altın sorular + adayın hazırladığı cevaplar
+const provaPool = () => [...(KAL ? KAL.GOLD : []), ...(_HAZIR ? [..._HAZIR.LIST, ...(_HAZIR.FIBA || []), ...(_HAZIR.NAZALI || [])] : []), ...(typeof KIMLIK !== 'undefined' ? KIMLIK.GECMIS : [])]; // altın sorular + adayın hazırladığı cevaplar
 const PROVA_HISTORY_KEY = 'provaHistory';
 const PROVA_HISTORY_MAX = 100;
 let provaCurrent = null;
@@ -299,6 +299,7 @@ function renkliYaz(el, s) {
 }
 
 function provaFormat(g) {
+  if (g && g.kisa) return { short: true, wide: false, range: '35-55', minHint: 30 };
   if (g && g.cevap) return { short: false, wide: false, range: '65-85', minHint: 65 };
   const M = _MUH;
   try {
