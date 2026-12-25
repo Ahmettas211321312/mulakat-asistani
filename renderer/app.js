@@ -1523,6 +1523,7 @@ function resetConversationState() {
   analysisCache.clear();
   MUH?.clearAnalysis?.();
   window.resetInterviewQuestions?.();
+  window.kurtariciSifirla?.();
   cancelProfileRequests();
   if (typeof cancelFollowUps === 'function') cancelFollowUps();
   hazirSon = { id: '', at: 0 };
@@ -2271,17 +2272,20 @@ function isNearBottom() {
 
 function scrollCardIntoView(card, force = false) {
   if (!card || !card.isConnected) return;
+  if (window.gozKart?.(card)) return; // Göz Teması şeridi: yeni cevap baştan başlar, okunurken kaymaz
   if (!force) {
     if (hasFrozenCard()) return;
     if (Date.now() - userScrollAt < USER_SCROLL_HOLD_MS && !isNearBottom()) return;
   }
   // Uzun cevapta kartın BAŞI görünür kalır (teleprompter: ilk cümleden okumaya başla)
-  if (card.offsetHeight >= answerBox.clientHeight - 16) answerBox.scrollTop = Math.max(0, card.offsetTop - 6);
+  // (offsetTop kutuya değil gövdeye göredir: dar pencerede uzun kartın ilk satırları yukarıda kalıyordu)
+  if (card.offsetHeight >= answerBox.clientHeight - 16) answerBox.scrollTop += card.getBoundingClientRect().top - answerBox.getBoundingClientRect().top - 6;
   else answerBox.scrollTop = answerBox.scrollHeight;
 }
 
 function scrollAnswers(dir) {
   userScrollAt = Date.now();
+  if (window.gozKaydir?.(dir)) return;
   answerBox.scrollBy({ top: dir * Math.max(60, answerBox.clientHeight * 0.7), behavior: 'auto' });
 }
 
@@ -2661,6 +2665,7 @@ function syncSpokenFeedback(entry) {
     lineEl.classList.toggle('tp-done', idx <= nextDone);
     lineEl.classList.toggle('tp-next', idx === nextDone + 1);
   });
+  if (typeof window !== 'undefined') window.gozAkis?.(card);
 }
 
 tpBtn.onclick = () => {
@@ -3154,6 +3159,19 @@ function refineLatestCard(action = 'shorten') {
   showToast('Düzenlenecek hazır cevap kartı yok.', 'info');
 }
 
+// Mülakatçı Niyet Radarı (renderer/radar.js): sorunun arkasındaki niyet, yerel ve 0 ms. Belirgin niyet yoksa rozet yoktur
+const RAD = (typeof window !== 'undefined' && window.RADAR) || null;
+function radarRozeti(soru) {
+  try {
+    const r = RAD && RAD.niyet(soru, { tur: KIM ? KIM.sirketTuru() : '' });
+    if (!r) return null;
+    const el = document.createElement('div');
+    el.className = r.tuzak ? 'radar tuzak' : 'radar';
+    el.textContent = r.metin;
+    return el;
+  } catch (err) { console.warn('[Radar]', err && err.message); return null; }
+}
+
 function createCardDOM(questionText, replyText, type, badgeText, stripText = '') {
   const card = document.createElement('div');
   card.className = `qa-card ${type}`;
@@ -3181,11 +3199,13 @@ function createCardDOM(questionText, replyText, type, badgeText, stripText = '')
     stripEl.textContent = `⚡ ${stripText}`;
     card.appendChild(stripEl);
   }
+  const radarEl = type !== 'screen' ? radarRozeti(questionText) : null;
+  if (radarEl) card.appendChild(radarEl);
   const ansEl = document.createElement('div');
   ansEl.className = 'qa-a';
   card.appendChild(ansEl);
   setAnswerText(ansEl, replyText);
-  return { card, ansEl, latEl };
+  return { card, ansEl, latEl, radarEl };
 }
 
 // Ö3/Ö4: uygulamanın hesapladığı rakam/tarih satırı (yalnız createElement/textContent)
@@ -3782,7 +3802,7 @@ function friendlyError(err) {
 // İşi bir karta bağlar (iş o ana kadar ilerlemiş olabilir — spekülatif devralma)
 function presentJob(job, displayQ, triggerAt, sttMs = null) {
   const badgeLabel = `${job.cfg.badge} · ${job.isEn ? 'EN' : 'TR'}`;
-  const { card, ansEl, latEl } = createCardDOM(displayQ, '...', job.cfg.cardType, badgeLabel, job.strip || '');
+  const { card, ansEl, latEl, radarEl } = createCardDOM(displayQ, '...', job.cfg.cardType, badgeLabel, job.strip || ''); // istek bundan önce gönderildi
   if (job.calc) addCalcLine(card, ansEl, job.calc);
   // Köprü: İngilizce cevap beklenirken okunacak ilk cümle, 0 ms. Cevap hazırsa (ön-hazır iş) gösterilmez
   let kopruEl = null;
@@ -3958,6 +3978,7 @@ function presentJob(job, displayQ, triggerAt, sttMs = null) {
     scrollCardIntoView(card);
   }
   if (kopruEl && !cardAdded) { addCard(); scrollCardIntoView(card); } // köprü cümlesi modeli beklemez
+  if (radarEl && !cardAdded) { addCard(); scrollCardIntoView(card); } // niyet rozeti de soru geldiği anda görünür
   onUpdate();
 }
 
@@ -4610,6 +4631,7 @@ function handleCandidateResult(data, text) {
     return;
   }
   if (clean.length > 1) lastCandidateVoiceAt = Date.now();
+  if (typeof window !== 'undefined') window.kurtariciDinle?.(clean, !!data.is_final); // Cümle Kurtarıcı (yerel; renderer/gozmodu.js)
   if (data.is_final) {
     if (clean.length > 2) {
       candidateLiveText = clean;

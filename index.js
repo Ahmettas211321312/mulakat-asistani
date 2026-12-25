@@ -33,6 +33,8 @@ if (!gotLock) app.quit();
  * ============================================================ */
 const DEFAULT_SIZE = { width: 460, height: 620 };
 const CAM_SIZE = { maxWidth: 840, height: 350 };
+const MIN_SIZE = { width: 320, height: 240 };
+const GOZ_SIZE = { width: 640, height: 125 }; // Göz Teması: kamera altındaki ince şerit
 const MIN_OPACITY = 0.35;
 const SCREENSHOT_MAX = { width: 1440, height: 900 };
 const LLM_HOST = 'generativelanguage.googleapis.com';
@@ -277,6 +279,7 @@ function flushSync(force = false) {
  * ============================================================ */
 let win = null;
 let isCamMode = false;
+let gozOnce = null;                   // Göz Teması açıkken: pencerenin önceki konum ve boyutu (null = kapalı)
 let isClickThrough = false;
 let isContentProtected = true;
 let normalBounds = null;
@@ -334,19 +337,58 @@ function camBoundsFor(display) {
 }
 
 function rememberNormalBounds() {
-  if (!winAlive() || isCamMode || win.isMinimized()) return;
+  if (!winAlive() || isCamMode || gozOnce || win.isMinimized()) return;
   clearTimeout(boundsSaveTimer);
   boundsSaveTimer = setTimeout(() => {
     boundsSaveTimer = null;
-    if (!winAlive() || isCamMode) return;
+    if (!winAlive() || isCamMode || gozOnce) return;
     normalBounds = win.getBounds();
     readDB().windowBounds = normalBounds;
     scheduleWrite();
   }, 400);
 }
 
+// Göz Teması: ekranın üst ortası (web kameranın hemen altı)
+function gozBoundsFor(display) {
+  const wa = display.workArea;
+  const width = Math.min(GOZ_SIZE.width, wa.width);
+  return { width, height: GOZ_SIZE.height, x: wa.x + Math.round((wa.width - width) / 2), y: wa.y };
+}
+
+const ayniKutu = (a, b) => ['x', 'y', 'width', 'height'].every((k) => a[k] === b[k]);
+
+// Şerit açılırken konum ve boyut saklanır; kapanınca pencere aynı yere aynı boyutla döner. Ekran paylaşımı koruması değişmez.
+function gozModuDegistir() {
+  if (!winAlive()) return;
+  if (gozOnce && !win.isVisible()) return showWindowInactive(); // Ctrl+Shift+H ile gizlenen şerit: ilk basış şeridi geri getirir
+  if (!gozOnce) {
+    clearTimeout(boundsSaveTimer);
+    boundsSaveTimer = null;
+    gozOnce = win.getBounds();
+    if (!isCamMode) { // şeritteyken kapanırsa ya da çökerse bir sonraki açılış normal boyutta olur
+      normalBounds = gozOnce;
+      readDB().windowBounds = normalBounds;
+      scheduleWrite();
+    }
+    win.setMinimumSize(MIN_SIZE.width, GOZ_SIZE.height); // alt sınır (240) şeridi büyütmesin
+    win.setBounds(gozBoundsFor(screen.getDisplayNearestPoint(screen.getCursorScreenPoint())));
+  } else {
+    // Monitör bu arada çıkarıldıysa pencere görünür bir yere alınır; aksi hâlde konum ve boyut birebir
+    const hedef = isVisibleOnSomeDisplay(gozOnce) ? gozOnce : normalizeNormalBounds(gozOnce);
+    win.setBounds(hedef);
+    if (!ayniKutu(win.getBounds(), hedef)) win.setBounds(hedef); // farklı ölçekli (DPI) monitörden dönüşte ilk çağrı eski ölçekle uygulanabilir
+    win.setMinimumSize(MIN_SIZE.width, MIN_SIZE.height);
+    gozOnce = null;
+  }
+  win.setContentProtection(isContentProtected);
+  win.setAlwaysOnTop(true, 'screen-saver');
+  if (!win.isVisible()) showWindowInactive(); // Ctrl+Shift+H ile gizliyken kısayola basılırsa
+  sendToRenderer('goz-modu-changed', !!gozOnce);
+}
+
 function ensureOnScreen() {
   if (!winAlive()) return;
+  if (gozOnce) return win.setBounds(gozBoundsFor(screen.getDisplayMatching(win.getBounds())));
   if (isCamMode) win.setBounds(camBoundsFor(screen.getDisplayMatching(win.getBounds())));
   else win.setBounds(normalizeNormalBounds(win.getBounds()));
 }
@@ -439,12 +481,12 @@ safeHandle('capture-screen', async () => {
   return { mime: 'image/jpeg', data: src.thumbnail.toJPEG(85).toString('base64') };
 });
 
-safeHandle('export-log', async (e, content) => {
+safeHandle('export-log', async (e, content, tur) => {
   if (typeof content !== 'string' || !content) throw new Error('Kaydedilecek içerik yok.');
   const now = new Date();
   const pad = (n) => String(n).padStart(2, '0');
   const stamp = `${now.getFullYear()}-${pad(now.getMonth() + 1)}-${pad(now.getDate())}_${pad(now.getHours())}-${pad(now.getMinutes())}-${pad(now.getSeconds())}`;
-  const fileName = `CopilotPRO_Mulakat_${stamp}.txt`;
+  const fileName = `CopilotPRO_${tur === '2tur' ? '2Tur' : 'Mulakat'}_${stamp}.txt`;
   await fsp.writeFile(path.join(app.getPath('desktop'), fileName), V.redact(content, kasa.keys()), 'utf8');
   return fileName;
 });
@@ -541,7 +583,7 @@ safeHandle('studio-save', async (e, o) => {
 });
 
 /* ============================================================
- * Sesli Masaüstü Kontrolü & Ekran Rehberi (Ctrl+Shift+G) — main/rehber_pencere.js, main/desktop_agent.js
+ * Sesli Masaüstü Kontrolü & Ekran Rehberi (Ctrl+Shift+R) — main/rehber_pencere.js, main/desktop_agent.js
  * İlk kullanımda yüklenir; açılış süresini ve canlı mülakat hattını etkilemez.
  * ============================================================ */
 let rehber = null;
@@ -604,8 +646,11 @@ safeOn('listening-state', (e, active) => {
   }
 });
 
+// Göz Teması şeridi yalnız ana pencereden açılır (kısayol: Ctrl+Shift+G)
+safeOn('goz-modu', (e) => { if (winAlive() && e.sender === win.webContents) gozModuDegistir(); });
+
 safeOn('toggle-cam-mode', () => {
-  if (!winAlive()) return;
+  if (!winAlive() || gozOnce) return; // şeritteyken pencere boyutu değişmez
   if (!isCamMode) {
     clearTimeout(boundsSaveTimer);
     normalBounds = win.getBounds();
@@ -1069,7 +1114,8 @@ function registerShortcuts() {
     else showWindowInactive();
   });
   safeRegister('CommandOrControl+Shift+S', () => sendToRenderer('trigger-screen-solve'));
-  safeRegister('CommandOrControl+Shift+G', rehberAc);
+  safeRegister('CommandOrControl+Shift+G', gozModuDegistir);
+  safeRegister('CommandOrControl+Shift+R', rehberAc);
   safeRegister('CommandOrControl+Shift+A', () => sendToRenderer('trigger-ask'));
   safeRegister('CommandOrControl+Shift+X', () => sendToRenderer('trigger-cancel'));
   safeRegister('CommandOrControl+Shift+1', () => sendToRenderer('trigger-refine', 'shorten'));
@@ -1100,8 +1146,8 @@ function createWindow() {
 
   win = new BrowserWindow({
     ...normalBounds,
-    minWidth: 320,
-    minHeight: 240,
+    minWidth: MIN_SIZE.width,
+    minHeight: MIN_SIZE.height,
     alwaysOnTop: true,
     frame: false,
     transparent: true,
@@ -1134,10 +1180,13 @@ function createWindow() {
 
   win.on('moved', rememberNormalBounds);
   win.on('resized', rememberNormalBounds);
+  // Göz Teması şeridi yerine kilitlidir: fareyle taşınmaz, boyutu değişmez
+  ['will-move', 'will-resize'].forEach((olay) => win.on(olay, (e) => { if (gozOnce) e.preventDefault(); }));
   win.on('session-end', () => { shuttingDown = true; flushSync(true); }); // Windows oturum kapanışı
   win.on('closed', () => {
     if (rehber) rehber.kapat(); // rehber açıkken ana pencere kapanırsa uygulama arkada kalmasın
     clearTimeout(boundsSaveTimer);
+    gozOnce = null;
     win = null;
   });
 
@@ -1168,6 +1217,7 @@ function createWindow() {
     if (rehber) rehber.gizlilik(true);
     if (failedShortcuts.length) sendToRenderer('shortcut-conflict', failedShortcuts.slice());
     if (isCamMode) sendToRenderer('cam-mode-changed', true);
+    if (gozOnce) sendToRenderer('goz-modu-changed', true);
     if (isClickThrough) sendToRenderer('click-through-changed', true);
   });
 
@@ -1240,7 +1290,7 @@ app.whenReady().then(async () => {
 });
 
 app.on('before-quit', () => {
-  if (winAlive() && !isCamMode && !win.isMinimized()) {
+  if (winAlive() && !isCamMode && !gozOnce && !win.isMinimized()) {
     readDB().windowBounds = win.getBounds();
     dirty = true;
   }

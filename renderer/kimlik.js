@@ -546,6 +546,10 @@
   // Aday "Diğer bilgiler" ya da işler alanına kendisi yazarsa kilit kalkar
   const bildirimKayitli = (p) => BILDIRIM.test(duz(`${p.isler} ${p.ek}`));
 
+  // "1,5 yıl" / "1.5 years" → "1 bucuk yil" (sadeleştirilmiş metin); ondalık yoksa verilen metin aynen döner
+  const ONDALIK_YIL = /(\d)\s?[.,]\s?5(?=\s*(?:yıl|yil|sene|years?))/gi;
+  const ondalikYil = (ham, n) => (/\d\s?[.,]\s?5\s*(?:yıl|yil|sene|year)/i.test(String(ham || '')) ? duz(String(ham).replace(ONDALIK_YIL, '$1 bucuk')) : n);
+
   function ihlal(cumle, p, soruProg, soruMetni = '') {
     // Kısaltmalar açılır ("haven't" → "have not"): dürüst olumsuz cümle iddia sanılmasın, "I've used" da kaçmasın
     const n = duz(cumle).replace(/ (have|has|had|did|do|does|is|are|was|were|would|could|should)nt(?= )/g, ' $1 not').replace(/ cant(?= )/g, ' can not').replace(/ wont(?= )/g, ' will not').replace(/ ive(?= )/g, ' i have').replace(/ im(?= )/g, ' i am');
@@ -557,8 +561,9 @@
     }
     const y = yilSayi(p);
     if (y) {
-      const m = n.match(/ (\d{1,2}|bes|alti|yedi|sekiz|dokuz|on|five|six|seven|eight|ten) (yil|years?)\w* /);
-      const v = m ? Number(m[1]) || YAZIYLA[m[1]] : 0;
+      // "1,5 yıl" noktalama silinince "5 yıl" sanılmasın: ondalık yıl "bir buçuk" olarak okunur
+      const m = ondalikYil(cumle, n).match(/ (\d{1,2}|bes|alti|yedi|sekiz|dokuz|on|five|six|seven|eight|ten)( bucuk)? (yil|years?)\w* /);
+      const v = m ? (Number(m[1]) || YAZIYLA[m[1]]) + (m[2] ? 0.5 : 0) : 0;
       if (v > y && / (tecrube\w*|deneyim\w*|calis\w*|is hayati\w*|meslek\w*|experience|askin) /.test(n) && !/ (ilan\w*|altinda\w*|icinde|sonra|hedef\w*|istiyor\w*|istediginiz|sakla\w*|less than|below) /.test(n)) b.push('sure');
     }
     if (!/meslek/i.test(p.lise) && / (meslek lise\w*|ticaret lise\w*|vocational)/.test(n) && !/ (degil\w*|olmasam|not) /.test(n)) b.push('lise');
@@ -689,6 +694,117 @@
     return konu.filter((w) => var_.has(w)).length / konu.length >= 0.5 ? '' : 'Bu deneyim profilinde kayıtlı değil. Yaptıysan kendi örneğini söyle; yapmadıysan "yaptım" deme, nasıl yapıldığını anlat.';
   }
 
+  /* ---------- Adayın canlı sözü ↔ kilit (Cümle Kurtarıcı: renderer/kurtarici.js) ----------
+   * Adayın KENDİ ağzından çıkan cümle kayıtla kesin çelişiyorsa { id, tr, en } (tek cümlelik düzeltme) döner; yoksa null.
+   * Konuşma metni noktasız ve uzun akar; bu yüzden ihlal()'den dardır: fiil, program, süre ve işyeri aynı cümlecikte aranır.
+   * Kayıtta olmayan yeni bir anı ya da ayrıntı çelişki sayılmaz: aday kendi hayatını bilir.
+   */
+  const SOZ_EK = '(?:y?[iu]n?|y?[ea]|[dt][ae]n?|n[iu]n|y?l[ae]|[iu]n[iu])?';
+  const SOZ_PROG = PROGRAM.map(([ad, k]) => [ad, new RegExp(`(?<= )(?:${k})${SOZ_EK}(?= )`, 'g')]);
+  const SOZ_SAYI = { bir: 1, iki: 2, uc: 3, dort: 4, bes: 5, alti: 6, yedi: 7, sekiz: 8, dokuz: 9, on: 10, a: 1, one: 1, two: 2, three: 3, four: 4, five: 5, six: 6, seven: 7, eight: 8, nine: 9, ten: 10 };
+  const SAYI_K = `\\d{1,2}|${Object.keys(SOZ_SAYI).join('|')}`;
+  // Süre: [1] sayı, [2] buçuk, [3] ek. "a year and a half", "one and a half years" da aynı biçime çevrilir
+  const SURE_K = `(${SAYI_K})( bucuk)? (?:yil|sene|years?)(lik|dir|a|i)?`;
+  const SOZ_ISYERI = [[/ satguru\w* /, 'satguru', 1.5, 'Satguru\'da bir buçuk yıl çalıştım.', 'I worked at Satguru for a year and a half.'], [/ crowe\w* /, 'crowe', 1, 'Crowe\'da bir yıl çalıştım.', 'I worked at Crowe for one year.'], [/ (?:kpmg|borusan)\w* /, 'kpmg', 1.5, 'KPMG\'de bir buçuk yıl çalıştım.', 'I worked at KPMG for a year and a half.']];
+  const SOZ_YER = { 'Logo Tiger': ['satguru', 'Logo Tiger\'ı Satguru\'da kullandım.', 'I used Logo Tiger at Satguru.'], Logo: ['satguru', 'Logo Tiger\'ı Satguru\'da kullandım.', 'I used Logo Tiger at Satguru.'], Orka: ['crowe', 'Orka\'yı Crowe\'da kullandım.', 'I used Orka at Crowe.'], Luca: ['crowe', 'Luca\'yı Crowe\'da kullandım.', 'I used Luca at Crowe.'], SAP: ['kpmg', 'SAP\'yi KPMG üzerinden Borusan\'da kullandım.', 'I used SAP at KPMG, for Borusan.'], Flovo: ['kpmg', 'Flovo\'yu KPMG üzerinden Borusan\'da kullandım.', 'I used Flovo at KPMG, for Borusan.'] };
+  const SOZ_KULLAN = '(?:kullandim|kullaniyordum|kullaniyorum|kullandik|kullaniyorduk|kullanmistim|calistim|calisiyordum|calistik|calisiyorduk|(?:deneyimim|tecrubem) (?:var|oldu|mevcut)|hakimim)';
+  const SOZ_GERI = '(?! (?:mi|mu|diyemem|diyemeyecegim|demiyorum|demedim|degil|denemez|desem|dersem))'; // "kullandım diyemem"
+  const PROG_KAYITSIZ = [
+    new RegExp(` pgy(\\d+)(?: (?:ve|ile|veya|ya|hem|de|da|gibi|program\\w*|pg[vy]\\d+))*(?: (?!pg[vy]|kullanan|musteri|firma|sirket|degil|yerine|yok|hic|dogrudan)\\w+){0,4} ${SOZ_KULLAN}${SOZ_GERI}(?= )`),
+    / i (?:(?!not|never|did|could|can|will|would|want)\w+ ){0,3}(?:used|use|worked (?:with|on|in)|work with)(?: (?!not|never|but|pgy|similar|like)\w+){0,4} pgy(\d+) /,
+    /(?<! no)(?<! not have)(?<! not have any)(?<! without) experience (?:with|in|on|using)(?: (?!not|but|pgy)\w+){0,3} pgy(\d+) /
+  ];
+  const isyeriOf = (c) => SOZ_ISYERI.filter(([re]) => re.test(c));
+
+  function sozSure(n, p) {
+    if (/ (once|onceki|sonraki|ilk|ago|later|ayrilali|gecti) /.test(n)) return null;
+    const olay = [...n.matchAll(new RegExp(`(?<= )(?:(satguru|crowe|kpmg|borusan)\\w*|${SURE_K})(?= )`, 'g'))]
+      .map((m) => ({ yer: m[1] ? (m[1] === 'borusan' ? 'kpmg' : m[1]) : '', v: m[2] ? (Number(m[2]) || SOZ_SAYI[m[2]] || 0) + (m[3] ? 0.5 : 0) : 0, ek: m[4] || '', bas: m.index, son: m.index + m[0].length }))
+      .filter((x, i, l) => !(x.yer && i && l[i - 1].yer === x.yer)); // "KPMG üzerinden Borusan'a": tek iş
+    const yerler = olay.filter((x) => x.yer); const sureler = olay.filter((x) => !x.yer);
+    const yakin = / (yaklasik|asagi yukari|neredeyse|civari\w*|kusur|yakin|around|about|almost|nearly) /.test(n);
+    // İşyeri ↔ süre: tek çift ya da düzgün sıralı liste ("Satguru'da bir buçuk yıl, Crowe'da bir yıl")
+    if (yerler.length && yerler.length === sureler.length && olay.every((x, i) => !i || !!x.yer !== !!olay[i - 1].yer) && varsayilanGecmis(p)) {
+      for (let i = 0; i < olay.length; i += 2) {
+        const [ilk, ikinci] = [olay[i], olay[i + 1]];
+        const s = ilk.yer ? ikinci : ilk; const y = SOZ_ISYERI.find((x) => x[1] === (ilk.yer || ikinci.yer));
+        const ara = ` ${n.slice(ilk.son, ikinci.bas).trim()} `;
+        if (ara.trim().split(' ').filter(Boolean).length > 5 || / (toplam\w*|tecrube\w*|deneyim\w*|var|and i|\w+(?:yorum|dim|dum|tim|tum)) /.test(ara)) continue;
+        const sonrasi = n.slice(s.son);
+        if (s.ek === 'lik' && !/^ (deneyim|tecrube|calisma|surec|is )/.test(sonrasi)) continue;
+        if (!/ (calis\w*|gorev\w*|bulundum|kaldim|hizmet\w*|deneyim\w*|tecrube\w*|yaptim|yapiyordum|kullandim|surdu|worked|work|working|stayed|spent|served|experience) /.test(n) && olay.length < 4) continue;
+        const fark = Math.abs(s.v - y[2]);
+        if (s.v && fark >= (yakin ? 1 : 0.5)) return { id: `sure:${y[1]}`, tr: y[3], en: y[4] };
+      }
+      return null;
+    }
+    // Toplam tecrübe
+    const top = yilSayi(p);
+    if (!top || yerler.length || sureler.length !== 1) return null;
+    const s = sureler[0]; const once = n.slice(0, s.bas); const sonra = n.slice(s.son);
+    if (/ (hedef\w*|istiyor\w*|istediginiz|ilan\w*|dusunuyor\w*|planl\w*|icinde|altinda|boyunca|sakla\w*|zamanasimi|want|plan|next|sizde|musteri\w*) /.test(n)) return null;
+    const iddia = sonra.match(/^((?: \w+){0,4}) (?:tecrubem|deneyimim|tecrubeye|deneyime|tecrubeliyim|deneyimliyim|experience)(?= )/) || sonra.match(/^((?: \w+){0,3}) (?:calisiyorum|yapiyorum|sektordeyim|muhasebeciyim|calismaktayim)(?= )/);
+    if (!iddia) return null;
+    const genel = / toplam\w* (?:\w+ ){0,2}$/.test(once) || iddia[1].trim().split(' ').filter(Boolean).every((w) => /^(muhasebe\w*|genel|is|mesleki|profesyonel|finans|toplam|bir|bu|isi|sektorde|alaninda|bu alanda|alanda|of|in|total|accounting|general|professional|work|working|the|finance)$/.test(w));
+    if (s.v > top || (genel && top - s.v >= 1)) return { id: 'sure:toplam', tr: `Toplam ${yaz(top)} yıl muhasebe tecrübem var.`, en: `I have ${SAYI_EN[top] || top} years of accounting experience in total.` };
+    return null;
+  }
+
+  function sozCeliskisi(cumle, kayit, { soru = '' } = {}) {
+    const p = profil(kayit);
+    let n = ondalikYil(cumle, duz(cumle)).replace(/ (?:a|one) year and a half(?= )/g, ' bir bucuk yil').replace(/ (\w+) and a half years?(?= )/g, ' $1 bucuk yil').replace(/ (did|do|have|was|were)nt(?= )/g, ' $1 not').replace(/ ive(?= )/g, ' i have');
+    SOZ_PROG.forEach(([ad, re], i) => { n = n.replace(re, `${izinli(ad, p) ? 'pgv' : 'pgy'}${i}`); });
+    const bilinen = varsayilanGecmis(p);
+    // 1) Kayıtlı olmayan programı kullandım demek
+    if (n.includes(' pgy')) {
+      const m = PROG_KAYITSIZ.map((re) => n.match(re)).find(Boolean);
+      if (m) {
+        const yok = [...new Set([...n.matchAll(/ pgy(\d+)(?= )/g)].map((x) => PROGRAM[Number(x[1])][0]))].slice(0, 2);
+        const erp = liste(p.programlar).filter((x) => !/excel|word|office|flovo/i.test(x)).slice(0, yok.length > 1 ? 3 : 4);
+        return { id: `program:${yok.join('+')}`, tr: `${say(yok)} kullanmadım${erp.length ? `; ${say(erp)} kullandım` : ''}, hızla uyum sağlarım.`, en: `I haven't used ${yok.join(' or ')}${erp.length ? `; I used ${sayEn(erp)}` : ''}, so I can adapt fast.` };
+      }
+    }
+    // 2) TÜİK / TCMB bildirimi, karşıt inceleme bizzat yapılmadı
+    if (bildirimMi(n) && !bildirimKayitli(p) && !/ (not|never|degil\w*|destek\w*|\w+m[ae]dim|\w+m[iu]yordum) /.test(n) && (/ (hazirladim|hazirliyordum|verdim|veriyordum|gonderdim|gonderiyordum|yaptim|yapiyordum|yuruttum|yurutuyordum|tamamladim|ilgilendim) /.test(n) || / i (?:\w+ ){0,2}(?:prepared|submitted|handled|completed|filed|sent|managed|did) /.test(n))) {
+      return / (karsit inceleme\w*|cross ?check\w*) /.test(n) ? { id: 'bildirim:karsit', tr: 'Karşıt incelemeyi bizzat yürütmedim; belge ve kayıt tarafını biliyorum.', en: 'I haven\'t handled a cross-check myself, but I know the documents behind it.' }
+        : { id: 'bildirim', tr: 'TÜİK ve TCMB bildirimini bizzat yapmadım; mantığını biliyorum, hızla uyum sağlarım.', en: 'I haven\'t prepared those reports myself, but I know the logic and adapt fast.' };
+    }
+    // 3) SMMM stajı
+    if (/henuz baslamadi/.test(fold(p.smmm)) && !/ (universite\w*|okul\w*|lise\w*|zorunlu|stajyer\w*|not|yet|after|will|before|once) /.test(n) && (/ (?:smmm\w*|musavirlik|stajim\w*|stajimi) (?:\w+ ){0,4}(?:bitti|bitirdim|tamamladim|tamamlandi|devam ediyor|yapiyorum|basladim|basladi) /.test(n) || / i (?:am doing|completed|finished|started|have (?:completed|finished|started)) (?:my )?(?:smmm|cpa) /.test(n))) {
+      return { id: 'staj', tr: 'SMMM stajım henüz başlamadı; Staja Giriş Sınavı\'na hazırlanıyorum.', en: 'I haven\'t started my SMMM internship yet; I\'m preparing for the entrance exam.' };
+    }
+    if (bilinen) {
+      const olumsuz = / (not|never|degil\w*|yapmadim|yapmiyordum|yoktu|yok) /.test(n);
+      const yerler = isyeriOf(n);
+      const tekKpmg = yerler.length === 1 && yerler[0][1] === 'kpmg';
+      // 4) Bordro: yalnız Crowe'da bir müşteriye ("KPMG bordrosundaydım" istihdam bilgisidir)
+      const bordroIsi = / bordro(?!sund|suna|lu)\w*(?: (?!degil)\w+){0,4} (?:yaptim|yapiyordum|yapiyorduk|yaptik|hazirladim|hazirliyordum|yuruttum|yurutuyordum|baktim|bakiyordum|ilgilendim|ilgileniyordum|cikardim|cikariyordum|tuttum|vardi|destek verdim) /.test(n) || / (?:handled|did|supported|prepared|managed|ran|processed)(?: \w+){0,3} payroll /.test(n);
+      if (bordroIsi && !olumsuz && tekKpmg) return { id: 'bordro:kpmg', tr: 'Bordroyu KPMG\'de değil, Crowe\'da bir e-ticaret perakende müşterisine yaptım.', en: 'I did payroll at Crowe, not KPMG, for one e-commerce retail client.' };
+      if (bordroIsi && !olumsuz && / (tum|butun|hepsi\w*|yedi|7|all|seven) (?:\w+ ){0,3}(?:musteri\w*|firma\w*|sirket\w*|clients?|companies) /.test(n) && !/ (tek|yalniz\w*|sadece|birinin|birine|only|one) /.test(n)) return { id: 'bordro:tek', tr: 'Bordroyu Crowe\'da yalnız bir müşteriye, e-ticaret perakende şirketine yaptım.', en: 'I did payroll for only one Crowe client, an e-commerce retailer.' };
+      // 5) KPMG ile Borusan tek iştir; KPMG'de denetçi değildi
+      if (/ (?:kpmg(?:den|dan) sonra borusan\w*|borusan(?:dan|den) sonra kpmg\w*|kpmg(?:den|dan) (?:\w+ ){0,3}borusan[ae] gectim|(?:moved|went) (?:from kpmg )?to borusan|joined borusan|employed by borusan) /.test(n) && !/ degil\w* /.test(n)) return { id: 'kpmg:borusan', tr: 'KPMG bordrosundaydım; hizmeti Borusan Holding ve grup şirketlerine verdim.', en: 'I was on KPMG payroll and served Borusan Holding and its group companies.' };
+      if (tekKpmg && !olumsuz && / (denetciydim|denetci olarak|denetim (?:yaptim|yapiyordum|ekibindeydim|ekibinde calis\w*|departmanindaydim|tarafindaydim)|as an auditor|was an auditor|did audits?|audit team) /.test(n)) return { id: 'kpmg:denetim', tr: 'KPMG\'de denetimde değil, dış kaynak genel muhasebe tarafındaydım.', en: 'At KPMG I was in outsourced accounting, not in audit.' };
+      // 6) Program ↔ işyeri: her "kullandım" kendi cümleciğinde değerlendirilir
+      const ing = / i (?:\w+ ){0,2}(?:used|worked) /.test(n);
+      for (const c of ing ? [n] : n.split(/(?<= (?:kullandim|kullaniyordum|kullandik|kullaniyorduk|calistim|calisiyordum) )/)) {
+        const y = isyeriOf(` ${c.trim()} `);
+        if (y.length !== 1 || !/ (?:kullandim|kullaniyordum|kullandik|kullaniyorduk|calistim|calisiyordum|used|worked) /.test(` ${c.trim()} `) || / (sonra\w*|once\w*|gecince|gectim|gectigim\w*|ayril\w*|degil|not|never|before|after|then|later|moved|other|diger\w*) /.test(` ${c.trim()} `)) continue;
+        const ters = [...c.matchAll(/(?<= )pgv(\d+)(?= |$)/g)].map((x) => PROGRAM[Number(x[1])][0]).find((ad) => SOZ_YER[ad] && SOZ_YER[ad][0] !== y[0][1]);
+        if (ters) return { id: `isyeri:${ters}`, tr: SOZ_YER[ters][1], en: SOZ_YER[ters][2] };
+      }
+      // 7) e-Defter: destek verdi
+      if (/ (?:e defter\w*|edefter\w*|e ledgers?)(?: \w+){0,3} (?:hazirladim|hazirliyordum|yukledim|yukluyordum|yuruttum|yurutuyordum|gonderdim|gonderiyordum) /.test(n) && !/ (destek\w*|yardim\w*|not|never) /.test(n) || / i (?:\w+ ){0,2}(?:prepared|submitted|uploaded|managed|ran|filed) (?:\w+ ){0,2}e ledgers? /.test(n) && !/ (not|never|helped|supported) /.test(n)) return { id: 'edefter', tr: 'e-Defter sürecinde destek verdim, tek başıma yürütmedim.', en: 'I supported the e-Ledger process; I didn\'t run it on my own.' };
+      // 8) Ekip sayısı: kayıtta yalnız Crowe'un ofis büyüklüğü var; başka işyeri ya da yalnız muhasebe ekibi konuşuluyorsa aday kendi rakamını söyler
+      const sq = duz(soru);
+      const baskaYer = / (kpmg|borusan|satguru)\w* /;
+      const altEkip = / (?:muhasebe|outsource|dis kaynak|benim|kendi|bizim) (?:\w+ )?(?:ekib|ekip|taraf|departman|birim|bolum)\w* | (?:accounting|outsourcing|my) team /;
+      const kisi = n.match(/ (\d{1,3}|iki|uc|dort|bes|alti|yedi|sekiz|dokuz|on|yirmi|otuz|kirk|altmis|yetmis|seksen|yuz|two|three|four|five|six|seven|eight|ten|twenty|thirty) (?:(?:bes|iki|uc|dort) )?(?:kisi\w*|people) /);
+      if (kisi && !/ (elli|50|fifty) /.test(n) && !altEkip.test(n) && !altEkip.test(sq) && !(baskaYer.test(n) || (baskaYer.test(sq) && !/ crowe\w* /.test(sq + n))) && / (kisiydik|kisiydi|ekiptik|ekipteydim|ekipte calis\w*|ekipti|vardik|calisiyorduk|we were|our team (?:was|had)|a team of) /.test(n) && !/ (musteri\w*|calisani\w*|personel\w*|bordro\w*|employees|clients?|yonet\w*|sizin|sizde) /.test(n)) return { id: 'ekip', tr: 'Crowe\'da yaklaşık elli kişiydik.', en: 'At Crowe, we were around fifty people.' };
+    }
+    // 9) Süre
+    return sozSure(n, p);
+  }
+
   /* ---------- Ses tanıma düzeltmeleri ---------- */
   function sttDuzelt(metin, kayit) {
     let s = String(metin || '');
@@ -717,5 +833,5 @@
     return s;
   }
 
-  return { sabitUygun, ENERJI, ENERJI_GECMIS, provaGecmis, setBaglam, enerjiMi, sirketTuru, VARSAYILAN, ALANLAR, SURUM, GECMIS, GECMIS_KONU, gecmis, tanitim, profil, bulunma, konular, yanit, sohbet, kapanisSorusu, istem, cvTemizle, temizle, ihlalMetni, dilDuzelt, uzunCumle, ROBOTIK, DIL_KURALI, deneyimSorusu, deneyimUyari, sttDuzelt, kayitsiz: (t, k) => kayitsiz(t, profil(k)), cumleler };
+  return { sabitUygun, ENERJI, ENERJI_GECMIS, provaGecmis, setBaglam, enerjiMi, sirketTuru, VARSAYILAN, ALANLAR, SURUM, GECMIS, GECMIS_KONU, gecmis, tanitim, profil, bulunma, konular, yanit, sohbet, kapanisSorusu, istem, cvTemizle, temizle, ihlalMetni, dilDuzelt, uzunCumle, ROBOTIK, DIL_KURALI, deneyimSorusu, deneyimUyari, sozCeliskisi, sttDuzelt, kayitsiz: (t, k) => kayitsiz(t, profil(k)), cumleler };
 }));

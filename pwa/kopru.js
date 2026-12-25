@@ -254,7 +254,7 @@
     'db-path': () => `yalnızca bu cihazda · sürüm ${version}`,
     'app-info': () => ({ version, electron: '', chrome: '' }),
     'web-fetch': (req) => ({ ok: false, blocked: true, message: req && req.kind === 'company' ? COMPANY_MSG : JD_MSG }),
-    'export-log': (text) => download(`CopilotPRO_Mulakat_${stamp()}.txt`, String(text || ''), 'text/plain;charset=utf-8'),
+    'export-log': (text, tur) => download(`CopilotPRO_${tur === '2tur' ? '2Tur' : 'Mulakat'}_${stamp()}.txt`, String(text || ''), 'text/plain;charset=utf-8'),
     'export-backup': (json) => download(`CopilotPRO_Yedek_${stamp()}.json`, String(json || ''), 'application/json'),
     'xlsx-write': async (belge) => download(studyoAd(belge && belge.ad, 'xlsx'), await root.XLSXYAZ.yaz(await excelJs(), belge), XLSX_TUR),
     'xlsx-read': async (veri) => root.XLSXYAZ.oku(await excelJs(), veri),

@@ -86,3 +86,14 @@ html.pwa, html.pwa body { height: 100vh; height: 100dvh; background: #121216; ov
   .pwa #transcriptBox { max-height: 72px; }
   .pwa .topbar { margin-bottom: 2px; padding-bottom: 4px; }
 }
+
+/* Göz Teması: telefonda pencere boyutlandırılmaz; ekranın üstünde (ön kameranın altında) kompakt şerit kalır */
+.pwa.goz .popup { height: calc(204px + env(safe-area-inset-top)); max-height: 100dvh; border-radius: 0 0 14px 14px; border-bottom: 1px solid #2a2a2a; padding: calc(4px + env(safe-area-inset-top)) calc(58px + env(safe-area-inset-right)) 4px calc(12px + env(safe-area-inset-left)); }
+.pwa.goz #answerBox { margin: 26px 0 0; padding: 0; }
+.pwa.goz .qa-card { padding: 0; margin: 0; }
+.pwa.goz .radar { left: calc(12px + env(safe-area-inset-left)); top: calc(4px + env(safe-area-inset-top)); max-width: calc(100% - 76px); font-size: 12.5px; }
+.pwa.goz .qa-a, .pwa.goz .qa-a.tp, .pwa.goz .kopru { font-size: calc(var(--ans-font) + 3px); line-height: 1.45; }
+.pwa.goz #kurtarmaYuva { left: 8px; right: 58px; top: calc(3px + env(safe-area-inset-top)); }
+.pwa.goz #kurtarma { min-height: 0; padding: 3px 8px; white-space: normal; line-height: 1.35; }
+.pwa.goz #gozKenar { width: 44px; right: calc(7px + env(safe-area-inset-right)); top: calc(6px + env(safe-area-inset-top)); bottom: 6px; gap: 6px; }
+.pwa.goz #toastBar { position: fixed; top: calc(214px + env(safe-area-inset-top)); bottom: auto; left: 12px; right: 12px; }

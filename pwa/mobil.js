@@ -75,7 +75,7 @@
     if (el('settingsBtn')) { controls.insertBefore(el('settingsBtn'), el('screenBtn')); el('settingsBtn').setAttribute('aria-label', 'Ayarlar'); }
     controls.insertBefore(menuBtn, el('screenBtn'));
   }
-  ['qGenBtn', 'notesBtn', 'exportBtn', 'summaryBtn'].forEach((id) => { if (el(id)) el(id).addEventListener('click', () => setMenu(false)); });
+  ['qGenBtn', 'notesBtn', 'exportBtn', 'summaryBtn', 'tur2Btn', 'gozBtn'].forEach((id) => { if (el(id)) el(id).addEventListener('click', () => setMenu(false)); });
 
   /* ---------- 3) Panel açıkken tam ekran + Android geri tuşu paneli kapatır ---------- */
   const panels = ['settings', 'notesPanel', 'provaPanel', 'studyoPanel', 'beyanPanel'].map(el).filter(Boolean);
@@ -98,6 +98,20 @@
   if (plan) plan.addEventListener('click', (e) => {
     const b = e.target.closest && e.target.closest('.plan-btn');
     if (b && b.textContent === 'Sor' && typeof closePanels === 'function') closePanels();
+  });
+
+  /* ---------- 3b) Göz Teması şeridi açıkken Android geri tuşu uygulamadan çıkmaz, şeridi kapatır ---------- */
+  let gozGecmis = false; // geçmişe eklenen kayıt duruyor mu
+  new MutationObserver(() => {
+    if (html.classList.contains('goz')) {
+      // Açık panel kapanırken yapılan geri adımı tamamlansın, sonra kendi kaydımız eklensin
+      setTimeout(() => { if (html.classList.contains('goz') && !gozGecmis) { root.history.pushState({ goz: true }, ''); gozGecmis = true; } }, 120);
+    } else if (gozGecmis) { gozGecmis = false; root.history.back(); }
+  }).observe(html, { attributes: true, attributeFilter: ['class'] });
+  root.addEventListener('popstate', () => {
+    if (!gozGecmis) return;
+    gozGecmis = false;
+    if (html.classList.contains('goz') && el('gozNormalBtn')) el('gozNormalBtn').click();
   });
 
   /* ---------- 4) Mikrofon: AudioContext'i dokunuşun içinde uyandır ---------- */

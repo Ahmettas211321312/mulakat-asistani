@@ -15,6 +15,8 @@
     .topbar span { font-size: 11.5px; font-weight: bold; color: #4ade80; white-space: nowrap; }
     .controls { display: flex; gap: 3px; -webkit-app-region: no-drag; align-items: center; flex-wrap: wrap; justify-content: flex-end; }
     .subbar { display: flex; gap: 3px; align-items: center; margin-bottom: 6px; flex-wrap: wrap; flex-shrink: 0; }
+    .subbar > select { padding-left: 2px; padding-right: 1px; } /* 460 px pencerede iki satıra sığsın */
+    .subbar:has(#camBtn.auto-on) #tur2Btn { display: none; } /* kamera modunda araç çubuğu tek satır kalsın */
     button, select { background: #262626; color: #fff; border: 1px solid #404040; border-radius: 5px; padding: 2.5px 5.5px; font-size: 10px; cursor: pointer; }
     button:hover { background: #333; }
     button:disabled { opacity: 0.55; cursor: not-allowed; }
@@ -78,6 +80,36 @@
     .star-e { font-weight: 700; color: #fbbf24; }
     .kopru { font-size: calc(var(--ans-font) + 1px); line-height: 1.45; color: #a7f3d0; font-weight: 600; margin-bottom: 3px; transition: opacity 0.35s ease; }
     .kopru.sonuk { opacity: 0.4; font-weight: 400; }
+    /* Mülakatçı Niyet Radarı: cevabın hemen üstünde tek satır */
+    .radar { width: fit-content; max-width: 100%; font-size: 11px; line-height: 1.35; font-weight: 600; color: #bfdbfe; background: rgba(59, 130, 246, 0.16); border: 1px solid rgba(96, 165, 250, 0.4); border-radius: 5px; padding: 1px 7px; margin-bottom: 4px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+    .radar.tuzak { color: #fecaca; background: rgba(239, 68, 68, 0.16); border-color: rgba(248, 113, 113, 0.45); }
+    /* Cümle Kurtarıcı: kehribar, tek tıkla kapanır; yuvası sıfır yüksekliktedir, düzeni ve aktif kartı itmez */
+    #kurtarmaYuva { position: relative; height: 0; flex-shrink: 0; z-index: 6; }
+    #kurtarma { display: none; position: absolute; left: 0; right: 0; top: 0; width: 100%; text-align: left; font-family: inherit; font-size: 12.5px; line-height: 1.35; font-weight: 600; padding: 5px 9px; color: #1c1206; background: #fbbf24; border: 1px solid #f59e0b; border-radius: 6px; box-shadow: 0 6px 18px rgba(0, 0, 0, 0.55); }
+    #kurtarma:hover { background: #fcd34d; }
+    #kurtarma.acik { display: block; }
+    /* Göz Teması: kamera altında ince şerit (~640×125). Yalnız niyet etiketi, son cevabın akışı, kurtarma cümlesi ve 2 düğme */
+    #gozKenar { display: none; }
+    .goz .popup { position: relative; padding: 3px 40px 3px 10px; border-radius: 0 0 12px 12px; border-top-width: 0; }
+    .goz .popup > :not(#answerBox):not(#kurtarmaYuva):not(#gozKenar):not(#toastBar) { display: none !important; }
+    .goz #answerBox { flex: 1 1 auto; margin: 22px 0 0; padding: 0; border: 0; border-radius: 0; background: transparent; font-size: 15px; scrollbar-width: none; }
+    .goz #answerBox > .qa-card:not(:last-child) { display: none; }
+    .goz .qa-card { background: transparent !important; border: 0; padding: 0; margin: 0; box-shadow: none !important; }
+    .goz .qa-card > :not(.radar):not(.qa-a):not(.kopru), .goz .kopru.sonuk { display: none !important; }
+    .goz .radar { position: absolute; left: 10px; top: 3px; max-width: calc(100% - 56px); margin: 0; font-size: 11.5px; }
+    .goz .qa-a, .goz .qa-a.tp, .goz .kopru { max-width: none; font-size: calc(var(--ans-font) + 4.5px); line-height: 1.35; margin: 0; } /* 125 px'e 4 satır tam sığar */
+    .goz .tp-line { margin: 0; }
+    .goz #kurtarmaYuva { position: absolute; left: 6px; right: 40px; top: 2px; }
+    .goz #kurtarma { font-size: 13px; line-height: 20px; padding: 0 8px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; box-shadow: none; }
+    .goz #toastBar { position: absolute; left: 6px; right: 40px; bottom: 3px; margin: 0; z-index: 7; }
+    .goz #toastBar:not(.err) { display: none !important; }
+    .goz #gozKenar { display: flex; flex-direction: column; gap: 4px; position: absolute; right: 6px; top: 5px; bottom: 5px; width: 28px; }
+    #gozKenar button { flex: 1; display: flex; align-items: center; justify-content: center; padding: 0; }
+    /* 2. Tur raporu */
+    .tur2 { display: flex; flex-direction: column; gap: 6px; font-size: var(--ans-font); line-height: 1.45; color: #e2e8f0; user-select: text; }
+    .tur2-bas { font-size: 11px; font-weight: 700; color: #c4b5fd; border-top: 1px solid #3730a3; padding-top: 6px; }
+    .tur2 .hint { font-size: 11px; color: #a5b4fc; }
+    .tur2-alinti { color: #fcd34d; } .tur2-soru { font-weight: 600; } .tur2-metin { white-space: pre-line; overflow-wrap: anywhere; }
     .telaffuz { font-size: 10px; line-height: 1.35; color: #94a3b8; opacity: 0.75; margin-top: 4px; }
     #telaffuzKarti summary { cursor: pointer; font-size: 11.5px; color: #fbbf24; }
     #telaffuzKarti table { width: 100%; border-collapse: collapse; font-size: 12px; line-height: 1.45; color: #e2e8f0; margin-top: 4px; }
@@ -275,7 +307,9 @@
       <button id="provaBtn" title="Prova modu: soru sorar, cevabını ölçütlerle puanlar">Prova</button>
       <button id="studyoBtn" title="Ekran &amp; Finans Stüdyosu: ekran çözümü, finans şablonları, yevmiye, Excel denetimi">Stüdyo</button>
       <button id="beyanBtn" title="Beyanname &amp; Mizan Motoru: mizandan KDV, MUHSGK, geçici, kurumlar taslağı">Beyan</button>
+      <button id="tur2Btn" title="2. Tur Karşı Hamle: görüşme sonrası riskli anlar, gelecek takip soruları ve teşekkür mesajı">2. Tur</button>
       <button id="camBtn" title="Kamera altına hizala">Kamera</button>
+      <button id="gozBtn" title="Göz Teması: kameranın altında ince şerit; yalnız niyet etiketi, cevap akışı ve kurtarma cümlesi (Ctrl+Shift+G)">Göz Teması</button>
       <button id="protectBtn" class="auto-on" title="Ekran paylaşımından gizle">Gizli: AÇIK</button>
       <div class="opacity-wrap">
         <input id="opacitySlider" type="range" min="0.35" max="1" step="0.05" value="0.94" title="Opaklık">
@@ -533,7 +567,7 @@
       <div id="editsList" class="mevzuat-result" style="display:none;"></div>
       <div id="rehberAyar" style="display:flex; flex-direction:column; gap:6px;">
         <div class="row">
-          <span class="hint" style="flex:1;" title="Sesle ya da yazıyla uygulama açar, ekrandaki yeri işaretler; tıklama ve yazmayı onayınla yapar. Komutla birlikte ekran görüntüsü Google'a gider.">Ekran Rehberi (Ctrl+Shift+G) · Esc durdurur</span>
+          <span class="hint" style="flex:1;" title="Sesle ya da yazıyla uygulama açar, ekrandaki yeri işaretler; tıklama ve yazmayı onayınla yapar. Komutla birlikte ekran görüntüsü Google'a gider.">Ekran Rehberi (Ctrl+Shift+R) · Esc durdurur</span>
           <select id="rehberProfil" title="Rehber profili">
             <option value="">Profil: otomatik</option>
             <option value="muhasebe">Muhasebe &amp; ERP</option>
@@ -565,9 +599,11 @@
       </div>
     </div>
 
+    <div id="kurtarmaYuva"><button id="kurtarma" type="button" title="Kapatmak için tıkla"></button></div>
+
     <div class="label" id="transcriptLabel">
       <span>Canlı Ses: <span id="connStatus" class="status-dot"></span><span class="vu-wrap" title="Görüşmeci (sistem) ses seviyesi — Dinle aktifken hareket etmeli"><b>Sis</b><span class="vu"><i id="vuSys"></i></span></span><span id="vuMicWrap" class="vu-wrap" title="Mikrofon ses seviyesi" style="display:none"><b>Mik</b><span class="vu"><i id="vuMic"></i></span></span><button id="audioRefreshBtn" class="mini" title="Sadece ses akışını yenile (Deepgram bağlantısı korunur)">↻</button></span>
-      <span title="Ctrl+Shift+H: Gizle · Ctrl+Shift+T: Hayalet · Ctrl+Shift+A: Cevapla · Ctrl+Shift+1: Kısalt · Ctrl+Shift+2: Somut Örnek · Ctrl+Shift+S: Ekran · Ctrl+Shift+X: İptal · Ctrl+Shift+↑/↓: Kaydır">⌃⇧H gizle · ⌃⇧1/2 kısalt/örnek</span>
+      <span title="Ctrl+Shift+H: Gizle · Ctrl+Shift+T: Hayalet · Ctrl+Shift+A: Cevapla · Ctrl+Shift+1: Kısalt · Ctrl+Shift+2: Somut Örnek · Ctrl+Shift+S: Ekran · Ctrl+Shift+G: Göz Teması · Ctrl+Shift+R: Ekran Rehberi · Ctrl+Shift+X: İptal · Ctrl+Shift+↑/↓: Kaydır">⌃⇧H gizle · ⌃⇧1/2 kısalt/örnek</span>
     </div>
     <div id="transcriptBox" class="box" contenteditable="true" spellcheck="false" style="flex: 0.25; cursor: text; outline: none;">Dinlemek için 'Dinle' butonuna bas veya soruyu buraya yazıp Enter'a bas...</div>
 
@@ -584,6 +620,10 @@
       <div id="latBody" class="lat-body"></div>
     </div>
     <div id="answerBox" class="box">Soru duyulduğunda cevap anında burada akacak...</div>
+    <div id="gozKenar">
+      <button id="gozDinleBtn" type="button" title="Dinle" aria-label="Dinle"><svg viewBox="0 0 24 24" width="15" height="15" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="9" y="3" width="6" height="11" rx="3"></rect><path d="M5 11a7 7 0 0 0 14 0M12 18v3"></path></svg></button>
+      <button id="gozNormalBtn" type="button" title="Normal görünüme dön (Ctrl+Shift+G)" aria-label="Normal görünüme dön"><svg viewBox="0 0 24 24" width="15" height="15" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M14 4h6v6M20 4l-7 7M10 20H4v-6M4 20l7-7"></path></svg></button>
+    </div>
   </div>
 
   <div id="beyanYazdir"></div>
@@ -602,9 +642,13 @@
   <script src="renderer/gorusme.js"></script>
   <script src="renderer/kimlik.js"></script>
   <script src="renderer/konusma.js"></script>
+  <script src="renderer/radar.js"></script>
+  <script src="renderer/kurtarici.js"></script>
   <script src="renderer/app.js"></script>
   <script src="renderer/ozellikler.js"></script>
   <script src="renderer/sorularim.js"></script>
+  <script src="renderer/tur2.js"></script>
+  <script src="renderer/gozmodu.js"></script>
   <script src="renderer/yedek.js"></script>
   <script src="renderer/finans.js"></script>
   <script src="renderer/tr_sektor_yevmiye.js"></script>
