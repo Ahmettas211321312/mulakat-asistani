@@ -236,7 +236,16 @@ async function generateThankYouMail(history, btn) {
 /* ---------------- 1) Prova modu ---------------- */
 const KAL = (typeof window !== 'undefined' && window.KALITE) || (typeof require === 'function' ? require('./kalite.js') : null);
 const _HAZIR = (typeof window !== 'undefined' && window.HAZIR) || (typeof require === 'function' ? require('./hazir.js') : null);
-const provaPool = () => [...(KAL ? KAL.GOLD.filter((x) => x.konu !== 'Enerji Sektörü' || typeof KIMLIK === 'undefined' || !KIMLIK.enerjiMi || KIMLIK.enerjiMi()) : []), ...(_HAZIR ? [..._HAZIR.LIST, ...(_HAZIR.FIBA || []), ...(_HAZIR.NAZALI || []), ...(_HAZIR.NAZALI_PROVA || [])] : []), ...(typeof KIMLIK !== 'undefined' ? (KIMLIK.provaGecmis ? KIMLIK.provaGecmis() : KIMLIK.GECMIS) : [])]; // altın sorular + adayın hazırladığı cevaplar
+function provaPool() {
+  const pool = KAL ? KAL.GOLD.filter(g => g.konu !== 'Enerji Sektörü' || window.KIMLIK?.enerjiMi?.()) : [];
+  if (typeof fixedProfileAllowed !== 'function' || !fixedProfileAllowed()) return pool;
+  const hz = _HAZIR;
+  if (hz?.isDeliDeli(activeCompanyKey)) pool.push(...hz.LIST);
+  else if (hz?.isFiba(activeCompanyKey)) pool.push(...hz.FIBA);
+  else if (hz?.isNazali(activeCompanyKey)) pool.push(..._HAZIR.NAZALI, ..._HAZIR.NAZALI_PROVA);
+  pool.push(...(window.KIMLIK.provaGecmis?.() || window.KIMLIK.GECMIS));
+  return pool;
+}
 const PROVA_HISTORY_KEY = 'provaHistory';
 const PROVA_HISTORY_MAX = 100;
 let provaCurrent = null;
@@ -276,7 +285,10 @@ function provaPick(topic) {
 }
 
 function provaReference(g) {
-  if (g && g.cevap) return g.cevap; // hazırlanan cevap
+  if (g && g.cevap) {
+    if (!fixedProfileAllowed() || !provaPool().some(x => x.id === g.id)) return '';
+    return kilitle(g.cevap, { q: g.q, isEn: !!g.en });
+  }
   if (!g || !_MUH) return '';
   try { return _MUH.formatReference(_MUH.selectAccountingContext(g.q)); } catch { return ''; }
 }
@@ -363,12 +375,30 @@ if (_hasDOM) (() => {
     provaBtn.onclick = () => showToast('Prova modu yüklenemedi (renderer/kalite.js eksik).', 'err');
     return;
   }
-  Array.from(new Set(provaPool().map((g) => g.konu))).forEach((k) => {
-    const o = document.createElement('option');
-    o.value = k;
-    o.textContent = k;
-    topicSel.appendChild(o);
-  });
+  function topics() {
+    const chosen = topicSel.value;
+    while (topicSel.options.length > 1) topicSel.remove(1);
+    const names = new Set(provaPool().map(g => g.konu));
+    names.forEach(name => {
+      const opt = document.createElement('option');
+      opt.value = name;
+      opt.textContent = name;
+      topicSel.appendChild(opt);
+    });
+    topicSel.value = names.has(chosen) ? chosen : '';
+  }
+  window.resetPractice = () => {
+    window.speechSynthesis?.cancel?.();
+    provaCurrent = null;
+    provaLastId = '';
+    qEl.textContent = res.textContent = ans.value = '';
+    $('provaRefBtn').textContent = 'Referansı Göster';
+    $('planHead').textContent = $('planList').textContent = '';
+    $('planBox').style.display = 'none';
+    $('provaPlanBtn').classList.remove('auto-on');
+    topics();
+  };
+  topics();
 
   provaBtn.onclick = () => {
     const open = panel.style.display === 'flex';
@@ -380,7 +410,7 @@ if (_hasDOM) (() => {
     }
     panel.style.display = open ? 'none' : 'flex';
     provaBtn.classList.toggle('auto-on', !open);
-    if (!open) { provaUpdateStats(); if (!provaCurrent) $('provaNextBtn').click(); }
+    if (!open) { topics(); provaUpdateStats(); if (!provaCurrent) $('provaNextBtn').click(); }
   };
 
   $('provaNextBtn').onclick = () => {
@@ -406,9 +436,10 @@ if (_hasDOM) (() => {
         synth.cancel();
         const u = new SpeechSynthesisUtterance(provaCurrent.q);
         const voices = synth.getVoices() || [];
-        const tr = voices.find((v) => /^tr/i.test(v.lang));
-        if (tr) u.voice = tr;
-        u.lang = tr ? tr.lang : 'tr-TR';
+        const en = provaCurrent.en || _NLP?.detectLang(provaCurrent.q, '', 'tr') === 'en';
+        const voice = voices.find(v => (en ? /^en/i : /^tr/i).test(v.lang));
+        if (voice) u.voice = voice;
+        u.lang = voice?.lang || (en ? 'en-US' : 'tr-TR');
         u.rate = 1;
         synth.speak(u);
       } catch (err) {
@@ -1031,6 +1062,7 @@ if (_hasDOM) (() => {
   const toggle = () => {
     if (latPanelOpen()) { closeLatPanel(); return; }
     panel.style.display = 'flex';
+    refreshHealth();
     renderLatPanel();
   };
   st.onclick = toggle;

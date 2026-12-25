@@ -62,6 +62,8 @@ const BACKUP_INTERVAL_MS = 5 * 60 * 1000;
 
 let dbCache = null;
 let dbReadBlocked = false;
+let writeFailed = false;
+let writeTask = null;
 let lastGoodJson = null;
 let writeTimer = null;
 let dirty = false;
@@ -156,13 +158,27 @@ function readDB() {
   return dbCache;
 }
 
-async function renameWithRetry(from, to) {
+// Dosya bir başka program (antivirüs, yedekleme) tarafından tutuluyorsa yer değiştirilemez: içerik üstüne kopyalanır ve geri okunup
+// doğrulanır. Başka hatada (disk dolu vb.) eldeki sağlam kayıt korunur. Senkrondur: kapanıştaki son yazımın ardına eski içerik sarkmaz.
+const KILIT_HATASI = new Set(['EPERM', 'EACCES', 'EBUSY']);
+function kopyalaDogrula(from, to, content, err) {
+  if (!KILIT_HATASI.has(err.code)) throw err;
+  fs.copyFileSync(from, to);
+  if (fs.readFileSync(to, 'utf8') !== content) throw err;
+  try { fs.unlinkSync(from); } catch {}
+}
+function yerineKoy(from, to, content) {
+  try { fs.renameSync(from, to); } catch (err) { kopyalaDogrula(from, to, content, err); }
+}
+
+async function renameWithRetry(from, to, content) {
   for (let i = 0; i < 4; i++) {
+    if (shuttingDown) return false; // senkron son yazım devraldı
     try {
-      await fsp.rename(from, to);
-      return;
+      fs.renameSync(from, to); // tek adımda değişir
+      return true;
     } catch (err) {
-      if (i === 3) throw err;
+      if (i === 3) { kopyalaDogrula(from, to, content, err); return true; }
       await sleep(40 * (i + 1)); // antivirüs / indeksleyici geçici kilidi
     }
   }
@@ -170,15 +186,7 @@ async function renameWithRetry(from, to) {
 
 async function writeAtomicAsync(file, tmp, content) {
   await fsp.writeFile(tmp, content, 'utf8');
-  if (shuttingDown) return false; // senkron son yazım devraldı
-  try {
-    await renameWithRetry(tmp, file);
-  } catch (err) {
-    if (shuttingDown) return false;
-    await fsp.copyFile(tmp, file);
-    fsp.unlink(tmp).catch(() => {});
-  }
-  return true;
+  return renameWithRetry(tmp, file, content);
 }
 
 async function persistAsync(json) {
@@ -193,9 +201,13 @@ async function persistAsync(json) {
         console.warn('[DB] Yedek yazılamadı:', err.message);
       }
     }
-    if (await writeAtomicAsync(dbFile, dbTmpFile, json)) lastGoodJson = json;
+    if (await writeAtomicAsync(dbFile, dbTmpFile, json)) {
+      lastGoodJson = json;
+      writeFailed = false;
+    }
     return true;
   } catch (err) {
+    writeFailed = true;
     console.error('[DB] Yazma hatası:', err.message);
     return false;
   } finally {
@@ -217,7 +229,11 @@ function scheduleWrite(delay = WRITE_DEBOUNCE_MS) {
   }, delay);
 }
 
-async function flushAsync() {
+function flushAsync() {
+  if (!writeTask) writeTask = writeLoop().finally(() => { writeTask = null; });
+  return writeTask;
+}
+async function writeLoop() {
   if (dbReadBlocked || !dbCache || writing) return;
   writing = true;
   try {
@@ -225,9 +241,11 @@ async function flushAsync() {
       dirty = false;
       let json;
       try {
+        if (kasa.pending()) await kasa.settled();
         json = await serializeSnapshot(dbCache);
         if (shuttingDown) break;
       } catch (err) {
+        dirty = writeFailed = true;
         console.error('[DB] Serileştirme hatası:', err.message);
         break;
       }
@@ -263,14 +281,11 @@ function flushSync(force = false) {
   try {
     ensureDbDir();
     fs.writeFileSync(dbSyncTmpFile, json, 'utf8');
-    try {
-      fs.renameSync(dbSyncTmpFile, dbFile);
-    } catch {
-      fs.copyFileSync(dbSyncTmpFile, dbFile);
-      try { fs.unlinkSync(dbSyncTmpFile); } catch {}
-    }
+    yerineKoy(dbSyncTmpFile, dbFile, json);
+    writeFailed = false;
     lastGoodJson = json;
   } catch (err) {
+    dirty = writeFailed = true;
     console.error('[DB] Kapanışta yazılamadı:', err.message);
   }
 }
@@ -471,7 +486,19 @@ safeOn('db-merge', (e, partial) => {
   scheduleWrite();
 });
 
-safeHandle('db-health', () => ({ readOnly: dbReadBlocked, temporary: kasa.temporary() }));
+function dbStatus() {
+  return { readOnly: dbReadBlocked, writeFailed, pending: dirty || writing || kasa.pending(), temporary: kasa.temporary() };
+}
+safeHandle('db-health', dbStatus);
+safeHandle('db-flush', async () => {
+  await kasa.settled();
+  if (!dbReadBlocked) {
+    clearTimeout(writeTimer);
+    writeTimer = null;
+    await flushAsync();
+  }
+  return dbStatus();
+});
 safeHandle('db-path', () => dbFile);
 safeHandle('app-info', () => ({ electron: process.versions.electron, chrome: process.versions.chrome, version: app.getVersion() }));
 
@@ -509,9 +536,11 @@ safeHandle('export-log', async (e, content, tur) => {
 // Yedek (renderer/yedek.js üretir) → Masaüstü. Anahtarlar yalnızca kullanıcı kutuyu işaretlediyse içeriktedir.
 safeHandle('export-backup', async (e, content) => {
   if (typeof content !== 'string' || content.length > 50 * 1024 * 1024) throw new Error('Yedek içeriği geçersiz.');
-  const j = JSON.parse(content);
+  let j;
+  try { j = JSON.parse(content); } catch { throw new Error('Yedek içeriği geçersiz.'); }
   if (!isPlainObject(j) || j.uygulama !== 'CopilotPRO' || j.tur !== 'yedek') throw new Error('Yedek içeriği geçersiz.');
   const yedek = require('./renderer/yedek');
+  if (j.anahtarDahil) await kasa.settled();
   if (j.anahtarDahil && (dbReadBlocked || kasa.temporary().length)) throw new Error('Geçici anahtarlar dışa aktarılamaz. Anahtar kutusunu kapatın.');
   const data = yedek.parse(content).veri;
   const clean = V.scrub(data, kasa.keys());
@@ -689,15 +718,22 @@ safeOn('set-protection', (e, v) => {
 
 // Dinleme sürerken Windows'un uygulamayı askıya almasını engelle
 let listeningActive = false; // otomatik güncelleme görüşme sırasında yeniden başlatmasın
-safeOn('listening-state', (e, active) => {
+function listeningState(active) {
   listeningActive = !!active;
   if (active && powerBlockerId === -1) {
     powerBlockerId = powerSaveBlocker.start('prevent-app-suspension');
   } else if (!active && powerBlockerId !== -1) {
-    if (powerSaveBlocker.isStarted(powerBlockerId)) powerSaveBlocker.stop(powerBlockerId);
+    try { if (powerSaveBlocker.isStarted(powerBlockerId)) powerSaveBlocker.stop(powerBlockerId); } catch {}
     powerBlockerId = -1;
   }
-});
+}
+safeOn('listening-state', (e, active) => listeningState(active));
+// Pencere yenilenir, kapanır ya da çökerse dinleme, güç kilidi ve süren istekler bırakılır
+function releaseRenderer() {
+  listeningState(false);
+  abortAllLlmJobs();
+  abortWebRequests();
+}
 
 // Göz Teması şeridi yalnız ana pencereden açılır (kısayol: Ctrl+Shift+G)
 safeOn('goz-modu', (e) => { if (winAlive() && e.sender === win.webContents) gozModuDegistir(); });
@@ -1239,6 +1275,7 @@ function createWindow() {
   win.on('will-resize', (e) => { if (gozOnce) e.preventDefault(); });
   win.on('session-end', () => { shuttingDown = true; flushSync(true); }); // Windows oturum kapanışı
   win.on('closed', () => {
+    releaseRenderer();
     if (rehber) rehber.kapat(); // rehber açıkken ana pencere kapanırsa uygulama arkada kalmasın
     clearTimeout(boundsSaveTimer);
     gozOnce = null;
@@ -1248,12 +1285,11 @@ function createWindow() {
   win.webContents.on('did-start-navigation', (_event, details, sameDocument, mainFrame) => {
     const main = typeof details === 'object' ? details.isMainFrame : mainFrame;
     const same = typeof details === 'object' ? details.isSameDocument : sameDocument;
-    if (main && !same) { abortAllLlmJobs(); abortWebRequests(); }
+    if (main && !same) releaseRenderer();
   });
   win.webContents.on('render-process-gone', (e, details) => {
     console.error('[Renderer] Süreç sonlandı:', details && details.reason);
-    abortAllLlmJobs();
-    abortWebRequests();
+    releaseRenderer();
     if (shuttingDown || !details || details.reason === 'clean-exit') return;
     const now = Date.now();
     rendererCrashTimes = rendererCrashTimes.filter((t) => now - t < 60000);
@@ -1289,7 +1325,7 @@ app.on('second-instance', () => {
 async function migrateSecrets() {
   const db = readDB();
   if (dbReadBlocked) return;
-  const yeniApi = await kasa.hazirla(); // Electron 46+; 45'te hemen false döner
+  const yeniApi = await kasa.hazirla();
   const changed = yeniApi ? await kasa.gecir(db) : encryptSecrets(db);
   // Önceki bir yarım geçişte yalnız yedekte açık anahtar kalmış olabilir.
   if (!changed) {
@@ -1308,7 +1344,7 @@ async function migrateSecrets() {
     ensureDbDir();
     for (const [file, tmp] of [[dbFile, dbSyncTmpFile], [dbBakFile, dbBakTmpFile]]) {
       fs.writeFileSync(tmp, json, 'utf8');
-      try { fs.renameSync(tmp, file); } catch { fs.copyFileSync(tmp, file); try { fs.unlinkSync(tmp); } catch {} }
+      yerineKoy(tmp, file, json);
     }
     lastGoodJson = json;
     lastBackupAt = Date.now();
@@ -1344,7 +1380,18 @@ app.whenReady().then(async () => {
   app.quit();
 });
 
-app.on('before-quit', () => {
+let waitingForKeys = false;
+app.on('before-quit', (event) => {
+  // Anahtar şifrelemesi sürüyorsa (en çok birkaç sn) bitmesini bekle: yeni girilen anahtar kaybolmasın
+  if (kasa.pending()) {
+    event.preventDefault();
+    if (!waitingForKeys) {
+      waitingForKeys = true;
+      kasa.settled().finally(() => { waitingForKeys = false; app.quit(); });
+    }
+    return;
+  }
+  updater?.dispose?.();
   if (winAlive() && !isCamMode && !gozOnce && !win.isMinimized()) {
     readDB().windowBounds = win.getBounds();
     dirty = true;

@@ -158,6 +158,10 @@ function main(argv = process.argv.slice(2), deps = {}) {
   if (opt.kontrol) { log('(--kontrol: yalnızca rapor; uygulamak için seçeneksiz çalıştır)'); return 0; }
 
   // 2) Yedek (bellekte + diskte *.bak; *.bak .gitignore ve paketleme dışındadır)
+  if ([pkgPath, lockPath].some(f => fs.existsSync(f + '.bak'))) {
+    log('Önceki işlemden kalan .bak dosyaları korundu. Geri yükleme durumunu kontrol edin.');
+    return 2;
+  }
   const orig = { pkg: fs.readFileSync(pkgPath), lock: fs.readFileSync(lockPath) };
   fs.writeFileSync(pkgPath + '.bak', orig.pkg);
   fs.writeFileSync(lockPath + '.bak', orig.lock);
@@ -169,7 +173,16 @@ function main(argv = process.argv.slice(2), deps = {}) {
   if (!deps.run) process.on('SIGINT', onSigint);
 
   const failAt = (step, r) => { log(`✗ ${step} başarısız (çıkış kodu ${r && r.status}).`); return false; };
-  const step = (name, fn) => { log(`▶ ${name}...`); const r = fn(); return r.status === 0 ? true : failAt(name, r); };
+  const step = (name, fn) => {
+    log(`▶ ${name}...`);
+    try {
+      const r = fn();
+      return r?.status === 0 || failAt(name, r);
+    } catch (err) {
+      log(`✗ ${name} başlatılamadı (${err.code || err.name}).`);
+      return false;
+    }
+  };
 
   // 3) Uygula ve doğrula
   log('ℹ Copilot PRO açıksa kapat (Windows çalışan electron.exe dosyasını kilitler).');
@@ -186,7 +199,9 @@ function main(argv = process.argv.slice(2), deps = {}) {
       const exe = electronBinary(root, run);
       if (!exe) { log('  Electron çalıştırılabilir dosyası alınamadı (require(\'electron\') yolu yok ya da ikili indirilemedi).'); return { status: 1 }; }
       log(`  Electron: ${exe}`);
-      const files = testFilesFromScript((readJson(pkgPath) || {}).scripts?.test);
+      const scripts = readJson(pkgPath)?.scripts || {};
+      const files = [...new Set(['pretest', 'test', 'posttest'].flatMap(k => testFilesFromScript(scripts[k])))];
+      if (!files.length) return { status: 1 };
       for (const f of files) {
         const r = run(exe, [f], { cwd: root, env: { ELECTRON_RUN_AS_NODE: '1' } });
         if (r.status !== 0) { log(`  ${f} Electron Node'unda başarısız.`); return r; }
@@ -205,9 +220,9 @@ function main(argv = process.argv.slice(2), deps = {}) {
   // 4) Geri al
   log('\n↩ Geri alınıyor: package.json ve package-lock.json yedekten yazılıyor, ardından "npm ci"...');
   restoreFiles();
-  const ci = run('npm', ['ci'], { cwd: root });
+  const restored = step('Eski bağımlılıklar geri yükleniyor', () => run('npm', ['ci'], { cwd: root }));
   if (!deps.run) process.removeListener('SIGINT', onSigint);
-  if (ci.status === 0) {
+  if (restored) {
     dropBackups();
     log('✓ Eski sürüme dönüldü; proje güncelleme öncesiyle aynı. Hiçbir şey kaybolmadı.');
   } else {

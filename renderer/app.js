@@ -310,7 +310,12 @@ function bindDebouncedSave(el, key, trim = true) {
     if (key === 'jdText' && (companyNameInput.value.trim() || 'Genel') !== activeCompanyKey) return;
     const value = trim ? el.value.trim() : el.value;
     if (key === 'cvText') saveIdentityField(key, value);
-    else store.set(key, value);
+    else {
+      const changed = value !== store.get(key);
+      store.set(key, value);
+      if (changed && key === 'gmKey') resetModelSession();
+      if (changed && key === 'dgKey' && isListening && !isStarting) restartSocketsOnly();
+    }
   };
   el.oninput = () => { clearTimeout(t); t = setTimeout(save, 250); };
   el.onblur = save;
@@ -487,6 +492,8 @@ let fluxBroken = false;        // Flux bağlantısı açılamadı → bu oturum 
 let fluxV15Broken = false;     // Flux v1.5 açılamadı → bu oturum eski 'flux-general-en' (v1.0) takma adı
 let fluxWarnShown = false;
 let recoverPending = false;
+let recoverTimer = null;
+const mutedTimers = new WeakMap();
 let recoverAttempts = [];
 let lastAutoJob = null;           // son otomatik Gemini cevabı (birleşik soru için)
 let ivUtteranceStartAt = 0;       // görüşmecinin mevcut konuşmasının başladığı an
@@ -614,22 +621,34 @@ function ipcFetch(url, { headers, body, signal, method = 'POST' }) {
     };
     const stream = new ReadableStream({
       start(c) { controller = c; },
-      cancel() { bridge.send('llm-abort', id); cleanup(); }
+      cancel() { closed = true; cleanup(); stopTransport(); }
     });
+    function stopTransport() { try { bridge.send('llm-abort', id); } catch {} }
     function onAbort() {
-      bridge.send('llm-abort', id);
       fail(abortError());
+      stopTransport();
     }
     if (signal) signal.addEventListener('abort', onAbort, { once: true });
     llmHandlers.set(id, (msg) => {
       if (!msg) return;
       if (msg.t === 'head') {
-        settled = true;
-        const nullBody = [101, 204, 205, 304].includes(msg.status);
-        resolve(new Response(nullBody ? null : stream, { status: msg.status || 500, statusText: msg.statusText || '', headers: msg.retryAfter ? { 'Retry-After': msg.retryAfter } : {} }));
+        if (settled) return;
+        try {
+          const nullBody = [204, 205, 304].includes(msg.status);
+          const response = new Response(nullBody ? null : stream, {
+            status: Number(msg.status) || 0, statusText: msg.statusText || '',
+            headers: msg.retryAfter ? { 'Retry-After': msg.retryAfter } : {}
+          });
+          settled = true;
+          resolve(response);
+        } catch {
+          fail(new Error('Geçersiz HTTP yanıt başlığı.'));
+          stopTransport();
+        }
       } else if (msg.t === 'data') {
         if (!closed) try { controller.enqueue(msg.d); } catch {}
       } else if (msg.t === 'end') {
+        if (!settled) return fail(new Error('HTTP başlığı alınmadan akış sona erdi.'));
         if (!closed) { closed = true; try { controller.close(); } catch {} }
         cleanup();
       } else if (msg.t === 'error') {
@@ -638,7 +657,8 @@ function ipcFetch(url, { headers, body, signal, method = 'POST' }) {
         fail(e);
       }
     });
-    bridge.send('llm-start', id, method === 'GET' ? { url, headers, method } : { url, headers, body });
+    try { bridge.send('llm-start', id, method === 'GET' ? { url, headers, method } : { url, headers, body }); }
+    catch (err) { fail(err); }
   });
 }
 
@@ -812,7 +832,8 @@ async function streamGeminiSSE(res, onChunk, signal) {
     if (!dataLines.length) return false;
     const payload = dataLines.join('\n').trim();
     dataLines = [];
-    if (!payload || payload === '[DONE]') return false;
+    if (!payload) return false;
+    if (payload === '[DONE]') { meta.done = true; return true; }
     let objs;
     try {
       objs = [JSON.parse(payload)];
@@ -847,9 +868,9 @@ async function streamGeminiSSE(res, onChunk, signal) {
   if (!res.body || typeof res.body.getReader !== 'function') {
     const txt = await res.text();
     for (const line of txt.split('\n')) {
-      if (handleLine(line)) { meta.stopped = true; return meta; }
+      if (handleLine(line)) { meta.stopped = !meta.done; return meta; }
     }
-    if (dispatch()) meta.stopped = true;
+    if (dispatch()) meta.stopped = !meta.done;
     return meta;
   }
 
@@ -866,19 +887,19 @@ async function streamGeminiSSE(res, onChunk, signal) {
       while ((nl = buffer.indexOf('\n')) !== -1) {
         const line = buffer.slice(0, nl);
         buffer = buffer.slice(nl + 1);
-        if (handleLine(line)) { meta.stopped = true; return meta; }
+        if (handleLine(line)) { meta.stopped = !meta.done; return meta; }
       }
     }
     buffer += decoder.decode();
     if (buffer) {
       for (const line of buffer.split('\n')) {
-        if (handleLine(line)) { meta.stopped = true; return meta; }
+        if (handleLine(line)) { meta.stopped = !meta.done; return meta; }
       }
     }
-    if (dispatch()) meta.stopped = true;
+    if (dispatch()) meta.stopped = !meta.done;
     return meta;
   } finally {
-    if (meta.stopped || (signal && signal.aborted)) {
+    if (meta.stopped || meta.done || (signal && signal.aborted)) {
       try { reader.cancel().catch(() => {}); } catch {}
     }
     try { reader.releaseLock(); } catch {}
@@ -1221,19 +1242,34 @@ function buildModelScan(available) {
 }
 
 let modelScanBusy = null;
+// Anahtar değişince eski anahtara ait model listesi, düşünme kaydı, bekleme süreleri ve yoldaki istekler geçersizdir
+function resetModelSession() {
+  cancelSpeculation();
+  for (const ctrl of automaticProbes) ctrl.abort();
+  for (const map of [thinkingSession, thinkingProbeDone, thinkingObserved, modelCooldownUntil, groundingOff, goneSwaps]) {
+    for (const name of Object.keys(map)) delete map[name];
+  }
+  if (typeof cancelFollowUps === 'function') cancelFollowUps();
+  ceviriIptal();
+  ceviriSonra = 0;
+  modelScanBusy = null;
+  store.merge({ [MODEL_SCAN_KEY]: null, [THINKING_MODES_KEY]: {} });
+  testResult.textContent = '';
+}
 function scanGeminiModels(force = false) {
   const key = String(store.get('gmKey', '') || '');
   if (!key) return Promise.resolve(null);
   const last = store.get(MODEL_SCAN_KEY, null);
   if (!force && last && typeof last === 'object' && Date.now() - (Number(last.at) || 0) < MODEL_SCAN_TTL_MS) return Promise.resolve(last);
   if (modelScanBusy) return modelScanBusy;
-  modelScanBusy = listGeminiModels(key).then((avail) => {
-    if (!Array.isArray(avail)) return null;
+  const scanTask = listGeminiModels(key).then((avail) => {
+    if (key !== store.get('gmKey') || !Array.isArray(avail)) return null;
     const scan = buildModelScan(avail);
     store.set(MODEL_SCAN_KEY, scan);
     return scan;
-  }).catch(() => null).finally(() => { modelScanBusy = null; });
-  return modelScanBusy;
+  }).catch(() => null).finally(() => { if (modelScanBusy === scanTask) modelScanBusy = null; });
+  modelScanBusy = scanTask;
+  return scanTask;
 }
 
 function modelSwitchLog() {
@@ -1269,7 +1305,9 @@ async function autoReplaceModel(model) {
   if (!isPrimary && !isFallback) return '';
   const p = parseGeminiModel(model);
   const lite = p ? p.lite : isFallback;
+  const stillSelected = () => key === store.get('gmKey', '') && model === (isPrimary ? primaryModel() : fallbackModel());
   const avail = await listGeminiModels(key);
+  if (!stillSelected()) return '';
   if (!Array.isArray(avail)) { delete goneSwaps[model]; return ''; } // ağ yok: sonraki hatada yeniden denenir
   store.set(MODEL_SCAN_KEY, buildModelScan(avail));
   const other = isPrimary ? fallbackModel() : primaryModel();
@@ -1278,6 +1316,7 @@ async function autoReplaceModel(model) {
   for (const c of cands) {
     delete thinkingSession[c];
     const r = await probeThinking(c, key);
+    if (!stillSelected()) return '';
     if (!r.ok) continue; // listede görünüp 404 veren modeller atlanır
     if (r.mode === 'default') { lastResort = lastResort || c; continue; } // HIGH düşünen model: yalnızca son çare
     applyModelSwitch(isPrimary ? 'primary' : 'fallback', c, model, 'auto');
@@ -1524,6 +1563,7 @@ function resetConversationState() {
   MUH?.clearAnalysis?.();
   window.resetInterviewQuestions?.();
   window.kurtariciSifirla?.();
+  window.resetPractice?.();
   cancelProfileRequests();
   if (typeof cancelFollowUps === 'function') cancelFollowUps();
   ceviriIptal();
@@ -1558,7 +1598,7 @@ function resetConversationState() {
   ivUtteranceStartAt = 0;
   lastIvWordsAt = lastCandidateVoiceAt = 0;
   echoDropped = userScrollAt = lastFrozenNoticeAt = 0;
-  latStatus.textContent = '';
+  latStatus.textContent = '⚡ –';
   latStatus.title = '';
   ivKonusmaci = tetikKonusmaci = null;
   lastIvInterimText = '';
@@ -2002,17 +2042,7 @@ fetchJdBtn.onclick = () => withBusyButton(fetchJdBtn, 'Çekiliyor...', async () 
   }
 });
 
-audioRefreshBtn.onclick = async () => {
-  if (!isListening) return showToast('Önce Dinle’ye bas.', 'info');
-  audioRefreshBtn.disabled = true;
-  try {
-    const ok = await refreshAudioOnly('manual');
-    if (ok) showToast('Ses akışı yenilendi (Deepgram bağlantısı korundu).', 'ok');
-    else autoRecover(audioSourceSelect.value === 'mic' ? 'Mikrofon' : 'Sistem sesi');
-  } finally {
-    audioRefreshBtn.disabled = false;
-  }
-};
+audioRefreshBtn.onclick = repairAudio;
 
 fillCompanyFields(activeCompanyKey !== 'Genel' ? activeCompanyKey : '');
 
@@ -2142,6 +2172,8 @@ $('saveSettings').onclick = () => {
   if (!veri.validKey(targetKey)) return showToast('Geçersiz şirket adı.', 'err');
   const changed = targetKey !== activeCompanyKey;
   const prevIdentity = editScope().identityVersion;
+  const changedDg = store.get('dgKey') !== dgKeyInput.value.trim();
+  const changedGm = store.get('gmKey') !== gmKeyInput.value.trim();
   flushSpokenSave();
   const prevTerms = getKeyterms().join('|');
   store.merge({
@@ -2158,6 +2190,7 @@ $('saveSettings').onclick = () => {
     lastCompany: newComp,
     ...($('starStories') ? { starStories: $('starStories').value.trim() } : {})
   });
+  if (changedGm) resetModelSession();
   gmModelInput.value = store.get('gmModel', DEFAULT_MODEL);
   try { renderModelNotice(); } catch {}
   try { syncModelPreset(); } catch {}
@@ -2166,15 +2199,15 @@ $('saveSettings').onclick = () => {
     fillCompanyFields(newComp);
     loadProfiles();
   } else if (prevIdentity !== editScope().identityVersion) loadCompanyHistory();
-  else if (isListening && prevTerms !== getKeyterms().join('|')) restartSocketsOnly();
+  else if (isListening && (changedDg || prevTerms !== getKeyterms().join('|'))) restartSocketsOnly();
   maskApiKeys();
   settingsDiv.style.display = 'none';
   let starTodo = 0;
   try { if (typeof starPlaceholderCount === 'function') starTodo = starPlaceholderCount(); } catch {}
-  if (starTodo) showToast(`Ayarlar kaydedildi. ${starTodo} STAR hikâyesinde "[rakam ekle]" duruyor; rakamları doldurursan cevaplar güçlenir.`, 'info');
-  else refreshHealth().then(state => {
-    if (state?.readOnly) showToast('Dosya okunamadı. Ayarlar yalnız bu oturumda geçerli.', 'err');
-    else if (state?.temporary?.some(k => store.get(k))) showToast('Anahtarlar yalnız RAM’de. Yeniden açılışta tekrar gir.', 'info');
+  refreshHealth(true).then(state => {
+    if (!state || state.readOnly || state.writeFailed || state.pending) showToast('Disk kaydı doğrulanamadı. Ayarlar bu oturumda geçerli.', 'err');
+    else if (state.temporary?.some(k => store.get(k))) showToast('Anahtarlar yalnız RAM’de. Yeniden açılışta tekrar gir.', 'info');
+    else if (starTodo) showToast(`Ayarlar kaydedildi. ${starTodo} STAR hikâyesinde rakam eksik.`, 'info');
     else showToast('Ayarlar kaydedildi.', 'ok');
   });
 };
@@ -2237,14 +2270,16 @@ testApiBtn.onclick = async () => {
   const tests = [geminiTest(pModel, 'Gemini', 'primary', gmModelInput)];
   if (fModel && fModel !== pModel) tests.push(geminiTest(fModel, 'Yedek', 'fallback', gmFallbackInput));
   tests.push(deepgramTest);
-  const results = await Promise.all(tests);
+  const results = (await Promise.allSettled(tests)).map(r => r.status === 'fulfilled' ? r.value : 'Bağlantı ✗ (test tamamlanamadı)');
   const avail = await modelList;
+  if (gmKeyInput.value.trim() !== gmKey || dgKeyInput.value.trim() !== dgKey) { testApiBtn.disabled = false; return; }
   if (Array.isArray(avail)) { store.set(MODEL_SCAN_KEY, buildModelScan(avail)); try { renderModelNotice(); } catch {} }
-  const parts = ['DB ✓', ...results];
+  const state = await refreshHealth(true);
+  const parts = [state && !state.readOnly && !state.writeFailed && !state.pending ? 'DB ✓' : 'DB ✗ (disk kaydı doğrulanamadı)', ...results];
   if (Array.isArray(avail)) parts.push(`Anahtar: ${avail.length} metin modeli erişilebilir`);
   const allOk = parts.filter((p) => !p.startsWith('Anahtar:')).every((p) => p.includes('✓'));
   testResult.style.color = allOk ? '#4ade80' : '#f87171';
-  testResult.textContent = parts.join('  |  ');
+  testResult.textContent = veri.redact(parts.join('  |  '), [gmKey, dgKey]);
   for (const f of fixes) {
     const b = document.createElement('button');
     b.className = 'teal';
@@ -2406,10 +2441,13 @@ function analysisFor(text) {
   }
   return analysisCache.get(text);
 }
+function canRequestVariation() {
+  return navigator.onLine !== false && !!String(store.get('gmKey', '') || '').trim();
+}
 function instantFor(q, hint) {
   const result = analysisFor(q);
   const key = [hint, modeSelect.value, langSelect.value, dgLangHint, lastDetectedLang, hazirSon.id,
-    Date.now() - hazirSon.at < 180000, editScope().identityVersion, store.get('starStories', ''), store.get('jdText', '')].join('|');
+    Date.now() - hazirSon.at < 180000, canRequestVariation(), editScope().identityVersion, store.get('starStories', ''), store.get('jdText', '')].join('|');
   if (result.instantKey !== key) {
     result.instant = anlikYanit(q, hint);
     result.instantKey = key;
@@ -3432,13 +3470,13 @@ function anlikYanit(q, hint = '') {
     const isEn = isEnglishText(q, hint, false);
     const hz = typeof HAZIR !== 'undefined' ? HAZIR.forQuestion(q, activeCompanyKey) : null; // o şirkete hazırlanan cevap önceliklidir
     if (hz && (typeof fixedProfileAllowed !== 'function' || fixedProfileAllowed())) {
-      if (!HAZIR.anindaMi(hz, q) || (!hz.sabit && hz.id === hazirSon.id && Date.now() - hazirSon.at < 180000)) return null; // aynı soru yeniden sorulursa model farklı sözle anlatır
+      if (!HAZIR.anindaMi(hz, q) || (!hz.sabit && hz.id === hazirSon.id && Date.now() - hazirSon.at < 180000 && canRequestVariation())) return null; // aynı soru yeniden sorulursa model farklı sözle anlatır
       return { konu: 'hazir', id: hz.id, cevap: HAZIR.metin(hz, isEn), uyari: hz.uyari || '' };
     }
     const y = KIM.sohbet(q, isEn) || KIM.yanit(q, kimlikKayit(), { isEn, teknik: !!(MUH && MUH.isTechnicalQuestion(q)), cv: `${store.get('cvText', '') || ''} ${store.get('starStories', '') || ''}` });
     if (y) return y;
     const kc = typeof kayitliCevap === 'function' ? kayitliCevap(q, isEn) : null;
-    return kc && kc.id === hazirSon.id && Date.now() - hazirSon.at < 180000 ? null : kc;
+    return kc && kc.id === hazirSon.id && Date.now() - hazirSon.at < 180000 && canRequestVariation() ? null : kc;
   } catch (err) { console.warn('[Kimlik]', err && err.message); return null; }
 }
 function addNotLine(card, metin) {
@@ -3495,7 +3533,7 @@ function checkMevzuatFreshness(now = Date.now()) {
   let type = 'info';
   if (f.expired.length) {
     type = 'err';
-    msg = `Mevzuat: ${f.expired.map((r) => `${r.label} (${fmt(r.until)})`).join(', ')} süresi doldu — bu konularda cevaplar Google ile doğrulanacak; tr_muhasebe_2026.js güncellenmeli.`;
+    msg = `Mevzuat: ${f.expired.map((r) => `${r.label} (${fmt(r.until)})`).join(', ')} süresi doldu. Güncel kaynaktan teyit et.`;
   } else if (f.soon.length) {
     msg = `Mevzuat: ${f.soon.map((r) => `${r.label} ${r.daysLeft} gün sonra (${fmt(r.until)}) bitiyor`).join(', ')}.`;
   } else if (f.staleDays > 180) {
@@ -3627,7 +3665,8 @@ function buildAnswerBody(job) {
     ? sectorContextBlock(getCompanyProfile(activeCompanyKey), !!job.isEn) : '';
   job.isTech = isTech;
   job.mevzuat = acc.blocks.map((b) => b.spec || b.id);
-  job.strip = acc.strip || '';
+  // Süresi dolan kuralda hesap kodları yine görünür (süreyle değişmez), başına uyarı gelir
+  job.strip = [acc.blocks.some((b) => b.expired) ? '⏰ Süresi dolan kural var, tarih ve tutarı teyit et' : '', acc.strip || ''].filter(Boolean).join(' · ');
   job.accBlocks = acc.blocks;
   // Ö3 + Ö4: hesap ve (net dönem varsa) takvim sonucu istem GİRDİsine eklenir (çıktı tavanı 1024 aynı)
   let cal = null;
@@ -4075,7 +4114,7 @@ function offlineNumbers(q, en) {
   return [calc?.lines.join('\n'), due].filter(Boolean).join('\n');
 }
 function speculationEnabled() {
-  return store.get('speculative', true) !== false && autoMode && !!store.get('gmKey', '');
+  return store.get('speculative', true) !== false && autoMode && canRequestVariation();
 }
 
 function sameQuestion(a, b) {
@@ -4860,7 +4899,9 @@ function makeBasePipeline(role, stream) {
 
 async function resumeWithTimeout(ctx, ms = 1500) {
   if (ctx.state === 'running') return true;
-  try { await Promise.race([ctx.resume(), new Promise((r) => setTimeout(r, ms))]); } catch {}
+  let timer;
+  try { await Promise.race([ctx.resume(), new Promise(r => { timer = setTimeout(r, ms); })]); }
+  catch {} finally { clearTimeout(timer); }
   return ctx.state === 'running';
 }
 
@@ -4931,6 +4972,7 @@ async function buildPipelines(acquired) {
 function closeGraph(g) {
   if (!g || g.closed) return;
   g.closed = true;
+  audioGraphs = audioGraphs.filter(item => item !== g);
   try { g.node.port.onmessage = null; g.node.port.close(); g.node.disconnect(); } catch {}
   g.srcs.forEach((src) => { try { src.disconnect(); } catch {} });
   try { if (g.mute) g.mute.disconnect(); } catch {}
@@ -4948,6 +4990,7 @@ function closePipeline(p) {
 function flushPipelineRing(p, handle) {
   const socket = handle && handle.socket ? handle.socket : handle;
   while (p.ring.length) {
+    if (socket.bufferedAmount && socket.bufferedAmount >= DG_BIRIKME_BAYT) return false;
     const b = p.ring[0];
     try {
       if (handle?.flux) fluxQueue(handle, b);
@@ -4986,7 +5029,8 @@ function fluxQueue(h, buf) {
 function pipelineSend(p, buf) {
   if (p.closed || pipelines[p.role] !== p) return;
   const h = channelHandles[p.role];
-  if (h && h.state === 'open' && h.socket.readyState === WebSocket.OPEN) {
+  if (h && h.state === 'open' && h.socket.readyState === WebSocket.OPEN &&
+      (h.socket.bufferedAmount || 0) < DG_BIRIKME_BAYT) {
     try {
       if (!p.ring.length || flushPipelineRing(p, h)) {
         if (h.flux) fluxQueue(h, buf);
@@ -4997,7 +5041,11 @@ function pipelineSend(p, buf) {
   }
   p.ring.push(buf);
   p.ringBytes += buf.byteLength;
-  while (p.ringBytes > PCM_RING_MAX_BYTES && p.ring.length) p.ringBytes -= p.ring.shift().byteLength;
+  while (p.ringBytes > PCM_RING_MAX_BYTES && p.ring.length) {
+    const bytes = p.ring.shift().byteLength;
+    p.ringBytes -= bytes;
+    p.lostBytes = (p.lostBytes || 0) + bytes;
+  }
 }
 
 async function getSystemStream() {
@@ -5025,7 +5073,9 @@ function getRecorderMime() {
 function stopStream(stream) {
   if (!stream) return;
   stream.getTracks().forEach((t) => {
-    t.onended = null;
+    clearTimeout(mutedTimers.get(t));
+    mutedTimers.delete(t);
+    t.onended = t.onmute = t.onunmute = null;
     try { t.stop(); } catch {}
   });
 }
@@ -5126,10 +5176,16 @@ function watchStreamHealth(stream, label, gen) {
       if (gen !== listenGen || !isListening) return;
       autoRecover(label);
     };
+    track.onunmute = () => {
+      clearTimeout(mutedTimers.get(track));
+      mutedTimers.delete(track);
+    };
     track.onmute = () => {
-      setTimeout(() => {
+      track.onunmute();
+      mutedTimers.set(track, setTimeout(() => {
+        mutedTimers.delete(track);
         if (gen === listenGen && isListening && track.muted && track.readyState === 'live') autoRecover(label);
-      }, 3000);
+      }, 3000));
     };
   });
 }
@@ -5149,6 +5205,7 @@ async function refreshAudioOnly(reason = '') {
   const acquired = [];
   try {
     for (const role of roles) {
+      if (gen !== listenGen || !isListening) { acquired.forEach(([, st]) => stopStream(st)); return false; }
       const kind = pipelines[role].sourceKind || (role === 'candidate' ? 'mic' : (audioSourceSelect.value === 'mic' ? 'mic' : 'system'));
       const stream = kind === 'system' ? await getSystemStream() : await getMicStream();
       acquired.push([role, stream, kind]);
@@ -5169,6 +5226,7 @@ async function refreshAudioOnly(reason = '') {
       np.stt = op.stt;
       np.ring = op.ring;            // bekleyen tampon kaybolmaz
       np.ringBytes = op.ringBytes;
+      np.lostBytes = op.lostBytes || 0;
       op.closed = true;
       if (op.graph) oldGraphs.add(op.graph);
       oldStreams.push(op.stream);
@@ -5176,7 +5234,7 @@ async function refreshAudioOnly(reason = '') {
       activeStreams.push(stream);
       watchStreamHealth(stream, sourceLabel(kind), gen);
     });
-    oldGraphs.forEach((g) => { closeGraph(g); audioGraphs = audioGraphs.filter((x) => x !== g); });
+    oldGraphs.forEach(closeGraph);
     oldStreams.forEach(stopStream);
     activeStreams = activeStreams.filter((st) => !oldStreams.includes(st));
     // Ses yenilenirken düşmüş veya yeniden bağlanma zamanlayıcısı sönmüş soket varsa uyandır
@@ -5196,7 +5254,7 @@ async function refreshAudioOnly(reason = '') {
     console.warn('[Ses] Yenileme başarısız:', err);
     return false;
   } finally {
-    audioRefreshing = false;
+    if (gen === listenGen) audioRefreshing = false;
   }
 }
 
@@ -5213,7 +5271,9 @@ async function autoRecover(label, quiet = false) {
   }
   recoverAttempts.push(now);
   if (!quiet) showToast(`${label} kesildi — yalnızca ses akışı yenileniyor...`, 'info');
+  const current = listenGen;
   const ok = await refreshAudioOnly(label);
+  if (current !== listenGen) return;
   if (ok) {
     if (!quiet) showToast(`${label} yenilendi.`, 'ok');
     return;
@@ -5222,8 +5282,10 @@ async function autoRecover(label, quiet = false) {
   // Sadece-ses yenileme olmadıysa: tam yeniden başlatma (eski davranış)
   stopListening();
   recoverPending = true;
-  setTimeout(() => {
-    if (recoverPending && !isListening && !isStarting) {
+  const nextGen = listenGen;
+  recoverTimer = setTimeout(() => {
+    recoverTimer = null;
+    if (nextGen === listenGen && recoverPending && !isListening && !isStarting) {
       recoverPending = false;
       startListening();
     }
@@ -5266,28 +5328,66 @@ setInterval(() => {
 }, 1000);
 
 // Anahtarların kendisi ve önekleri gösterilmez. Durum için ağ isteği gerekmez.
-async function refreshHealth() {
+async function refreshHealth(flush = false) {
   const ui = $('connectionHealth');
   const live = $('liveHealth');
   if (!ui || !live) return;
   let state;
-  try { state = bridge.mobil ? { temporary: ['gmKey', 'dgKey'] } : await bridge.invoke('db-health'); }
+  try { state = await bridge.invoke(flush ? 'db-flush' : 'db-health'); }
   catch { state = null; }
   const key = k => !store.get(k) ? 'eksik' : state?.readOnly || state?.temporary?.includes(k) ? 'yalnız RAM' : 'girildi';
   const cooldown = Math.ceil(((modelCooldownUntil[primaryModel()] || 0) - Date.now()) / 1000);
   const roles = Object.values(channelHandles).filter(Boolean).map(h => {
     const status = { open: 'bağlı', connecting: 'bağlanıyor', retrying: 'yeniden deneniyor', failed: 'hata' }[h.state];
-    return [h.role === 'candidate' ? 'Aday' : 'Görüşmeci', status, h.lang, h.diarize ? 'ayrım açık' : '', h.usedTerms ? '' : 'terimsiz'].filter(Boolean).join(' · ');
+    const p = pipelines[h.role];
+    const buffered = (p?.ringBytes || 0) + (h.socket?.bufferedAmount || 0);
+    const seconds = n => (n / (PCM_SAMPLE_RATE * 2)).toFixed(1);
+    const delay = p?.kind === 'pcm' && buffered > 3200 ? `tampon ${seconds(buffered)} sn` : '';
+    const loss = p?.lostBytes ? `kaybedilen ses ${seconds(p.lostBytes)} sn` : '';
+    return [h.role === 'candidate' ? 'Aday' : 'Görüşmeci', status, h.lang, h.diarize ? 'ayrım açık' : '', h.usedTerms ? '' : 'terimsiz', delay, loss].filter(Boolean).join(' · ');
   });
+  const fresh = MUH?.checkFreshness?.();
+  const regulations = fresh && [`Mevzuat · son doğrulama ${fresh.verifiedAt}`,
+    fresh.expired.length ? `${fresh.expired.length} kuralın süresi doldu` : '',
+    fresh.soon.length ? `${fresh.soon.length} kuralın süresi yaklaşıyor` : ''].filter(Boolean).join(' · ');
   const lines = [navigator.onLine ? 'Ağ çevrimiçi' : 'Ağ çevrimdışı', `Gemini ${key('gmKey')}`, `Deepgram ${key('dgKey')}`];
   const text = [lines.join(' · '), `${modelChain().join(' → ')}${cooldown > 0 ? ` · ana model ${cooldown} sn bekliyor` : ''}`,
-    ...roles, state?.readOnly ? 'Veritabanı okunamadı. Dosyalar korunuyor, bu oturum kaydedilmeyecek.' : ''].filter(Boolean).join('\n');
+    ...roles, regulations, state?.writeFailed ? 'Disk yazımı başarısız. Depolama alanını kontrol et.' : state?.readOnly ? 'Veritabanı okunamadı. Dosyalar korunuyor, bu oturum kaydedilmeyecek.' : ''].filter(Boolean).join('\n');
   if (ui.textContent !== text) ui.textContent = live.textContent = text;
+  const repair = $('repairAudio');
+  if (repair) repair.disabled = !isListening || isStarting || audioRefreshing;
+  const more = $('regulationDates');
+  if (more && fresh) {
+    const gun = r => r.until.split('-').reverse().join('.');
+    const sirali = l => [...l].sort((a, b) => a.until.localeCompare(b.until));
+    const rows = [...sirali(fresh.expired).map(r => `⛔ ${gun(r)} · süresi doldu · ${r.label}`), ...sirali(fresh.soon).map(r => `⏳ ${gun(r)} · ${r.daysLeft} gün kaldı · ${r.label}`)];
+    const value = rows.join('\n') || '45 gün içinde süresi bitecek kural yok.';
+    if (more.textContent !== value) more.textContent = value;
+  }
   return state;
 }
 setInterval(() => {
   if (settingsDiv.style.display === 'flex' || $('latPanel')?.style.display === 'flex') refreshHealth();
 }, 2000);
+// "Sesi yenile" ve ↻: yalnız kopan kanal yeniden bağlanır; bağlantılar sağlamsa ses kaynağı yenilenir. Açık soketler, kartlar ve transkript kalır
+if ($('repairAudio')) $('repairAudio').onclick = repairAudio;
+async function repairAudio() {
+  if (!isListening) return showToast('Önce Dinle’ye bas.', 'info');
+  if (isStarting || audioRefreshing) return;
+  const gen = listenGen;
+  const dgKey = store.get('dgKey', '');
+  if (!dgKey) return showToast('Deepgram anahtarını gir.', 'err');
+  const weak = Object.keys(pipelines).filter(r => channelHandles[r]?.state !== 'open');
+  if (weak.length) {
+    for (const role of weak) connectChannel(role, dgKey);
+    showToast('Kesilen ses bağlantısı yeniden kuruluyor.', 'info');
+  } else if (Object.values(pipelines).every(p => p.kind === 'pcm')) {
+    const ok = await refreshAudioOnly('Elle yenileme');
+    if (gen !== listenGen) return;
+    showToast(ok ? 'Ses yenilendi.' : 'Ses yenilenemedi. Önceki akış korundu.', ok ? 'ok' : 'err');
+  } else autoRecover(audioSourceSelect.value === 'mic' ? 'Mikrofon' : 'Sistem sesi'); // yedek kayıt yolu (MediaRecorder): dinleme kendiliğinden yeniden başlar
+  refreshHealth();
+}
 function refreshConnStatus() {
   if (!isListening) return;
   const hs = Object.values(channelHandles);
@@ -5511,10 +5611,14 @@ function soketNabzi(now = Date.now()) {
     if (!h || h.state !== 'open' || !h.socket) return;
     const bekleme = now - (h.sonMesajAt || h.openedAt);
     const sesVar = !!st && now - st.lastSoundAt < 3000;
-    if (!((h.socket.bufferedAmount || 0) > DG_BIRIKME_BAYT && bekleme > 5000) && !(sesVar && bekleme > DG_SESSIZ_MS)) return;
+    if ((h.socket.bufferedAmount || 0) >= DG_BIRIKME_BAYT) h.congestedAt ||= now;
+    else h.congestedAt = 0;
+    if (!(h.congestedAt && (now - h.congestedAt >= 5000 || bekleme > 5000)) && !(sesVar && bekleme > DG_SESSIZ_MS)) return;
     const dgKey = String(store.get('dgKey', '') || '');
     if (!dgKey) return;
     console.warn('[Deepgram] Bağlantı yanıt vermiyor; yenileniyor:', role);
+    const p = pipelines[role];
+    if (p.kind === 'pcm') p.lostBytes = (p.lostBytes || 0) + (h.socket.bufferedAmount || 0); // tıkanan soketin kuyruğu yazıya dönüşmez
     connectChannel(role, dgKey, 1);
   });
 }
@@ -5743,7 +5847,8 @@ function connectChannel(role, dgKey, retryCount = 0) {
 
 function restartSocketsOnly() {
   const dgKey = store.get('dgKey', '');
-  if (!dgKey || !isListening) return;
+  if (!isListening) return;
+  if (!dgKey) { stopListening(); return; }
   cancelFallback();
   keytermsBroken = false;
   diarizeEski = false;
@@ -5769,6 +5874,9 @@ function restartSocketsOnly() {
 
 function stopListening() {
   listenGen++;
+  clearTimeout(recoverTimer);
+  recoverTimer = null;
+  recoverPending = audioRefreshing = false;
   const wasActive = isListening || isStarting;
   isListening = false;
   isStarting = false;
@@ -5792,12 +5900,19 @@ function stopListening() {
   audioStats = {};
   resetVu();
   if (wasActive) bridge.send('listening-state', false);
+  if (typeof bridge.takeAudioContext === 'function') bridge.takeAudioContext()?.close().catch(() => {});
 }
 
 async function startListening() {
   if (isStarting || isListening) return;
+  clearTimeout(recoverTimer);
+  recoverTimer = null;
+  recoverPending = false;
   const dgKey = String(store.get('dgKey', '') || '');
-  if (!dgKey) return showToast('Önce Ayarlar (⚙) kısmından Deepgram API anahtarını gir.', 'err');
+  if (!dgKey) {
+    if (typeof bridge.takeAudioContext === 'function') bridge.takeAudioContext()?.close().catch(() => {});
+    return showToast('Önce Ayarlar (⚙) kısmından Deepgram API anahtarını gir.', 'err');
+  }
 
   const myGen = ++listenGen;
   const stale = () => myGen !== listenGen;
@@ -5815,8 +5930,9 @@ async function startListening() {
   langHintsBroken = false;
   multiWarnShown = false;
   slowRetryToastShown = false;
-  listenBtn.disabled = true;
-  listenBtn.textContent = 'Başlıyor...';
+  listenBtn.disabled = false;
+  listenBtn.textContent = 'İptal';
+  bridge.send('listening-state', true);
   pendingTranscript = '';
   latestInterimText = '';
   candidateLiveText = '';
@@ -5855,11 +5971,12 @@ async function startListening() {
     }
 
     Object.values(built).forEach((p) => { pipelines[p.role] = p; });
-    Object.values(built).forEach((p) => connectChannel(p.role, dgKey, 0));
+    const currentKey = store.get('dgKey', '');
+    if (!currentKey) { stopListening(); return; }
+    Object.values(built).forEach((p) => connectChannel(p.role, currentKey, 0));
 
     listenBtn.textContent = 'Durdur';
     listenBtn.classList.add('active');
-    bridge.send('listening-state', true);
     lastSilentToastAt = Date.now(); // başlangıçta ilk 5 sn sessizlik uyarısı verme
     probeThinkingOnce();
     renderTranscript();
@@ -5885,9 +6002,10 @@ async function startListening() {
 /* ============================================================
  * 10. Kısayollar, ağ olayları & başlatma
  * ============================================================ */
-listenBtn.onclick = () => {
+listenBtn.onclick = (e) => {
+  if (isStarting && e && e.detail > 1) return; // Dinle'ye çift tıklama: ikinci tıklama başlatmayı iptal etmesin
   recoverPending = false;
-  if (isListening && !isStarting) {
+  if (isListening || isStarting) {
     stopListening();
     renderTranscript();
   } else if (!isListening) {

@@ -134,7 +134,7 @@ function renderer(seed = {}) {
 }
 
 function main(files = {}) {
-  const calls = [], ipc = {}, docs = new Map(Object.entries(files));
+  const calls = [], ipc = {}, olay = {}, docs = new Map(Object.entries(files));
   const write = (file, text) => { docs.set(path.basename(file), text); calls.push([file, text]); };
   const disk = {
     existsSync: () => true, mkdirSync: noop, writeFileSync: write,
@@ -154,10 +154,10 @@ function main(files = {}) {
     isDestroyed() { return false; }
   }
   const electron = {
-    app: { getPath: () => root, setPath: noop, commandLine: { appendSwitch: noop }, on: noop, requestSingleInstanceLock: () => true, whenReady: () => new Promise(noop) },
+    app: { getPath: () => root, setPath: noop, commandLine: { appendSwitch: noop }, on: (k, f) => { olay[k] = f; }, requestSingleInstanceLock: () => true, whenReady: () => new Promise(noop) },
     ipcMain: { on: (k, f) => { ipc[k] = f; }, handle: (k, f) => { ipc[k] = f; } },
     screen: { getPrimaryDisplay: () => ({ workArea: { x: 0, y: 0, width: 1440, height: 900 } }) },
-    BrowserWindow: Win, safeStorage: { isEncryptionAvailable: () => false }, net: {}, desktopCapturer: { getSources: async () => [] }
+    BrowserWindow: Win, powerSaveBlocker: {}, safeStorage: { isEncryptionAvailable: () => false }, net: {}, desktopCapturer: { getSources: async () => [] }
   };
   const req = createRequire(path.join(root, 'index.js'));
   const ctx = vm.createContext({
@@ -167,6 +167,6 @@ function main(files = {}) {
   });
   const run = js => vm.runInContext(js, ctx);
   new vm.Script(source('index.js'), { filename: 'index.js' }).runInContext(ctx);
-  return { run, calls, ipc, docs, electron, disk };
+  return { run, calls, ipc, olay, docs, electron, disk };
 }
 module.exports = { renderer, main };

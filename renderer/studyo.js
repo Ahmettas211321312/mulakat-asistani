@@ -196,13 +196,15 @@ if (typeof document !== 'undefined' && typeof store !== 'undefined' && document.
     const soru = ek ? ek.metin : $('studyoSoru').value.trim(); const g = ek ? null : gorsel;
     if (!soru && !g) return showToast('Ekrandan bir alan kırp, görsel ekle ya da soruyu yaz.', 'info');
     const ctrl = new AbortController(); let sure = false; const t = setTimeout(() => { sure = true; ctrl.abort(); }, 180000);
+    const signal = AbortSignal.any([ctrl.signal, profileLife.signal]);
     calisan = ctrl; $('studyoCoz').disabled = true; $('studyoDur').style.display = '';
     const sekId = sektorSec.value || SEK.algila(soru); const en = langSelect.value === 'en';
     try {
       const r = await ST.calistir({
-        gonder: (m, b) => gonder(m, b, ctrl.signal), modeller: ST.modelZinciri(primaryModel(), fallbackModel()), durum: (m) => { durumEl.textContent = m; },
+        gonder: (m, b) => gonder(m, b, signal), modeller: ST.modelZinciri(primaryModel(), fallbackModel()), durum: (m) => { durumEl.textContent = m; },
         istek: { gorsel: g, metin: soru, baglam: sekId ? SEK.istemBaglami(sekId) : 'Sektör belirtilmedi; görselden anlaşılıyorsa ona uygun hesapları kullan.', dilKurali: en ? `Answer in English.${MUH_RULES.lang.en.short}` : `Türkçe yaz.${MUH_RULES.lang.tr.short}` }
       });
+      signal.throwIfAborted();
       // Sektör sorudan anlaşılmadıysa cevaptan algılanıp gösterilir
       analizKarti(r, soru, sekId || SEK.algila(`${r.metin} ${r.veri.yevmiye.map((x) => x.ad).join(' ')}`));
       durumEl.textContent = '';

@@ -12,6 +12,7 @@
  * ============================================================ */
 const fs = require('fs');
 const path = require('path');
+const { redact } = require('./renderer/veri');
 
 const PLACEHOLDER = 'GITHUB_KULLANICI_ADIN';
 const CHECK_DELAY_MS = 20000;            // açılıştan 20 sn sonra ilk kontrol (açılışı yavaşlatmaz)
@@ -35,7 +36,7 @@ function shortError(err) {
   const msg = String((err && err.message) || err || 'Bilinmeyen hata').split('\n')[0];
   if (/404|not found/i.test(msg)) return 'Sürüm bulunamadı (GitHub reposu veya yayınlanmış sürüm yok).';
   if (/ENOTFOUND|ECONNREFUSED|ETIMEDOUT|net::ERR_/i.test(msg)) return 'İnternet bağlantısı yok; daha sonra tekrar denenecek.';
-  return msg.slice(0, 160);
+  return redact(msg).slice(0, 160);
 }
 
 /*
@@ -45,7 +46,9 @@ function shortError(err) {
  */
 function setupAutoUpdate({ app, getWin, isListening = () => false, resourcesPath = process.resourcesPath, loadUpdater } = {}) {
   const state = { status: 'off', reason: '', version: null, percent: 0, error: '', current: app && app.getVersion ? app.getVersion() : '' };
+  let disposed = false;
   const emit = () => {
+    if (disposed) return;
     try {
       const w = getWin && getWin();
       if (w && !w.isDestroyed()) w.webContents.send('update-status', { ...state });
@@ -59,7 +62,7 @@ function setupAutoUpdate({ app, getWin, isListening = () => false, resourcesPath
 
   if (!app || !app.isPackaged) return off('Geliştirme modunda kapalı (yalnızca kurulu uygulamada çalışır).');
   const cfg = readFeedConfig(resourcesPath);
-  if (!cfg || !cfg.owner || cfg.owner === PLACEHOLDER) return off('Yayın yeri ayarlı değil (package.json → build.publish → owner).');
+  if (!cfg || cfg.provider !== 'github' || !cfg.repo || !cfg.owner || cfg.owner === PLACEHOLDER) return off('Yayın yeri ayarlı değil (package.json → build.publish → owner).');
 
   let autoUpdater;
   try {
@@ -73,17 +76,22 @@ function setupAutoUpdate({ app, getWin, isListening = () => false, resourcesPath
   autoUpdater.autoInstallOnAppQuit = true; // indirilen sürüm uygulama kapanınca kurulur
   autoUpdater.logger = null;
 
+  const subscriptions = [];
+  function listen(name, listener) {
+    autoUpdater.on(name, listener);
+    subscriptions.push([name, listener]);
+  }
   state.status = 'idle';
   state.reason = `${cfg.owner}/${cfg.repo}`;
-  autoUpdater.on('checking-for-update', () => { state.status = 'checking'; state.error = ''; emit(); });
-  autoUpdater.on('update-not-available', () => { state.status = 'latest'; emit(); });
-  autoUpdater.on('update-available', (info) => { state.status = 'downloading'; state.version = info && info.version; state.percent = 0; emit(); });
-  autoUpdater.on('download-progress', (p) => {
+  listen('checking-for-update', () => { state.status = 'checking'; state.error = ''; emit(); });
+  listen('update-not-available', () => { state.status = 'latest'; emit(); });
+  listen('update-available', (info) => { state.status = 'downloading'; state.version = info && info.version; state.percent = 0; emit(); });
+  listen('download-progress', (p) => {
     const pct = Math.round((p && p.percent) || 0);
     if (pct - state.percent >= 10 || pct === 100) { state.percent = pct; emit(); }
   });
-  autoUpdater.on('update-downloaded', (info) => { state.status = 'ready'; state.version = (info && info.version) || state.version; state.percent = 100; emit(); });
-  autoUpdater.on('error', (err) => {
+  listen('update-downloaded', (info) => { state.status = 'ready'; state.version = (info && info.version) || state.version; state.percent = 100; emit(); });
+  listen('error', (err) => {
     // İndirilmiş bir sürüm varsa "hazır" durumu korunur
     if (state.status !== 'ready') state.status = 'error';
     state.error = shortError(err);
@@ -92,10 +100,10 @@ function setupAutoUpdate({ app, getWin, isListening = () => false, resourcesPath
 
   let checking = false;
   const check = () => {
-    if (checking || state.status === 'downloading' || state.status === 'ready') return;
+    if (disposed || isListening() || checking || state.status === 'downloading' || state.status === 'ready') return;
     checking = true;
     Promise.resolve()
-      .then(() => autoUpdater.checkForUpdates())
+      .then(() => { if (!disposed && !isListening()) return autoUpdater.checkForUpdates(); })
       .catch((err) => { if (state.status !== 'ready') state.status = 'error'; state.error = shortError(err); emit(); })
       .finally(() => { checking = false; });
   };
@@ -105,13 +113,25 @@ function setupAutoUpdate({ app, getWin, isListening = () => false, resourcesPath
   if (t2.unref) t2.unref();
 
   // Kullanıcı isterse hemen kur: yalnızca sürüm hazırsa ve görüşme (dinleme) sürmüyorsa
+  let installing = false;
   const install = () => {
-    if (state.status !== 'ready' || isListening()) return false;
-    setImmediate(() => { try { autoUpdater.quitAndInstall(true, true); } catch {} });
+    if (disposed || installing || state.status !== 'ready' || isListening()) return false;
+    installing = true;
+    setImmediate(() => {
+      if (disposed || isListening() || state.status !== 'ready') { installing = false; return; }
+      try { autoUpdater.quitAndInstall(true, true); }
+      catch (err) { installing = false; state.error = shortError(err); emit(); }
+    });
     return true;
   };
-
-  return { state, check, install };
+  function dispose() {
+    disposed = true;
+    clearTimeout(t1);
+    clearInterval(t2);
+    for (const [name, listener] of subscriptions) autoUpdater.removeListener(name, listener);
+    subscriptions.length = 0;
+  }
+  return { state, check, install, dispose };
 }
 
 module.exports = { setupAutoUpdate, readFeedConfig, PLACEHOLDER, shortError };

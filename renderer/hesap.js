@@ -653,12 +653,13 @@
       if (new RegExp(` (\\d{1,2}) (${MONTHS_TR[uniq[0]]}|${MONTHS_EN[uniq[0]]})`).test(n)) return null;
       periodIdx = uniq[0];
     }
-    const today = now instanceof Date && !isNaN(now) ? utc(now.getFullYear(), now.getMonth(), now.getDate()) : null;
+    const tr = now instanceof Date && !isNaN(now) ? new Date(now.getTime() + 3 * 3600000) : null;
+    const today = tr ? utc(tr.getUTCFullYear(), tr.getUTCMonth(), tr.getUTCDate()) : null;
     let periodYear = years[0];
     if (!periodYear) {
       if (!today) return null;
       const base = today.getUTCFullYear();
-      periodYear = [base - 1, base, base + 1].find((y) => rawDeadline(type, y, periodIdx) >= today);
+      periodYear = [base - 1, base, base + 1].find((y) => nextBusinessDay(rawDeadline(type, y, periodIdx)) >= today);
       if (!periodYear) return null;
     }
     const raw = rawDeadline(type, periodYear, periodIdx);

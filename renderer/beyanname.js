@@ -23,7 +23,11 @@
     g.kalem.forEach((k) => { const b = dugme(k.ad, '', () => { if (son && son.beyan.some((x) => x.id === k.id)) { ek = ek.filter((x) => x !== k.id); if (!haric.includes(k.id)) haric.push(k.id); } else { haric = haric.filter((x) => x !== k.id); ek.push(k.id); acik.add(k.id); } hesapla(); }); b.setAttribute('aria-pressed', 'false'); cipler.set(k.id, b); s.appendChild(b); }); $('beyanKatalogIc').appendChild(s);
   });
   const cipYenile = () => cipler.forEach((b, id) => b.setAttribute('aria-pressed', String(!!son && son.beyan.some((x) => x.id === id))));
-  const bugun = new Date(); const gec = new Date(bugun.getFullYear(), bugun.getMonth() - 1, 1); $('beyanAy').value = String(gec.getMonth() + 1); $('beyanYil').value = [2026, 2027].includes(gec.getFullYear()) ? String(gec.getFullYear()) : '2026';
+  // Bildirimin dönemi cihazın saat diliminden bağımsız, Türkiye saatine göre seçilir.
+  const bugun = new Date(Date.now() + 3 * 3600000);
+  const gec = new Date(Date.UTC(bugun.getUTCFullYear(), bugun.getUTCMonth() - 1, 1));
+  $('beyanAy').value = String(gec.getUTCMonth() + 1);
+  $('beyanYil').value = String(Math.min(2027, Math.max(2026, gec.getUTCFullYear())));
 
   /* ---------- Dosya ---------- */
   $('beyanDosyaBtn').addEventListener('click', () => { $('beyanDosya').value = ''; $('beyanDosya').click(); });
@@ -33,9 +37,13 @@
       if (f.size > 15 * 1024 * 1024) throw new Error('Dosya 15 MB sınırını aşıyor.'); const u = new Uint8Array(await f.arrayBuffer()); let v;
       if (/\.(csv|txt|tsv)$/i.test(f.name)) v = M.oku(M.metinOku(DEN.metinCoz(u)), f.name);
       else { const ss = await bridge.invoke('xlsx-read', u); const uy = ss.map((s) => ({ s, h: M.sutunBul(s.satirlar) })).filter((x) => x.h).sort((p, q) => q.h.p - p.h.p || q.s.satirlar.length - p.s.satirlar.length)[0]; if (uy && uy.s.kesik) throw new Error(`Sayfada ${uy.s.kesik.toLocaleString('tr-TR')} satır var, sınır 60.000: eksik okumamak için dosyayı böl ya da .csv ver.`); if (!uy) throw new Error('Hiçbir sayfada "Hesap Kodu, Borç, Alacak" başlıkları bulunamadı.'); v = M.oku(uy.s.satirlar, f.name); }
-      if (no !== surum) return; veri = v; haric = []; $('beyanKatalog').open = false; if (v.tur === 'muavin') { const t = v.hareketler.map((x) => x.t).sort().pop(); if (t && ['2026', '2027'].includes(t.slice(0, 4))) { $('beyanYil').value = t.slice(0, 4); $('beyanAy').value = String(Number(t.slice(5, 7))); } }
+      if (no !== surum) return;
+      // Yeni mizan önceki dosyanın elle girilmiş tutarlarını veya ek beyannamelerini devralmasın. İlk mizandan önce katalogdan seçilenler durur
+      if (veri) { giris = {}; ek = []; acik.clear(); }
+      veri = v; haric = []; son = null;
+      $('beyanYazdir').textContent = ''; $('beyanKatalog').open = false; if (v.tur === 'muavin') { const t = v.hareketler.map((x) => x.t).sort().pop(); if (t && ['2026', '2027'].includes(t.slice(0, 4))) { $('beyanYil').value = t.slice(0, 4); $('beyanAy').value = String(Number(t.slice(5, 7))); } }
       hesapla();
-    } catch (err) { showToast(`Okunamadı: ${hata(err)}`, 'err'); } finally { b.disabled = false; }
+    } catch (err) { if (no === surum) showToast(`Okunamadı: ${hata(err)}`, 'err'); } finally { b.disabled = false; }
   });
   $('beyanTemizle').addEventListener('click', () => { surum++; veri = null; giris = {}; ek = []; haric = []; son = null; acik = new Set(); cipYenile(); kok.textContent = ''; $('beyanYazdir').textContent = ''; $('beyanDurum').textContent = ''; $('beyanCikti').style.display = 'none'; });
   ['beyanAy', 'beyanYil', 'beyanTur', 'beyanKapsam', 'beyanSektor'].forEach((id) => $(id).addEventListener('change', () => { if (['beyanAy', 'beyanYil', 'beyanTur', 'beyanKapsam'].includes(id)) giris = {}; hesapla(); })); // dönem değişince eski dönemin elle girilen tutarları taşınmaz

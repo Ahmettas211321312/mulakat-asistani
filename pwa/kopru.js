@@ -46,6 +46,8 @@
   const isDbKey = (k) => typeof k === 'string' && !!k && !/Enc$/.test(k);
   // Masaüstündeki safeStorage mobilde bulunmaz. Uygulama açılışta geçici anahtar kipini seçer.
   let sessionKeys = false;
+  const failedWrites = new Set();
+  const dbStatus = () => ({ temporary: [...privateKeys], writeFailed: failedWrites.size > 0 });
   const privateKeys = new Set(['gmKey', 'dgKey']);
   function useSessionKeys() {
     sessionKeys = true;
@@ -57,7 +59,8 @@
     try {
       if (value === undefined) root.localStorage.removeItem(PREFIX + key);
       else root.localStorage.setItem(PREFIX + key, JSON.stringify(value));
-    } catch (err) { storageFail(err); }
+      failedWrites.delete(key);
+    } catch (err) { failedWrites.add(key); storageFail(err); }
   }
   function loadDbSync() {
     const db = { ...DEVICE_DEFAULTS };
@@ -90,6 +93,7 @@
     return out;
   }
   async function runLlm(id, req) {
+    if (jobs.has(id)) return;
     const send = (msg) => emit('llm-event', id, msg);
     const method = req && req.method === 'GET' ? 'GET' : 'POST';
     if (!req || !urlAllowed(req.url, method)) {
@@ -102,13 +106,22 @@
       const init = { method, headers: safeHeaders(req.headers), signal: ctrl.signal, cache: 'no-store', credentials: 'omit', referrerPolicy: 'no-referrer' };
       if (method === 'POST') init.body = typeof req.body === 'string' ? req.body : JSON.stringify(req.body || {});
       const res = await root.fetch(req.url, init);
+      ctrl.signal.throwIfAborted();
       send({ t: 'head', retryAfter: res.headers?.get('retry-after') || '', status: res.status, statusText: res.statusText || '' });
       if (res.body) {
         const reader = res.body.getReader();
-        while (true) {
-          const { done, value } = await reader.read();
-          if (done) break;
-          if (value && value.length) send({ t: 'data', d: value });
+        const stop = () => reader.cancel().catch(() => {});
+        ctrl.signal.addEventListener('abort', stop, { once: true });
+        try {
+          while (true) {
+            const { done, value } = await reader.read();
+            ctrl.signal.throwIfAborted();
+            if (done) break;
+            if (value?.length) send({ t: 'data', d: value });
+          }
+        } finally {
+          ctrl.signal.removeEventListener('abort', stop);
+          reader.releaseLock();
         }
       }
       send({ t: 'end' });
@@ -163,12 +176,17 @@
   /* ---------- Ekran kilidi: dinlerken telefon uykuya geçmesin ---------- */
   let wakeWanted = false;
   let wakeLock = null;
+  let requestingWakeLock = false;
   async function syncWakeLock() {
     try {
       if (wakeWanted && document.visibilityState === 'visible' && root.navigator.wakeLock) {
-        if (wakeLock && !wakeLock.released) return;
-        const lock = await root.navigator.wakeLock.request('screen');
-        if (wakeWanted) wakeLock = lock; else lock.release().catch(() => {});
+        if (requestingWakeLock || (wakeLock && !wakeLock.released)) return;
+        requestingWakeLock = true;
+        try {
+          const lock = await root.navigator.wakeLock.request('screen');
+          if (wakeWanted && document.visibilityState === 'visible') wakeLock = lock;
+          else await lock.release();
+        } finally { requestingWakeLock = false; }
       } else if (!wakeWanted && wakeLock) {
         const l = wakeLock;
         wakeLock = null;
@@ -251,6 +269,8 @@
     'listening-state': (active) => { wakeWanted = !!active; syncWakeLock(); }
   };
   const INVOKE = {
+    'db-flush': dbStatus,
+    'db-health': dbStatus,
     'db-path': () => `yalnızca bu cihazda · sürüm ${version}`,
     'app-info': () => ({ version, electron: '', chrome: '' }),
     'web-fetch': (req) => ({ ok: false, blocked: true, message: req && req.kind === 'company' ? COMPANY_MSG : JD_MSG }),

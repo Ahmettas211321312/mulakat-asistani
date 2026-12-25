@@ -1429,13 +1429,20 @@
 
   // Onaylı düzeltmeyle güncellenmiş süreli kural artık "süresi doldu" sayılmaz
   function isUpdatedByCorrection(rule) {
-    return CORRECTIONS.some((c) => c.block === rule.block && rule.key && c.eski.includes(rule.key));
+    // Uygulanamayan eski bir öneri süre uyarısını susturmamalı.
+    if (!rule.key || !CORRECTIONS.some(c => c.block === rule.block && c.eski.includes(rule.key))) return false;
+    const b = BLOCKS.find(x => x.id === rule.block);
+    if (!b) return false;
+    const sections = rule.part ? (b.parts || []).filter(p => p.id === rule.part).map(p => p.text)
+      : rule.note ? (b.notes || []).filter(n => n.id === rule.note).map(n => n.text)
+      : [b.codes, ...(b.steps || []), ...(b.parts || []).map(p => p.text)];
+    return sections.some(t => t?.includes(rule.key) && !fix(b.id, t).includes(rule.key));
   }
 
   // Bitiş günü dahil geçerlidir (31.01.2027 gün sonuna kadar)
   function isExpired(rule, now) {
     if (isUpdatedByCorrection(rule)) return false;
-    return toTime(now) > new Date(rule.until + 'T23:59:59+03:00').getTime();
+    return toTime(now) > new Date(rule.until + 'T23:59:59.999+03:00').getTime();
   }
 
   /*
@@ -1611,8 +1618,8 @@
     selections.clear();
   }
   function selectAccountingContext(soru, opts = {}) {
-    if (opts.now) return selectFresh(soru, opts);
-    const key = JSON.stringify([sektorEki(soru), opts.kopru !== false, opts.prevIds || [], new Date().toDateString()]);
+    if (opts.now != null) return selectFresh(soru, opts);
+    const key = JSON.stringify([sektorEki(soru), opts.kopru !== false, opts.prevIds || [], Math.floor((Date.now() + 10800000) / 86400000)]);
     if (!selections.has(key)) {
       if (selections.size >= 32) selections.delete(selections.keys().next().value);
       selections.set(key, selectFresh(soru, opts));
@@ -1772,7 +1779,7 @@
     const soon = [];
     for (const r of EXPIRING) {
       if (isUpdatedByCorrection(r)) continue;
-      const end = new Date(r.until + 'T23:59:59+03:00').getTime();
+      const end = new Date(r.until + 'T23:59:59.999+03:00').getTime();
       const daysLeft = Math.ceil((end - t) / day);
       const item = { ...r, daysLeft: Math.max(0, daysLeft) };
       if (t > end) expired.push(item);

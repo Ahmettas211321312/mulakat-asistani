@@ -1,6 +1,6 @@
 {
   "name": "mulakat-asistani",
-  "version": "1.3.0",
+  "version": "1.4.0",
   "private": true,
   "description": "Kişisel mülakat hazırlık ve prova asistanı (Electron)",
   "main": "index.js",
@@ -8,7 +8,7 @@
     "start": "electron .",
     "dev": "electron . --enable-logging",
     "test": "node test/nlp.test.js && node test/muhasebe2026.test.js && node test/hesap.test.js && node test/duzeltme.test.js && node test/webfetch.test.js && node test/core.test.js && node test/gorusme.test.js && node test/studyo.test.js && node test/rehber.test.js && node test/beyanname.test.js && node test/temiz.test.js && node test/pwa.test.js && node test/guncelle.test.js",
-    "posttest": "node test/canli.test.js && node test/pro.test.js && node test/fatura.test.js && node test/ceviri.test.js",
+    "posttest": "node test/canli.test.js && node test/pro.test.js && node test/fatura.test.js && node test/ceviri.test.js && node test/bakim.test.js",
     "guncelle": "node scripts/guncelle.js",
     "eval": "electron test/eval-electron.js",
     "eval:node": "node test/eval.js",
@@ -16,14 +16,15 @@
     "build:pwa": "node scripts/build-pwa.js",
     "pack": "electron-builder --dir",
     "dist": "electron-builder --win --publish never",
-    "release": "electron-builder --win --publish always"
+    "release": "electron-builder --win --publish always",
+    "verify": "npm test && npm run build:pwa"
   },
   "keywords": [],
   "author": "Ahmet",
   "license": "ISC",
   "type": "commonjs",
   "dependencies": {
-    "electron-updater": "^6.3.9",
+    "electron-updater": "^6.8.11",
     "exceljs": "^4.4.0"
   },
   "devDependencies": {
@@ -36,7 +37,7 @@
     },
     "exceljs": {
       "unzipper": "^0.12.5",
-      "uuid": "^11.1.1"
+      "uuid": "^14.0.3"
     }
   },
   "build": {
@@ -95,5 +96,8 @@
         "releaseType": "release"
       }
     ]
+  },
+  "engines": {
+    "node": ">=22.12.0"
   }
 }

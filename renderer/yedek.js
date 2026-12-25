@@ -42,7 +42,7 @@
     list.sort((a, b) => ((a[0].ts || 0) - (b[0].ts || 0)) || (a[1] - b[1]));
     return list.map((x) => x[0]).slice(-max);
   };
-  const mergeHistory = mergeList((x) => `${x.ts || ''}|${x.type || ''}|${x.q || x.spoken || ''}`, 40); // app.js MAX_HISTORY
+  const mergeHistory = mergeList((x) => JSON.stringify([x.identityVersion, x.ts, x.type, x.q || x.spoken]), 40); // app.js MAX_HISTORY
   // Düzenlenmiş cevaplar (duzeltme.js): en yeni başta; aynı soruda en son düzenlenen kalır
   const mergeEdits = (cur, inc) => {
     const all = [...(Array.isArray(cur) ? cur.filter(isObj) : []), ...inc].map((x, i) => [x, i]);
@@ -149,7 +149,7 @@
     const parts = Object.keys(LABELS).filter(n).map((k) => `${n(k)} ${LABELS[k]}`);
     if (veri.cvText) parts.push('CV');
     if (veri.starStories) parts.push('STAR hikâyeleri');
-    if (veri.cheatSheetNotes) parts.push('hızlı notlar');
+    if (veri.cheatSheetNotes || n('companyNotes')) parts.push('hızlı notlar');
     const keys = [veri.gmKey && 'Gemini', veri.dgKey && 'Deepgram'].filter(Boolean);
     parts.push(keys.length ? `API anahtarı (${keys.join(' + ')})` : 'API anahtarı yok');
     return parts.join(' · ');
@@ -205,15 +205,29 @@ if (typeof document !== 'undefined' && typeof store !== 'undefined') (() => {
     const no = document.createElement('button');
     no.textContent = 'Vazgeç';
     no.addEventListener('click', clearPreview);
-    ok.addEventListener('click', () => {
+    ok.addEventListener('click', async () => {
       if (isListening) return say('Önce Dinlemeyi durdur.', 'info');
-      flushAllPendingSaves(); // bekleyen yazma, içe aktarılanın üstüne gelmesin
-      store.merge(Y.mergeInto(store.data, y.veri));
-      ok.disabled = true;
-      no.disabled = true;
-      say(bridge.mobil ? 'Yedek yüklendi. Yenilemeden sonra anahtarları yeniden gir.' : 'Yedek içe aktarıldı, uygulama yenileniyor...', 'ok');
-      try { sessionStorage.removeItem('oturum'); } catch { /* yoksay */ } // yeni veriyle de temiz başlangıç
-      setTimeout(() => bridge.send('reload-app'), 700);
+      ok.disabled = no.disabled = true;
+      try {
+        flushAllPendingSaves();
+        const before = await bridge.invoke('db-flush');
+        if (!before || before.readOnly || before.writeFailed || before.pending) throw new Error('Mevcut ayarlar yazılamadı. İçe aktarım başlatılmadı.');
+        if (isListening) throw new Error('Dinleme başladı. Aktarım durdu.');
+        const patch = Y.mergeInto(store.data, y.veri);
+        store.merge(patch);
+        const after = await bridge.invoke('db-flush');
+        if (!after || after.readOnly || after.writeFailed || after.pending) throw new Error('Yazma tamamlanamadı. Depolama alanını kontrol et ve yeniden dene.');
+        say(bridge.mobil ? 'Yedek yüklendi. Yenilemeden sonra anahtarları yeniden gir.' : 'Yedek içe aktarıldı, uygulama yenileniyor...', 'ok');
+        sessionRefresh();
+      } catch (err) {
+        say(err.message || String(err), 'err');
+        ok.disabled = no.disabled = false;
+      }
+      function sessionRefresh() {
+        if (isListening) return say('Yedek yazıldı. Dinlemeyi durdurduktan sonra uygulamayı yeniden aç.', 'info');
+        try { sessionStorage.removeItem('oturum'); } catch {}
+        bridge.send('reload-app');
+      }
     });
     row.append(ok, no);
     box.append(info, row);
@@ -222,10 +236,16 @@ if (typeof document !== 'undefined' && typeof store !== 'undefined') (() => {
   }
 
   inBtn.addEventListener('click', () => { file.value = ''; file.click(); });
+  let selection = 0;
   file.addEventListener('change', async () => {
+    const id = ++selection;
     const f = file.files && file.files[0];
     if (!f) return;
     clearPreview();
-    try { preview(Y.parse(await f.text())); } catch (err) { say(err.message || String(err), 'err'); }
+    if (f.size > 50 * 1024 * 1024) return say('Yedek 50 MB sınırını aşıyor.', 'err');
+    try {
+      const raw = await f.text();
+      if (id === selection) preview(Y.parse(raw));
+    } catch (err) { if (id === selection) say(err.message || String(err), 'err'); }
   });
 })();

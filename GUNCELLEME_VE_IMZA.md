@@ -2,7 +2,8 @@
 
 ## 1) Bir kez yapılacak kurulum
 
-1. Proje klasöründe `npm install` çalıştır (electron-updater eklenir).
+1. Node.js 22.12 veya üstü gerekir (`node -v` ile bak). Proje klasöründe
+   `npm install` çalıştır (`package-lock.json` içindeki sürümler kurulur).
 2. GitHub'da **herkese açık** yeni bir repo aç: `copilot-pro-releases`.
    İçine kod koyma; bu repo yalnızca kurulum dosyalarını (Releases) taşır.
 3. `package.json` içinde `build.publish` → `owner` alanındaki
@@ -12,21 +13,26 @@
    **Fine-grained token**: yalnızca `copilot-pro-releases` reposu, izin
    *Contents: Read and write*. Token'ı hiçbir dosyaya yazma.
 
+`npm run verify` bütün testleri çalıştırır; hepsi geçerse telefon sürümünü
+`dist-pwa` klasörüne derler. Hiçbir şey yayınlamaz.
+
 ## 2) Yeni sürüm yayınlamak
 
-1. `package.json` içindeki `version` değerini artır (ör. 1.3.0 → 1.3.1).
-2. PowerShell'de (token yalnızca bu pencerede geçerli olur):
+1. Sürümü yükselt: `npm version 1.4.1 --no-git-tag-version`
+   (`package.json` ile `package-lock.json` birlikte değişir, commit atmaz).
+2. PowerShell'de (token yalnızca bu pencerede geçerli olur). `npm run verify`
+   hata verirse son komutu çalıştırma:
 
    ```powershell
    $env:GH_TOKEN = "github_pat_..."
-   npm test
+   npm run verify
    npm run release
    ```
 
 3. GitHub'daki `copilot-pro-releases` → Releases sayfasında sürüm görünür.
    Kurulu uygulamalar açılıştan ~20 sn sonra (sonra 6 saatte bir) yeni sürümü
-   arka planda indirir. Görüşme sırasında asla yeniden başlatmaz; uygulama
-   kapanınca ya da Ayarlar → "Şimdi yeniden başlat" ile kurulur.
+   arka planda indirir. Dinleme açıkken yeni kontrol başlatmaz ve asla yeniden
+   başlatmaz; uygulama kapanınca ya da Ayarlar → "Şimdi yeniden başlat" ile kurulur.
 
 Yalnızca kendin için kurulum dosyası üretmek istersen `npm run dist` yeterli
 (hiçbir şey yayınlamaz).
@@ -55,7 +61,8 @@ menüsünde kullanılır. Değiştirmek istersen aynı adla yeni bir .ico koyman
 
 ## 5) Yedekleme ve İmzasız Güncelleme Notu
 
-* **Yedekleme / Taşıma:** Kalıcı veriler `%APPDATA%\CopilotPRO-Data\database.json` içinde, API anahtarlarını çözen Windows DPAPI anahtarı ise `%APPDATA%\mulakat-asistani\Local State` içindedir. Başka bir bilgisayara geçerken yalnızca `CopilotPRO-Data` kopyalanırsa API anahtarlarının Ayarlar'dan bir kez yeniden girilmesi gerekir.
+* **Yedekleme / Taşıma:** Kalıcı veriler `%APPDATA%\CopilotPRO-Data\database.json` içinde, API anahtarlarını çözen Windows DPAPI anahtarı ise `%APPDATA%\mulakat-asistani\Local State` içindedir ve Windows kullanıcı hesabına bağlıdır. Başka bir bilgisayara geçerken yalnızca `CopilotPRO-Data` kopyalanırsa API anahtarlarının Ayarlar'dan bir kez yeniden girilmesi gerekir.
+* **Kayıt kontrolü:** Ayarlar'da Kaydet'e basınca dosyanın diske yazılıp yazılmadığı kontrol edilir. Yazılamazsa uygulama uyarır; değişiklik o oturumda geçerli kalır ve kayıt yeniden denenir. Telefon sürümünde API anahtarları diske hiç yazılmaz, sayfa yenilenince yeniden girilir.
 * **İmzasız Otomatik Güncelleme:** Kod imzalama sertifikası (`CSC_LINK`) olmadan GitHub üzerinden otomatik güncelleme açılırsa Windows SmartScreen sessiz kurulumu engelleyebilir; sertifika yoksa yeni sürümü kurulum `.exe` dosyasıyla güncellemek daha güvenlidir.
 
 ## 6) Electron / electron-builder güvenli güncelleme
@@ -73,6 +80,8 @@ Herhangi bir adım hata verirse `package.json` ve `package-lock.json` otomatik
 olarak eski hâline yazılır ve `npm ci` ile `node_modules` geri kurulur.
 `npm ci` de tamamlanamazsa yedekler `package.json.bak` / `package-lock.json.bak`
 olarak kalır; uygulamayı kapatıp `npm ci` komutunu elle çalıştırman yeterli.
+Sonra iki `.bak` dosyasını başka bir klasöre taşı: güncelleyici eski yedeğin
+üzerine yazmaz, onlar durdukça yeni güncelleme başlatmaz.
 Ana sürüm atlamalarında (ör. Electron 45 → 46) testler geçse bile uygulamayı
 bir kez açıp Dinle / Ayarlar ekranlarını kontrol etmen önerilir.
 

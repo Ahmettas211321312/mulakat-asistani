@@ -110,7 +110,7 @@
       dinleBtn.title = dinliyor ? 'Dinlemeyi durdur' : 'Dinle';
       dinleBtn.setAttribute('aria-label', dinleBtn.title);
     };
-    dinleBtn.onclick = () => listenBtn.click();
+    dinleBtn.onclick = (e) => { if (!(e && e.detail > 1)) listenBtn.click(); }; // çift tıklama başlatıp hemen iptal etmesin
     if (typeof MutationObserver === 'function') new MutationObserver(esle).observe(listenBtn, { attributes: true, attributeFilter: ['class', 'disabled'] });
     esle();
   }
