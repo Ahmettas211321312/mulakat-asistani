@@ -235,7 +235,7 @@ async function generateThankYouMail(history, btn) {
 /* ---------------- 1) Prova modu ---------------- */
 const KAL = (typeof window !== 'undefined' && window.KALITE) || (typeof require === 'function' ? require('./kalite.js') : null);
 const _HAZIR = (typeof window !== 'undefined' && window.HAZIR) || (typeof require === 'function' ? require('./hazir.js') : null);
-const provaPool = () => [...(KAL ? KAL.GOLD : []), ...(_HAZIR ? [..._HAZIR.LIST, ...(_HAZIR.FIBA || []), ...(_HAZIR.NAZALI || []), ...(_HAZIR.NAZALI_PROVA || [])] : []), ...(typeof KIMLIK !== 'undefined' ? KIMLIK.GECMIS : [])]; // altın sorular + adayın hazırladığı cevaplar
+const provaPool = () => [...(KAL ? KAL.GOLD.filter((x) => x.konu !== 'Enerji Sektörü' || typeof KIMLIK === 'undefined' || !KIMLIK.enerjiMi || KIMLIK.enerjiMi()) : []), ...(_HAZIR ? [..._HAZIR.LIST, ...(_HAZIR.FIBA || []), ...(_HAZIR.NAZALI || []), ...(_HAZIR.NAZALI_PROVA || [])] : []), ...(typeof KIMLIK !== 'undefined' ? (KIMLIK.provaGecmis ? KIMLIK.provaGecmis() : KIMLIK.GECMIS) : [])]; // altın sorular + adayın hazırladığı cevaplar
 const PROVA_HISTORY_KEY = 'provaHistory';
 const PROVA_HISTORY_MAX = 100;
 let provaCurrent = null;

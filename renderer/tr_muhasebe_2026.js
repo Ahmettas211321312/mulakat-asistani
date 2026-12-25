@@ -1591,7 +1591,19 @@
     return l.length ? { tr: l.slice(0, 2).join(' '), zorla: / vat (return )?[12] | vat (one|two) /.test(n) } : null;
   }
 
+  // Türkçe kısaltma ve günlük söyleyiş (renderer/kavram.js): "FGK", "teknokent", "indirimler tarafı" doğru bölüme gider; iki kavramda ikisi de gelir
+  const kavramApi = () => { try { return (typeof window !== 'undefined' && window.KAVRAM) || (typeof require === 'function' ? require('./kavram.js') : null); } catch { return null; } };
   function selectAccountingContext(soru, opts = {}) {
+    const ilk = terimSec(soru, opts);
+    const K = kavramApi();
+    const ara = K && opts.kopru !== false ? K.mevzuatAnahtari(soru).slice(0, 2) : [];
+    if (!ara.length || (ara.length === 1 && ilk.length && !ilk.every((x) => x.followUp))) return ilk;
+    const l = ilk.filter((x) => !x.followUp);
+    ara.forEach((a) => { const b = baglamSec(a, { now: opts.now })[0]; if (b && l.length < 2 && !l.some((x) => x.spec === b.spec)) l.push(b); });
+    return l.length ? l : ilk;
+  }
+
+  function terimSec(soru, opts = {}) {
     const en = opts.kopru === false ? null : ingilizceKarsilik(soru);
     if (en && en.zorla) { const r = baglamSec(en.tr, { now: opts.now }); if (r.length) return r; }
     const ilk = baglamSec(soru, opts);

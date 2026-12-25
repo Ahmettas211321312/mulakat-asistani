@@ -2268,6 +2268,8 @@ function isDuplicateQuestion(norm, now) {
   if (!norm || !lastAnsweredNorm) return false;
   if (now - lastAnsweredAt > DEDUP_WINDOW_MS) return false;
   if (norm === lastAnsweredNorm) return true;
+  // Kavram kısa sürede yeniden soruluyorsa ("peki örtülü sermaye?") yeni sorudur; 2,5 sn içindeki tekrar ses tanıma yankısıdır
+  if (now - lastAnsweredAt > 2500 && typeof KAVR !== 'undefined' && KAVR && KAVR.kavramlar(norm).length) return false;
   if (!sameNumbers(norm, lastAnsweredNorm)) return false;
   if (lastAnsweredNorm.includes(norm) && norm.length >= 8) return true;
   const sim = jaccard(tokenSet(norm), tokenSet(lastAnsweredNorm));
@@ -3018,7 +3020,7 @@ function getModeConfig(questionText) {
  * Havuzdaki eski statik teknik cevaplar da (önceden bankanın gölgesinde kalıyordu) aynı nedenle
  * 0 ms basılmaz; havuz yalnızca kişisel/İK soruları için kullanılır.
  */
-const DEFAULT_CV = 'Ahmet Emre Taş, 25. Anadolu Üniversitesi İşletme Yönetimi lisans (çalışırken tamamladı). 4 yıl muhasebe: KPMG bordrosunda Borusan Holding ve grup şirketlerine dış kaynak genel muhasebe (1,5 yıl, SAP FI/MM; Borusan EnBW Enerji dahil: EPİAŞ, YEKDEM), Crowe (1 yıl, Orka ve Luca), Satguru (1,5 yıl, Logo Tiger). İleri Excel. İngilizce B1.';
+const DEFAULT_CV = 'Ahmet Emre Taş, 25. Anadolu Üniversitesi İşletme Yönetimi lisans (çalışırken tamamladı). 4 yıl muhasebe: KPMG bordrosunda Borusan Holding ve grup şirketlerine dış kaynak genel muhasebe (1,5 yıl, SAP FI/MM), Crowe (1 yıl, Orka ve Luca), Satguru (1,5 yıl, Logo Tiger). İleri Excel. İngilizce B1.';
 
 // Kişisel Gerçekler Kilidi (renderer/kimlik.js): biyografik bilgi yalnız profilden gelir; model cevabı ekrana ve hafızaya süzülerek girer
 const KIM = (typeof window !== 'undefined' && window.KIMLIK) || null;
@@ -3041,6 +3043,20 @@ function kilitle(text, job = null, kismi = false) {
     return r.metin;
   } catch (err) { console.warn('[Kimlik]', err && err.message); return String(text); }
 }
+// Yaşanmış olay ve kavram soruları: metin kayıttan gelir, model olay uyduramaz. Aday kendi hikâyesini yazdıysa ona dokunulmaz
+const KAVR = (typeof window !== 'undefined' && window.KAVRAM) || null;
+function kayitliCevap(q, isEn) {
+  try {
+    if (KON && KON.ornekIstegi(q) && !(MUH && MUH.isTechnicalQuestion(q))) {
+      const o = KON.starOrnek(q);
+      const kendi = o && typeof pickStarStory === 'function' ? pickStarStory(q) : '';
+      if (o && (!kendi || kendi === o.en.replace(/\n/g, ' ') || kendi === o.tr)) return { konu: 'ornek', id: `ornek:${o.id}`, cevap: KON.ornekMetni(o, isEn), uyari: o.teyit ? 'Genel örnek: yaşadığın bir olayla örtüşüyorsa söyle; işyeri ya da isim sorulursa uydurma.' : '' };
+    }
+    const k = !isEn && KAVR ? KAVR.kisaCevap(q) : null;
+    if (k) return { konu: 'kavram', id: k.id, cevap: k.cevap, uyari: '' };
+  } catch (err) { console.warn('[Kavram]', err && err.message); }
+  return null;
+}
 let hazirSon = { id: '', at: 0 };
 // Modelsiz, anında cevap: iltifat/süreç bilgisi ve tek konulu biyografik soru
 function anlikYanit(q, hint = '') {
@@ -3053,7 +3069,10 @@ function anlikYanit(q, hint = '') {
       if (!HAZIR.anindaMi(hz, q) || (!hz.sabit && hz.id === hazirSon.id && Date.now() - hazirSon.at < 180000)) return null; // aynı soru yeniden sorulursa model farklı sözle anlatır
       return { konu: 'hazir', id: hz.id, cevap: HAZIR.metin(hz, isEn), uyari: hz.uyari || '' };
     }
-    return KIM.sohbet(q, isEn) || KIM.yanit(q, kimlikKayit(), { isEn, teknik: !!(MUH && MUH.isTechnicalQuestion(q)), cv: `${store.get('cvText', '') || ''} ${store.get('starStories', '') || ''}` });
+    const y = KIM.sohbet(q, isEn) || KIM.yanit(q, kimlikKayit(), { isEn, teknik: !!(MUH && MUH.isTechnicalQuestion(q)), cv: `${store.get('cvText', '') || ''} ${store.get('starStories', '') || ''}` });
+    if (y) return y;
+    const kc = typeof kayitliCevap === 'function' ? kayitliCevap(q, isEn) : null;
+    return kc && kc.id === hazirSon.id && Date.now() - hazirSon.at < 180000 ? null : kc;
   } catch (err) { console.warn('[Kimlik]', err && err.message); return null; }
 }
 function addNotLine(card, metin) {
@@ -3082,7 +3101,14 @@ const PROMPT_NOTES_CHARS = 300;
  */
 const MUH = (typeof window !== 'undefined' && window.TR_MUHASEBE_2026) || null;
 if (typeof HAZIR !== 'undefined' && HAZIR.setIlan) HAZIR.setIlan(() => store.get('jdText', ''));
-if (MUH && MUH.setSektorKaynak) MUH.setSektorKaynak(() => `${activeCompanyKey} ${String(store.get('jdText', '') || '').slice(0, 4000)}`);
+// Seçili şirketin sektörü: şirket seçiliyken önceki görüşmeden kalan ilan metni (ör. enerji ilanı) sektörü değiştirmez
+function sektorKaynagi() {
+  const ilan = String(store.get('jdText', '') || '').slice(0, 4000);
+  const danisman = KIM && KIM.sirketTuru && KIM.sirketTuru() === 'danisman';
+  return danisman ? String(activeCompanyKey) : `${activeCompanyKey} ${ilan}`;
+}
+if (KIM && KIM.setBaglam) KIM.setBaglam(() => ({ ad: activeCompanyKey, ilan: store.get('jdText', '') }));
+if (MUH && MUH.setSektorKaynak) MUH.setSektorKaynak(sektorKaynagi);
 // Ö3/Ö4/Ö12: deterministik hesap motoru + beyan takvimi (renderer/hesap.js); yoksa özellik sessizce kapalı
 const HESAP = (typeof window !== 'undefined' && window.HESAP) || null;
 // "Cevap Düzenle & Hatırla": kayıtlı soru → düzeltilmiş cevap çiftleri (renderer/duzeltme.js; kalıcı DB anahtarı answerEdits)
@@ -3148,6 +3174,8 @@ function yerelCevap(q, isEn) {
     const y = kimlik ? kimlik.yanit(q, store.get('kimlikProfil', null), { isEn, teknik: !!(MUH && MUH.isTechnicalQuestion(q)), cv: String(store.get('cvText', '') || '') }) : null;
     // Tek maddelik soruda kısa kilit cevabı, uzun hazır metinden iyidir
     if (hz && !(y && ['staj', 'program', 'bildirim', 'askerlik', 'baslama'].includes(y.konu))) return { id: hz.id, cevap: HAZIR.metin(hz, isEn), uyari: hz.uyari || '', turkce: !hz.en };
+    const kc = !y && typeof kayitliCevap === 'function' ? kayitliCevap(q, isEn) : null;
+    if (kc) return kc;
     if (!y && typeof POOL !== 'undefined' && NLP.findPoolItem) { // ücret beklentisi, güçlü yön gibi sorular: havuz metni dayanak olur
       const h = NLP.findPoolItem(POOL, q);
       if (h) return { id: `havuz:${h.id}`, cevap: isEn ? h.en : h.tr, uyari: '' };
@@ -3160,6 +3188,7 @@ function cokluSoru(q) {
   if (typeof NLP.splitQuestions !== 'function') return [];
   const parca = NLP.splitQuestions(q);
   if (parca.length < 2) return [];
+  if (typeof HAZIR !== 'undefined' && HAZIR && HAZIR.tanitimMi && HAZIR.tanitimMi(q)) return []; // sohbetli tanıtım sorusu tek karttır
   const hz = typeof HAZIR !== 'undefined' && HAZIR ? HAZIR.forQuestion(q, activeCompanyKey) : null;
   if (hz && hz.q && normalizeText(hz.q) === normalizeText(q)) return []; // prova edilen sorunun kendisi
   if (typeof KIM !== 'undefined' && KIM && KIM.GECMIS && KIM.GECMIS.some((x) => normalizeText(x.q) === normalizeText(q))) return [];
@@ -3245,6 +3274,7 @@ function buildAnswerBody(job) {
   // Yıl içinde değişebilen oran (gecikme zammı, tecil faizi): referans rakamı verir, arama doğrular; yine uydurma yok
   const oynak = useSearch && !unsure && (job.mevzuat || []).some((s) => /:parts:gecikme$/.test(s));
   const oynakSatir = !oynak ? '' : job.isEn ? 'This rate can change during the year: use the reference figure unless the search clearly shows a newer one; never invent one.\n' : 'Bu oran yıl içinde değişebilir: referanstaki oranı ver, daha yenisini uydurma (arama net doğrulamıyorsa); "ödeme günü teyit ederim" de.\n';
+  const kavramSatir = !job.isEn && !isStar && !sorular.length && typeof KAVR !== 'undefined' && KAVR && KAVR.kavramlar(job.q).length && job.q.split(/\s+/).length <= 14 ? 'Kavram sorusu: 2-4 kısa konuşma cümlesi; önce tanım, sonra oran ya da kural, sonra muhasebe/KKEG etkisi.\n' : '';
   // STAR hikâye bankası (renderer/ozellikler.js): deneyim/STAR sorularında en uygun hikâye
   let story = '';
   try { story = typeof pickStarStory === 'function' && (isStar || NLP.isExperienceQuestion(job.q)) ? pickStarStory(job.q) : ''; } catch { story = ''; }
@@ -3314,7 +3344,7 @@ function buildAnswerBody(job) {
     const unsureLine = unsure ? `Bu rakam için referans yok: kesin tutar/oran/tarih UYDURMA${useSearch ? ' (arama net doğrulamıyorsa)' : ''}; genel kuralı söyle ve "güncel tutarı teyit ederim" de.\n` : '';
     const fmt = !isTech ? job.cfg.trRule : (shortRef ? '2-3 vurucu cümle, 35-55 kelime; dolgu yok.' : wideRef ? '80-95 kelime (95\'i asla aşma), 6-8 kısa cümle, cümle başına en çok 15 kelime; hiçbir ZORUNLU kodu atlama.' : '60-80 kelime (85\'i asla aşma), 5-7 kısa cümle; cümle başına en çok 15 kelime; cümleyi asla yarım bırakma.');
     const fmtSon = sorular.length ? `HER soruyu sırayla ve ayrı ayrı cevapla; her biri yeni satırda "1) ", "2) "${sorular.length > 2 ? ', "3) "' : ''} ile başlasın. Her biri için 2-3 kısa cümle, cümle başına en çok 15 kelime, önce doğrudan cevap. En başa tek kısa geçiş cümlesi koyabilirsin ("${sorular.length === 2 ? 'İkisine de' : 'Hepsine'} kısaca cevap vereyim."). Hiçbir soruyu atlama, birleştirme, yalnız sonuncuyu cevaplama. ZORUNLU kod gerekiyorsa bu cümlelerin içinde söyle.` : fmt;
-    user = `${memory ? 'Hafıza:\n' + memory + '\n' : ''}${notes ? 'Notlar:\n' + notes + '\n' : ''}${refBlock}${sectorBlock}${liveLine}${unsureLine}${oynakSatir}${calcBlock}${storyBlock}${companyBlock}${panelBlok}Görüşmeci: "${q}"\n${job.isManual ? '' : 'Adaya yöneltilen soru/istek değilse SADECE SKIP yaz.\n'}Biçim: ${fmtSon}${compound && !sorular.length ? '\nBirleşik soru: Birleşik sorunun TÜM kısımlarını sırasıyla kısa ve net cevapla, ilk kısmı asla atlama. Kelime sınırını ~1,6 katına kadar aşabilirsin; her cümleyi tamamla.' : ''}`;
+    user = `${memory ? 'Hafıza:\n' + memory + '\n' : ''}${notes ? 'Notlar:\n' + notes + '\n' : ''}${refBlock}${sectorBlock}${liveLine}${unsureLine}${oynakSatir}${kavramSatir}${calcBlock}${storyBlock}${companyBlock}${panelBlok}Görüşmeci: "${q}"\n${job.isManual ? '' : 'Adaya yöneltilen soru/istek değilse SADECE SKIP yaz.\n'}Biçim: ${fmtSon}${compound && !sorular.length ? '\nBirleşik soru: Birleşik sorunun TÜM kısımlarını sırasıyla kısa ve net cevapla, ilk kısmı asla atlama. Kelime sınırını ~1,6 katına kadar aşabilirsin; her cümleyi tamamla.' : ''}`;
   }
   // Uzunluk istemdeki kelime sınırıyla denetlenir; tavan yalnızca güvenlik (düşünme + cevap ortak kota)
   const maxOut = Math.max(MIN_OUTPUT_TOKENS, compound || sorular.length ? 1280 : 0);
@@ -3741,9 +3771,9 @@ async function generateAnswer(textToAnswer, isManual = false, capturedHint = '',
     lastAutoJob = null;
     cancelSpeculation();
     abortVisibleJob();
-    if (anlik.konu === 'hazir') hazirSon = { id: anlik.id, at: Date.now() };
+    if (['hazir', 'ornek', 'kavram'].includes(anlik.konu)) hazirSon = { id: anlik.id, at: Date.now() };
     isEnglishText(cleanQ, capturedHint, true); // dil hafızası: sonraki kısa soru aynı dilde kalsın
-    const { card } = showCard(cleanQ, anlik.cevap, 'instant', anlik.konu === 'hazir' || anlik.konu === 'bildirim' ? 'HAZIR' : anlik.uyari ? 'BİLGİ YOK' : anlik.konu === 'iltifat' || anlik.konu === 'surec' ? 'KISA' : 'PROFİL', 'full');
+    const { card } = showCard(cleanQ, anlik.cevap, 'instant', ['hazir', 'bildirim', 'ornek', 'kavram', 'kariyer', 'ekip', 'yabanci'].includes(anlik.konu) ? 'HAZIR' : anlik.uyari ? 'BİLGİ YOK' : anlik.konu === 'iltifat' || anlik.konu === 'surec' ? 'KISA' : 'PROFİL', 'full');
     addNotLine(card, anlik.uyari);
     anlikKaydet(cleanQ, card);
     setLatencyStatus(0, 'profil');
@@ -4753,7 +4783,7 @@ function refreshConnStatus() {
 
 const BASE_KEYTERMS = ['SAP', 'SAP FI', 'SAP MM', 'S/4HANA', 'IFRS', 'TFRS', 'UFRS', 'VUK', 'EBITDA', 'FAVÖK', 'KDV', 'KKEG', 'e-Defter',
   'e-Fatura', 'mutabakat', 'mizan', 'tahakkuk', 'reeskont', 'amortisman', 'konsolidasyon', 'accrual', 'reconciliation', 'month-end close',
-  'accounts payable', 'accounts receivable', 'yeniden değerleme', 'virman', 'SMMM stajı', 'Flovo', 'Logo', 'Logo Tiger', 'Orka', 'Luca', 'Mikro', 'Netsis', 'Excel', 'XLOOKUP', 'VLOOKUP', 'pivot table', 'KPMG', 'Crowe', 'Borusan', 'Borusan EnBW', 'Satguru', 'Asset GLİ'];
+  'accounts payable', 'accounts receivable', 'yeniden değerleme', 'virman', 'SMMM stajı', 'Flovo', 'Logo', 'Logo Tiger', 'Orka', 'Luca', 'Mikro', 'Netsis', 'Excel', 'XLOOKUP', 'VLOOKUP', 'pivot table', 'KPMG', 'Crowe', 'Borusan', 'Satguru', 'Asset GLİ'];
 
 // İlandan otomatik terimler (Deepgram doğru yazsın): SAP modülü/işlem kodu, ERP, standart, şirket adı
 function getJdKeyterms() {
@@ -4763,11 +4793,11 @@ function getJdKeyterms() {
 // Enerji şirketi ya da ilanında ses tanımaya sektör kısaltmaları da öğretilir
 // NAZALI görüşmesi (İngilizce ağırlıklı): Türk muhasebesinin İngilizce terimleri öne alınır
 const NAZALI_KEYTERMS = ['NAZALI', 'Uniform Chart of Accounts', 'VAT 1', 'VAT 2', 'Withholding Tax', 'Stamp Tax', 'SSI', 'SGK', 'e-Ledger', 'TURKSTAT', 'CBRT', 'tax cross-check', 'Trade Registry', 'Mikro', 'Netsis', 'Logo Tiger', 'Orka', 'Luca', 'KPMG', 'Borusan', 'Crowe', 'Satguru', 'SMMM', 'payroll', 'outsourcing'];
-const ENERJI_KEYTERMS = ['EPİAŞ', 'YEKDEM', 'TEİAŞ', 'EPDK', 'RES katkı payı', 'uzlaştırma', 'dengesizlik', 'piyasa takas fiyatı', 'Dynamics 365'];
+const ENERJI_KEYTERMS = ['Borusan EnBW', 'EPİAŞ', 'YEKDEM', 'TEİAŞ', 'EPDK', 'RES katkı payı', 'uzlaştırma', 'dengesizlik', 'piyasa takas fiyatı', 'Dynamics 365'];
 function getKeyterms() {
   const custom = String(store.get('dgKeyterms', '') || '').split(/[,;\n]/).map((s) => s.trim()).filter(Boolean);
   const company = activeCompanyKey !== 'Genel' ? [activeCompanyKey] : [];
-  const enerji = /(enerji|energy|yekdem|epdk|rüzg[aâ]r)/i.test(`${activeCompanyKey} ${store.get('jdText', '') || ''}`) ? ENERJI_KEYTERMS : [];
+  const enerji = /(enerji|energy|yekdem|epdk|rüzg[aâ]r|fiba)/i.test(sektorKaynagi()) ? ENERJI_KEYTERMS : [];
   const seen = new Set();
   const nazali = typeof HAZIR !== 'undefined' && HAZIR.isNazali && HAZIR.isNazali(activeCompanyKey) ? NAZALI_KEYTERMS : [];
   return [...custom, ...company, ...nazali, ...enerji, ...getJdKeyterms(), ...BASE_KEYTERMS].filter((t) => {

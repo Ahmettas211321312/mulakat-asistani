@@ -1,0 +1,131 @@
+'use strict';
+/* ============================================================
+ * Kavram tetikleyici ve kısa kavram cevapları (25.12.2026, gerçek NAZALI görüşmesi) — saf mantık; DOM, ağ, depo YOK.
+ *  kavramlar(q)     : cümlede geçen çekirdek vergi/muhasebe kavramları (eş anlam + kısaltma)
+ *  kavramSorusu(q)  : soru kalıbı olmasa da ("örtülü sermaye", "peki Ar-Ge istisnası") soru sayılacak kısa söz
+ *  kisaCevap(q)     : "ne çağrıştırıyor, nedir, nasıl işler" sorusuna 2-4 cümlelik anında cevap; uymuyorsa ''
+ *  mevzuatAnahtari  : bilgi tabanı aramasına eklenecek açık terim
+ * ============================================================ */
+(function (root, factory) {
+  const api = factory();
+  if (typeof module === 'object' && module.exports) module.exports = api;
+  else root.KAVRAM = api;
+}(typeof self !== 'undefined' ? self : this, () => {
+  const duz = (t) => ` ${String(t || '').toLocaleLowerCase('tr-TR').replace(/ı/g, 'i').replace(/ş/g, 's').replace(/ğ/g, 'g').replace(/ç/g, 'c').replace(/ö/g, 'o').replace(/[üû]/g, 'u').replace(/â/g, 'a').replace(/î/g, 'i').replace(/\u0307/g, '').replace(/[’'`´]/g, '').replace(/[^a-z0-9%]+/g, ' ').trim()} `;
+
+  // kisa: iki kavram birlikte sorulunca kullanılan iki cümle. ara: bilgi tabanındaki anahtar
+  const LISTE = [
+    { id: 'ortulu_sermaye', ara: 'örtülü sermaye', re: / ortulu sermaye\w* /,
+      cevap: 'Örtülü sermaye, ortaktan ya da ilişkili kişiden alınan borçla ilgilidir. Bu borç dönem başı öz sermayenin 3 katını aşarsa, aşan kısım örtülü sermayedir. Aşan kısmın faizi ve kur farkı KKEG yazılır. Bu faiz kâr payı sayılır.',
+      kisa: 'Örtülü sermayede ilişkili kişiden alınan borç, dönem başı öz sermayenin 3 katını aşar. Aşan kısmın faizi ve kur farkı KKEG olur, faiz kâr payı sayılır.' },
+    { id: 'fgk', ara: 'finansman gider kısıtlaması', re: / (fgk\w*|finansman gider\w* kisit\w*|finansman kisit\w*) /,
+      cevap: 'Finansman gider kısıtlaması, yabancı kaynak öz sermayeyi aşınca devreye girer. Aşan kısma düşen finansman giderinin %10\'u KKEG yazılır. Yatırımın maliyetine eklenen finansman gideri kapsam dışıdır.',
+      kisa: 'FGK\'da ise yabancı kaynak öz sermayeyi aşar. Aşan kısma düşen finansman giderinin %10\'u KKEG yazılır.' },
+    { id: 'transfer', ara: 'transfer fiyatlandırması', re: / (transfer fiyat\w*|ortulu kazanc\w*|emsal\w* uygunluk\w*) /,
+      cevap: 'Transfer fiyatlandırması, ilişkili kişilerle yapılan işlemlerin emsaline uygun olmasıdır. Fiyat emsale uymazsa örtülü kazanç dağıtımı oluşur. Aradaki fark KKEG yazılır ve kâr payı sayılır. KPMG\'de bu çalışmalara destek verdim.',
+      kisa: 'Transfer fiyatlandırmasında ilişkili kişiyle işlem emsaline uygun olmalıdır. Uymazsa fark KKEG yazılır ve örtülü kazanç dağıtımı sayılır.' },
+    { id: 'arge', ara: 'ar-ge indirimi', re: / (ar ge\w*|arge\w*|teknokent\w*|teknopark\w*) /, deneyim: true,
+      cevap: 'Ar-Ge firmasıyla fiilen çalışmadım ama mantığını biliyorum. Ar-Ge indiriminde uygun harcamanın %100\'ü kazançtan ayrıca indirilir. Teknokentte yazılım ve Ar-Ge kazancı kurumlar vergisinden istisnadır. Aktifleştirilen Ar-Ge harcaması 263 hesapta izlenir.',
+      kisa: 'Ar-Ge firmasıyla fiilen çalışmadım ama mantığını biliyorum. Uygun harcamanın %100\'ü kazançtan ayrıca indirilir.' },
+    { id: 'indirim', ara: 'kurumlar vergisi istisnaları', re: / (istisnalar\w*|indirimler\w*|indirim ve istisna\w*|kurumlar\w* (vergisi )?(indirim|istisna)\w*|istirak kazanc\w*|gecmis yil zarar\w*) /, haric: / (kdv|sgk|ihracat\w*|prim\w*|damga|gelir vergisi|ucret\w*) /, deneyim: true,
+      cevap: 'En sık görülenler iştirak kazancı istisnası, geçmiş yıl zararı ve nakdi sermaye artırımı faiz indirimidir. Tam mükellef şirketten alınan kâr payı vergiden istisnadır. Geçmiş yıl zararları beş yıl içinde mahsup edilir. Ar-Ge firmasıyla fiilen çalışmadım ama indirimin mantığını biliyorum.',
+      kisa: 'İndirim tarafında iştirak kazancı istisnasını ve beş yıllık zarar mahsubunu biliyorum. Nakdi sermaye artırımında da faiz indirimi var.' },
+    { id: 'kkeg', ara: 'kkeg', re: / (kkeg\w*|kanunen kabul edilmeyen gider\w*) /, ornek: true,
+      cevap: 'KKEG, deftere gider yazılan ama vergi matrahından indirilemeyen giderdir. Trafik cezası, gecikme zammı, belgesiz gider ve binek oto kısıtı en sık örneklerdir. 689\'da ya da ilgili giderde izlenir, nazımda 950 ve 951 çalışır. Beyannamede ticari kâra eklenir.',
+      kisa: 'KKEG, vergi matrahından indirilemeyen giderdir. 950 ve 951\'de izlenir, beyannamede ticari kâra eklenir.' },
+    { id: 'adat', ara: 'adat faizi', re: / (adat\w*) /,
+      cevap: 'Adat, ortağın şirkete borçlu kaldığı günler için faiz hesaplamaktır. 131 hesap sürekli borç bakiyesi verirse dönem sonunda faiz hesaplanır. Faiz 642\'ye gelir yazılır ve KDV\'li fatura kesilir. 331\'de ise ortak şirkete borç vermiştir; orada örtülü sermayeye bakılır.',
+      kisa: 'Adatta 131\'deki ortak borcuna faiz hesaplanır. Faiz 642\'ye yazılır ve KDV\'li fatura kesilir.' },
+    { id: 'supheli', ara: 'şüpheli alacak', re: / supheli (ticari )?alacak\w* /,
+      cevap: 'Şüpheli alacakta temel şart dava ya da icra aşamasıdır. Alacak 120\'den 128\'e aktarılır. Karşılık aynı yıl 654 borç, 129 alacak yazılır. Tahsil edilirse karşılık 644 ile iptal edilir.',
+      kisa: 'Şüpheli alacakta dava ya da icra şartı aranır. Alacak 128\'e alınır, karşılık 654 borç, 129 alacak yazılır.' },
+    { id: 'reeskont', ara: 'reeskont', re: / reeskont\w* /,
+      cevap: 'Reeskont, vadeli senedin değerini bugüne indirmektir. Alacak senedinde 657 borç, 122 alacak çalışır. Borç senedinde 322 borç, 647 alacak yazılır. Alacağına reeskont yapan, borcuna da yapmak zorundadır.',
+      kisa: 'Reeskont, vadeli senedi bugünkü değerine indirir. Alacak senedinde 657 ile 122, borç senedinde 322 ile 647 çalışır.' },
+    { id: 'yatirim258', ara: '258 yapılmakta olan yatırımlar', re: / (yapilmakta olan yatirim\w*|258( hesap\w*| nolu hesap\w*)?) /,
+      cevap: '258, tamamlanmamış yatırımların toplandığı hesaptır. Varlık kullanıma hazır olunca 252 ya da 253\'e aktarılır. Amortisman 258\'de değil, bu aktarımdan sonra başlar.',
+      kisa: '258\'de tamamlanmamış yatırımlar izlenir. Varlık hazır olunca 252 ya da 253\'e aktarılır.' },
+    { id: 'amortisman', ara: 'amortisman', re: / amortisman\w* /,
+      cevap: 'Amortisman, duran varlığın bedelini faydalı ömrüne yayarak gider yazmaktır. Varlık kullanıma hazır olunca başlar. Kayıt 770 ya da 730 borç, 257 alacaktır.',
+      kisa: 'Amortisman, varlık bedelini faydalı ömrüne yayar. Kayıt 770 ya da 730 borç, 257 alacaktır.' },
+    { id: 'enflasyon', ara: 'enflasyon düzeltmesi', re: / (enflasyon (duzeltme|muhasebe)\w*|tms 29) /,
+      cevap: 'VUK enflasyon düzeltmesi 2025, 2026 ve 2027 için ertelendi. Altın ve gümüş işiyle uğraşanlar bu ertelemenin dışındadır. TMS 29 ayrı kuraldır; TFRS tablolarında bu erteleme geçmez. Düzeltme yapılan yılda farklar 698 hesapta toplanır.',
+      kisa: 'VUK enflasyon düzeltmesi 2025, 2026 ve 2027 için ertelendi. TMS 29 ayrıdır, TFRS tablolarında bu erteleme geçmez.' },
+    { id: 'kur', ara: 'kur değerleme', re: / (kur (degerleme|farki|farklari)\w*|doviz degerleme\w*) /,
+      cevap: 'Dönem sonunda dövizli banka, alacak ve borçları TCMB döviz alış kuruyla değerlerim. Kur geliri 646\'ya, kur gideri 656\'ya yazılır. Sonra bakiyeleri ekstre ve cari hesapla karşılaştırırım.',
+      kisa: 'Dövizli bakiyeler dönem sonunda TCMB döviz alış kuruyla değerlenir. Gelir 646\'ya, gider 656\'ya yazılır.' },
+    { id: 'kdv2', ara: 'kdv 2', re: / (kdv ?2|sorumlu sifat\w*|kismi tevkifat\w*|2 nolu kdv\w*|iki numarali kdv\w*) /,
+      cevap: 'KDV 2, sorumlu sıfatıyla verilen beyannamedir. Yurt dışından alınan hizmet ve kısmi tevkifatlı alışlar buraya girer. Kesilen KDV 360\'a yazılır ve izleyen ayın 25\'inde ödenir. Ödenince KDV 1\'de 191 ile indirilir.',
+      kisa: 'KDV 2, sorumlu sıfatıyla verilir; tevkifat ve yurt dışı hizmet girer. 360\'a yazılır, izleyen ayın 25\'inde ödenir.' },
+    { id: 'kdv1', ara: 'kdv 1', re: / (kdv ?1|1 nolu kdv\w*|bir numarali kdv\w*) /,
+      cevap: 'KDV 1, şirketin kendi alış ve satış KDV\'sidir. 391\'den 191 ve 190 düşülür, kalan 360\'a yazılır. İndirim fazlaysa fark 190\'da devreder. Beyan ve ödeme izleyen ayın 28\'idir.',
+      kisa: 'KDV 1\'de 391\'den 191 ve 190 düşülür, kalan 360\'a yazılır. Beyan ve ödeme izleyen ayın 28\'idir.' },
+    { id: 'muhsgk', ara: 'muhsgk bordro kaydı', re: / (muhsgk\w*|bordro (kaydi|kayitlari|muhasebe\w*)|muhtasar\w*) /,
+      cevap: 'Brüt ücret ve işveren payı 770 ya da 720\'ye borç yazılır. Net ücret 335\'e, gelir ve damga vergisi 360\'a, SGK 361\'e alacak yazılır. MUHSGK izleyen ayın 26\'sında verilir. SGK primi izleyen ayın sonuna kadar ödenir.',
+      kisa: 'Bordroda net ücret 335\'e, vergiler 360\'a, SGK 361\'e yazılır. MUHSGK izleyen ayın 26\'sında verilir.' },
+    { id: 'gecici', ara: 'geçici vergi', re: / gecici vergi\w* /,
+      cevap: 'Geçici vergi yılda dört dönem verilir, genel oran %25\'tir. Kümülatif kâra KKEG eklenir, istisna ve zararlar düşülür. Tahakkuk 193 borç, 360 alacaktır. Yıl sonunda 193, 371\'e aktarılıp kurumlar vergisinden mahsup edilir.',
+      kisa: 'Geçici vergi yılda dört dönem verilir, kayıt 193 borç, 360 alacaktır. Yıl sonunda 193, 371\'e aktarılıp mahsup edilir.' },
+    { id: 'karsilik', ara: 'vergi karşılığı 691', re: / (vergi karsili\w*|691( hesap\w*)?|370( hesap\w*)?) /,
+      cevap: 'Yıl sonunda vergi karşılığı 691 borç, 370 alacak yazılır. Ödenen geçici vergi 193\'ten 371\'e alınır. Nisan\'da 370 ile 371 kapatılır, fark 360\'a yazılır. Genel oran %25\'tir.',
+      kisa: 'Yıl sonunda vergi karşılığı 691 borç, 370 alacak yazılır. Geçici vergi 371\'e alınıp mahsup edilir.' }
+  ];
+  function kavramlar(q) {
+    const n = duz(q);
+    const l = LISTE.filter((x) => x.re.test(n) && !(x.haric && x.haric.test(n)));
+    return l.sort((a, b) => n.search(a.re) - n.search(b.re));
+  }
+
+  // Kısa söylenince soru sayılan diğer temel kavramlar
+  const GENIS = / (bordro\w*|kdv\w*|tevkifat\w*|stopaj\w*|mizan\w*|mutabakat\w*|kapanis\w*|e defter\w*|e fatura\w*|kurumlar vergisi\w*|damga vergisi\w*|yeniden degerleme\w*|kidem\w*|istisna\w*|nakdi sermaye\w*) /;
+  const GUNLUK = / (cagristir\w*|akl\w* (ne|neler)? ?gel\w*|deyince|denince|dedigimizde|biliyor\w*|bilgi\w*|ne demek|nedir|nasil|hakkinda|tarafinda|konusunda) /;
+  // Kendi işini anlatan ya da bildiren cümle soru değildir
+  const ANLATIM = / (biz|bizim|bizde|sirketimiz\w*|firmamiz\w*|ekibimiz\w*|\w+(yoruz|iriz|uruz|ariz|eriz|acagiz|ecegiz|yorduk|dik|duk|tik|tuk|yorum|dim|dum|tim|tum|yorlar)|var|yok|oluyor|ediyor|yapiyor|veriyor|olacak|onemli|gerekiyor|lazim|anladim|tamam|guzel) $| (biz|bizim|bizde|sirketimiz\w*|firmamiz\w*|ekibimiz\w*|\w+(yoruz|acagiz|ecegiz|yorduk)) /;
+  function kavramSorusu(q) {
+    const n = duz(q);
+    const wc = n.trim().split(' ').filter(Boolean).length;
+    if (!wc || wc > 12 || ANLATIM.test(n) || / (can|you|the|your|what|how|and) /.test(n)) return false;
+    const cekirdek = kavramlar(q).length > 0;
+    if (cekirdek) return wc <= 7 || GUNLUK.test(n);
+    return GENIS.test(n) && (GUNLUK.test(n) || (wc <= 4 && / (peki|ya) /.test(n)));
+  }
+
+  // Anında cevap: tanım soruları. Tutar, tarih, oran, fark, işyeri ve kayıt ayrıntısı soruları modele gider
+  const TANIM = / (cagristir\w*|akl\w* (ne |neler )?gel\w*|deyince|denince|nedir|ne biliyor\w*|neler biliyor\w*|ne demek|ne oldugunu|biliyor mu\w*|bilgi\w* var|nasil (isler|isliyor|yapiyorsun\w*|yaparsin\w*|yapilir|calisir)|hesabi ne\w*|ne zaman dogar|bahse\w*|acikla\w*|anlat\w*|hakkinda) /;
+  const AYRINTI = / (\d{4,}|tl|bin|milyon|kac\w*|oran\w*|ne zaman (verilir|odenir|beyan)|son gun\w*|fark\w*|crowe\w*|kpmg\w*|borusan\w*|satguru\w*|sap|excel|logo|hata\w*|zorlan\w*|yasadi\w*|neden|niye|kim\w*|ornek ver\w*|iptal|iade\w*|2023|2024|2025|2026|2027) /;
+  function kisaCevap(q) {
+    const n = duz(q);
+    const wc = n.trim().split(' ').filter(Boolean).length;
+    const k = kavramlar(q);
+    if (!k.length || k.length > 2 || wc > 16) return null;
+    const ornekSoru = / ornek\w* /.test(n);
+    if (AYRINTI.test(n.replace(ornekSoru && k[0].ornek ? / ornek ver\w* /g : /$^/, ' ')) || (ornekSoru && !k[0].ornek)) return null;
+    // Aynı cümlede başka iş geçiyorsa ("kapanışta kur değerlemesi ve mutabakat") kısa tanım yetmez
+    if (/ (mutabakat\w*|kapanis\w*|beyanname\w*|entegrasyon\w*|kontrol\w*) /.test(n)) return null;
+    const deneyim = / (deneyim\w*|tecrube\w*|calistin\w*|yaptin\w*|karsilastin\w*) /.test(n);
+    if (deneyim && !k.some((x) => x.deneyim)) return null;
+    const yalin = wc <= 6 && !/ (nasil|nerede|hangi|misiniz|misin|musun|mi|mu) /.test(n);
+    if (!deneyim && !yalin && !ornekSoru && !TANIM.test(n)) return null;
+    return { id: `kavram:${k.map((x) => x.id).join('+')}`, cevap: k.length === 1 ? k[0].cevap : k.map((x) => x.kisa).join(' ') };
+  }
+  const mevzuatAnahtari = (q) => kavramlar(q).map((x) => x.ara);
+
+  /* Ses tanıma: sık bozulan terimler. "kural", "bodrum" ve "problem" yalnız kendi bağlamında düzeltilir */
+  const B = '(^|[^a-zçğıöşü0-9])'; const S = '(?![a-zçğıöşü0-9])';
+  const r = (k, b = 'gi') => new RegExp(k, b);
+  function sttTerim(metin) {
+    return String(metin || '')
+      .replace(r(`${B}(?:poduro|podro|bordoro|pordro)(su|sunu|yu|lar|ları|larını|nun|da)?${S}`), (m, a, e) => `${a}bordro${e || ''}`)
+      .replace(r(`${B}bodrum(u|unu)?(?=\\s+(?:yap|süre[cç]|kayd|kayıt|hizmet|işlem|hesap|tahakkuk|hazırla|ve\\s+(?:sgk|muhasebe)))`), (m, a, e) => `${a}bordro${e ? (e === 'u' ? 'yu' : 'sunu') : ''}`)
+      .replace(r(`((?:^|\\s)(?:sadece|yalnız|yalnızca|sgk\\s+ve|muhasebe\\s+ve|personel)\\s+)bodrum(?=\\s*(?:[.,?!]|$))`), '$1bordro')
+      .replace(r(`${B}(?:f\\.?\\s+g\\.?\\s+k\\.?|f\\.g\\.k\\.?|feke|fegeke|fe\\s?ge\\s?ke)${S}(?!\\s*\\()`), '$1FGK (Finansman Gider Kısıtlaması)')
+      .replace(r(`${B}(?:k\\.?\\s?k\\.?\\s?e\\.?\\s?g|kekeg|ke\\s?ke\\s?ge|ka\\s?ka\\s?e\\s?ge)${S}`), '$1KKEG')
+      .replace(r(`${B}istihsan(lar[a-zçğıöşü]*|sı|ı)?${S}`), (m, a, e) => `${a}istisna${e === 'ı' ? 'sı' : e || ''}`)
+      .replace(r(`${B}kural(?=\\s+(?:firma|şirket|horwath|harvard|ofis|denetim\\s+firma))`), '$1Crowe')
+      .replace(r(`${B}kural['’]?(da|daki|dan)(?=\\s+(?:çalış|bir\\s+müşteri|kaç|hangi|yedi|görev|ayrıl|ne\\s+(?:yap|iş)|ne\\s+kadar))`), (m, a, e) => `${a}Crowe'${e.toLowerCase()}`)
+      .replace(r(`((?:kpmg|borusan|satguru)(?:,|\\s+ve|\\s+ile)?\\s+)kural${S}`), '$1Crowe').replace(r(`${B}kural(?=(?:,|\\s+ve|\\s+ile)\\s+(?:kpmg|borusan|satguru))`), '$1Crowe')
+      .replace(r(`muhasebe\\s+problem(?:ini|leri|lerini|i)?(?=\\s+(?:kullan|biliyor|var\\s+mı))`), 'muhasebe programını');
+  }
+
+  return { LISTE, duz, kavramlar, kavramSorusu, kisaCevap, mevzuatAnahtari, sttTerim };
+}));

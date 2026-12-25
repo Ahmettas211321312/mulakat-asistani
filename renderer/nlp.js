@@ -233,9 +233,14 @@
     return s;
   }
 
+  // Kavram tetikleyici (renderer/kavram.js): soru kalıbı olmasa da "örtülü sermaye", "peki Ar-Ge istisnası" sorudur
+  const kavramApi = () => { try { return (typeof window !== 'undefined' && window.KAVRAM) || (typeof require === 'function' ? require('./kavram.js') : null); } catch { return null; } };
+  function kavramSorusu(text) { const k = kavramApi(); return !!k && !isNoise(text) && k.kavramSorusu(text); }
+
   function isRealQuestion(text) {
     const raw = String(text || '').trim();
     if (!raw) return false;
+    if (kavramSorusu(raw)) return true;
     const t = lower(raw);
     // "Bizim şirkette SAP kullanıyoruz, sen hangi modülleri kullandın" → açıklama + soru: son yan cümleye bak
     if (SELF_EXPLAIN_RE.test(t) && !/\?/.test(t)) {
@@ -281,7 +286,7 @@
     if (/[,;:]$/.test(t) || t.endsWith('...') || t.endsWith('…') || t.endsWith('-')) return true;
     if (PREFACE_END_RE.test(t)) return true;
     const ws = t.split(/\s+/).filter(Boolean);
-    if (ws.length < 3) return true;
+    if (ws.length < 3 && !kavramSorusu(t)) return true;
     const lastWord = ws[ws.length - 1].replace(/[.,;:!…]+$/, '');
     return TRAILING_INCOMPLETE.has(lastWord);
   }

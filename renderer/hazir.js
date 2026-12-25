@@ -81,13 +81,24 @@
   const TR_DOLGU = /^(kendi\w*|is|isleriniz\w*|calisma|gecmis\w*|kariyer\w*|cv|cvniz\w*|niz\w*|ozgecmis\w*|egitim\w*|tecrube\w*|deneyim\w*|mesleki|muhasebe|bahse\w*|tanit\w*|anlat\w*|taniya\w*|soz|ed\w*|ozetle\w*|m[iu]s[iu]n[iu]z|m[iu]s[iu]n|m[iu]y[iu]z|lutfen|bize|bana|biraz|kisaca|oncelikle|once|ilk|olarak|siz|sizi|seni|sizden|daha|yakindan|merhaba\w*|selam|hos|geldiniz|gunaydin|iyi|gunler|ahmet|emre|bey|peki|tamam|simdi|evet|hemen|baslayalim|baslamak|ister\w*|istiyor\w*|isterim|rica|edecegim|ve|de|da|bir|birkac|cumleyle|cumle|ile|kadar|bugune|genel|hatlariyla|acaba|tesekkurler|tesekkur|ederim|ederiz|memnun|oldum|oldu\w*|eder)$/;
   const tanitimTrMi = (n) => TR_KONU.test(n) && TR_EYLEM.test(n) && n.trim().split(/\s+/).every((w) => TR_DOLGU.test(w));
   // Soru yalnız kendini tanıtma mı? Başka konu eklendiyse ("... at KPMG", "... and your salary expectation") false
+  // "Yapımızdan bahsettim. Sizleri dinlemek isteriz. Kendinizden, geçmiş kariyerinizden ... bahsedebilir misiniz?": sohbet cümleleri ayıklanır
+  const TR_DOLGU_GENIS = /^(su|an|anda|suan|gecmis\w*|neler|yaptig\w*|yapiyor\w*|yaptiniz|ettiginiz\w*|mevcut|halen|bugun\w*|kariyer\w*|yolculug\w*|bahsed\w*|dinle\w*|sizleri|sizin|once|hakkinizda|detayli|ayrintili)$/;
+  const tanitCumle = (n) => TR_KONU.test(n) && TR_EYLEM.test(n) && n.trim().split(/\s+/).every((w) => TR_DOLGU.test(w) || TR_DOLGU_GENIS.test(w));
+  const TANIT_YAN = / (sizi|sizleri|seni) (\w+ ){0,3}(dinle\w*|taniya\w*)| (siz )?(neler|ne) yap(tiniz|iyorsunuz) $/;
+  function tanitimSohbetli(soru) {
+    const norm = muhApi().norm;
+    const c = (String(soru || '').match(/[^.!?…\n]+[.!?…]*/g) || []).map((x) => ({ n: ` ${norm(x).trim()} `, q: x.includes('?') })).filter((x) => x.n.trim());
+    if (c.length < 2 || c.length > 8 || !c.some((x) => tanitCumle(x.n))) return false;
+    return c.every((x) => tanitCumle(x.n) || TANIT_YAN.test(x.n) || (!x.q && !/ (nedir|neden|hangi|kac|misiniz|musunuz|miydiniz|muydunuz|mi|mu|nasil|beklentiniz\w*|anlatin|aciklayin) /.test(x.n)));
+  }
   function tanitimMi(soru) {
+    if (tanitimSohbetli(soru)) return true;
     const n = muhApi().norm(soru);
     if (tanitimTrMi(n)) return true;
     if (!n.match(TANIT_RE)) return false;
     return n.replace(TANIT_RE, ' ').trim().split(/\s+/).filter(Boolean).every((w) => TANIT_DOLGU.test(w));
   }
-  const SEN = / (you|your|siz\w*|yaptiniz|yapiyor\w*|calistiniz|hazirladiniz|kullandiniz|ilgilendiniz|deneyim\w*|tecrube\w*|experience\w*|familiar|biliyor musunuz|hakim misiniz) /;
+  const SEN = / (you|your|siz\w*|yaptin\w*|yapiyor\w*|calistin\w*|hazirladin\w*|kullandin\w*|ilgilendin\w*|deneyim\w*|tecrube\w*|experience\w*|familiar|biliyor musunuz|hakim misiniz) /;
   const BILDIRIM = / (turkstat|tuik\w*|cbrt|tcmb\w*|merkez bankasi\w*|central bank|cross ?check\w*|karsit inceleme\w*) /;
   const KUR = / (kur\w*|doviz\w*|exchange|rates?|faiz\w*|currency) /;
   const ESKI_IS = / (crowe\w*|satguru\w*|asset gli\w*) /;
@@ -198,6 +209,7 @@
   function forQuestion(question, company) {
     const liste = isDeliDeli(company) ? LIST : isFiba(company) ? FIBA : isNazali(company) ? [...NAZALI_PROVA, ...NAZALI_EK, ...NAZALI] : null;
     if (!question || !liste) return null;
+    if (liste !== LIST && liste !== FIBA && tanitimSohbetli(question)) return NAZALI[0];
     const n = muhApi().norm(question);
     return liste.find((x) => x.match(n)) || null;
   }

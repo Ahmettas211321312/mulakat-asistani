@@ -53,10 +53,14 @@
       if (/\b(manager|boss|supervisor|yonetici\w*|mudur\w*)\b/.test(t)) return null; // yöneticiyle uyuşmazlık için örnek yok: kart uyarır
       return /\b(clients?|customers?|musteri\w*)\b/.test(t) ? UYUSMAZLIK.musteri : /\b(departments?|departman\w*|birim\w*)\b/.test(t) ? UYUSMAZLIK.departman : UYUSMAZLIK.ekip;
     }
-    return ORNEK.find((o) => o.re.test(t)) || (davranissal(q) ? ORNEK[1] : null);
+    return ORNEK.find((o) => o.re.test(t)) || (davranissal(q) || /\b(somut (bir )?ornek\w*|basiniza gelen)\b/.test(t) ? ORNEK[1] : null);
   }
   const TR_DAVRANIS = /\b(anlat\w*|bahse\w*|ornek ver\w*|ne yaptiniz|nasil (basa ciktiniz|yonettiniz|cozdunuz|yetistirdiniz)|hic hata\w*|yasadiginiz|yaptiginiz bir)\b/;
   const trDavranissal = (q) => TR_DAVRANIS.test(katla(q));
+
+  // Sesli okunacak biçim: Türkçede "Durum: / Eylem: / Sonuç:" etiketleri söylenmez
+  const ornekMetni = (o, en) => (en ? o.en : o.tr.replace(/(^|\s)(?:Durum|Eylem|Sonuç):\s*/g, '$1').trim());
+  const ornekIstegi = (q) => davranissal(q) || trDavranissal(q) || /\b(somut (bir )?ornek\w*|basiniza gelen)\b/.test(katla(q));
 
   // Satır düzeni: model etiketleri aynı satıra yazdıysa ayırır. Etiket yoksa metne dokunmaz
   function starDuzelt(t) {
@@ -81,7 +85,7 @@
   // [kalıp, ağırlık]: uzun sabit metinde en ağır terimler, kısa cevapta ilk geçenler vurgulanır
   const TERIM = [
     ['(?:seven|7) clients\'?', 9], ['20 to 25', 9], ['(?:January|February|March|April|May|June|July|August|September|October|November|December) 20\\d\\d', 9], ['four years', 8],
-    ['KPMG', 8], ['Borusan(?: EnBW| Holding)?', 7], ['Crowe', 7], ['NAZALI', 5], ['Satguru', 5],
+    ['KPMG', 8], ['Borusan(?: Holding)?', 7], ['Crowe', 7], ['NAZALI', 5], ['Satguru', 5],
     ['VAT [12]', 7], ['reverse[- ]charge', 7], ['Withholding Tax', 7], ['Stamp Tax', 5], ['e-Ledger', 7], ['Uniform Chart of Accounts', 6], ['SSI', 6], ['TURKSTAT', 6], ['CBRT', 6],
     ['SAP(?: FI)?', 6], ['MM', 4], ['MIRO', 4], ['Logo Tiger', 6], ['Orka', 5], ['Luca', 5], ['Flovo', 3], ['SMMM', 7], ['EP[Iİ]A[SŞ]', 6], ['YEKDEM', 6],
     ['(?:335|360|361|646|656|181|600|191|391|190|258|522)', 6]
@@ -167,5 +171,5 @@
       .filter((x) => x.i >= 0).sort((a, b) => a.i - b.i).slice(0, max).map((x) => ({ terim: x.k, okunus: x.o, vurgulu: x.v }));
   }
 
-  return { kopru, davranissal, trDavranissal, starOrnek, ORNEK, UYUSMAZLIK, starDuzelt, vurguSec, parcala, sadelestir, telaffuz, OKUNUS };
+  return { kopru, davranissal, trDavranissal, starOrnek, ornekMetni, ornekIstegi, ORNEK, UYUSMAZLIK, starDuzelt, vurguSec, parcala, sadelestir, telaffuz, OKUNUS };
 }));
