@@ -2045,8 +2045,8 @@
       search: 'Arama sonuçları İngilizce olsa bile DİL SAFLIĞI kuralı geçerlidir: cevap %100 Türkçe, İngilizce terim yok.\n'
     },
     en: {
-      full: 'LANGUAGE PURITY (HARD RULE): answer in 100% fluent English. Never mix in Turkish words, even if the question, CV, notes, reference or search results contain them; always use the English accounting term. ONLY exception: proper names and abbreviations required when citing Turkish legislation (VUK, KDV, GVK, KVK, TDHP, KKEG, MUHSGK, TFRS, TMS, e-Fatura, e-Arşiv).',
-      short: ' LANGUAGE PURITY: 100% English; no Turkish words except proper names and abbreviations required for Turkish legislation (VUK, KDV, TDHP, KKEG, MUHSGK etc.).',
+      full: 'LANGUAGE PURITY (HARD RULE): answer in 100% fluent English. Never mix in Turkish words, even if the question, CV, notes, reference or search results contain them; always use the English accounting term. ONLY exception: proper names and abbreviations required when citing Turkish legislation (VUK, KDV, GVK, KVK, TDHP, MUHSGK, TFRS, TMS, e-Fatura, e-Arşiv). Never write KKEG: say "non-deductible expenses".',
+      short: ' LANGUAGE PURITY: 100% English; no Turkish words except proper names and abbreviations required for Turkish legislation (VUK, KDV, TDHP, MUHSGK etc.); say "non-deductible expenses", never KKEG.',
       search: 'Even if search results are in Turkish, the LANGUAGE PURITY rule applies: 100% English answer.\n'
     }
   };
@@ -2066,7 +2066,7 @@
     ],
     en: [
       'TECHNICAL QUALITY RULES (all accounting/tax questions):',
-      '1) CONCRETENESS: vague filler like "the correct account codes", "the necessary reclassifications", "within the legal framework" is FORBIDDEN; state the reference\'s exact Turkish chart-of-accounts numbers (e.g. 191/391, 691/370, 371/193, 646/656) and steps (prior-year loss offset, non-deductibles/KKEG, 700->600 reflection) yourself, following its ZORUNLU ADIMLAR order. 4 sentences = 4 ZORUNLU ADIMLAR: the last sentence states step 4\'s concrete code/date/risk and ends there. Closing filler like "I manage the process in line with regulations", "in line with current legislation", "I close it flawlessly" is FORBIDDEN.',
+      '1) CONCRETENESS: vague filler like "the correct account codes", "the necessary reclassifications", "within the legal framework" is FORBIDDEN; state the reference\'s exact Turkish chart-of-accounts numbers (e.g. 191/391, 691/370, 371/193, 646/656) and steps (prior-year loss offset, non-deductible expenses, 700->600 reflection) yourself, following its ZORUNLU ADIMLAR order. 4 sentences = 4 ZORUNLU ADIMLAR: the last sentence states step 4\'s concrete code/date/risk and ends there. Closing filler like "I manage the process in line with regulations", "in line with current legislation", "I close it flawlessly" is FORBIDDEN.',
       '2) FOCUS: never pad with side topics that were not asked, even if they appear in the reference (e.g. BA-BS in a corporate tax answer, Tourism Share without liability).',
       '3) FIDELITY: never distort or shorten dates, rates, instalments or filing rules; list every date in a reference date list (e.g. 25th KDV-2, 26th MUHSGK, 28th KDV-1) without skipping any; use official ledger/return names exactly as in the reference; never invent codes, rates or dates; never name ERP/software (SAP, Logo, Orka) unless asked.',
       '4) FORMAT: no markdown, bullets or preamble; aim for 70-80 words and NEVER exceed 85; if several blocks (comparison) or the closing block are given, go up to 95 words but never drop a ZORUNLU code; cover the 4 steps in 5-7 short sentences, max 15 words each; the FIRST sentence answers directly. If the reference is a single note (no ZORUNLU ADIMLAR), 2-3 sentences / 35-55 words is enough; never pad to reach length.',

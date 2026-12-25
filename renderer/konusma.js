@@ -141,8 +141,24 @@
     [/\bI am(?= [a-z])/g, "I'm"], [/\bI will(?= [a-z])/g, "I'll"], [/\bI have(?= (?:been|used|worked|prepared|handled|done|also)\b)/g, "I've"],
     [/\b(it|that) is(?= [a-z])/gi, (m, f) => `${f}'s`], [/\b(we|they|you) are(?= [a-z])/gi, (m, f) => `${f}'re`]
   ];
+  // Türkçe "KKEG" İngilizce cevapta söylenmez: her biçimi "non-deductible expenses" olur. Terim yoksa metin aynen döner
+  const KK = "(?:KKEG|K\\.K\\.E\\.G\\.?|kanunen kabul edilmeyen gider(?:ler)?)(?:['’]?s)?(?![A-Za-zçğıöşü0-9])";
+  const ND = '(?:non-?\\s?deductible|disallowed|disallowable)(?:\\s+(?:business\\s+)?(?:expenses?|items?|costs?))?';
+  const kr = (k) => new RegExp(k, 'gi');
+  function enTerim(metin) {
+    const t = String(metin || '');
+    if (!kr(KK).test(t)) return t;
+    return t
+      .replace(kr(`(${ND})\\s*(?:\\((?:[^()]{0,30}\\s)?["“]?${KK}["”]?[^()]{0,20}\\)|,?\\s*(?:or|also called|called|known as|/)\\s*["“]?${KK}["”]?(?:\\s+in\\s+(?:Turkey|Turkish))?)`), '$1')
+      .replace(kr(`${KK}\\s*(?:\\((${ND})\\)|(?:,\\s*(?:or|meaning|which means)?|\\bor|\\bmeaning|/)\\s*(${ND}))`), (m, a, b) => a || b)
+      .replace(kr(`\\b(a|an|one|each|every)\\s+${KK}(?:\\s+(expense|item|cost|adjustment|account))?`), (m, a, ek) => `${/^an$/i.test(a) ? a[0] : a} non-deductible ${ek || 'expense'}`)
+      .replace(kr(`${KK}\\s+(expenses?|items?|costs?|adjustments?|accounts?|amounts?)\\b`), 'non-deductible $1')
+      .replace(kr(KK), 'non-deductible expenses')
+      .replace(/(non-deductible expenses), (?=(?:is|are|was|were|can|cannot|must|should|do|does)\b)/gi, '$1 ')
+      .replace(/(^|[.!?]\s+|\n)non-deductible/g, '$1Non-deductible');
+  }
   function sadelestir(metin) {
-    let s = String(metin || '');
+    let s = enTerim(metin);
     s = s.replace(/\b(?:in conclusion|to conclude|in summary|to summari[sz]e),?\s+([a-z])/gi, (m, h) => h.toUpperCase());
     BAGLAC.forEach(([re, y]) => {
       s = s.replace(re, (m, i) => {
@@ -171,5 +187,5 @@
       .filter((x) => x.i >= 0).sort((a, b) => a.i - b.i).slice(0, max).map((x) => ({ terim: x.k, okunus: x.o, vurgulu: x.v }));
   }
 
-  return { kopru, davranissal, trDavranissal, starOrnek, ornekMetni, ornekIstegi, ORNEK, UYUSMAZLIK, starDuzelt, vurguSec, parcala, sadelestir, telaffuz, OKUNUS };
+  return { kopru, davranissal, trDavranissal, starOrnek, ornekMetni, ornekIstegi, ORNEK, UYUSMAZLIK, starDuzelt, vurguSec, parcala, sadelestir, enTerim, telaffuz, OKUNUS };
 }));

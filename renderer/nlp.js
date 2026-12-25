@@ -285,6 +285,8 @@
     if (isOpenEnded(t)) return true;
     if (/[,;:]$/.test(t) || t.endsWith('...') || t.endsWith('…') || t.endsWith('-')) return true;
     if (PREFACE_END_RE.test(t)) return true;
+    const ka = kavramApi();
+    if (ka && ka.kisaKavram && ka.kisaKavram(t)) return false; // "fgk ne": tamamlanmış kısa soru, bekletilmez
     const ws = t.split(/\s+/).filter(Boolean);
     if (ws.length < 3 && !kavramSorusu(t)) return true;
     const lastWord = ws[ws.length - 1].replace(/[.,;:!…]+$/, '');

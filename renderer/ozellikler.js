@@ -580,7 +580,9 @@ if (_hasDOM) (() => {
 /* ---------------- 6) Takip sorusu tahmini ----------------
  * Ana cevap bittikten ve süresi ölçüldükten SONRA çalışır; ana isteğe, istemine ve süresine dokunmaz.
  * Teknik Türkçe soruda cihazdaki tablodan anında gelir. Tabloda yoksa (kişisel / İngilizce) 1,2 sn boşluktan sonra
- * arka planda kısa bir istek atılır; yeni soru başladığı an iptal edilir. */
+ * arka planda HIZLI modele (Helium) kısa bir istek atılır: ana model (ör. Neon) takip sorusuyla meşgul edilmez.
+ * Yeni soru başladığı an iptal edilir. */
+const TAKIP_MODEL = 'gemini-helium';
 const TAKIP_AI_DELAY_MS = 1200;
 let takipTimer = null;
 let takipCtrl = null;
@@ -626,14 +628,14 @@ function scheduleFollowUps(info, card, question, answer) {
     if (local.length || localOnly) { renderFollowUps(card, local); return; }
     takipTimer = setTimeout(async () => {
       takipTimer = null;
-      const busy = (visibleJob && visibleJob.state === 'running') || (modelCooldownUntil[primaryModel()] || 0) > Date.now() || navigator.onLine === false;
+      const busy = (visibleJob && visibleJob.state === 'running') || (modelCooldownUntil[TAKIP_MODEL] || 0) > Date.now() || navigator.onLine === false;
       if (busy || !card.isConnected || !store.get('gmKey', '')) return;
       const ctrl = new AbortController();
       takipCtrl = ctrl;
       try {
         const lang = MUH_RULES.lang[isEn ? 'en' : 'tr'].short;
         const { text } = await geminiGenerateText({
-          signal: ctrl.signal, timeoutMs: 8000, background: true, raw: true,
+          signal: ctrl.signal, timeoutMs: 8000, background: true, raw: true, modeller: [TAKIP_MODEL],
           body: { contents: [{ parts: [{ text: _TAKIP.buildPrompt(question, answer, isEn, lang) }] }], generationConfig: { maxOutputTokens: 120, temperature: 0.3 } }
         });
         if (!ctrl.signal.aborted) renderFollowUps(card, _TAKIP.parseFollowUps(text, question));

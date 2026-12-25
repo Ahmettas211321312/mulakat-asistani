@@ -2172,13 +2172,13 @@ test('R18-3: canlı istem yalnız Deli Deli görüşmesinde hazır cevabı taş�
 });
 
 console.log('\nGemini 4 Neon: doğrudan LOW, bütçe yok, Helium yedeği, sabit sistem yönergesi (R41)');
-test('R41-1: Neon her modda { thinkingLevel: "LOW" } alır; minimal, bütçe ve örnekleme gitmez; 2048 düşünme payı; Helium aynen minimal', () => {
+test('R41-1: Neon her modda { thinkingLevel: "LOW" } alır; minimal, bütçe ve örnekleme gitmez; 512 cevap + 2048 düşünme payı; Helium aynen minimal', () => {
   const api = new Function([...THINK_CONSTS, ...['withThinking', 'withThinkingReserve'].map((f) => extractFn(appSrc, f)), 'return { withThinking, withThinkingReserve };'].join('\n'))();
   const body = { contents: [], generationConfig: { maxOutputTokens: 1024, temperature: 0.1, topP: 0.9, topK: 40, thinkingConfig: { thinkingBudget: 0 } } };
   for (const model of ['gemini-4-neon', 'models/gemini-4-neon']) {
     for (const mode of ['level', 'low', 'budget0', 'default', 'none']) {
       const g = api.withThinkingReserve(api.withThinking(body, mode, model), mode, model).generationConfig;
-      assert.deepStrictEqual(g, { maxOutputTokens: 3072, thinkingConfig: { thinkingLevel: 'LOW' } }, `${model} ${mode}`);
+      assert.deepStrictEqual(g, { maxOutputTokens: 2560, thinkingConfig: { thinkingLevel: 'LOW' } }, `${model} ${mode}`);
     }
   }
   const h = api.withThinkingReserve(api.withThinking(body, 'level', 'gemini-helium'), 'level', 'gemini-helium').generationConfig;
@@ -2187,10 +2187,10 @@ test('R41-1: Neon her modda { thinkingLevel: "LOW" } alır; minimal, bütçe ve 
 test('R41-2: geminiRequest Neon\'da tek istek atar; eski "level/budget0/default" kaydı yok sayılır; LOW reddedilirse ayarsız (HIGH) denenmez', async () => {
   for (const eski of [undefined, 'level', 'budget0', 'default', 'none']) {
     const r = await thinkRequest(['minimal'], 'gemini-4-neon', { gmThinkingModes: eski ? { 'gemini-4-neon': eski } : {} });
-    assert.deepStrictEqual(r.steps, [['LOW', 3072]], String(eski));
+    assert.deepStrictEqual(r.steps, [['LOW', 2560]], String(eski));
   }
   const red = await thinkRequest(['LOW'], 'gemini-4-neon', {});
-  assert.deepStrictEqual([red.steps, red.res.status], [[['LOW', 3072]], 400]);
+  assert.deepStrictEqual([red.steps, red.res.status], [[['LOW', 2560]], 400]);
 });
 function neonAkis(durum, mesaj = 'hata', zincir = ['gemini-4-neon', 'gemini-helium']) {
   const reqs = [];
@@ -2249,24 +2249,26 @@ function neonIstem(model, { jd = '', info = '' } = {}) {
     ...['cleanModel', 'primaryModel', 'isNeonModel', 'accountingContextFor', 'buildAnswerBody'].map((f) => extractFn(appSrc, f)), 'return (j, h) => { hafiza = h || ""; return buildAnswerBody(j); };'].join('\n');
   return new Function('store', 'NLP', 'MUH', 'HESAP', 'KIM', 'KAVR', 'INFO', code)({ get: (k, d) => (k in depo && depo[k] !== '' ? depo[k] : d) }, NLP, MUH, HESAP, KIM30, KAVR41, info);
 }
-test('R41-5: Neon\'da systemInstruction soru değişse de harfi harfine aynı (TR/EN, teknik/kişisel); soru, hafıza ve mevzuat bloğu yalnız contents\'te', () => {
+test('R41-5: Neon\'da Türkçe teknik yönerge soru değişse de harfi harfine aynı; soru, hafıza ve mevzuat bloğu yalnız contents\'te; kişisel ve İngilizce soruda ek blok yok', () => {
   const jd = `Genel muhasebe uzmanı aranıyor. ${'Beyanname deneyimi. '.repeat(40)}`;
-  const kur = neonIstem('gemini-4-neon', { jd, info: 'SITEBILGISI denetim ve vergi hizmeti' });
+  const ek = { jd, info: 'SITEBILGISI denetim ve vergi hizmeti' };
+  const kur = neonIstem('gemini-4-neon', ek); const hel = neonIstem('gemini-helium', ek);
   const sys = (b) => b.systemInstruction.parts[0].text; const usr = (b) => b.contents[0].parts[0].text;
-  for (const [en, sorular] of [
-    [false, ['Örtülü sermaye nedir?', 'KDV-2 beyannamesi ne zaman verilir?', 'KPMG\'de mutabakatı nasıl yapıyordunuz?', '2027 binek araç amortisman sınırı ne kadar?']],
-    [true, ['What is thin capitalization?', 'How do you post a KDV-2 entry?', 'What is accrual accounting?']]]) {
-    const govde = sorular.map((q, i) => { const j = mkJob(q, en); const b = kur(j, `HAFIZA${i}`); assert.ok(j.isTech, q); return b; });
-    govde.forEach((b, i) => {
-      assert.strictEqual(sys(b), sys(govde[0]), sorular[i]);
-      assert.ok(usr(b).includes(sorular[i]) && usr(b).includes(`HAFIZA${i}`) && !sys(b).includes(sorular[i]) && !sys(b).includes('HAFIZA'), sorular[i]);
-    });
-    assert.ok(sys(govde[0]).includes('SITEBILGISI') && !usr(govde[0]).includes('SITEBILGISI'));
+  const sorular = ['Örtülü sermaye nedir?', 'KDV-2 beyannamesi ne zaman verilir?', 'KPMG\'de mutabakatı nasıl yapıyordunuz?', '2027 binek araç amortisman sınırı ne kadar?'];
+  const govde = sorular.map((q, i) => { const j = mkJob(q); const b = kur(j, `HAFIZA${i}`); assert.ok(j.isTech, q); return b; });
+  govde.forEach((b, i) => {
+    assert.strictEqual(sys(b), sys(govde[0]), sorular[i]);
+    assert.ok(usr(b).includes(sorular[i]) && usr(b).includes(`HAFIZA${i}`) && !sys(b).includes(sorular[i]) && !sys(b).includes('HAFIZA'), sorular[i]);
+  });
+  assert.ok(sys(govde[0]).includes('SITEBILGISI') && !usr(govde[0]).includes('SITEBILGISI'));
+  assert.ok(usr(govde[1]).includes(MUH.PROMPT_RULES.refHeader.tr) && !sys(govde[1]).includes(MUH.PROMPT_RULES.refHeader.tr), 'soruya özel mevzuat contents\'te');
+  // Eşiğe ulaşmayan istemler: Helium'la birebir aynı çekirdek istem, şirket metni ve kavram listesi yok
+  for (const [q, en, kart] of [['En büyük zayıf yönün nedir?', false, 'personal'], ['Neden bu işi istiyorsunuz?', false, 'personal'], ['How do you post a KDV-2 entry?', true, 'tech'], ['What is your greatest weakness?', true, 'personal']]) {
+    const mk = () => { const j = mkJob(q, en); j.cfg = { cardType: kart, trRule: '2 cümle.', enRule: '2 sentences.' }; return j; };
+    const n = kur(mk()); assert.deepStrictEqual(n, hel(mk()), q);
+    assert.ok(!sys(n).includes('TEMEL KAVRAMLAR') && !sys(n).includes('SITEBILGISI') && sys(n).length < sys(govde[0]).length * 0.75, q);
+    if (kart === 'personal') assert.ok(!sys(n).includes('TEKNİK SORU KALİTE KURALLARI') && /KİŞİSEL GERÇEKLER KİLİDİ|PERSONAL FACTS LOCK/.test(sys(n)), q);
   }
-  const kisisel = ['En büyük zayıf yönün nedir?', 'Şirketimiz hakkında ne biliyorsunuz?', 'Neden bu işi istiyorsunuz?'].map((q) => { const j = mkJob(q); j.cfg = { cardType: 'personal', trRule: '2 cümle.' }; const b = kur(j); assert.ok(!j.isTech, q); return sys(b); });
-  assert.ok(kisisel.every((s) => s === kisisel[0]) && !kisisel[0].includes('TEKNİK SORU KALİTE KURALLARI') && kisisel[0].includes('KİŞİSEL GERÇEKLER KİLİDİ'));
-  const t = kur(mkJob('KDV-2 beyannamesi ne zaman verilir?'));
-  assert.ok(usr(t).includes(MUH.PROMPT_RULES.refHeader.tr) && !sys(t).includes(MUH.PROMPT_RULES.refHeader.tr), 'soruya özel mevzuat contents\'te');
 });
 test('R41-6: Neon teknik yönergesi 18 kavramı, tam Kişisel Gerçekler Kilidi\'ni ve kuralları taşır; Helium istemi bu eklerin hiçbirini almaz', () => {
   const q = 'Örtülü sermaye nedir?';
@@ -2288,6 +2290,89 @@ test('R41-7: Stüdyo ve Ekran Rehberi Neon seçiliyken Helium ile çalışır; �
   assert.deepStrictEqual(['gemini-4-neon', 'models/gemini-4-neon', 'gemini-3.8-flash', ''].map((m) => f({ gmModel: m })), ['gemini-helium', 'gemini-helium', 'gemini-3.8-flash', 'gemini-helium']);
   const meta = new Function(`${extractFn(appSrc, 'readPayloadMeta')}; return readPayloadMeta;`)();
   assert.strictEqual(meta({ usageMetadata: { cachedContentTokenCount: 4433 } }).cached, 4433);
+});
+
+console.log('\nHız ve kavram (25.12.2026 akşam): takip sorusu ayrımı, kısa/İngilizce kavram kartları, KKEG → İngilizcesi (R42)');
+const KON42 = require('../renderer/konusma.js');
+test('R42-1: "örtülü ne", "fgk ne", "reeskont ne" gibi kısa sorular beklemeden soru sayılır ve hazır cevap alır; "ne zaman/ne kadar" almaz', () => {
+  const beklenen = { 'örtülü ne': 'ortulu_sermaye', 'örtülü nedir': 'ortulu_sermaye', 'Örtülü ne?': 'ortulu_sermaye', 'peki örtülü ne demek': 'ortulu_sermaye', 'fgk ne': 'fgk', 'kkeg ne': 'kkeg', 'adat ne': 'adat', 'reeskont ne': 'reeskont', 'şüpheli ne': 'supheli', '258 ne': 'yatirim258', 'kur farkı ne': 'kur', 'KDV 2 nedir': 'kdv2' };
+  for (const [q, id] of Object.entries(beklenen)) {
+    assert.ok(NLP.isRealQuestion(q) && !NLP.isIncompleteUtterance(q), q);
+    assert.strictEqual(KAVR41.kisaCevap(q).cevap, KAVR41.LISTE.find((x) => x.id === id).cevap, q);
+  }
+  ['reeskont ne zaman', 'örtülü ne kadar', 'örtülü kazanç ne kadar', 'kdv ne', 'bu ne', 'şüpheli bir durum var'].forEach((q) => assert.ok(!KAVR41.kisaKavram(q), q));
+  assert.strictEqual(KAVR41.kisaCevap('örtülü ne kadar'), null);
+});
+test('R42-2: 18 kavramın hepsinin İngilizce hazır cevabı var: 2-4 kısa cümle, KKEG ve Türkçe harf yok, Türkçesiyle aynı hesap/oran, kilitten değişmeden geçer', () => {
+  assert.deepStrictEqual(Object.keys(KAVR41.EN).sort(), KAVR41.LISTE.map((x) => x.id).sort());
+  const sayi = (t) => new Set(t.replace(/TMS 29|IAS 29|VAT [12]\b|KDV [12]\b/g, '').match(/\d+/g) || []);
+  for (const x of KAVR41.LISTE) {
+    const c = KAVR41.EN[x.id].cevap; const cumle = c.split(/(?<=\.) (?=[A-Z])/);
+    assert.ok(cumle.length >= 2 && cumle.length <= 4 && cumle.every((y) => y.split(/\s+/).length <= 16), `${x.id}: ${cumle.map((y) => y.split(/\s+/).length)}`);
+    assert.ok(!/KKEG|[çğıöşüÇĞİÖŞÜ]/.test(c), x.id);
+    for (const n of sayi(c)) assert.ok(sayi(x.cevap).has(n), `${x.id}: ${n} Türkçe cevapta yok`);
+    assert.strictEqual(KIM30.temizle(c, null, { soru: 'What is it?', isEn: true, teknik: true }).metin, c, x.id);
+  }
+});
+test('R42-3: İngilizce soruş biçimleri doğru karta gider; "What is hidden capital?" disguised capital ve thin capitalization der, KKEG demez', () => {
+  const beklenen = { 'What is hidden capital?': 'ortulu_sermaye', 'hidden capital': 'ortulu_sermaye', 'Do you know disguised capital?': 'ortulu_sermaye', 'What does thin capitalization mean?': 'ortulu_sermaye', 'What is the financing expense restriction?': 'fgk', 'What are non-deductible expenses?': 'kkeg', 'What is KKEG?': 'kkeg', 'Can you give an example of non-deductible expenses?': 'kkeg',
+    'What do you know about transfer pricing?': 'transfer', 'How do you record doubtful receivables?': 'supheli', 'What is inflation adjustment?': 'enflasyon', 'Can you explain the R&D deduction?': 'arge', 'What is rediscount?': 'reeskont', 'What is construction in progress?': 'yatirim258', 'How is depreciation calculated?': 'amortisman',
+    'Can you explain corporate tax exemptions?': 'indirim', 'What is interest on shareholder receivables?': 'adat', 'What is foreign currency valuation?': 'kur', 'What is reverse charge VAT?': 'kdv2', 'What is VAT 1?': 'kdv1', 'How do you book the payroll journal entry?': 'muhsgk', 'What is provisional tax?': 'gecici', 'Explain the tax provision, please.': 'karsilik' };
+  for (const [q, id] of Object.entries(beklenen)) {
+    const c = KAVR41.kisaCevap(q, true); assert.ok(c, q); assert.strictEqual(c.id, `kavram:en:${id}`, q); assert.ok(NLP.isRealQuestion(q), q);
+  }
+  const h = KAVR41.kisaCevap('What is hidden capital?', true).cevap;
+  assert.ok(/disguised capital/.test(h) && /thin capitalization/.test(h) && /three times opening equity/.test(h) && /non-deductible expenses/.test(h) && !/KKEG/.test(h));
+  const iki = KAVR41.kisaCevap('What are hidden capital and transfer pricing?', true); assert.ok(/thin capitalization/.test(iki.cevap) && /arm's length/.test(iki.cevap));
+  // Deneyim, oran, tarih, fark soruları modele gider
+  ['Have you worked with transfer pricing?', 'What is your experience with depreciation?', 'What is the difference between VAT 1 and VAT 2?', 'When is provisional tax due?', 'How did you handle doubtful receivables at KPMG?', 'We offer transfer pricing services to our clients here'].forEach((q) => assert.strictEqual(KAVR41.kisaCevap(q, true), null, q));
+  assert.ok(!NLP.isRealQuestion('We offer transfer pricing services to our clients here'));
+});
+test('R42-4: uygulama kartı: kayitliCevap İngilizce soruda İngilizce, Türkçe kısa soruda Türkçe HAZIR cevap verir', () => {
+  const f = new Function('KON', 'MUH', 'KAVR', `${extractFn(appSrc, 'kayitliCevap')}; return kayitliCevap;`)(KON42, MUH, KAVR41);
+  const en = f('What is hidden capital?', true); const tr = f('örtülü ne', false);
+  assert.deepStrictEqual([en.konu, tr.konu], ['kavram', 'kavram']);
+  assert.ok(/^Hidden capital/.test(en.cevap) && /^Örtülü sermaye/.test(tr.cevap) && en.id !== tr.id, 'farklı kimlik: İngilizcesi hemen ardından sorulsa da hazır gelir');
+  assert.ok(/'hazir', 'bildirim', 'ornek', 'kavram'[^\]]*\]\.includes\(anlik\.konu\) \? 'HAZIR'/.test(appSrc));
+});
+test('R42-5: canlı İngilizce cevapta KKEG "non-deductible expenses" olur (tekil, parantezli, akışta yarım); Türkçe cevaba dokunulmaz', () => {
+  const d = { 'We add back KKEG to profit.': 'We add back non-deductible expenses to profit.', 'KKEG are booked in 950.': 'Non-deductible expenses are booked in 950.', 'This is a KKEG.': 'This is a non-deductible expense.', 'We call non-deductible expenses (KKEG) add-backs.': 'We call non-deductible expenses add-backs.',
+    'We add KKEG (non-deductible expenses) back.': 'We add non-deductible expenses back.', 'KKEG, or non-deductible expenses, are added.': 'Non-deductible expenses are added.', 'We review KKEG items.': 'We review non-deductible items.', 'I worked at KPMG.': 'I worked at KPMG.' };
+  for (const [a, b] of Object.entries(d)) assert.strictEqual(KON42.enTerim(a), b);
+  const cb = new Function('kilitle', 'KON', `${extractFn(appSrc, 'canliBicim')}; return canliBicim;`)((t) => t, KON42);
+  assert.strictEqual(cb('The excess is KKEG.', { isEn: true }), 'The excess is non-deductible expenses.');
+  assert.strictEqual(cb('The excess is KKE', { isEn: true }, true), 'The excess is');
+  assert.strictEqual(cb('Aşan kısım KKEG yazılır.', { isEn: false }), 'Aşan kısım KKEG yazılır.');
+  assert.ok(extractFn(appSrc, 'runAnswerJob').includes('KON.sadelestir(job.text)'), 'geçmişe de çevrilmiş metin yazılır');
+  const L = MUH.PROMPT_RULES.lang.en; assert.ok(/never KKEG|Never write KKEG/.test(L.full) && /never KKEG/.test(L.short));
+});
+test('R42-6: takip soruları ana çağrıyı bloklamaz: ana istek takip istemez, cevap bittikten sonra yalnız Helium\'a ayrı istek gider, yeni soruda iptal edilir', async () => {
+  for (const [q, en] of [['Örtülü sermaye nedir?', false], ['What is a payment run?', true]]) for (const m of ['gemini-4-neon', 'gemini-helium']) {
+    const b = JSON.stringify(neonIstem(m)(mkJob(q, en))); assert.ok(!/olası takip|takip sorusu (öner|yaz|üret)|follow-up questions/i.test(b), q);
+  }
+  const oz = fs.readFileSync(path.join(__dirname, '..', 'renderer', 'ozellikler.js'), 'utf8');
+  const zaman = []; const istek = []; let cizilen = 0;
+  const kur = new Function('setTimeout', 'clearTimeout', '_TAKIP', 'store', 'sessionHistory', 'modelCooldownUntil', 'navigator', 'MUH_RULES', 'geminiGenerateText', 'renderFollowUps',
+    `const TAKIP_AI_DELAY_MS = 1200; ${oz.match(/const TAKIP_MODEL = .*;/)[0]} let takipTimer = null; let takipCtrl = null; let visibleJob = null; ${extractFn(oz, 'followUpsOn')} ${extractFn(oz, 'cancelFollowUps')} ${extractFn(oz, 'scheduleFollowUps')}; return { scheduleFollowUps, cancelFollowUps };`)(
+    (f, ms) => { zaman.push({ f, ms }); return zaman.length; }, () => {}, require('../renderer/takip.js'), { get: (k, d) => (k === 'gmKey' ? 'k' : d) }, [], {}, { onLine: true }, MUH.PROMPT_RULES,
+    (o) => { istek.push(o); return new Promise((r) => { o.bitir = () => r({ text: '1) What is equity?\n2) What is a dividend?' }); }); }, () => { cizilen++; });
+  assert.strictEqual(kur.scheduleFollowUps({ specs: [], isEn: true }, { isConnected: true }, 'What is hidden capital?', 'x'), undefined, 'beklenen bir söz (promise) döndürmez');
+  assert.strictEqual(istek.length, 0);
+  zaman.shift().f(); assert.ok(istek.length === 0 && zaman[0].ms === 1200);
+  zaman.shift().f(); assert.strictEqual(istek.length, 1);
+  assert.deepStrictEqual([istek[0].modeller, istek[0].background], [['gemini-helium'], true]);
+  kur.cancelFollowUps(); assert.ok(istek[0].signal.aborted); istek[0].bitir(); await new Promise((r) => setImmediate(r));
+  assert.strictEqual(cizilen, 0, 'yeni soru gelince eski takip önerisi çizilmez');
+  const h = neonAkis(200); const meta = await h.api.streamWithFallback({ body: { contents: [] }, signal: new AbortController().signal, onChunk: () => false, modeller: ['gemini-helium'] });
+  assert.deepStrictEqual([meta.model, h.reqs], ['gemini-helium', ['gemini-helium']], 'Neon ana modelken bile Neon\'a gitmez');
+});
+test('R42-7: canlı teknik cevap 2-4 kısa cümle ister (TR/EN); eski 70-80 kelime maddesi isteme girmez; tavan 1024 kalır', () => {
+  for (const m of ['gemini-helium', 'gemini-4-neon']) for (const [q, en] of [['KDV-2 beyannamesi ne zaman verilir?', false], ['Ay sonu ve yıl sonu kapanışını nasıl yaparsın?', false], ['How do you do the month-end closing?', true]]) {
+    const b = neonIstem(m)(mkJob(q, en)); const t = JSON.stringify(b);
+    assert.ok(!/70-80|5-7 (kısa|short)|80-95|never exceed 85/.test(t), q);
+    assert.ok(/2-4 (kısa konuşma cümlesi|short spoken sentences)/.test(b.systemInstruction.parts[0].text), q);
+    assert.strictEqual(b.generationConfig.maxOutputTokens, 1024);
+  }
 });
 
 (async () => {
