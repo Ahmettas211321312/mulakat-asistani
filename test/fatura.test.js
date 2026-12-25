@@ -12,7 +12,7 @@ const M = require('../renderer/tr_muhasebe_2026');
 const XY = require('../renderer/xlsx_yaz');
 const ST = require('../renderer/studyo');
 const kok = path.join(__dirname, '..');
-const src = (f) => fs.readFileSync(path.join(kok, f), 'utf8');
+const src = (f) => fs.readFileSync(path.join(kok, f), 'utf8').replace(/\r\n/g, '\n'); // Windows'ta git CRLF yazabilir
 
 const kdv = (matrah, oran, tutar) => [{ matrah, oran, tutar }];
 const coz = (j) => F.coz({ belgeVar: true, tarih: '18.12.2026', ...j });

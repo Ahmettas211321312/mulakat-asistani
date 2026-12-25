@@ -12,7 +12,7 @@ const KIM = require('../renderer/kimlik');
 const KAV = require('../renderer/kavram');
 const TUR2 = require('../renderer/tur2');
 const kok = path.join(__dirname, '..');
-const src = (f) => fs.readFileSync(path.join(kok, f), 'utf8');
+const src = (f) => fs.readFileSync(path.join(kok, f), 'utf8').replace(/\r\n/g, '\n'); // Windows'ta git CRLF yazabilir
 const D = { tur: 'danisman' }; const R = { tur: 'reel' };
 const etiket = (q, o = D) => { const r = RADAR.niyet(q, o); return r ? r.metin : ''; };
 const uyari = (t, o = D) => { const r = KUR.kontrol(t, o); return r ? r.id : ''; };
@@ -519,7 +519,7 @@ test('TXT dosya adı sabit listeden gelir; anahtar metinden maskelenir', async (
 /* ================= Bütünlük ================= */
 test('Yeni dosyalar: index.html sırası, PWA çıktısı ve güvenlik kuralları', () => {
   const { build, scriptList } = require('../scripts/build-pwa.js');
-  const l = scriptList(src('index.html').replace(/\r\n/g, '\n')); const s = (f) => l.indexOf(`renderer/${f}.js`);
+  const l = scriptList(src('index.html')); const s = (f) => l.indexOf(`renderer/${f}.js`);
   assert.ok(s('kavram') < s('radar') && s('kimlik') < s('kurtarici') && s('radar') < s('app') && s('kurtarici') < s('app') && s('app') < s('tur2') && s('sorularim') < s('tur2') && s('tur2') < s('gozmodu') && s('gozmodu') < s('yedek'));
   const out = fs.mkdtempSync(path.join(require('node:os').tmpdir(), 'pro-pwa-'));
   const r = build({ out: path.join(out, 'dist-pwa') });

@@ -10,7 +10,7 @@ const C = require('../renderer/ceviri');
 const KAV = require('../renderer/kavram');
 const NLP = require('../renderer/nlp');
 const kok = path.join(__dirname, '..');
-const src = (f) => fs.readFileSync(path.join(kok, f), 'utf8');
+const src = (f) => fs.readFileSync(path.join(kok, f), 'utf8').replace(/\r\n/g, '\n'); // Windows'ta git CRLF yazabilir
 const tik = () => new Promise((r) => setImmediate(r));
 const bekle = async (n = 12) => { for (let i = 0; i < n; i++) await tik(); };
 const cerceve = (t, son = '') => new TextEncoder().encode(`data: ${JSON.stringify({ candidates: [{ content: { parts: [{ text: t }] }, ...(son ? { finishReason: son } : {}) }] })}\n\n`);

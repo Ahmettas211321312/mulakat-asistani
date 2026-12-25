@@ -13,7 +13,7 @@ const A = require('../main/desktop_agent.js');
 const TMZ = require('../scripts/temizle.js');
 
 const kok = path.join(__dirname, '..');
-const src = (f) => fs.readFileSync(path.join(kok, f), 'utf8');
+const src = (f) => fs.readFileSync(path.join(kok, f), 'utf8').replace(/\r\n/g, '\n'); // Windows'ta git CRLF yazabilir
 let passed = 0; let failed = 0; const queue = [];
 const test = (n, f) => queue.push([n, f]); const title = (t) => queue.push([t]);
 const yakin = (a, b, e = 0.011) => assert.ok(typeof a === 'number' && Math.abs(a - b) <= e, `${a} ≈ ${b}`);

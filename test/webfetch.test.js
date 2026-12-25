@@ -7,7 +7,7 @@ const fs = require('fs');
 const path = require('path');
 const W = require('../webtext');
 
-const mainSrc = fs.readFileSync(path.join(__dirname, '..', 'index.js'), 'utf8');
+const mainSrc = fs.readFileSync(path.join(__dirname, '..', 'index.js'), 'utf8').replace(/\r\n/g, '\n'); // Windows'ta git CRLF yazabilir
 let passed = 0;
 let failed = 0;
 const queue = [];

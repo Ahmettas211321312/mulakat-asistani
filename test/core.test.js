@@ -19,7 +19,9 @@ function test(name, fn) {
   queue.push({ name, fn });
 }
 
-const appSrc = fs.readFileSync(path.join(__dirname, '..', 'renderer', 'app.js'), 'utf8');
+// Kaynak dosyalar LF'ye çevrilerek okunur: Windows'ta git CRLF yazabilir
+const oku = (...p) => fs.readFileSync(path.join(__dirname, '..', ...p), 'utf8').replace(/\r\n/g, '\n');
+const appSrc = oku('renderer', 'app.js');
 
 function extractFn(source, fnName) {
   let start = source.indexOf(`async function ${fnName}(`);
@@ -641,7 +643,7 @@ test('Kırmızı çizgiler: varsayılan model Helium + minimal thinking, model k
   const calls = appSrc.split('\n').filter((l) => /applyModelSwitch\(/.test(l) && !/^function /.test(l.trim()));
   assert.strictEqual(calls.length, 4, 'yalnızca: 404 otomatik düşüşü (+son çare), "Güncel Modele Geç" tıkı, "Önceki modele dön" tıkı');
   for (const f of ['renderModelNotice', 'ensureModelNotice', 'switchToLatestModel']) assert.ok(!/innerHTML/.test(extractFn(appSrc, f)), f);
-  const html = fs.readFileSync(path.join(__dirname, '..', 'index.html'), 'utf8');
+  const html = oku('index.html');
   assert.ok(html.includes("connect-src https://generativelanguage.googleapis.com https://api.deepgram.com wss://api.deepgram.com;"), 'CSP değişmedi');
 });
 
@@ -809,12 +811,12 @@ test('Boş sektör/özet teknik soruda da ek token üretmez; not kısa kalır', 
 });
 
 test('Sektör arayüzü: yalnız createElement/textContent; düzenlenebilir sektör/rol, aç/kapa, soru → manuel akış; HTML/CSP değişmedi', () => {
-  const oz = fs.readFileSync(path.join(__dirname, '..', 'renderer', 'ozellikler.js'), 'utf8');
+  const oz = oku('renderer', 'ozellikler.js');
   const ui = oz.slice(oz.indexOf('6) Sektör ve rol odaklı muhasebe profili'), oz.indexOf("if (typeof module === 'object'"));
   assert.ok(ui.length > 1000 && !/innerHTML|insertAdjacentHTML|outerHTML|document\.write/.test(ui));
   for (const id of ["id: 'sectorInput'", "id: 'roleFocusInput'", "id: 'sectorCtxChk'", 'Canlı cevapta sektör bağlamı', "'Profili Yenile'"]) assert.ok(ui.includes(id), id);
   assert.ok(/generateAnswer\(q, true\)/.test(ui));
-  const html = fs.readFileSync(path.join(__dirname, '..', 'index.html'), 'utf8');
+  const html = oku('index.html');
   assert.ok(html.includes("default-src 'none'; script-src 'self' blob:;") && html.includes('connect-src https://generativelanguage.googleapis.com https://api.deepgram.com wss://api.deepgram.com;'));
   assert.ok(/refreshSectorProfile\(name, \{ silent: true \}\)/.test(appSrc), 'site/ilan çekilince otomatik üretim');
 });
@@ -943,14 +945,14 @@ test('Sağ tık menüsü: yazı alanında 4 komut; şifre alanında Kes/Kopyala 
   assert.deepStrictEqual(OZ.editMenuModel({ editable: true }).map((x) => x.label || '—'), ['Kes', 'Kopyala', 'Yapıştır', '—', 'Tümünü Seç']);
 });
 test('Sağ tık menüsü: pencere içi (gizlilik korunur), innerHTML yok; IPC beyaz liste + yalnız ana pencere', () => {
-  const oz = fs.readFileSync(path.join(__dirname, '..', 'renderer', 'ozellikler.js'), 'utf8');
+  const oz = oku('renderer', 'ozellikler.js');
   const ui = oz.slice(oz.indexOf('7) Sağ tık düzen menüsü'), oz.indexOf("if (typeof module === 'object'"));
   assert.ok(ui.length > 1000 && !/innerHTML|insertAdjacentHTML|outerHTML|document\.write/.test(ui));
   assert.ok(ui.includes("window.copilot.send('edit-cmd', it.cmd)") && ui.includes("'input, textarea, [contenteditable]'"));
-  const pre = fs.readFileSync(path.join(__dirname, '..', 'preload.js'), 'utf8');
+  const pre = oku('preload.js');
   assert.ok(/const SEND = new Set\(\[[^\]]*'edit-cmd'/.test(pre), 'preload SEND kanalı');
   assert.ok(!/const INVOKE = new Set\(\[[^\]]*'edit-cmd'/.test(pre));
-  const main = fs.readFileSync(path.join(__dirname, '..', 'index.js'), 'utf8');
+  const main = oku('index.js');
   assert.ok(main.includes("const EDIT_CMDS = new Set(['cut', 'copy', 'paste', 'selectAll']);"));
   assert.ok(main.includes('e.sender !== win.webContents || !EDIT_CMDS.has(cmd)'), 'yalnız ana pencere + beyaz liste');
   assert.ok(!/Menu\.buildFromTemplate|\.popup\(/.test(main), 'yerel (paylaşımda görünen) menü kullanılmaz');
@@ -1056,14 +1058,14 @@ test('Ö1: canlı uyarı kutusu kod-ad hatasını referanstan bağımsız göste
   assert.strictEqual(card2.children.length, 0);
 });
 test('Kırmızı çizgiler: hesap.js index.html\'de app.js\'den önce, CSP değişmedi (yalnız self), varsayılan model aynı', () => {
-  const html = fs.readFileSync(path.join(__dirname, '..', 'index.html'), 'utf8');
+  const html = oku('index.html');
   assert.ok(html.indexOf('renderer/hesap.js') > html.indexOf('renderer/kalite.js') && html.indexOf('renderer/hesap.js') < html.indexOf('renderer/app.js'));
   assert.ok(html.includes("script-src 'self' blob:;") && html.includes("connect-src https://generativelanguage.googleapis.com https://api.deepgram.com wss://api.deepgram.com;"));
-  const hs = fs.readFileSync(path.join(__dirname, '..', 'renderer', 'hesap.js'), 'utf8');
+  const hs = oku('renderer', 'hesap.js');
   assert.ok(!/fetch\(|XMLHttpRequest|WebSocket|require\(|innerHTML|eval\(/.test(hs), 'hesap.js saf: ağ/DOM/eval yok');
   assert.ok(appSrc.includes("const DEFAULT_MODEL = 'gemini-helium';"));
   assert.ok(appSrc.includes('const MIN_OUTPUT_TOKENS = 1024;'));
-  const pkg = JSON.parse(fs.readFileSync(path.join(__dirname, '..', 'package.json'), 'utf8'));
+  const pkg = JSON.parse(oku('package.json'));
   assert.ok(pkg.scripts.test.includes('node test/hesap.test.js'));
   assert.deepStrictEqual(Object.keys(pkg.dependencies || {}).filter((k) => !['electron-updater', 'exceljs'].includes(k)), [], 'harici paket eklenmedi');
 });
@@ -1207,16 +1209,16 @@ test('Kırmızı çizgiler: innerHTML/inline JS yok, düzenlenen kart kamera/tem
   const se = extractFn(appSrc, 'startInlineEdit');
   assert.ok(se.includes("document.createElement('textarea')") && se.includes("saveBtn.textContent = 'Kaydet';") && se.includes("cancelBtn.textContent = 'İptal';") && se.includes('ta.value = getRaw(ansEl);'));
   assert.ok(extractFn(appSrc, 'trimDomCards').includes(':not(.pinned):not(.editing)'));
-  const html = fs.readFileSync(path.join(__dirname, '..', 'index.html'), 'utf8');
+  const html = oku('index.html');
   assert.ok(html.indexOf('renderer/duzeltme.js') > html.indexOf('renderer/hesap.js') && html.indexOf('renderer/duzeltme.js') < html.indexOf('renderer/app.js'));
   assert.ok(html.includes('id="editsList"') && html.includes('id="editsCount"') && html.includes('id="editsToggleBtn"'));
   assert.ok(!/\son(click|load|error|keydown|input)\s*=/i.test(html), 'HTML içinde inline olay işleyici yok');
   assert.ok(html.includes("script-src 'self' blob:;"));
   assert.ok(appSrc.trimEnd().endsWith('initEditsUi();') && appSrc.indexOf('const DUZ = ') < appSrc.lastIndexOf('initEditsUi();'));
   assert.ok(appSrc.includes("const EDITS_KEY = 'answerEdits';"));
-  const ds = fs.readFileSync(path.join(__dirname, '..', 'renderer', 'duzeltme.js'), 'utf8');
+  const ds = oku('renderer', 'duzeltme.js');
   assert.ok(!/fetch\(|XMLHttpRequest|WebSocket|require\(|innerHTML|eval\(|document\./.test(ds), 'duzeltme.js saf');
-  const pkg = JSON.parse(fs.readFileSync(path.join(__dirname, '..', 'package.json'), 'utf8'));
+  const pkg = JSON.parse(oku('package.json'));
   assert.ok(pkg.scripts.test.includes('node test/duzeltme.test.js'));
 });
 
@@ -1351,7 +1353,7 @@ test('Geçiş (migration): yeni kurulum ve eski varsayılan → Helium + yedek 3
   assert.strictEqual(fresh.mem.gmModel, 'gemini-3-flash-preview');
 });
 test('Ayarlar: Model profili seçimi (Helium Minimal ↔ 3-flash-preview) yedekle kaydedilir; HTML inline JS yok', () => {
-  const html = fs.readFileSync(path.join(__dirname, '..', 'index.html'), 'utf8');
+  const html = oku('index.html');
   assert.ok(html.includes('<select id="gmModelPreset"') && html.includes('<option value="helium">gemini-helium (Minimal)') && html.includes('<option value="flash3">gemini-3-flash-preview</option>'));
   assert.ok(!/\son(click|change|input)\s*=/i.test(html));
   const mem = { gmModel: 'gemini-helium' };
@@ -1373,7 +1375,7 @@ test('Ayarlar: Model profili seçimi (Helium Minimal ↔ 3-flash-preview) yedekl
 });
 
 test('Sağ tık menüsü: kısmen görünen alana odaklanırken oluşan kayma menüyü hemen kapatmaz (preventScroll + 300 ms); sonraki kaydırma kapatır', () => {
-  const oz = fs.readFileSync(path.join(__dirname, '..', 'renderer', 'ozellikler.js'), 'utf8');
+  const oz = oku('renderer', 'ozellikler.js');
   assert.ok(oz.includes('el.focus({ preventScroll: true })'));
   assert.ok(oz.includes("document.addEventListener('scroll', () => { if (editMenuEl && Date.now() - editMenuOpenedAt < 300) return; closeEditMenu(); }, true);"));
   assert.ok(oz.includes('editMenuOpenedAt = Date.now();'));
@@ -1381,7 +1383,7 @@ test('Sağ tık menüsü: kısmen görünen alana odaklanırken oluşan kayma me
 
 console.log('\nAPI anahtarı göster/gizle (göz simgesi) ve Ayarlar kapanınca otomatik gizleme');
 test('HTML: iki anahtar kutusu password + data-secret; yanında type=button göz düğmesi (aria-label, aria-pressed, aria-controls); inline JS yok', () => {
-  const html = fs.readFileSync(path.join(__dirname, '..', 'index.html'), 'utf8');
+  const html = oku('index.html');
   for (const [id, label] of [['dgKey', 'Deepgram'], ['gmKey', 'Gemini']]) {
     assert.ok(new RegExp(`<input id="${id}" type="password"[^>]*data-secret="1"`).test(html), id);
     const btn = html.match(new RegExp(`<button type="button" class="key-eye" data-target="${id}"[^>]*>`));
@@ -1448,7 +1450,7 @@ test('Tüm kapanış yolları maskeler: Ayarlar düğmesi, Kaydet, Esc/closePane
   assert.ok(/function closePanels\(\) \{\n  maskApiKeys\(\);/.test(appSrc));
   assert.ok(appSrc.includes('initKeyToggles();'));
   assert.ok(!/innerHTML/.test(['setKeyVisible', 'maskApiKeys', 'initKeyToggles'].map((f) => extractFn(appSrc, f)).join('')));
-  const oz = fs.readFileSync(path.join(__dirname, '..', 'renderer', 'ozellikler.js'), 'utf8');
+  const oz = oku('renderer', 'ozellikler.js');
   assert.ok(oz.includes("const secret = el.tagName === 'INPUT' && (el.type === 'password' || (el.dataset && el.dataset.secret === '1'));"));
   const OZ = require('../renderer/ozellikler.js');
   if (typeof OZ.editMenuModel === 'function') {
@@ -1544,7 +1546,7 @@ test('R15-2: ana sistem istemi (TR/EN, teknik + kişisel), Google aramalı istem
 
   // Ekran analizi ve görüşmeciye soru önerisi
   assert.ok(appSrc.includes("langInstruction = 'SADECE Türkçe yaz.' + MUH_RULES.lang.tr.short") && appSrc.includes("langInstruction = 'STRICTLY IN ENGLISH ONLY.' + MUH_RULES.lang.en.short"));
-  assert.ok(fs.readFileSync(path.join(__dirname, '..', 'renderer', 'sorularim.js'), 'utf8').includes("dil: MUH_RULES.lang[isEn ? 'en' : 'tr'].short"));
+  assert.ok(oku('renderer', 'sorularim.js').includes("dil: MUH_RULES.lang[isEn ? 'en' : 'tr'].short"));
 });
 
 console.log('\nR17: Takip sorusu tahmini ve ilana göre çalışma planı');
@@ -1588,11 +1590,11 @@ test('R17-4: takip sorusu ana cevabı bekletmez: süre ölçüldükten sonra pla
   assert.ok(!/await\s+scheduleFollowUps/.test(appSrc) && !extractFn(appSrc, 'runAnswerJob').includes('FollowUps') && !extractFn(appSrc, 'buildAnswerBody').includes('TAKIP'));
   const cj = appSrc.slice(appSrc.indexOf('function createAnswerJob('), appSrc.indexOf('function emitJob('));
   assert.ok(cj.indexOf('cancelFollowUps()') > 0 && cj.indexOf('cancelFollowUps()') < cj.indexOf('runAnswerJob(job)'));
-  const oz = fs.readFileSync(path.join(__dirname, '..', 'renderer', 'ozellikler.js'), 'utf8');
+  const oz = oku('renderer', 'ozellikler.js');
   const sf = extractFn(oz, 'scheduleFollowUps');
   assert.ok(sf.includes('background: true') && sf.includes('signal: ctrl.signal') && sf.includes('modelCooldownUntil'));
   ['takip.js', 'plan.js'].forEach((f) => {
-    const src = fs.readFileSync(path.join(__dirname, '..', 'renderer', f), 'utf8');
+    const src = oku('renderer', f);
     assert.ok(!/fetch\(|XMLHttpRequest|innerHTML|eval\(|document\./.test(src), `${f} saf`);
   });
 });
@@ -1629,7 +1631,7 @@ test('R17-6: plan provası her konuda ölçütlüdür: referans tam puan alır, 
   });
 });
 test('R17-7: arayüz bağları: betik sırası, satır içi JS yok, onay kutusu ve plan düğmeleri', () => {
-  const h = fs.readFileSync(path.join(__dirname, '..', 'index.html'), 'utf8');
+  const h = oku('index.html');
   const o = ['tr_muhasebe_2026.js', 'takip.js', 'plan.js', 'app.js', 'ozellikler.js'].map((f) => h.indexOf(`renderer/${f}`));
   assert.ok(o.every((x, i) => x > 0 && (!i || x > o[i - 1])), String(o));
   ['takipChk', 'provaPlanBtn', 'planFromJdBtn', 'planBox', 'planHead', 'planDays', 'planList'].forEach((id) => assert.ok(h.includes(`id="${id}"`), id));
@@ -1693,7 +1695,7 @@ test('R30-6: iltifat ve süreç bilgisine en çok 2 kısa cümle; gerçek sorula
 test('R30-7: kapanış sorusu tanınır ve görüşme hafızasına bağlanır; uydurma konu yok, tekrar yok', () => {
   ['Sizin sormak istediğiniz herhangi bir şey var mı Ahmet Bey?', 'Sizin aklınıza gelen, açmamı istediğiniz herhangi bir konu varsa açabilirim.', 'Bize sorunuz var mı?', 'Do you have any questions for us?'].forEach((q) => assert.ok(KIM30.kapanisSorusu(q), q));
   ['Size bir soru sormak istiyorum, KDV nedir?', 'Aklınıza takılan bir şey olursa bize yazın.', 'Ay sonu kapanışını nasıl yaparsınız?'].forEach((q) => assert.ok(!KIM30.kapanisSorusu(q), q));
-  const s = fs.readFileSync(path.join(__dirname, '..', 'renderer', 'sorularim.js'), 'utf8'); assert.ok(/SORULARIM_KAPANIS/.test(s) && /GORUSME\.denetle\(text/.test(s)); const G = require('../renderer/gorusme.js'); const y = s.slice(s.indexOf('const YEDEK'), s.indexOf('window.SORULARIM_KAPANIS')).match(/'[^']+\?'/g); assert.strictEqual(y.length, 6); y.forEach((q) => assert.ok(!G.yasakli(q) && !/bahsett|söyledi|aydınlat|mentioned/i.test(q), q));
+  const s = oku('renderer', 'sorularim.js'); assert.ok(/SORULARIM_KAPANIS/.test(s) && /GORUSME\.denetle\(text/.test(s)); const G = require('../renderer/gorusme.js'); const y = s.slice(s.indexOf('const YEDEK'), s.indexOf('window.SORULARIM_KAPANIS')).match(/'[^']+\?'/g); assert.strictEqual(y.length, 6); y.forEach((q) => assert.ok(!G.yasakli(q) && !/bahsett|söyledi|aydınlat|mentioned/i.test(q), q));
 });
 test('R30-8: ses düzeltme: yeniden derleme, bir mal, çiftli; ticari mal ve çiftlik bozulmaz', () => {
   const d = (t) => KIM30.sttDuzelt(t); assert.strictEqual(d('hangi platform üzerinden yeniden derlemeleri yapıyordunuz?'), 'hangi platform üzerinden yeniden değerlemeleri yapıyordunuz?'); assert.strictEqual(d('yeniden derleme yaptınız mı'), 'yeniden değerleme yaptınız mı');
@@ -1710,9 +1712,9 @@ test('R30-10: öznesiz deneyim sorusu bağlamdan okunur; kayıtlı olmayan deney
   const b = extractFn(appSrc, 'buildAnswerBody'); assert.ok(b.includes('kimlik.istem(kayit, false, { kisa: kisaKilit })') && b.includes('kimlik.cvTemizle(') && b.includes('recentStatementContext')); const m = extractFn(appSrc, 'buildRecentContext'); assert.ok(!/String\(h\.a \|\| ''\)/.test(m) && /suz\(h\.a\)/.test(m), 'eski yanlış cevap hafızadan taşınmaz');
 });
 test('R30-11: uygulamanın kendi metinlerinde uydurma kaynak kalmadı: yedek CV, havuz ve biçim kuralları; profil yedeğe girer, STAR rakam dayatmaz', () => {
-  const cv = appSrc.match(/const DEFAULT_CV = '([^\n]+)';/)[1]; assert.ok(!/Dynamics/.test(cv) && /KPMG bordrosunda Borusan/.test(cv) && /4 yıl/.test(cv) && /SAP/.test(cv) && /lisans/.test(cv)); const pool = fs.readFileSync(path.join(__dirname, '..', 'renderer', 'pool.js'), 'utf8'); assert.ok(!/Dynamics/.test(pool) && /KPMG üzerinden Borusan/.test(pool)); assert.ok(!/SAP/.test(extractFn(appSrc, 'getModeConfig')) && /uydurma/.test(extractFn(appSrc, 'getModeConfig')));
-  assert.strictEqual(KIM30.cvTemizle('KPMG/Crowe; SAP FI/MM, Logo, Netsis, Luca, Excel.'), 'KPMG/Crowe; SAP FI/MM, Logo, Luca, Excel.'); assert.ok(/kimlikProfil/.test(fs.readFileSync(path.join(__dirname, '..', 'renderer', 'yedek.js'), 'utf8')));
-  const h = fs.readFileSync(path.join(__dirname, '..', 'index.html'), 'utf8'); KIM30.ALANLAR.forEach((k) => assert.ok(h.includes('id="kimlik_' + k + '"'), k)); assert.ok(h.indexOf('renderer/kimlik.js') < h.indexOf('renderer/app.js')); assert.ok(!/innerHTML|eval\(|localStorage|fetch\(/.test(fs.readFileSync(path.join(__dirname, '..', 'renderer', 'kimlik.js'), 'utf8')));
+  const cv = appSrc.match(/const DEFAULT_CV = '([^\n]+)';/)[1]; assert.ok(!/Dynamics/.test(cv) && /KPMG bordrosunda Borusan/.test(cv) && /4 yıl/.test(cv) && /SAP/.test(cv) && /lisans/.test(cv)); const pool = oku('renderer', 'pool.js'); assert.ok(!/Dynamics/.test(pool) && /KPMG üzerinden Borusan/.test(pool)); assert.ok(!/SAP/.test(extractFn(appSrc, 'getModeConfig')) && /uydurma/.test(extractFn(appSrc, 'getModeConfig')));
+  assert.strictEqual(KIM30.cvTemizle('KPMG/Crowe; SAP FI/MM, Logo, Netsis, Luca, Excel.'), 'KPMG/Crowe; SAP FI/MM, Logo, Luca, Excel.'); assert.ok(/kimlikProfil/.test(oku('renderer', 'yedek.js')));
+  const h = oku('index.html'); KIM30.ALANLAR.forEach((k) => assert.ok(h.includes('id="kimlik_' + k + '"'), k)); assert.ok(h.indexOf('renderer/kimlik.js') < h.indexOf('renderer/app.js')); assert.ok(!/innerHTML|eval\(|localStorage|fetch\(/.test(oku('renderer', 'kimlik.js')));
 });
 test('R30-12: mevzuat: mahsup ayın son günü, 298/Ç oranla TMS 16 raporla, 698 → 570/580 ve 648/658, TCMB döviz alış, 180/280 ile 181/381 ayrımı', () => {
   const ref = (q) => MUH.formatReference(MUH.selectAccountingContext(q)); const has = (t, l) => l.forEach((x) => assert.ok(t.includes(x), x));
@@ -1763,7 +1765,7 @@ test('R34-1: şirket bazlı ve genel sorular doğru hazır cevaba gider; teknik 
 });
 test('R34-2: hazır cevaplar kısa cümleli, ölçütünden tam puan, kendi süzgecinden temiz; Asset GLİ yalnız kendi sorusunda', () => enerjide(() => {
   KIM30.GECMIS.forEach((g) => { const r = KALITE17.score(g, g.cevap, { specs: [] }); assert.ok(r.score === 100, `${g.id} ${r.score} ${r.missing}`); assert.deepStrictEqual(KIM30.uzunCumle(g.cevap), [], g.id); assert.deepStrictEqual(KIM30.temizle(g.cevap, null, { soru: g.q }), { metin: g.cevap, ihlaller: [] }, g.id); assert.ok(!KIM30.ROBOTIK.test(g.cevap)); if (!['gecmis:asset', 'gecmis:sira'].includes(g.id)) assert.ok(!/Asset/.test(g.cevap), g.id); });
-  const pool = fs.readFileSync(path.join(__dirname, '..', 'renderer', 'pool.js'), 'utf8'); assert.ok(!/Asset/.test(pool)); assert.ok(/KIMLIK\.GECMIS/.test(fs.readFileSync(path.join(__dirname, '..', 'renderer', 'ozellikler.js'), 'utf8')), 'Prova');
+  const pool = oku('renderer', 'pool.js'); assert.ok(!/Asset/.test(pool)); assert.ok(/KIMLIK\.GECMIS/.test(oku('renderer', 'ozellikler.js')), 'Prova');
 }));
 test('R34-3: model KPMG ile Borusan\'ı ayırırsa, KPMG\'yi denetim gösterirse, programı yanlış yere yazarsa ya da sorulmadan Asset GLİ derse düzelir', () => {
   const q = 'Kariyerinizden bahseder misiniz?'; assert.strictEqual(T30('KPMG ve Borusan gibi kurumsal yapılarda çalıştım.', q).metin, "KPMG üzerinden Borusan'da çalıştım."); assert.strictEqual(T30('Borusan, KPMG ve Crowe’da çalıştım.', q).metin, 'KPMG ve Crowe’da çalıştım.');
@@ -1804,7 +1806,7 @@ test('R35-3: Electron 46: çözülemeyen veri ve yanıt vermeyen kasa açılış
   const d3 = { gmKey: 'DUZ' }; const h = kur35(yeni35({ encryptStringAsync: async () => { throw new Error('x'); } }), d3); await h.kasa.hazirla(); assert.strictEqual(await h.kasa.gecir(d3), true);
   assert.ok(!('gmKey' in d3) && !JSON.stringify(d3).includes('DUZ'), 'şifreleme hatasında düz anahtar diske inmez');
   assert.strictEqual(h.kasa.decryptedView(d3).gmKey, 'DUZ', 'anahtar yalnız RAM’de kalır');
-  const kok = fs.readFileSync(path.join(__dirname, '..', 'index.js'), 'utf8'); assert.ok(/await migrateSecrets\(\);[\s\S]*createWindow\(\)/.test(kok) && !/safeStorage\.(en|de)cryptString/.test(kok)); assert.ok(require('../package.json').build.files.includes('main/**/*.js'));
+  const kok = oku('index.js'); assert.ok(/await migrateSecrets\(\);[\s\S]*createWindow\(\)/.test(kok) && !/safeStorage\.(en|de)cryptString/.test(kok)); assert.ok(require('../package.json').build.files.includes('main/**/*.js'));
 });
 test('R35-4: İngilizce iş geçmişi aynı gerçekleri kısa cümleyle söyler; Türkçe metin karışmaz', () => enerjide(() => {
   KIM30.GECMIS.forEach((g) => { assert.ok(g.cevapEn && !/[ığşçöüİ]/.test(g.cevapEn), g.id); g.cevapEn.split(/(?<=\.)\s+/).forEach((c) => assert.ok(c.split(' ').length <= 17, c)); assert.deepStrictEqual(KIM30.temizle(g.cevapEn, null, { soru: g.q, isEn: true }), { metin: g.cevapEn, ihlaller: [] }, g.id); });
@@ -1861,7 +1863,7 @@ test('R36-2: NAZALI Hazırlığı (EN): 10 cevap; cümle ≤15 kelime, ≤7 cüm
   assert.strictEqual(HZ36.NAZALI.length, 10); assert.ok(HZ36.NAZALI.every((g) => g.konu === 'NAZALI Hazırlığı (EN)'));
   HZ36.NAZALI.forEach((g) => { const r = KALITE17.score(g, g.cevap, { checkLength: true, short: !!g.kisa, specs: [] }); assert.ok(r.score === 100 && r.pass && (g.uzun || (r.words <= 85 && r.sentences <= 7)), `${g.id} ${r.score}/${r.words}/${r.sentences}/${r.missing}`); assert.strictEqual(N36(g.q), g.id.slice(13), g.id); assert.ok(!/[ığşçöüİ]/.test(g.cevap), g.id);
     [[g.cevap, true], [g.cevapTr, false]].forEach(([c, isEn]) => { assert.deepStrictEqual(KIM30.uzunCumle(c), [], g.id); assert.deepStrictEqual(KIM30.temizle(c, null, { soru: g.q, isEn }), { metin: c, ihlaller: [] }, g.id); }); });
-  assert.ok(/_HAZIR\.NAZALI/.test(fs.readFileSync(path.join(__dirname, '..', 'renderer', 'ozellikler.js'), 'utf8')));
+  assert.ok(/_HAZIR\.NAZALI/.test(oku('renderer', 'ozellikler.js')));
 });
 test('R36-3: canlı eşleşme: iki dilde benzer sorular doğru cevaba gider; teknik sorular ve diğer şirketler etkilenmez', () => {
   [['Walk me through your CV', 'intro'], ['Why do you want to work in outsourcing?', 'why'], ['Neden dış kaynak tarafında çalışmak istiyorsunuz?', 'why'], ['What does your monthly routine look like?', 'routine'], ['Which tax returns have you prepared?', 'routine'], ['Have you prepared SSI declarations?', 'payroll'], ['SGK bildirgesi hazırladınız mı?', 'payroll'], ['Which accounting programs do you use?', 'software'], ['What if two clients have the same deadline?', 'multi'], ['Are you a CPA?', 'smmm'], ['What is your English level?', 'english'], ['Why did you leave your last job?', 'leave'], ["KPMG'den neden ayrıldınız?", 'leave'], ['Karşıt inceleme deneyiminiz var mı?', 'turkstat'], ['Is there anything you would like to ask?', 'closing'], ['Sizin sormak istediğiniz bir şey var mı?', 'closing']].forEach(([q, id]) => assert.strictEqual(N36(q), id, q));
@@ -1895,7 +1897,7 @@ test('R36-6: İngilizcede de kilit: KPMG–Borusan tek iş, staj başlamadı, as
 test('R36-7: ses tanıma: NAZALI terimleri öğretilir ve yanlış yazım düzelir; genel İngilizce cevaplar kısa cümleli', () => {
   [['Have you prepared vat one and vat two returns?', 'Have you prepared VAT 1 and VAT 2 returns?'], ['Do you know micro or net sis?', 'Do you know Mikro or Netsis?'], ['with holding tax and s s i', 'Withholding Tax and SSI'], ['turk stat and c b r t reports', 'TURKSTAT and CBRT reports'], ['the uniform charter of accounts', 'the Uniform Chart of Accounts'], ['I left crow and joined k p m g', 'I left Crowe and joined KPMG'], ['nazalı tax and legal', 'NAZALI tax and legal'], ['The company is micro sized', 'The company is micro sized'], ['Kargo ve banka kaydı', 'Kargo ve banka kaydı']].forEach(([a, b]) => assert.strictEqual(KIM30.sttDuzelt(a), b));
   const m = appSrc.match(/const NAZALI_KEYTERMS = (\[[^\]]+\])/)[1]; ['NAZALI', 'Uniform Chart of Accounts', 'VAT 1', 'VAT 2', 'Withholding Tax', 'SSI', 'SGK', 'e-Ledger', 'TURKSTAT', 'CBRT', 'tax cross-check', 'Trade Registry', 'Mikro', 'Netsis', 'Logo Tiger', 'Orka', 'Luca', 'KPMG', 'Borusan', 'Crowe'].forEach((x) => assert.ok(m.includes(`'${x}'`), x)); assert.ok(/\.\.\.company, \.\.\.nazali,/.test(appSrc));
-  const w = {}; new Function('window', fs.readFileSync(path.join(__dirname, '..', 'renderer', 'pool.js'), 'utf8'))(w); w.POOL.forEach((x) => assert.deepStrictEqual(KIM30.uzunCumle(x.en), [], x.id)); KIM30.GECMIS.forEach((x) => assert.deepStrictEqual(KIM30.uzunCumle(x.cevapEn), [], x.id));
+  const w = {}; new Function('window', oku('renderer', 'pool.js'))(w); w.POOL.forEach((x) => assert.deepStrictEqual(KIM30.uzunCumle(x.en), [], x.id)); KIM30.GECMIS.forEach((x) => assert.deepStrictEqual(KIM30.uzunCumle(x.cevapEn), [], x.id));
 });
 
 console.log('\nR37: panel görüşme — son 6 tur, çoklu soru, konuşmacı ayrımı, bağlamlı takip');
@@ -1972,7 +1974,7 @@ test('R37-9: yedi müşteri takip soruları: ad verilmez, teyitsiz bordro sayıs
   ['What kind of company are you looking for?', 'Which software did your clients use?', 'What type of tax returns did you prepare?', 'What kind of work did you do for those companies?'].forEach((q) => assert.notStrictEqual(N36(q), 'sectors', q)); const ek = (id) => HZ36.NAZALI_EK.find((e) => e.id === `hazir:nazali_${id}`); assert.ok(/^Not all seven/.test(ek('payroll_all').cevap) && /one client, an e-commerce retail/.test(ek('payroll_all').cevap)); ['logistics', 'tourism', 'automotive', 'construction', 'retail', 'technology', 'cannot share client names'].forEach((x) => assert.ok(ek('sectors').cevap.includes(x), x)); ['How many clients did you do payroll for?', 'Did you handle payroll for multiple clients?'].forEach((q) => assert.strictEqual(N36(q), 'payroll_all', q));
   const hepsi = [...HZ36.LIST, ...HZ36.FIBA, ...HZ36.NAZALI, ...HZ36.NAZALI_EK, ...KIM30.GECMIS].flatMap((x) => [x.cevap, x.cevapTr, x.cevapEn]).filter(Boolean); hepsi.forEach((c) => assert.ok(!/payroll for (all |seven |client compan)|bordrosunu ve beyanname|firmaların[^.]*bordro/i.test(c), c.slice(0, 90)));
   const z = (s, isEn = true) => KIM30.temizle(s, null, { soru: 'Tell me about Crowe', isEn }); assert.ok(/one Crowe client/.test(z('I handled payroll for all seven clients.').metin)); assert.deepStrictEqual(z('Yedi müşterinin bordrosunu yaptım. Beyanname hazırladım.', false).ihlaller, ['bordro']); ['I was on KPMG payroll and served Borusan Holding and its group companies.', 'I handled payroll for one client.'].forEach((s) => assert.strictEqual(z(s).metin, s)); assert.ok(/YALNIZ perakende müşterisi/.test(KIM30.istem(null, true)));
-  const h = fs.readFileSync(path.join(__dirname, '..', 'index.html'), 'utf8'); assert.ok(/id="kaliplar"[\s\S]*could you please repeat the last part briefly/.test(h) && h.indexOf('id="kaliplar"') > h.indexOf('id="notesPanel"') && h.indexOf('id="kaliplar"') < h.indexOf('id="provaPanel"'));
+  const h = oku('index.html'); assert.ok(/id="kaliplar"[\s\S]*could you please repeat the last part briefly/.test(h) && h.indexOf('id="kaliplar"') > h.indexOf('id="notesPanel"') && h.indexOf('id="kaliplar"') < h.indexOf('id="provaPanel"'));
 });
 test('R37-8: kilit "I have used Mikro" kalıbını da yakalar; olumsuz ve kayıtlı program cümlesine dokunulmaz', () => {
   const t = (s, q = 'Have you used Mikro or Netsis?') => KIM30.temizle(s, null, { soru: q, isEn: true }).metin; ['I have used Mikro for a year.', 'I also used Netsis at Crowe.', 'I have experience with Mikro.'].forEach((s) => assert.ok(/have not used/.test(t(s)) && !/for a year|at Crowe/.test(t(s)), `${s} → ${t(s)}`)); ['I have not used Mikro or Netsis directly.', 'I have used Logo Tiger for a year and a half.', 'I did not use Netsis.'].forEach((s) => assert.strictEqual(t(s), s)); assert.ok(/have not started/.test(EN36('Are you currently doing your SMMM internship?').cevap));
@@ -1991,7 +1993,7 @@ test('R38-2: vurgu en çok 5 terim; metin birebir korunur; HTML düğüme dönü
   const u = b(HZ36.tanitimMetni(true)); assert.ok(u.length === 5 && u.includes('June 2026') && u.includes('KPMG') && u.some((s) => /seven clients/.test(s)), u.join('|')); [...HZ36.NAZALI, ...HZ36.NAZALI_EK].forEach((g) => b(g.cevap));
   // gerçek çizim: sahte DOM'da textContent girdinin aynısı, yalnız SPAN ve metin düğümü üretilir
   const el = () => { const n = { kids: [], className: '', appendChild(c) { this.kids.push(c); }, get textContent() { return this.kids.length ? this.kids.map((k) => k.textContent).join('') : (this._t || ''); }, set textContent(v) { this._t = v; this.kids = []; } }; return n; }; const tags = [];
-  const yaz = new Function('document', 'KON', `${extractFn(appSrc, 'vurguluYaz')} return vurguluYaz;`)({ createElement: (t) => { tags.push(t); return el(); }, createTextNode: (t) => ({ textContent: t }) }, KON38); const k = el(); yaz(k, x, KON38.vurguSec(x)); assert.strictEqual(k.textContent, x); assert.ok(tags.length === 3 && tags.every((t) => t === 'span')); assert.ok(!/innerHTML|insertAdjacentHTML|eval\(|fetch\(|localStorage/.test(fs.readFileSync(path.join(__dirname, '..', 'renderer', 'konusma.js'), 'utf8')) && !/innerHTML/.test(extractFn(appSrc, 'telaffuzEkle') + extractFn(appSrc, 'setAnswerText')));
+  const yaz = new Function('document', 'KON', `${extractFn(appSrc, 'vurguluYaz')} return vurguluYaz;`)({ createElement: (t) => { tags.push(t); return el(); }, createTextNode: (t) => ({ textContent: t }) }, KON38); const k = el(); yaz(k, x, KON38.vurguSec(x)); assert.strictEqual(k.textContent, x); assert.ok(tags.length === 3 && tags.every((t) => t === 'span')); assert.ok(!/innerHTML|insertAdjacentHTML|eval\(|fetch\(|localStorage/.test(oku('renderer', 'konusma.js')) && !/innerHTML/.test(extractFn(appSrc, 'telaffuzEkle') + extractFn(appSrc, 'setAnswerText')));
 });
 test('R38-3: konuşma dili yalnız canlı İngilizceye: kısaltma ve sade bağlaç; hazır metinler değişmez; kilit kısaltmalı cümleyi doğru okur', () => {
   [['I am responsible for VAT 2. I did not use Mikro.', "I'm responsible for VAT 2. I didn't use Mikro."], ['Furthermore, I do not post it. It is simple. I cannot share names.', "Also, I don't post it. It's simple. I can't share names."], ['I check it; moreover I ensure compliance with tax law.', 'I check it; also I follow tax law.'], ['Consequently, the VAT was correct. Nevertheless, I checked it.', 'So the VAT was correct. Still, I checked it.'], ['In conclusion, that was my role.', 'That was my role.'], ['Yes, it is. Yes, I am.', 'Yes, it is. Yes, I am.'], ['I have four years of experience. I have used SAP.', "I have four years of experience. I've used SAP."], ['Additionally, I also did payroll.', 'I also did payroll.'], ['1) I am ready.\n2) I will not guess.', "1) I'm ready.\n2) I won't guess."]].forEach(([a, c]) => assert.strictEqual(KON38.sadelestir(a), c));
@@ -2046,7 +2048,7 @@ test('R39-4: Gemini: akış ortasında susarsa beklemeden kesilir; hata/zaman a�
   const p = []; const bas = Date.now(); await assert.rejects(() => run({ body: {}, signal: new AbortController().signal, onChunk: (c) => { p.push(c); return false; } }), /yarıda kesildi/); assert.ok(p.length === 1 && Date.now() - bas < 1500);
   const y = new Function('KON', 'yerelCevap', `${extractFn(appSrc, 'yerelTek')} return yerelTek;`)(KON38, (q) => ({ cevap: `K:${q}` })); assert.ok(/^Situation: At Crowe/.test(y({ star3: true, q: 'Tell me about a time you had a tight deadline', isEn: true }))); assert.strictEqual(y({ q: 'x', isEn: true }), 'K:x'); assert.ok(/fb = yerelTek\(job\)/.test(extractFn(appSrc, 'presentJob')));
 assert.ok(/trimDomCards\(\)/.test(extractFn(appSrc, 'prepareAnswerContainer')) && /MAX_HISTORY/.test(extractFn(appSrc, 'pushHistory')), 'kart ve hafıza sınırlı');
-  const ana = fs.readFileSync(path.join(__dirname, '..', 'index.js'), 'utf8'); assert.ok(/try \{ if \(!sender\.isDestroyed\(\)\) sender\.send\('llm-event'/.test(ana) && /process\.on\('unhandledRejection'/.test(ana));
+  const ana = oku('index.js'); assert.ok(/try \{ if \(!sender\.isDestroyed\(\)\) sender\.send\('llm-event'/.test(ana) && /process\.on\('unhandledRejection'/.test(ana));
 });
 test('R39-5: kişisel gerçekler: ücret, seyahat, askerlik, eğitim, işyeri süresi, e-Defter tek doğruyla; model sapması düzeltilir', () => {
   const y = (q, en = true) => (KIM30.yanit(q, null, { isEn: en }) || {}).cevap || ''; assert.ok(/50 to 55 thousand liras net[\s\S]*65 thousand liras gross/.test(y('What is your salary expectation?')) && /50-55 bin TL[\s\S]*65 bin TL/.test(y('Maaş beklentiniz nedir?', false))); assert.ok(/no travel restrictions/.test(y('Do you have any travel restrictions?')) && /Seyahat engelim yok/.test(y('Seyahat engeliniz var mı?', false))); assert.strictEqual(y('What is your military status?'), 'I am exempt from military service.'); assert.ok(/Anadolu University/.test(y('What did you study?')));
@@ -2060,7 +2062,7 @@ test('R39-8: köprü: "did you / have you" sorusunda teknik terim geçse de dene
 test('R39-6: STAR: iki gerçek örnek bağlama girer, boş uyarı kalmaz; kilitten geçer; yönetici uyuşmazlığında örnek uydurulmaz', () => {
   const o = (q) => (KON38.starOrnek(q) || {}).id; ['Tell me about a time you had a tight deadline.', 'How do you work under pressure?', 'How do you deal with a difficult client?', 'Baskı altında çalıştığınız bir durumu anlatır mısınız?'].forEach((q) => assert.strictEqual(o(q), 'takvim', q)); ['Tell me about a time you made a mistake.', 'Describe a difficult situation at work.', 'Give me an example of how you solved a problem.', 'Yaptığınız bir hatadan bahseder misiniz?'].forEach((q) => assert.strictEqual(o(q), 'mutabakat', q)); assert.strictEqual(o('Tell me about a conflict with a colleague.'), 'uyusmazlik'); assert.strictEqual(o('Tell me about a disagreement with your manager.'), undefined); assert.strictEqual(o('What is VAT 2?'), undefined);
   KON38.ORNEK.forEach((x) => { const s = x.en.split('\n'); assert.strictEqual(s.length, 3); s.forEach((c, i) => { assert.ok(c.startsWith(['Situation: ', 'Action: ', 'Result: '][i])); assert.ok(c.split(/\s+/).length - 1 <= 15, c); }); assert.deepStrictEqual(KIM30.temizle(x.en, null, { soru: 'x', isEn: true }).ihlaller, []); assert.deepStrictEqual(KIM30.temizle(x.tr, null, { soru: 'x' }).ihlaller, []); });
-  const f = new Function('getStarStories', 'KONUSMA', '_NLP', 'STAR_PLACEHOLDER_RE', 'STAR_MAX_CHARS', `${extractFn(fs.readFileSync(path.join(__dirname, '..', 'renderer', 'ozellikler.js'), 'utf8'), 'pickStarStory')} return pickStarStory;`); const p = f(() => [], KON38, NLP36, /x{9}/g, 600); assert.ok(/At Crowe, I had seven clients/.test(p('Tell me about a time you had a tight deadline.')) && /SAP FI ve MM/.test(p('Yaptığınız bir hatadan bahseder misiniz?'))); assert.strictEqual(p('KPMG\'de ne iş yaptınız?'), ''); assert.ok(/^Kendi/.test(f(() => ['Kendi hikâyem: tight deadline sırasında kapanış yaptım'], KON38, NLP36, /x{9}/g, 600)('Tell me about a tight deadline'))); assert.ok(/story \? 'Do not add any other event/.test(extractFn(appSrc, 'buildAnswerBody')));
+  const f = new Function('getStarStories', 'KONUSMA', '_NLP', 'STAR_PLACEHOLDER_RE', 'STAR_MAX_CHARS', `${extractFn(oku('renderer', 'ozellikler.js'), 'pickStarStory')} return pickStarStory;`); const p = f(() => [], KON38, NLP36, /x{9}/g, 600); assert.ok(/At Crowe, I had seven clients/.test(p('Tell me about a time you had a tight deadline.')) && /SAP FI ve MM/.test(p('Yaptığınız bir hatadan bahseder misiniz?'))); assert.strictEqual(p('KPMG\'de ne iş yaptınız?'), ''); assert.ok(/^Kendi/.test(f(() => ['Kendi hikâyem: tight deadline sırasında kapanış yaptım'], KON38, NLP36, /x{9}/g, 600)('Tell me about a tight deadline'))); assert.ok(/story \? 'Do not add any other event/.test(extractFn(appSrc, 'buildAnswerBody')));
 });
 test('R39-9: uyuşmazlık STAR örneği: ekip / müşteri / departman uyarlaması, 15 kelime sınırı, teyit notu ve telaffuz', () => {
   const U = KON38.UYUSMAZLIK; [['Tell me about a conflict with a colleague.', U.ekip], ['How do you handle disagreements in a team?', U.ekip], ['Have you ever disagreed with a teammate?', U.ekip], ['Describe a disagreement with a client.', U.musteri], ['Tell me about a conflict with another department.', U.departman], ['Ekip arkadaşınızla anlaşmazlık yaşadığınız bir durumu anlatır mısınız?', U.ekip]].forEach(([q, x]) => assert.strictEqual(KON38.starOrnek(q), x, q)); assert.strictEqual(KON38.starOrnek('How do you deal with a difficult client?').id, 'takvim'); ['How do you handle disagreements in a team?', 'Have you ever disagreed with a teammate?', 'Describe a disagreement with a client.', 'Give me an example of a conflict with another department.'].forEach((q) => assert.ok(KON38.davranissal(q), q));
@@ -2068,13 +2070,13 @@ test('R39-9: uyuşmazlık STAR örneği: ekip / müşteri / departman uyarlamas�
 });
 test('R39-10: vurgulu telaffuz: 22 terim kartta ve şeritte; şerit yine en çok 4 terim', () => {
   assert.ok(KON38.OKUNUS.every((x) => x[2] && (x[0] === 'debt' || /[A-ZÇĞİÖŞÜ]{2}/.test(x[2])))); const v = (s) => KON38.telaffuz(s).map((x) => x.vurgulu); assert.deepStrictEqual(v('I review the trial balance and post accruals. The journal entries and the receipt match.'), ['TRA-yıl BE-lıns', 'e-KRU-ıl', 'CÖR-nıl ENT-ri', 'ri-SİİT']); assert.deepStrictEqual(v('Reverse charge VAT and the e-Ledger'), ['ri-VÖRS çarc', 'LE-cır']); assert.ok(/x\.vurgulu/.test(extractFn(appSrc, 'telaffuzEkle')));
-  const h = fs.readFileSync(path.join(__dirname, '..', 'index.html'), 'utf8'); const k = h.slice(h.indexOf('id="telaffuzKarti"'), h.indexOf('</details>', h.indexOf('id="telaffuzKarti"'))); assert.strictEqual((k.match(/<tr>/g) || []).length, 22); assert.ok(!/onclick|<script/.test(k)); const duzK = k.replace(/<\/?b>/g, ''); ['re-kın-si-li-EY-şın', 'vit-HOL-ding teks', 'sıb-SİD-ye-ri', 'i-LE-cır', 'MOR-gıc'].forEach((x) => assert.ok(duzK.includes(x), x));
+  const h = oku('index.html'); const k = h.slice(h.indexOf('id="telaffuzKarti"'), h.indexOf('</details>', h.indexOf('id="telaffuzKarti"'))); assert.strictEqual((k.match(/<tr>/g) || []).length, 22); assert.ok(!/onclick|<script/.test(k)); const duzK = k.replace(/<\/?b>/g, ''); ['re-kın-si-li-EY-şın', 'vit-HOL-ding teks', 'sıb-SİD-ye-ri', 'i-LE-cır', 'MOR-gıc'].forEach((x) => assert.ok(duzK.includes(x), x));
 });
 test('R39-11: üç NAZALI prova cevabı: soru eşleşmesi, dil sınırı, kilit, Prova ölçütü; diğer hazır cevaplar yerinde', () => {
   assert.strictEqual(HZ36.NAZALI_PROVA.length, 3); HZ36.NAZALI_PROVA.forEach((g) => { [[g.cevap, true], [g.cevapTr, false]].forEach(([c, en]) => { assert.deepStrictEqual(KIM30.uzunCumle(c), [], g.id); assert.ok(c.split(/\s+/).length <= 85, g.id); const r = KIM30.temizle(c, null, { soru: g.q, isEn: en }); assert.deepStrictEqual(r.ihlaller, [], `${g.id} ${r.ihlaller}`); Object.entries(g.must).forEach(([ad, re]) => assert.ok(re.test(c), `${g.id} ${en}: ${ad}`)); }); assert.strictEqual(HZ36.forQuestion(g.q, 'NAZALI').id, g.id); assert.strictEqual(HZ36.forQuestion(g.q, 'Fiba'), null); });
   [['Can you walk me through your month-end closing routine, especially how you review the trial balance, post accruals, and finish reconciliations before statutory deadlines?', 'kapanis'], ['Ay sonu kapanış rutininizi anlatır mısınız?', 'kapanis'], ['How do you ensure tax compliance for reverse-charge VAT, withholding tax, and provisional tax?', 'uyum'], ['In outsourcing, you worked with subsidiaries and multiple clients. Did you handle inventory counts, Trade Registry setups, or liquidation processes?', 'grup'], ['Can you describe your monthly accounting and tax routine?', 'routine'], ['Do you have experience with payroll, SSI and public authorities?', 'payroll'], ['How do you manage multiple clients and deadlines at the same time?', 'multi']].forEach(([q, id]) => assert.strictEqual(N36(q), id, q)); ['What is reverse-charge VAT?', 'What is Withholding Tax and when do you file it?', 'Tell me about a time you made a mistake in a month-end close'].forEach((q) => assert.strictEqual(HZ36.forQuestion(q, 'NAZALI'), null, q));
   assert.strictEqual(NLP36.splitQuestions('Can you walk me through your month-end closing routine, especially how you review the trial balance, post accruals, and finish reconciliations before statutory deadlines?').length, 1); assert.strictEqual(NLP36.splitQuestions('Can you walk me through your month-end closing routine, and why did you leave KPMG?').length, 2);
-  assert.ok(/NAZALI_PROVA/.test(fs.readFileSync(path.join(__dirname, '..', 'renderer', 'ozellikler.js'), 'utf8')));
+  assert.ok(/NAZALI_PROVA/.test(oku('renderer', 'ozellikler.js')));
 });
 test('R39-7: İngilizce mevzuat soruları doğru bloğa gider; deneyim sorusu gitmez; güncel oranlar ve terimler tutarlı', () => {
   const c = (q) => MUH.selectAccountingContext(q).map((x) => x.spec).join(','); [['What is VAT 1?', /^kdv1$/], ['When do you file VAT 2?', /^kdv2_tevkifat$/], ['What is the difference between VAT 1 and VAT 2?', /^kdv1,kdv2_tevkifat$/], ['How do you prepare VAT 2 at month-end?', /^kdv2_tevkifat$/], ['What is Withholding Tax and when do you file it?', /^bordro_muhsgk$/], ['When do you pay SSI premiums?', /^bordro_muhsgk$/], ['How do you handle Stamp Tax?', /damga/], ['What are the statutory deadlines?', /rutin_beyan/], ['What is foreign currency valuation?', /note:kur/], ['How do you calculate depreciation?', /amortisman/], ['What is the invoice limit?', /hadler/], ['What is the late payment interest rate?', /gecikme/], ['How do you close a month?', /^kapanis/], ['What is the company car depreciation limit?', /^binek/]].forEach(([q, re]) => { assert.ok(re.test(c(q)), `${q} → ${c(q)}`); assert.ok(MUH.isTechnicalQuestion(q), q); }); ['Have you prepared VAT 2 returns?', 'Tell me about yourself', 'What are your strengths?', 'Why do you want to work here?'].forEach((q) => assert.strictEqual(c(q), '', q));
@@ -2169,7 +2171,7 @@ test('R18-3: canlı istem yalnız Deli Deli görüşmesinde hazır cevabı taş�
   const en = mk('Deli Deli')(mkJob('Why did you leave KPMG?', true)).contents[0].parts[0].text;
   assert.ok(en.includes('say it in natural English'));
   assert.ok(extractFn(appSrc, 'matchPool').includes('HAZIR.forQuestion(text, activeCompanyKey)'));
-  const h = fs.readFileSync(path.join(__dirname, '..', 'index.html'), 'utf8');
+  const h = oku('index.html');
   assert.ok(h.indexOf('renderer/hazir.js') > h.indexOf('renderer/tr_muhasebe_2026.js') && h.indexOf('renderer/hazir.js') < h.indexOf('renderer/app.js'));
 });
 
@@ -2238,7 +2240,7 @@ test('R41-4: Neon seçilince yedek her zaman Helium; varsayılan model Helium ka
   }
   const p = new Function(`${appSrc.slice(appSrc.indexOf('const MODEL_PRESETS = {'), appSrc.indexOf('/*\n * Tek seferlik geçiş'))}; return MODEL_PRESETS;`)();
   assert.deepStrictEqual([p.neon.primary, p.neon.fallback, p.helium.primary, p.helium.fallback], ['gemini-4-neon', 'gemini-helium', 'gemini-helium', 'gemini-3-flash-preview']);
-  assert.ok(fs.readFileSync(path.join(__dirname, '..', 'index.html'), 'utf8').includes('<option value="neon">gemini-4-neon (LOW)'));
+  assert.ok(oku('index.html').includes('<option value="neon">gemini-4-neon (LOW)'));
   assert.ok(/isNeonModel\(model\)\) return ''/.test(extractFn(appSrc, 'autoReplaceModel')));
 });
 const KAVR41 = require('../renderer/kavram.js');
@@ -2286,7 +2288,7 @@ test('R41-7: Stüdyo ve Ekran Rehberi Neon seçiliyken Helium ile çalışır; �
   const ST = require('../renderer/studyo.js');
   assert.deepStrictEqual(ST.modelZinciri('gemini-4-neon', 'gemini-helium'), ST.modelZinciri('gemini-helium', ''));
   assert.strictEqual(ST.modelZinciri('gemini-3.7-flash', '')[0], 'gemini-3.7-flash');
-  const rp = fs.readFileSync(path.join(__dirname, '..', 'main', 'rehber_pencere.js'), 'utf8');
+  const rp = oku('main', 'rehber_pencere.js');
   const ifade = rp.match(/modeller: \[(.*?) : String\(ay\.gmModel \|\| 'gemini-helium'\)/)[1];
   const f = new Function('ay', `return ${ifade} : String(ay.gmModel || 'gemini-helium');`);
   assert.deepStrictEqual(['gemini-4-neon', 'models/gemini-4-neon', 'gemini-3.8-flash', ''].map((m) => f({ gmModel: m })), ['gemini-helium', 'gemini-helium', 'gemini-3.8-flash', 'gemini-helium']);
@@ -2352,7 +2354,7 @@ test('R42-6: takip soruları ana çağrıyı bloklamaz: ana istek takip istemez,
   for (const [q, en] of [['Örtülü sermaye nedir?', false], ['What is a payment run?', true]]) for (const m of ['gemini-4-neon', 'gemini-helium']) {
     const b = JSON.stringify(neonIstem(m)(mkJob(q, en))); assert.ok(!/olası takip|takip sorusu (öner|yaz|üret)|follow-up questions/i.test(b), q);
   }
-  const oz = fs.readFileSync(path.join(__dirname, '..', 'renderer', 'ozellikler.js'), 'utf8');
+  const oz = oku('renderer', 'ozellikler.js');
   const zaman = []; const istek = []; let cizilen = 0;
   const kur = new Function('setTimeout', 'clearTimeout', '_TAKIP', 'store', 'sessionHistory', 'modelCooldownUntil', 'navigator', 'MUH_RULES', 'geminiGenerateText', 'renderFollowUps',
     `const TAKIP_AI_DELAY_MS = 1200; ${oz.match(/const TAKIP_MODEL = .*;/)[0]} let takipTimer = null; let takipCtrl = null; let visibleJob = null; ${extractFn(oz, 'followUpsOn')} ${extractFn(oz, 'cancelFollowUps')} ${extractFn(oz, 'scheduleFollowUps')}; return { scheduleFollowUps, cancelFollowUps };`)(

@@ -244,7 +244,7 @@ test('Mobil depolama doluluğu yalnız başarısız alan tekrar yazılınca kalk
   let full = true;
   const window = { localStorage: { setItem() { if (full) throw new Error('quota'); } } };
   const document = { addEventListener() {}, querySelector: () => null, documentElement: { classList: new Set() } };
-  vm.runInNewContext(fs.readFileSync(require.resolve('../pwa/kopru'),'utf8'), { window, document, setTimeout() {} });
+  vm.runInNewContext(fs.readFileSync(require.resolve('../pwa/kopru'),'utf8').replace(/\r\n/g, '\n'), { window, document, setTimeout() {} });
   const b = window.copilot;
   b.send('db-set','cvText','a');
   full = false;
@@ -473,7 +473,7 @@ test('Uyarlama: süresi dolan kuralda hesap kodu şeridi kalır, başına uyarı
 });
 
 test('Uyarlama: ilk mizandan önce katalogdan seçilen beyannameler durur; kırmızı çizgiler ve sürüm yerinde', () => {
-  const src = f => fs.readFileSync(path.join(__dirname, '..', f), 'utf8');
+  const src = f => fs.readFileSync(path.join(__dirname, '..', f), 'utf8').replace(/\r\n/g, '\n');
   assert.match(src('renderer/beyanname.js'), /if \(veri\) \{ giris = \{\}; ek = \[\]; acik\.clear\(\); \}\s*veri = v;/);
   const app = src('renderer/app.js');
   assert.match(app, /endpointing=/);

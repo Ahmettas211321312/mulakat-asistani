@@ -9,7 +9,7 @@ const { build, pwaHtml, scriptList } = require('../scripts/build-pwa.js');
 const YEDEK = require('../renderer/yedek.js');
 
 const ROOT = path.join(__dirname, '..');
-const src = (f) => fs.readFileSync(path.join(ROOT, f), 'utf8');
+const src = (f) => fs.readFileSync(path.join(ROOT, f), 'utf8').replace(/\r\n/g, '\n'); // Windows'ta git CRLF yazabilir
 let passed = 0;
 let failed = 0;
 const queue = [];
@@ -20,11 +20,11 @@ const tick = (ms = 0) => new Promise((r) => setTimeout(r, ms));
 const tmp = fs.mkdtempSync(path.join(os.tmpdir(), 'copilot-pwa-'));
 const OUT = path.join(tmp, 'dist-pwa');
 const result = build({ out: OUT });
-const outFile = (f) => fs.readFileSync(path.join(OUT, f), 'utf8');
+const outFile = (f) => fs.readFileSync(path.join(OUT, f), 'utf8').replace(/\r\n/g, '\n');
 
 title('build:pwa çıktısı');
 test('renderer dosyaları birebir aynı (çatallama yok) ve index.html\'deki sıra korunur', () => {
-  const list = scriptList(src('index.html').replace(/\r\n/g, '\n'));
+  const list = scriptList(src('index.html'));
   assert.ok(list.length >= 12 && list.includes('renderer/app.js') && list.includes('renderer/hazir.js') && list.includes('renderer/yedek.js'));
   list.forEach((f) => assert.ok(fs.readFileSync(path.join(OUT, f)).equals(fs.readFileSync(path.join(ROOT, f))), f));
   const order = [...outFile('index.html').matchAll(/<script src="([^"]+)"><\/script>/g)].map((m) => m[1]);
@@ -43,7 +43,7 @@ test('viewport-fit=cover, klavye düzeni, koyu tema, dizine eklenmeme; satır i�
   assert.ok(!/<script(?![^>]*\bsrc=)[^>]*>/.test(h) && !/\son[a-z]+="/i.test(h));
 });
 test('yapı bozuksa, satır içi betik varsa ya da çıktı klasörü başka bir klasörse durur', () => {
-  const h = src('index.html').replace(/\r\n/g, '\n');
+  const h = src('index.html');
   assert.throws(() => pwaHtml(h.replace("form-action 'none'", ''), '1'), /CSP/);
   assert.throws(() => pwaHtml(h.replace('</body>', '<script>alert(1)</script></body>'), '1'), /satır içi/);
   assert.throws(() => pwaHtml(h.replace('id="listenBtn"', 'id="listenBtn" onclick="x()"'), '1'), /olay/);

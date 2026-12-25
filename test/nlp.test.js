@@ -98,7 +98,7 @@ check('P0-2 TR: soru + "biz" anlatımı tetikler', N.isRealQuestion(p0tr), true)
 {
   const fs = require('fs');
   const path = require('path');
-  const src = fs.readFileSync(path.join(__dirname, '..', 'renderer', 'app.js'), 'utf8');
+  const src = fs.readFileSync(path.join(__dirname, '..', 'renderer', 'app.js'), 'utf8').replace(/\r\n/g, '\n');
   const m = src.match(/function interviewerIsLeak\(text\) \{[\s\S]*?\n\}/);
   const t0 = Date.now();
   const stub = {
@@ -175,7 +175,7 @@ check('Tek soru + anlatım compound değil', N.isCompoundQuestion('Şirketimiz 1
   const vm = require('vm');
   const path = require('path');
   const ctx = { window: {} };
-  vm.runInNewContext(fs.readFileSync(path.join(__dirname, '..', 'renderer', 'pool.js'), 'utf8'), ctx);
+  vm.runInNewContext(fs.readFileSync(path.join(__dirname, '..', 'renderer', 'pool.js'), 'utf8').replace(/\r\n/g, '\n'), ctx);
   const POOL = ctx.window.POOL;
   const id = (t) => (N.findPoolItem(POOL, t) || {}).id || null;
   check('havuz: Tell us about yourself', id('So, tell us about yourself.'), 'intro');

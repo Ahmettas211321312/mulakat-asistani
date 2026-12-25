@@ -11,7 +11,7 @@ const GR = require('../renderer/grafik.js');
 const XY = require('../renderer/xlsx_yaz.js');
 const ST = require('../renderer/studyo.js');
 
-const src = (f) => fs.readFileSync(path.join(__dirname, '..', f), 'utf8');
+const src = (f) => fs.readFileSync(path.join(__dirname, '..', f), 'utf8').replace(/\r\n/g, '\n'); // Windows'ta git CRLF yazabilir
 let passed = 0; let failed = 0; const queue = [];
 const test = (n, f) => queue.push([n, f]); const title = (t) => queue.push([t]);
 const yakin = (a, b, e = 0.011) => assert.ok(Math.abs(a - b) <= e, `${a} ≈ ${b}`);

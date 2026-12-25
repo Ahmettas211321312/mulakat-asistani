@@ -10,7 +10,7 @@ const DEN = require('../renderer/denetim.js');
 const SEK = require('../renderer/tr_sektor_yevmiye.js');
 const XY = require('../renderer/xlsx_yaz.js');
 
-const src = (f) => fs.readFileSync(path.join(__dirname, '..', f), 'utf8');
+const src = (f) => fs.readFileSync(path.join(__dirname, '..', f), 'utf8').replace(/\r\n/g, '\n'); // Windows'ta git CRLF yazabilir
 let passed = 0; let failed = 0; const queue = [];
 const test = (n, f) => queue.push([n, f]); const title = (t) => queue.push([t]);
 const yakin = (a, b, e = 0.011) => assert.ok(typeof a === 'number' && Math.abs(a - b) <= e, `${a} ≈ ${b}`);

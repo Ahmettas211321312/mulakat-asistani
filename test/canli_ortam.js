@@ -7,7 +7,7 @@ const path = require('node:path');
 const { createRequire } = require('node:module');
 const { EventEmitter } = require('node:events');
 const root = path.join(__dirname, '..');
-const source = file => fs.readFileSync(path.join(root, file), 'utf8');
+const source = file => fs.readFileSync(path.join(root, file), 'utf8').replace(/\r\n/g, '\n'); // Windows'ta git CRLF yazabilir
 const noop = () => {};
 const silent = () => ({ log: noop, error: noop, info: noop, warn: noop, debug: noop });
 

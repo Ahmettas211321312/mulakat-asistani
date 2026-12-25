@@ -446,7 +446,7 @@ test('P1-26 | mobilde eski düz anahtar bir kez RAM’e alınır, yeni kayıt di
     getItem:k=>disk.get(k),setItem:(k,v)=>disk.set(k,v),removeItem:k=>disk.delete(k)
   } };
   const document = { addEventListener() {}, querySelector:()=>null, documentElement:{classList:new Set()} };
-  vm.runInNewContext(fs.readFileSync(require.resolve('../pwa/kopru'),'utf8'),{window,document});
+  vm.runInNewContext(fs.readFileSync(require.resolve('../pwa/kopru'),'utf8').replace(/\r\n/g, '\n'),{window,document});
   const b = window.copilot;
   const loaded = b.loadDbSync();
   b.useSessionKeys();

@@ -4,7 +4,7 @@ const assert = require('assert');
 const fs = require('fs');
 const path = require('path');
 const G = require('../renderer/gorusme.js');
-const src = (f) => fs.readFileSync(path.join(__dirname, '..', f), 'utf8');
+const src = (f) => fs.readFileSync(path.join(__dirname, '..', f), 'utf8').replace(/\r\n/g, '\n'); // Windows'ta git CRLF yazabilir
 let passed = 0; let failed = 0;
 const test = (n, f) => { try { f(); passed++; console.log(`  ✓ ${n}`); } catch (e) { failed++; console.log(`  ✗ ${n}\n    ${e && e.stack}`); } };
 const T = 1800000000000;

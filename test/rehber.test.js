@@ -8,7 +8,7 @@ const { EventEmitter } = require('events');
 const A = require('../main/desktop_agent.js');
 const R = require('../main/rehber_pencere.js');
 
-const src = (f) => fs.readFileSync(path.join(__dirname, '..', f), 'utf8');
+const src = (f) => fs.readFileSync(path.join(__dirname, '..', f), 'utf8').replace(/\r\n/g, '\n'); // Windows'ta git CRLF yazabilir
 let passed = 0; let failed = 0; const q = []; const test = (n, f) => q.push([n, f]); const title = (t) => q.push([t]);
 const bekle = (ms) => new Promise((r) => setTimeout(r, ms));
 const K = [100, 200, 140, 300];

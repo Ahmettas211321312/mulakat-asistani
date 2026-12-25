@@ -34,7 +34,7 @@ test('hedef sürüm: latest; --ayni-major ana sürümde kalır; beta ve eski sü
 });
 
 test('test dosyaları npm test betiğinden çıkarılır', () => {
-  const pkg = JSON.parse(fs.readFileSync(path.join(__dirname, '..', 'package.json'), 'utf8'));
+  const pkg = JSON.parse(fs.readFileSync(path.join(__dirname, '..', 'package.json'), 'utf8').replace(/\r\n/g, '\n'));
   assert.deepStrictEqual(G.testFilesFromScript(pkg.scripts.test), ['test/nlp.test.js', 'test/muhasebe2026.test.js', 'test/hesap.test.js', 'test/duzeltme.test.js', 'test/webfetch.test.js', 'test/core.test.js', 'test/gorusme.test.js', 'test/studyo.test.js', 'test/rehber.test.js', 'test/beyanname.test.js', 'test/temiz.test.js', 'test/pwa.test.js', 'test/guncelle.test.js']);
   assert.strictEqual(pkg.scripts.guncelle, 'node scripts/guncelle.js');
 });
@@ -174,7 +174,7 @@ test('Electron yolu alınamaz / ikili hiç inmezse → geri alınır (package.js
 });
 
 test('Kaynak: path.txt / dist yolu tahmini yok; node kabuksuz (process.execPath) çalışır', () => {
-  const src = fs.readFileSync(path.join(__dirname, '..', 'scripts', 'guncelle.js'), 'utf8');
+  const src = fs.readFileSync(path.join(__dirname, '..', 'scripts', 'guncelle.js'), 'utf8').replace(/\r\n/g, '\n');
   assert.ok(!/path\.txt/.test(src));
   assert.ok(!/'dist',/.test(src), 'dist/ klasörü elle birleştirilmez');
   assert.ok(src.includes("run(process.execPath, ['-e', ELECTRON_PATH_JS]"));
@@ -228,7 +228,7 @@ test('--ayni-major: electron ana sürümü değişmez', () => {
 });
 
 test('betik harici paket kullanmaz (yalnızca Node çekirdek modülleri)', () => {
-  const src = fs.readFileSync(path.join(__dirname, '..', 'scripts', 'guncelle.js'), 'utf8');
+  const src = fs.readFileSync(path.join(__dirname, '..', 'scripts', 'guncelle.js'), 'utf8').replace(/\r\n/g, '\n');
   // Alt sürece metin olarak giden require('electron') betiğin kendi bağımlılığı değildir
   const own = src.split('\n').filter((l) => !l.includes('const ELECTRON_PATH_JS') && !/^\s*(?:\/\/|\*|\/\*)/.test(l)).join('\n');
   const reqs = [...own.matchAll(/require\('([^']+)'\)/g)].map((m) => m[1]);
