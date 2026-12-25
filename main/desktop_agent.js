@@ -12,9 +12,10 @@ const fs = require('fs');
 const path = require('path');
 const { spawn } = require('child_process');
 const webtext = require('../webtext');
+const SES_KOMUT = require('./sesli_komut.js'); // yerel söz → sabit eylem (site, arama, pencere, sekme, ses, kaydırma, dikte)
 
-const EYLEMLER = ['open_app', 'open_url', 'open_folder', 'window_action', 'highlight', 'click', 'double_click', 'type_text', 'hotkey', 'scroll'];
-const PENCERE = ['focus', 'minimize', 'maximize', 'restore', 'close'];
+const EYLEMLER = ['open_app', 'open_url', 'open_folder', 'window_action', 'highlight', 'click', 'double_click', 'type_text', 'hotkey', 'scroll', 'tab_action', 'sound'];
+const PENCERE = ['focus', 'minimize', 'maximize', 'restore', 'close', 'next'];
 const MAX_ADIM = 8;
 const MAX_ETIKET = 10;
 
@@ -38,6 +39,14 @@ const VK = { ctrl: 0x11, shift: 0x10, alt: 0x12, enter: 0x0D, tab: 0x09, space: 
 for (const c of 'abcdefghijklmnopqrstuvwxyz0123456789') VK[c] = c.toUpperCase().charCodeAt(0);
 const TUS_AD = { control: 'ctrl', strg: 'ctrl', 'yukarı': 'up', 'aşağı': 'down', sol: 'left', 'sağ': 'right', return: 'enter', giris: 'enter', bosluk: 'space', pgup: 'pageup', pgdn: 'pagedown', arrowup: 'up', arrowdown: 'down', arrowleft: 'left', arrowright: 'right' };
 const IZINLI_TUS = new Set(['ctrl+c', 'ctrl+v', 'ctrl+z', 'ctrl+y', 'ctrl+a', 'ctrl+s', 'ctrl+f', 'ctrl+g', 'ctrl+n', 'ctrl+o', 'ctrl+t', 'ctrl+b', 'ctrl+i', 'ctrl+1', 'ctrl+tab', 'ctrl+shift+tab', 'ctrl+home', 'ctrl+end', 'ctrl+up', 'ctrl+down', 'ctrl+left', 'ctrl+right', 'ctrl+shift+l', 'ctrl+pageup', 'ctrl+pagedown', 'shift+tab', 'shift+up', 'shift+down', 'shift+left', 'shift+right', 'alt+=', 'tab', 'enter', 'up', 'down', 'left', 'right', 'home', 'end', 'pageup', 'pagedown', 'f2', 'f3', 'f4', 'f5', 'f9']);
+// Yalnız kullanıcının kendi sözünden yerelde çıkan planda onaysız: hiçbir içeriği değiştirmez
+const ZARARSIZ_TUS = new Set(['ctrl+c', 'ctrl+a', 'ctrl+f', 'ctrl+home', 'ctrl+end']);
+// Sekme ve ses eylemleri: sabit tuşlar. Sekme eylemi yalnız öndeki pencere tarayıcıysa çalışır (Excel'de Ctrl+W dosya kapatır)
+const SEKME = { new: [0x11, 0x54], close: [0x11, 0x57], reopen: [0x11, 0x10, 0x54], next: [0x11, 0x09], prev: [0x11, 0x10, 0x09], back: [0x12, 0x25], forward: [0x12, 0x27], reload: [0x74] };
+const SES = { up: 0xAF, down: 0xAE, mute: 0xAD, play: 0xB3, next: 0xB0, prev: 0xB1 };
+const TARAYICI_SUREC = /^(chrome|msedge|firefox|brave|opera|vivaldi|chromium)$/i;
+const MASAUSTU = /^(program manager|windows input experience)$/i;
+const GORUSME = / (meet|zoom|teams|webex|skype|whereby|jitsi) /; // tarayıcıdaki görüşme sekmesi yanlışlıkla kapanmasın
 const ENTER_SUREC = /^(excel|notepad|winword|calculatorapp|calc|applicationframehost)$/i; // Enter başka yerde form/mesaj gönderebilir
 function tusCoz(ham) {
   const p = (Array.isArray(ham) ? ham : String(ham || '').split('+')).map((x) => { const k = String(x).trim().toLowerCase(); return TUS_AD[k] || k; }).filter(Boolean);
@@ -80,6 +89,8 @@ function planCoz(ham) {
     if (a.eylem === 'type_text') { if (typeof a.metin !== 'string' || !a.metin) throw new Error('Yazılacak metin yok.'); if (a.metin.length > 1000) throw new Error('Metin çok uzun (en çok 1.000 karakter).'); e.metin = a.metin.replace(/[\u0000-\u001f\u007f]+/g, ' '); }
     if (a.eylem === 'hotkey') { const t = tusCoz(a.tuslar); e.tus = t ? t.ad : metin(Array.isArray(a.tuslar) ? a.tuslar.join('+') : String(a.tuslar || ''), 40); e.vk = t ? t.vk : null; }
     if (a.eylem === 'scroll') { e.yon = a.yon === 'yukari' ? 'yukari' : 'asagi'; e.miktar = Math.min(10, Math.max(1, Math.round(Number(a.miktar) || 3))); }
+    if (a.eylem === 'tab_action') { if (!Object.hasOwn(SEKME, a.islem)) throw new Error('Sekme işlemi tanınmadı.'); e.islem = a.islem; }
+    if (a.eylem === 'sound') { if (!Object.hasOwn(SES, a.islem)) throw new Error('Ses işlemi tanınmadı.'); e.islem = a.islem; e.kez = ['up', 'down'].includes(a.islem) ? Math.min(50, Math.max(1, Math.round(Number(a.kez) || 5))) : 1; }
     return e;
   });
   return { mesaj: metin(j.mesaj, 300), adimlar };
@@ -100,33 +111,49 @@ function urlOtomatik(u, komut) {
   const ad = u.hostname.replace(/^www\./, '').split('.')[0];
   return u.pathname === '/' && ad.length >= 3 && nk(komut).replace(/ /g, '').includes(fold(ad).replace(/[^a-z0-9]/g, ''));
 }
-function sinifla(a, komut = '') {
+// Kullanıcının açıkça söylediği arama: site adı ve aranan her sözcük komutta geçmeli. Ekrandaki bir yazı kendi sözcüğünü aratamaz
+const ARAMA_YERI = { 'www.google.com': ['/search', 'q', / (google\w*|internet\w*|web\w*|net\w*) /], 'www.youtube.com': ['/results', 'search_query', / (youtube\w*|yutup\w*|video\w*) /], 'x.com': ['/search', 'q', / (twitter\w*|tivitir\w*|x) /], 'www.linkedin.com': ['/search/results/all/', 'keywords', / linked ?in\w* /] };
+function aramaSozu(u, komut) {
+  const a = Object.hasOwn(ARAMA_YERI, u.hostname) && ARAMA_YERI[u.hostname]; const n = nk(komut); if (!a || u.pathname !== a[0] || u.hash || [...u.searchParams.keys()].join() !== a[1]) return false;
+  const s = nk(u.searchParams.get(a[1])).trim(); return !!s && a[2].test(n) && s.split(' ').every((x) => n.includes(` ${x}`));
+}
+// Modelin kurduğu sekme/ses adımı ancak kullanıcı bunu kendi sözüyle istediyse onaysızdır ("şu sekmeyi kapatıver")
+const SEKME_SOZ = { new: / sekme\w* /, close: / (sekme|sayfa|site)\w* (\w+ ){0,3}kapat\w* | kapat\w* (\w+ ){0,3}(sekme|sayfa|site)\w* /, reopen: / sekme\w* /, next: / sekme\w* /, prev: / sekme\w* /, back: / (geri|onceki) /, forward: / (ileri|sonraki) /, reload: / (yenile\w*|(tekrar|yeniden) yukle\w*) / };
+const SES_SOZ = / (ses|sesi|sesin\w*|sustur\w*|sessiz\w*|muzi\w*|sarki\w*|video\w*|parca\w*) /;
+// kendi: adım, kullanıcının kendi sözünden yerelde çıktı (modelin ürettiği plan buradan geçemez)
+function sinifla(a, komut = '', kendi = false) {
   const yasak = (neden) => ({ sinif: 'yasak', neden }); const onay = { sinif: 'onay' }; const oto = { sinif: 'otomatik' };
   switch (a.eylem) {
     case 'highlight': case 'scroll': return oto;
+    case 'tab_action': return kendi || SEKME_SOZ[a.islem].test(nk(komut)) ? oto : onay;
+    case 'sound': return kendi || SES_SOZ.test(nk(komut)) ? oto : onay;
     case 'open_app': return adBicimleri(a.ad).some((n) => YASAK_UYG.test(n)) || (YIKICI_METIN.test(a.ad) && !/^(windows )?powershell$/.test(adSade(a.ad))) ? yasak(`"${a.ad}" bu araçla açılamaz.`) : oto;
-    case 'open_url': { const u = urlKontrol(a.url); return !u ? yasak('Yalnızca güvenli https:// adresleri açılır.') : urlOtomatik(u, komut) ? oto : onay; }
+    case 'open_url': { const u = urlKontrol(a.url); return !u ? yasak('Yalnızca güvenli https:// adresleri açılır.') : kendi || urlOtomatik(u, komut) || aramaSozu(u, komut) ? oto : onay; }
     case 'open_folder': return oto; // yol klasorCoz'da kullanıcı klasörüyle sınırlanır
     case 'window_action': return a.islem === 'close' ? onay : oto;
     case 'click': case 'double_click': return YASAK_DUGME.test(nk(a.etiket)) ? yasak(`"${a.etiket}" düğmesine senin yerine basmam: silme, gönderme, ödeme ve onay adımlarını sen yap.`) : onay;
     case 'type_text': return YIKICI_METIN.test(a.metin) ? yasak('Metin komut içeriyor; yazılmadı.') : onay;
-    case 'hotkey': return a.vk ? onay : yasak(`"${a.tus}" kısayoluna izin yok.`);
+    case 'fis_yapistir': return onay; // yalnız fisPlani üretir; planCoz modelden kabul etmez
+    case 'hotkey': return a.vk ? (kendi && ZARARSIZ_TUS.has(a.tus) ? oto : onay) : yasak(`"${a.tus}" kısayoluna izin yok.`);
     default: return yasak('Desteklenmeyen eylem.');
   }
 }
 // Planın tamamı: tek yasak adım bütün planı durdurur (yarım iş bırakmaz); işaretleme dışında birden çok adım her zaman onaya düşer
+function kendiSozu(plan, komut) { const y = hizliKomut(komut); return !!y && JSON.stringify(y.adimlar) === JSON.stringify(plan.adimlar); }
 function kapi(plan, komut = '') {
-  const s = plan.adimlar.map((a) => sinifla(a, komut)); const y = s.find((x) => x.sinif === 'yasak');
+  const kendi = kendiSozu(plan, komut); const s = plan.adimlar.map((a) => sinifla(a, komut, kendi)); const y = s.find((x) => x.sinif === 'yasak');
   if (y) return { karar: 'yasak', neden: y.neden };
   const is = plan.adimlar.filter((a) => a.eylem !== 'highlight').length;
-  return { karar: is > 1 || s.some((x) => x.sinif === 'onay') ? 'onay' : 'otomatik' };
+  return { karar: (is > 1 && !kendi) || s.some((x) => x.sinif === 'onay') ? 'onay' : 'otomatik' };
 }
 // Komutun kendisi yıkıcıysa modele hiç gidilmez
 function komutYasak(komut) {
+  const y = hizliKomut(komut); // sabit ve zararsız bir eyleme çevrilen söz ("Google'da dosya nasıl silinir ara") kelimesine göre elenmez; dikte metni yine denetlenir
+  if (y) return y.adimlar.some((a) => a.eylem === 'type_text' && YIKICI_METIN.test(a.metin)) ? 'Metin komut içeriyor; yazılmadı.' : '';
   if (YIKICI_METIN.test(komut)) return 'Yıkıcı veya kabuk komutları bu araçta çalışmaz.';
   const n = nk(komut);
   if (/ (goster|isaretle|nerede|bul|hangisi|anlat|nasil) /.test(n)) return ''; // "Sil düğmesini göster" serbest: yalnız işaretler
-  if (/ (sil|silin|siler misin|kaldir|gonder|ode|odemeyi yap|satin al|onayla|imzala|bosalt|formatla|sifirla) /.test(n) && !/^ (onayla|gonderme|silme) $/.test(n)) return 'Silme, gönderme, ödeme ve onay işlemlerini yapmam; düğmenin yerini gösterebilirim ("... düğmesini göster" de).';
+  if (/ (sil|silin|siler misin|kaldir|gonder|gonderin|gonderir misin|ode|oder misin|odemeyi yap|odeme yap|satin al|onayla|onaylar misin|imzala|bosalt|formatla|sifirla|yayinla|yayinlar misin|transfer et|transfer yap|transferi yap|havale yap|havale et|havaleyi yap|eft yap) /.test(n) && !/^ (onayla|gonderme|silme) $/.test(n)) return 'Silme, gönderme, ödeme ve onay işlemlerini yapmam; düğmenin yerini gösterebilirim ("... düğmesini göster" de).';
   return '';
 }
 // Tıklama/yazma anındaki GERÇEK hedef (Windows UI Otomasyonu + pencere) — modelin etiketine güvenilmez
@@ -160,7 +187,7 @@ function kutuPiksel(k, e) {
 }
 
 /* ---------- Uygulama adı çözümleyici ---------- */
-const TAKMA = { excel: ['excel', 'microsoft excel'], word: ['word', 'microsoft word'], chrome: ['google chrome', 'chrome'], edge: ['microsoft edge', 'edge'], outlook: ['outlook', 'outlook classic'], powerpoint: ['powerpoint'], 'hesap makinesi': ['hesap makinesi', 'calculator'], 'not defteri': ['not defteri', 'notepad'], notepad: ['not defteri', 'notepad'], calculator: ['hesap makinesi', 'calculator'], 'dosya gezgini': ['dosya gezgini', 'file explorer'], ayarlar: ['ayarlar', 'settings'], powershell: ['windows powershell', 'powershell'], paint: ['paint'], logo: ['logo tiger', 'logo tiger 3', 'logo tiger 3 enterprise', 'logo go 3', 'logo go wings', 'logo isbasi'], orka: ['orka', 'orka ticari', 'orka sql'], luca: ['luca'], sap: ['sap logon', 'sap gui'] };
+const TAKMA = { excel: ['excel', 'microsoft excel'], word: ['word', 'microsoft word'], chrome: ['google chrome', 'chrome'], edge: ['microsoft edge', 'edge'], outlook: ['outlook', 'outlook classic'], powerpoint: ['powerpoint'], firefox: ['firefox', 'mozilla firefox'], spotify: ['spotify'], whatsapp: ['whatsapp'], teams: ['microsoft teams', 'teams'], zoom: ['zoom workplace', 'zoom'], 'hesap makinesi': ['hesap makinesi', 'calculator'], 'not defteri': ['not defteri', 'notepad'], notepad: ['not defteri', 'notepad'], calculator: ['hesap makinesi', 'calculator'], 'dosya gezgini': ['dosya gezgini', 'file explorer'], ayarlar: ['ayarlar', 'settings'], powershell: ['windows powershell', 'powershell'], paint: ['paint'], logo: ['logo tiger', 'logo tiger 3', 'logo tiger 3 enterprise', 'logo go 3', 'logo go wings', 'logo isbasi'], orka: ['orka', 'orka ticari', 'orka sql'], luca: ['luca'], sap: ['sap logon', 'sap gui'] };
 const YERLESIK = { 'hesap makinesi': 'calc.exe', calculator: 'calc.exe', 'not defteri': 'notepad.exe', notepad: 'notepad.exe', paint: 'mspaint.exe', 'dosya gezgini': 'explorer.exe', powershell: 'WindowsPowerShell\\v1.0\\powershell.exe' };
 const EK = / (uygulamasi|uygulamasini|programi|programini|i|ini|yi|yu|u|a|e|ac) $/;
 function adSade(ad) { let n = nk(String(ad).replace(/['’](\p{L}{1,4})(?=\s|$)/gu, '')); while (EK.test(n)) n = n.replace(EK, ' '); return n.trim(); }
@@ -211,6 +238,13 @@ function klasorCoz(ham, yer, f = fs, P = path) { // yer(ad) → app.getPath
 }
 
 /* ---------- Yerel hızlı komutlar (Gemini'ye gidilmez, ekran görüntüsü alınmaz) ---------- */
+// Genişletilmiş sözlük (main/sesli_komut.js): site, arama, sekme, pencere, ses, kaydırma, dikte. Bulamazsa yerelKomut, sonra model denenir
+function hizliKomut(komut) { const a = SES_KOMUT.coz(komut); return a ? planCoz({ adimlar: a }) : null; }
+// Kullanıcının Ayarlar'daki kendi kısayol adı sözlükten önce gelir
+function kisayolKomut(komut, kendi) {
+  const m = String(komut).trim().replace(/[.!?]+$/, '').match(/^(.{1,60}?)\s+(?:aç|açar mısın|açsana|ac|başlat|çalıştır)$/iu); if (!m || !(kendi || []).length) return null;
+  const n = [nk(m[1]).trim(), ...adBicimleri(m[1])]; const x = kendi.find((k) => n.includes(nk(k.ad).trim())); return x ? planCoz({ adimlar: [{ eylem: 'open_app', ad: x.ad }] }) : null;
+}
 function yerelKomut(komut) {
   const n = nk(komut); const p = (adimlar) => planCoz({ adimlar });
   if (/ (ve|sonra|ardindan) /.test(n)) return null;
@@ -229,6 +263,7 @@ function yerelKomut(komut) {
 }
 // Yalnız tek başına söylenirse onaydır: "bunu onayla" gibi bir cümle onay sayılmaz
 function onayMi(s) { return /^ (onayla|onayliyorum|onaylandi|evet onayla|tamam onayla|uygula) $/.test(nk(s)); }
+function devamMi(s) { return /^ (devam|devam et|siradaki|siradaki satir|sonraki satir) $/.test(nk(s)); } // fiş satır satır yazılırken
 function iptalMi(s) { return /^ (iptal|iptal et|vazgec|vazgectim|dur|durdur|hayir|kapat) $/.test(nk(s)); }
 
 /* ---------- Profiller ---------- */
@@ -250,7 +285,7 @@ function istem(profil, w, dil = '') {
   return `Sen Windows 11 ekran rehberisin. Kullanıcının Türkçe komutunu ve ekran görüntüsünü alıp SADECE JSON döndür:
 {"mesaj":"kısa Türkçe açıklama","adimlar":[{"eylem":"...","etiket":"en fazla 8 kelime Türkçe", ...}]}
 EYLEMLER
-highlight {kutu,sekil:"kutu|ok",etiket} · click/double_click {kutu,etiket: düğmenin EKRANDA YAZAN adı} · type_text {metin, kutu?: yazılacak alan} · hotkey {tuslar:["ctrl","s"]} · scroll {yon:"asagi|yukari",miktar:1-10,kutu?} · open_app {ad} · open_url {url:"https://...",tarayici?} · open_folder {klasor:"Belgeler"} · window_action {islem:"focus|minimize|maximize|restore|close",pencere?: başlıktan bir parça}
+highlight {kutu,sekil:"kutu|ok",etiket} · click/double_click {kutu,etiket: düğmenin EKRANDA YAZAN adı} · type_text {metin, kutu?: yazılacak alan} · hotkey {tuslar:["ctrl","s"]} · scroll {yon:"asagi|yukari",miktar:1-10,kutu?} · open_app {ad} · open_url {url:"https://...",tarayici?} · open_folder {klasor:"Belgeler"} · window_action {islem:"focus|minimize|maximize|restore|close|next",pencere?: başlıktan bir parça} · tab_action {islem:"new|close|reopen|next|prev|back|forward|reload"} (yalnız tarayıcı) · sound {islem:"up|down|mute|play|next|prev",kez?:1-50}
 kutu her zaman [ymin,xmin,ymax,xmax], 0-1000 arası tam sayı, hedefin sınırlarına sıkı otursun.
 KURALLAR
 - En az adımla çöz, en çok ${MAX_ADIM} adım. "göster, işaretle, nerede, hata ne" komutlarında yalnız highlight kullan (en çok 3).
@@ -270,7 +305,7 @@ function istekKur({ komut, gorsel, sistem, dusunme = 'low', medya = true }) {
   };
 }
 // gonder(model, body, signal) → Response. Canlı hattın düşünme önbelleğine ve model ayarına dokunmaz.
-async function planIste({ gonder, modeller, komut, gorsel, sistem, signal }) {
+async function planIste({ gonder, modeller, komut, gorsel, sistem, signal, coz = planCoz }) {
   let son = 'Gemini yanıt vermedi.';
   for (const m of [...new Set(modeller.filter(Boolean))]) {
     let ayar = { dusunme: 'low', medya: true };
@@ -279,7 +314,7 @@ async function planIste({ gonder, modeller, komut, gorsel, sistem, signal }) {
       if (r.ok) {
         const j = await r.json(); const a = j.candidates && j.candidates[0];
         const t = ((a && a.content && a.content.parts) || []).filter((x) => typeof x.text === 'string' && !x.thought).map((x) => x.text).join('');
-        if (t) return planCoz(t);
+        if (t) return coz(t);
         son = 'Gemini boş yanıt verdi.'; break;
       }
       let h = ''; try { h = JSON.parse(await r.text()).error.message; } catch { /* metin değil */ }
@@ -358,7 +393,25 @@ async function yurut(plan, d) {
     if (a.eylem === 'open_app') await d.ac.uygulama(a.ad);
     else if (a.eylem === 'open_url') await d.ac.url(a.url, a.tarayici);
     else if (a.eylem === 'open_folder') await d.ac.klasor(a.klasor);
-    else if (a.eylem === 'window_action') {
+    else if (a.eylem === 'tab_action') {
+      if (!hedefPencere || !TARAYICI_SUREC.test(hedefPencere.process || '')) {
+        // "Yeni sekme": önde tarayıcı yoksa açık olana, o da yoksa varsayılan tarayıcıya gidilir. Kapat/geri/yenile yalnız öndeki tarayıcıda çalışır
+        const t = a.islem === 'new' ? ((await d.win('windows')).windows || []).find((w) => TARAYICI_SUREC.test(w.process || '')) : null;
+        if (!t && a.islem === 'new') { await d.ac.url('https://www.google.com'); continue; }
+        if (!t) throw new Error('Öndeki pencere tarayıcı değil; önce tarayıcıya geç ("Chrome\'a geç" de).');
+        hedefPencere = t;
+      }
+      if (['close', 'reload', 'back', 'forward'].includes(a.islem) && GORUSME.test(nk(hedefPencere.title))) throw new Error('Öndeki sekme bir görüşme; onu kapatmayı ya da yenilemeyi sen yap.');
+      await oneAl(a); dur(); await d.win('chord', { v: SEKME[a.islem] });
+    } else if (a.eylem === 'sound') {
+      if (hedefPencere) await d.win('focus', { hwnd: hedefPencere.hwnd }).catch(() => null); // medya tuşu odaktaki pencereden sisteme gider
+      for (let k = 0; k < a.kez; k++) { dur(); await d.win('chord', { v: [SES[a.islem]] }); }
+    } else if (a.eylem === 'fis_yapistir') { await oneAl(a); dur(); await d.yapistir(a.metin); } else if (a.eylem === 'window_action' && a.islem === 'next') {
+      // Alt+Tab karşılığı: üstten alta sırada kullanıcının penceresinin altındaki ilk açık pencere
+      const l = ((await d.win('windows')).windows || []).filter((w) => !d.kendiPid.includes(w.pid) && !w.min && !MASAUSTU.test(w.title || ''));
+      const s = l.slice(l.findIndex((w) => hedefPencere && w.hwnd === hedefPencere.hwnd) + 1).find((w) => !hedefPencere || w.hwnd !== hedefPencere.hwnd) || l.find((w) => !hedefPencere || w.hwnd !== hedefPencere.hwnd);
+      if (!s) throw new Error('Geçilecek başka açık pencere yok.'); dur(); await d.win('focus', { hwnd: s.hwnd }); hedefPencere = s;
+    } else if (a.eylem === 'window_action') {
       const w = await pencereBul(a.pencere); if (!w) throw new Error('Pencere bulunamadı.'); dur();
       if (a.islem === 'focus') { await d.win('focus', { hwnd: w.hwnd }); hedefPencere = w; } else if (a.islem === 'close') await d.win('close', { hwnd: w.hwnd }); else await d.win('show', { hwnd: w.hwnd, c: { minimize: 6, maximize: 3, restore: 9 }[a.islem] });
     } else if (a.eylem === 'click') await tikla(a, 1); else if (a.eylem === 'double_click') await tikla(a, 2);
@@ -372,9 +425,9 @@ async function yurut(plan, d) {
 
 // Önizleme: en çok 3 kısa madde
 function ozet(plan) {
-  const f = (a) => ({ click: () => `Tıkla: ${a.etiket || 'işaretli yer'}`, double_click: () => `Çift tıkla: ${a.etiket || 'işaretli yer'}`, type_text: () => `Yaz: "${a.metin.slice(0, 80)}${a.metin.length > 80 ? '…' : ''}"`, hotkey: () => `Tuş: ${a.tus.toUpperCase()}`, window_action: () => `Pencere: ${{ close: 'kapat', minimize: 'küçült', maximize: 'büyüt', restore: 'geri getir', focus: 'öne al' }[a.islem]}${a.pencere ? ` (${a.pencere})` : ''}`, open_app: () => `Aç: ${a.ad}`, open_url: () => `Aç: ${a.url.slice(0, 90)}`, open_folder: () => `Klasör aç: ${a.klasor}`, scroll: () => `Kaydır: ${a.yon === 'yukari' ? 'yukarı' : 'aşağı'}`, highlight: () => `Göster: ${a.etiket}` }[a.eylem]());
+  const f = (a) => ({ click: () => `Tıkla: ${a.etiket || 'işaretli yer'}`, double_click: () => `Çift tıkla: ${a.etiket || 'işaretli yer'}`, type_text: () => `Yaz: "${a.metin.slice(0, 80)}${a.metin.length > 80 ? '…' : ''}"`, hotkey: () => `Tuş: ${a.tus.toUpperCase()}`, window_action: () => `Pencere: ${{ close: 'kapat', minimize: 'küçült', maximize: 'büyüt', restore: 'geri getir', focus: 'öne al', next: 'değiştir' }[a.islem]}${a.pencere ? ` (${a.pencere})` : ''}`, open_app: () => `Aç: ${a.ad}`, open_url: () => `Aç: ${a.url.slice(0, 90)}`, open_folder: () => `Klasör aç: ${a.klasor}`, scroll: () => `Kaydır: ${a.yon === 'yukari' ? 'yukarı' : 'aşağı'}`, highlight: () => `Göster: ${a.etiket}`, tab_action: () => `Sekme: ${{ new: 'yeni', close: 'kapat', reopen: 'kapatılanı geri aç', next: 'sonraki', prev: 'önceki', back: 'geri', forward: 'ileri', reload: 'yenile' }[a.islem]}`, sound: () => `Ses: ${{ up: 'yükselt', down: 'kıs', mute: 'sustur/aç', play: 'oynat/duraklat', next: 'sonraki parça', prev: 'önceki parça' }[a.islem]}`, fis_yapistir: () => 'Fişi bu hücreden başlayarak yapıştır' }[a.eylem]());
   const l = plan.adimlar.filter((a) => a.eylem !== 'highlight').map(f);
   return l.length <= 3 ? l : [l[0], l[1], l.slice(2).join(' → ')]; // hiçbir adım gizlenmez
 }
 
-module.exports = { EYLEMLER, MAX_ADIM, planCoz, sinifla, kapi, komutYasak, hedefKontrol, kutuDip, kutuPiksel, tusCoz, uygulamaCoz, kisayollariOku, baslatMenusu, pathtaBul, klasorCoz, urlKontrol, yerelKomut, onayMi, iptalMi, PROFILLER, profilBul, istem, istekKur, planIste, yardimciBaslat, yardimciHata, yardimciYolu, yurut, ozet, BILINEN_SITE };
+module.exports = { EYLEMLER, MAX_ADIM, planCoz, sinifla, kapi, komutYasak, hedefKontrol, kutuDip, kutuPiksel, tusCoz, uygulamaCoz, kisayollariOku, baslatMenusu, pathtaBul, klasorCoz, urlKontrol, yerelKomut, hizliKomut, kisayolKomut, belgeKomutu: SES_KOMUT.belgeKomutu, programSitesi: (ad) => adBicimleri(ad).map((n) => SES_KOMUT.PROGRAM_SITESI[n]).find(Boolean) || '', onayMi, devamMi, iptalMi, PROFILLER, profilBul, istem, istekKur, planIste, yardimciBaslat, yardimciHata, yardimciYolu, yurut, ozet, BILINEN_SITE };

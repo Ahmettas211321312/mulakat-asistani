@@ -5,6 +5,11 @@
  *    - KDV (+ tevkifat X/10) — tek TL tutarı + tek KDV oranı (%1/%10/%20) şart; alış/satış kelimesi varsa yevmiye
  *    - Kur farkı — tek döviz tutarı + iki kur şart; borç/alacak yönü netse 646/656 kaydı
  *    - Amortisman — tek TL tutarı + faydalı ömür (yıl) ya da oran şart; azalan bakiye istenirse 2× (en çok %50)
+ *    - İskonto — tek tutar + tek ya da kademeli (zincirleme) oran, ya da TL iskonto; net KDV matrahı, KDV, toplam
+ *    - Komisyon — tek tutar + komisyon oranı; varsa KDV, KDV tevkifatı ve stopaj etkisi
+ *    - Finansal oranlar — cari, asit-test, brüt/net kâr marjı, borç/özsermaye; gereken her kalem soruda olmalı
+ *    Her oran ve tutar yanındaki tek ada bağlanır; açıkta kalan ya da iki yana uyan sayı varsa hesap yapılmaz.
+ *    Ses tanıma Türkçe sayıları yazıyla verir ("yüz bin lira", "yüzde on"): sozRakam bunları önce rakama çevirir.
  *    - Kıdem, binek kıst, gecikme zammı gibi güncel tutara/güne bağlı hesaplar BİLEREK yapılmaz.
  * Ö4 deadlineFor(soru, bugün): KDV-1 / KDV-2 / MUHSGK / geçici vergi son günü; hafta sonu ve tam gün resmi
  *    tatilde ilk iş gününe kayar (VUK md. 18). Arife (yarım gün) ve mali tatil yalnızca not olarak düşülür.
@@ -49,7 +54,7 @@
   const NUM_RE = /(^|[^\d.,])(\d{1,3}(?:[.,]\d{3})+(?:[.,]\d+)?|\d+(?:[.,]\d+)?)(?![\d])/g;
 
   // Para tutarları: [{ value, cur, start, end }] — para birimi (ya da bin/milyon + para birimi) yanında olmayan sayı ALINMAZ
-  function extractMoney(text, isEn) {
+  function extractMoney(text, isEn, hepsi = false) { // hepsi: para birimi yazmayan sayılar da (yalnız finansal oranlar)
     const s = String(text || '');
     const out = [];
     let m;
@@ -59,17 +64,20 @@
       const end = start + m[2].length;
       let v = parseNum(m[2], isEn);
       if (v === null || !Number.isFinite(v)) continue;
-      let rest = s.slice(end, end + 30).replace(/^\s+/, '');
+      // Sayının ardındaki çarpan (bin/milyon) ve para birimi okunur; son: ikisi dahil bitiş
+      let kalan = s.slice(end, end + 30);
+      let son = end;
+      const al = (re) => { const b = kalan.length - kalan.trimStart().length; const k = kalan.slice(b).match(re); if (!k) return false; kalan = kalan.slice(b + k[0].length); son += b + k[0].length; return true; };
       let mult = 1;
-      for (const [re, k] of MULT) { if (re.test(rest)) { mult = k; rest = rest.replace(re, '').replace(/^\s+/, ''); break; } }
+      for (const [re, k] of MULT) if (al(re)) { mult = k; break; }
       let cur = null;
-      for (const c of CUR) if (c.re.test(rest)) { cur = c.code; break; }
+      for (const c of CUR) if (al(c.re)) { cur = c.code; break; }
       if (!cur) {
         const pre = s.slice(Math.max(0, start - 2), start);
         if (/\$\s?$/.test(pre)) cur = 'USD'; else if (/€\s?$/.test(pre)) cur = 'EUR'; else if (/£\s?$/.test(pre)) cur = 'GBP'; else if (/₺\s?$/.test(pre)) cur = 'TL';
       }
-      if (!cur) continue;
-      out.push({ value: v * mult, cur, start, end });
+      if (!cur && !hepsi) continue;
+      out.push({ value: v * mult, cur, start, end, son });
     }
     return out;
   }
@@ -78,7 +86,7 @@
   function extractPercents(text) {
     const s = String(text || '');
     const out = [];
-    const re = /(?:%\s?(\d{1,3}(?:[.,]\d+)?)|(?:yüzde|yuzde)\s+(\d{1,3}(?:[.,]\d+)?)|(\d{1,3}(?:[.,]\d+)?)\s?%)/gi;
+    const re = /(?:%\s?(\d{1,3}(?:[.,]\d+)?)|(?:yüzde|yuzde)\s+(\d{1,3}(?:[.,]\d+)?)|(\d{1,3}(?:[.,]\d+)?)\s?(?:%|per ?cent\b))/gi;
     let m;
     while ((m = re.exec(s))) {
       const raw = m[1] || m[2] || m[3];
@@ -86,6 +94,64 @@
       if (Number.isFinite(v)) out.push({ value: v, start: m.index, end: m.index + m[0].length });
     }
     return out;
+  }
+
+  /*
+   * Türkçe sayı sözcükleri → rakam. Deepgram Türkçe sayıları yazıyla bırakır: "yüz bin liralık malı yüzde on iskontoyla".
+   * Yalnız yeri kesin olan sayı çevrilir: "yüzde ..." ardından, para birimi / yıl / kur yanında ya da bin ve üstü ("beş yüz bin").
+   * Başka yerdeki "altı", "yüz", "on" sayı sayılmaz; ardından açıkta sayı sözcüğü kalan ("otuz beş yirmi") çevrilmez → hesap yapılmaz.
+   */
+  const BIRLER = { bir: 1, iki: 2, uc: 3, dort: 4, dord: 4, bes: 5, alti: 6, yedi: 7, sekiz: 8, dokuz: 9 };
+  const ONLAR = { on: 10, yirmi: 20, otuz: 30, kirk: 40, elli: 50, altmis: 60, yetmis: 70, seksen: 80, doksan: 90 };
+  const BUYUK = { bin: 1e3, milyon: 1e6, milyar: 1e9 };
+  const SAYI_KOK = new RegExp(`^(${[...Object.keys(ONLAR), ...Object.keys(BIRLER), 'yuz', ...Object.keys(BUYUK)].sort((a, b) => b.length - a.length).join('|')})(lik|luk|e|a|ye|ya|i|u|yi|yu|si|den|dan|ten|tan|de|da|te|ta|in|un|nin|nun)?$`);
+  const PARA_SOZ = /^(tl|try|lira\w*|dolar\w*|euro\w*|avro\w*|sterlin\w*|usd|eur|gbp)$/;
+  const SOZ_ISARET = /y[üu]zde|bin|milyon|milyar|lira|\btl\b|dolar|euro|avro|sterlin|\bonda\b|\bkur|iskonto|indirim/i;
+  function sozRakam(text) {
+    const s = String(text || '');
+    if (!SOZ_ISARET.test(s)) return s;
+    const t = [...s.matchAll(/\p{L}+/gu)].map((m) => ({ w: fold(m[0]), b: m.index, e: m.index + m[0].length }));
+    const bitisik = (i) => i > 0 && i < t.length && /^\s+$/.test(s.slice(t[i - 1].e, t[i].b));
+    const kok = (i) => { const m = t[i] && t[i].w !== 'yuzde' && t[i].w.match(SAYI_KOK); return m ? { k: m[1], ek: m[2] || '' } : null; };
+    // i'den başlayan en uzun geçerli sayı: { v, j: sonraki sözcük, adet, ek }
+    const oku = (i) => {
+      let top = 0; let yuz = 0; let on = 0; let bir = 0; let yarim = 0; let sinir = Infinity; let adet = 0; let ek = ''; let j = i;
+      for (; j < t.length && (j === i || bitisik(j)) && !ek; j++) {
+        if (t[j].w === 'bucuk' && adet && !yarim && (yuz || on || bir)) { yarim = 0.5; adet++; continue; }
+        const x = kok(j); if (!x) break;
+        const grup = yuz + on + bir + yarim;
+        if (BUYUK[x.k]) { if (BUYUK[x.k] >= sinir || (!grup && x.k !== 'bin')) break; top += (grup || 1) * BUYUK[x.k]; sinir = BUYUK[x.k]; yuz = on = bir = yarim = 0; } else if (yarim) break;
+        else if (x.k === 'yuz') { if (yuz || on) break; yuz = (bir || 1) * 100; bir = 0; } else if (ONLAR[x.k]) { if (on || bir) break; on = ONLAR[x.k]; } else { if (bir) break; bir = BIRLER[x.k]; }
+        adet++; ek = x.ek;
+      }
+      return adet ? { v: top + yuz + on + bir + yarim, j, adet, ek } : null;
+    };
+    // "otuz beş virgül yirmi" → 35,20
+    const ondalik = (n) => {
+      if (n.ek || !bitisik(n.j) || t[n.j].w !== 'virgul' || !Number.isInteger(n.v)) return { ...n, yazi: String(n.v).replace('.', ',') };
+      const sifir = bitisik(n.j + 1) && t[n.j + 1].w === 'sifir'; const k = bitisik(n.j + 1) ? oku(n.j + (sifir ? 2 : 1)) : null;
+      return k && Number.isInteger(k.v) && k.v < (sifir ? 10 : 100) ? { ...k, v: n.v, adet: n.adet + k.adet + 1, yazi: `${n.v},${sifir ? 0 : ''}${k.v}` } : null;
+    };
+    const parca = []; let son = 0;
+    const yaz = (i, j, y) => { parca.push(s.slice(son, t[i].b), y); son = t[j - 1].e; };
+    for (let i = 0; i < t.length; i++) {
+      if (t[i].w === 'onda' && bitisik(i + 1)) { const x = kok(i + 1); if (x && BIRLER[x.k]) { yaz(i, i + 2, `${BIRLER[x.k]}/10`); i++; continue; } } // "onda dokuz" tevkifat
+      const yuzde = t[i].w === 'yuzde' && bitisik(i + 1); const bas = yuzde ? i + 1 : i;
+      const ham = oku(bas); if (!ham) continue;
+      if (/\d\s*$/.test(s.slice(son, t[i].b))) { i = ham.j - 1; continue; } // "200 bin TL": rakamla başlayan sayı zaten okunur
+      // "on artı beş iskonto", "yüzde on artı beş iskonto": her biri yüzdedir
+      const zincir = [ham]; let j = ham.j;
+      while (t[j] && t[j].w === 'arti' && bitisik(j) && bitisik(j + 1)) { const y = t[j + 1].w === 'yuzde' ? oku(j + 2) : oku(j + 1); if (!y) break; zincir.push(y); j = y.j; }
+      if (zincir.length > 1 && t[j] && /^(iskonto|indirim)/.test(t[j].w) && zincir.every((x) => x.v < 100)) { yaz(i, j, zincir.map((x) => `%${String(x.v).replace('.', ',')}`).join(' + ')); i = j - 1; continue; }
+      const n = ondalik(ham);
+      const acik = !n || (!n.ek && bitisik(n.j) && kok(n.j)); // açıkta kalan sayı sözcüğü: belirsiz
+      const once = i > 0 ? t[i - 1].w : ''; const sonra = n && t[n.j] && bitisik(n.j) ? t[n.j].w : '';
+      const kesin = yuzde || PARA_SOZ.test(sonra) || /^yil/.test(sonra) || /^kur/.test(once) || /^kur/.test(sonra) || (ham.v >= 1000 && ham.adet > 1);
+      if (!acik && kesin) yaz(i, n.j, `${yuzde ? '%' : ''}${n.yazi}${n.ek ? `'${n.ek}` : ''}`);
+      i = (n || ham).j - 1;
+      if (acik) while (bitisik(i + 1) && kok(i + 1)) i++; // belirsiz dizinin kalan sözcükleri de tek başına sayı sayılmaz
+    }
+    return parca.join('') + s.slice(son);
   }
 
   function round2(x) { return Math.round((x + Number.EPSILON) * 100) / 100; }
@@ -100,6 +166,9 @@
   const ALIS = / (alis|alisi|alisinda|alim|alimi|aldik|aldim|aldigimiz|satin al|hizmet al|gelen fatura|faturasi geldi|purchase|purchased|bought) /;
   const SATIS = / (satis|satisi|satisinda|sattik|sattim|sattigimiz|kestik|kestigimiz|kesilen fatura|fatura kestik|sale|sold|invoice we issued) /;
   const HIZMET = / (hizmet|danismanlik|temizlik|guvenlik|yemek|yapim|bakim onarim|service|consulting) /;
+  // Alış kaydının borç hesabı: mal 153, hizmet 740/770, komisyon 760/770. Kırtasiye, demirbaş, yakıt gibi alımda hesap alınan şeye göre değişir: kayıt satırı yazılmaz
+  const BASKA_ALIM = / (?:kirtasiye|elektrik|telefon|internet|dogal ?gaz|yakit|akaryakit|benzin|mazot|motorin|kira|kargo|nakliye|navlun|reklam|ilan|sigorta|egitim|yazilim|lisans|demirbas|bilgisayar|laptop|makine|cihaz|mobilya|arac|araba|otomobil|tasit|bina|arsa|abonelik|stationery|electricity|rent|fuel|freight|advertis|insurance|software|licen[cs]e|computer|machine|equipment|furniture|vehicle|car)\w* /;
+  function alisHesabi(n) { return / (?:komisyon|commission)\w* /.test(n) ? '760/770' : HIZMET.test(n) ? '740/770' : BASKA_ALIM.test(n) ? '' : '153'; }
 
   /* ---------- KDV + tevkifat ---------- */
   function computeKdv(q, isEn) {
@@ -153,8 +222,8 @@
     const isAlis = ALIS.test(n2);
     const isSatis = SATIS.test(n2);
     let journal = '';
-    if (isAlis && !isSatis) {
-      const dr = HIZMET.test(n2) ? '740/770' : '153';
+    const dr = alisHesabi(n2);
+    if (isAlis && !isSatis && dr) {
       journal = tev
         ? `${dr} (B) ${F(base)} + 191 (B) ${F(kdv)} / 320 (A) ${F(base + kdv - tevAmt)} + 360 (A) ${F(tevAmt)}`
         : `${dr} (B) ${F(base)} + 191 (B) ${F(kdv)} / 320 (A) ${F(base + kdv)}`;
@@ -252,15 +321,220 @@
     return { kind: 'amortisman', values: { cost, rate: round2(rate * 10000) / 10000, yearly: round2(cost * rate) }, lines };
   }
 
+  /* ---------- Sayı ↔ ad eşleştirme (iskonto, komisyon, finansal oranlar) ----------
+   * Her sayı yanındaki tek ada bağlanır ("%10 iskonto, KDV %20"). Bütün sayıların ad bulduğu dizilişlerden adlarına en yakın olanı alınır;
+   * iki diziliş eşit yakınsa ya da bir sayı açıkta kalırsa belirsizdir → null. */
+  const SAYI_SOZ = new RegExp(` (${[...Object.keys(ONLAR), ...Object.keys(BIRLER).filter((x) => x !== 'bir'), 'yuz', 'bin', 'milyon'].join('|')}) `);
+  function esle(l, sayilar, adlar) { // l: katlanmış metin; sayilar/adlar: [{ start, end }], adlarda ad; dönüş: sayilar sırasıyla adlar
+    const t = [...sayilar, ...adlar].sort((a, b) => a.start - b.start);
+    const uzak = (a, b) => { const g = l.slice(a.end, b.start); return g.length > 45 || /[.;?!]\s|\d/.test(g) || SAYI_SOZ.test(` ${g.replace(/[^a-z]+/g, ' ').trim()} `) ? Infinity : g.trim().length + (/,/.test(g) ? 30 : 0); };
+    const sec = sayilar.map((x) => { const i = t.indexOf(x); return [t[i - 1], t[i + 1]].filter((y) => y && y.ad).map((y) => [y, y.start < x.start ? uzak(y, x) : uzak(x, y)]).filter((y) => y[1] < Infinity); });
+    let en = null; let esit = false;
+    const dene = (i, kul, top) => {
+      if (i < sayilar.length) { for (const [y, d] of sec[i]) if (!kul.includes(y)) dene(i + 1, [...kul, y], top + d); return; }
+      const ad = kul.map((y) => y.ad);
+      if (!en || top < en.top) { en = { top, ad }; esit = false; } else if (top === en.top && ad.join() !== en.ad.join()) esit = true;
+    };
+    dene(0, [], 0);
+    return en && !esit ? en.ad : null;
+  }
+  const bul = (l, re, ad) => [...l.matchAll(re)].map((m) => ({ ad, start: m.index, end: m.index + m[0].length }));
+  // "KDV hariç", "KDV dahil" oran adı değildir
+  const kdvAdlari = (l) => bul(l, /(?:kdv|\bvat\b|katma deger vergisi)(?!\S{0,4}\s*(?:haric|dahil|excluded|exclusive|included|inclusive))/g, 'kdv');
+  const DAHIL = /(kdv ?dahil|kdv'?li (tutar|toplam|bedel)|dahil tutar|vat[- ]inclusive|including vat|incl\.? vat)/;
+  // Adetli sorularda tutar birim fiyat olabilir: hesap yapılmaz
+  const ADETLI = / (adet\w*|adedi\w*|tane\w*|birim\w*|kilo\w*|kg|ton|tonu|koli\w*|kutu\w*|paket\w*|litre\w*|metre\w*|units?|pieces?|pcs|each) /;
+  const yuzdeYaz = (v, isEn) => (isEn ? `${String(round2(v))}%` : `%${fmtRate(v)}`);
+  // KDV tevkifatı: "9/10", "onda dokuz" ya da tevkifat adına bağlı yüzde (%90). Oranı net değilse null, tevkifat yoksa 0
+  function tevkifatOrani(l, yuzdeler) {
+    if (!/tevkif/.test(l) && !/withhold/.test(l)) return 0;
+    const kesir = [...l.matchAll(/(?<![\d/])(10|[1-9])\s*\/\s*10(?![\d])/g)].map((x) => Number(x[1]) / 10);
+    const aday = [...new Set([...kesir, ...yuzdeler.map((v) => v / 100)])];
+    if (!aday.length) return /tevkif/.test(l) ? null : 0;
+    return aday.length === 1 && [2, 3, 4, 5, 7, 9, 10].includes(round2(aday[0] * 10)) ? aday[0] : null; // 6/10 ve 8/10 yoktur
+  }
+
+  /* ---------- İskonto ---------- */
+  // Dönüş (iskonto, komisyon, oranlar): undefined = konu değil, null = konu ama belirsiz, nesne = sonuç
+  function computeIskonto(q, isEn) {
+    const l = fold(q);
+    if (!/iskonto|indirim|discount/.test(l)) return undefined;
+    const n = nq(q);
+    const yuzde = extractPercents(q);
+    // "indirilecek KDV", "KDV indirimi", "vergi indirimi" iskonto değildir
+    const adlar = bul(l, /iskonto(?!suz)\w*|(?<!(?:kdv|vergi|ar-ge|ar ge|sgk|faiz|prim|kurumlar|gelir|matrah)\w* )indirim(?!siz|e konu)(?! konusu| hakki)\w*|\bdiscounts?\b/g, 'isk');
+    if (!adlar.length) return undefined;
+    if (!/iskonto|\bdiscount/.test(l) && !yuzde.some((p) => /^\S{0,4}\s*(?:\w+ )?indirim/.test(l.slice(p.end)))) return undefined; // "indirim" sözü ancak oranla iskontodur
+    if (ADETLI.test(n) || / (komisyon\w*|commissions?|reeskont\w*|senet\w*|senedi\w*|tahvil\w*|bond|bugunku deger\w*|nbd|npv|present value|nakit akis\w*|cash flows?|stopaj\w*|discount rate|discounted|erken odeme\w*|pesin odeme\w*|kasa iskonto\w*|early payment|cash discount|ciro prim\w*|kur\w*|exchange rate) /.test(n)) return null; // finansal iskonto ayrı faturayla gelir
+    // Tutar iskontodan sonraki rakamsa ya da ilk fiyat soruluyorsa ters hesap gerekir: yapılmaz
+    if (/ (liste fiyati|iskontosuz\w*|iskonto oncesi|indirimsiz\w*|indirim oncesi|ilk fiyat\w*|original price|list price|before (?:the )?discount)[^.\d%]{0,25} (ne|nedir|neydi|kac\w*|what|how much) /.test(n) || / (what|how much) [^.\d%]{0,30}(original|list|before) /.test(n)) return null;
+    const para = extractMoney(q, isEn);
+    if (!para.length || para.length > 2 || new Set(para.map((x) => x.cur)).size > 1) return null;
+    const iskParasi = para.filter((x) => /^\S{0,4}\s*(?:ticari |pesin |nakit |of |a )?(?:iskonto|indirim|discount)/.test(l.slice(x.son)) || /(?:(?:iskonto|indirim)(?:su|i)?(?: tutari| bedeli)?|discount(?: amount)?(?: of| is)?)\s*[:=]?\s*$/.test(l.slice(0, x.start)));
+    const ana = para.length === 2 ? para.find((x) => !iskParasi.includes(x)) : para[0];
+    if (!ana || iskParasi.length !== para.length - 1 || /kdv(?:['’]?\w{1,4})?(?: tutari| bedeli)?\s*[:=]?\s*$/.test(l.slice(0, ana.start))) return null; // "KDV'si 20.000 TL": tutar KDV'nin kendisi
+    if (/(?:iskontolu|indirimli|\bnet|iskonto sonrasi|iskontodan sonra|indirim sonrasi|indirimden sonra|discounted|after (?:the )?discount)\W*(?:\w+\W+){0,2}$/.test(l.slice(Math.max(0, ana.start - 40), ana.start))) return null;
+    if (/^\s*['’]?\s*(?:y?[ae])\s+(?:\w+ ){0,2}(?:aldik|aldim|satin|sattik|geldi|mal oldu|indi|dustu|anlastik|kestik|faturalandi)|^\S{0,3}\s*(?:odedik|odedim|odendi|oduyoruz|kaldi|kalmis|tahsil|net after|after)\b/.test(l.slice(ana.son))) return null;
+
+    // Oranların adı: önce her yüzde tek başına, olmazsa art arda söylenenler tek zincir ("%20 ve %10 kademeli iskonto", "%10+5")
+    const etiket = [...adlar, ...kdvAdlari(l), ...bul(l, /tevkif\w*|withhold\w*/g, 'tev')];
+    const tek = yuzde.map((p) => ({ start: p.start, end: p.end, v: [p.value] }));
+    const arti = /^\s*\+\s*%?\s*(\d{1,2}(?:[.,]\d+)?)(?![\d/])(?!\s*(?:tl|₺|lira|kdv|bin))/;
+    tek.forEach((g) => { for (let m; (m = l.slice(g.end).match(arti)) && !tek.some((x) => x !== g && x.start < g.end + m[0].length && x.start >= g.end);) { g.v.push(Number(m[1].replace(',', '.'))); g.end += m[0].length; } });
+    const ticari = l.match(/(?<![\d.,/%])(?<!%\s)(\d{1,2}(?:\s*\+\s*\d{1,2}){1,4})\s*(?=iskonto|indirim|discount)/); // "10+5 iskonto"
+    if (ticari && !tek.some((g) => g.start < ticari.index + ticari[1].length && ticari.index < g.end)) { tek.push({ start: ticari.index, end: ticari.index + ticari[1].length, v: ticari[1].split('+').map(Number) }); tek.sort((a, b) => a.start - b.start); }
+    const bag = /^\s*,?\s*(?:\+|ve|arti|sonra|ardindan|daha sonra|sonra da|ve sonra|ve ardindan|uzerine|then|and|plus|and then|followed by|)\s*$/;
+    const zincirli = [];
+    tek.forEach((g) => { const o = zincirli[zincirli.length - 1]; const ara = o ? l.slice(o.end, g.start) : ''; if (o && ara.trim() && bag.test(ara)) { o.v.push(...g.v); o.end = g.end; } else zincirli.push({ ...g, v: g.v.slice() }); });
+    // "%10 iskonto, üzerine %5 daha": ikinci oran ayrıca adlandırılmamış
+    const ek = tek.filter((g) => /(?:iskonto|indirim|discount)\w*\W+(?:\w+\W+){0,2}(?:uzerine|ardindan|sonra|ek|ilave|additional|another|further|extra)\W+(?:\w+\W+)?$/.test(l.slice(0, g.start))).map((g) => ({ ad: 'isk', start: g.end, end: g.end }));
+    let grup = tek; let rol = esle(l, tek, etiket);
+    if (!rol && zincirli.length < tek.length) { grup = zincirli; rol = esle(l, zincirli, etiket); }
+    if (!rol && ek.length) { grup = tek; rol = esle(l, tek, [...etiket, ...ek]); }
+    if (!rol) return null;
+    const al = (ad) => grup.filter((g, i) => rol[i] === ad).flatMap((g) => g.v);
+    const isk = al('isk'); const kdvO = [...new Set(al('kdv'))];
+    if (iskParasi.length ? isk.length : !isk.length) return null;
+    if (isk.length > 5 || isk.some((v) => !(v > 0 && v < 100)) || kdvO.length > 1 || (kdvO.length && ![1, 10, 20].includes(kdvO[0]))) return null;
+    // İki oran ancak kademeli söylenmişse zincirdir; "%10 ve %5 iskonto" iki ayrı mal olabilir
+    if (isk.length > 1 && !/\+| (arti|sonra\w*|ardindan|uzerine|once|kademeli\w*|zincir\w*|sirayla|pes pese|art arda|ust uste|then|plus|chain\w*|successive\w*|series|followed|additional|further|another|ek|ilave) /.test(` ${l} `)) return null;
+    if (!kdvO.length && kdvAdlari(l).length) return null; // KDV soruluyor ama oranı yok
+    const dahil = DAHIL.test(l);
+    if (dahil && !kdvO.length) return null;
+    const tev = tevkifatOrani(l, al('tev'));
+    if (tev === null || (tev && !kdvO.length)) return null;
+
+    const F = (x) => `${fmt(x, isEn)} ${ana.cur}`; const Y = (v) => yuzdeYaz(v, isEn);
+    const r = kdvO.length ? kdvO[0] / 100 : 0;
+    const brut = round2(dahil ? ana.value / (1 + r) : ana.value);
+    const net = round2(iskParasi.length ? brut - (dahil ? iskParasi[0].value / (1 + r) : iskParasi[0].value) : isk.reduce((t, v) => t * (1 - v / 100), brut));
+    if (!(net > 0 && net < brut)) return null;
+    const tutar = round2(brut - net); const oran = round2(tutar / brut * 10000) / 100;
+    const kdv = round2(net * r); const tevT = round2(kdv * tev); const lines = [];
+    const ilk = dahil ? (isEn ? ` (VAT split out of ${F(ana.value)})` : ` (${F(ana.value)} KDV dahil tutardan ayrıştırıldı)`) : '';
+    if (iskParasi.length) lines.push(isEn ? `Discount ${F(tutar)} (${Y(oran)}): net base ${F(brut)} − ${F(tutar)} = ${F(net)}${ilk}` : `İskonto ${F(tutar)} (${Y(oran)}): net matrah ${F(brut)} − ${F(tutar)} = ${F(net)}${ilk}`);
+    else if (isk.length === 1) lines.push(isEn ? `Discount: ${F(brut)} × ${Y(isk[0])} = ${F(tutar)}; net base ${F(net)}${ilk}` : `İskonto: ${F(brut)} × ${Y(isk[0])} = ${F(tutar)}; net matrah ${F(net)}${ilk}`);
+    else lines.push(isEn
+      ? `Chain discount: ${F(brut)}${isk.map((v) => ` × (1 − ${Y(v)})`).join('')} = net base ${F(net)}${ilk}; total discount ${F(tutar)} (${Y(oran)}; not ${Y(isk.reduce((t, v) => t + v, 0))})`
+      : `Kademeli iskonto: ${F(brut)}${isk.map((v) => ` × (1 − ${Y(v)})`).join('')} = net matrah ${F(net)}${ilk}; toplam iskonto ${F(tutar)} (${Y(oran)}; ${Y(isk.reduce((t, v) => t + v, 0))} değil)`);
+    if (r) {
+      lines.push(isEn ? `VAT: ${F(net)} × ${Y(r * 100)} = ${F(kdv)}; total ${F(net + kdv)}` : `KDV: ${F(net)} × ${Y(r * 100)} = ${F(kdv)}; genel toplam ${F(net + kdv)}`);
+      if (tev) lines.push(isEn ? `Withholding ${Math.round(tev * 10)}/10: ${F(tevT)} paid by buyer via KDV-2 (360); payable to supplier ${F(net + kdv - tevT)}` : `Tevkifat ${Math.round(tev * 10)}/10: ${F(tevT)} alıcı KDV-2 ile öder (360); satıcıya ödenecek ${F(net + kdv - tevT)}`);
+      const alis = ALIS.test(n); const satis = SATIS.test(n); let kayit = '';
+      if (alis && !satis && alisHesabi(n)) kayit = `${alisHesabi(n)} (B) ${F(net)} + 191 (B) ${F(kdv)} / 320 (A) ${F(net + kdv - tevT)}${tev ? ` + 360 (A) ${F(tevT)}` : ''}`;
+      else if (satis && !alis) kayit = `120 (B) ${F(net + kdv - tevT)} / 600 (A) ${F(net)} + 391 (A) ${F(kdv - tevT)}`;
+      if (kayit) lines.push((isEn ? 'Entry: ' : 'Kayıt: ') + kayit);
+    }
+    return { kind: 'iskonto', values: { brut, iskonto: tutar, oran, net, kdv, tevkifat: tevT, toplam: round2(net + kdv), odenecek: round2(net + kdv - tevT) }, lines };
+  }
+
+  /* ---------- Komisyon ---------- */
+  const PAZARYERI = / (e-ticaret|eticaret|e ticaret|pazar ?yeri\w*|platform\w*|trendyol\w*|hepsiburada\w*|amazon\w*|n11\w*|marketplace) /;
+  function computeKomisyon(q, isEn) {
+    const l = fold(q);
+    if (!/komisyon|commission/.test(l)) return undefined;
+    const n = nq(q);
+    if (/ (takdir|tespit|uzlasma|ihale|sayim|imha|inceleme|denetim) komisyon\w* | komisyon\w* (karar\w*|rapor\w*|uye\w*|baskan\w*) /.test(n)) return undefined; // kurul anlamındaki komisyon
+    const yuzde = extractPercents(q);
+    if (!yuzde.length) return undefined;
+    const rol = esle(l, yuzde, [...bul(l, /komisyon\w*|\bcommissions?\b/g, 'kom'), ...kdvAdlari(l), ...bul(l, /tevkif\w*/g, 'tev'), ...bul(l, /stopaj\w*|withholding(?: tax)?|gelir vergisi kesintisi/g, 'sto')]);
+    if (!rol) return null;
+    const al = (ad) => [...new Set(yuzde.filter((p, i) => rol[i] === ad).map((p) => p.value))];
+    const kom = al('kom'); const kdvO = al('kdv'); const sto = al('sto');
+    if (!kom.length) return undefined; // "5.000 TL komisyon faturası, %20 KDV": düz KDV hesabı
+    const para = extractMoney(q, isEn);
+    if (kom.length > 1 || kdvO.length > 1 || sto.length > 1 || para.length !== 1 || !(kom[0] > 0 && kom[0] < 100) || (kdvO.length && ![1, 10, 20].includes(kdvO[0]))) return null;
+    if (ADETLI.test(n) || /bsmv|iskonto|discount|dahil|inclusive|including/.test(l) || (!kdvO.length && kdvAdlari(l).length) || (!sto.length && / (stopaj\w*|withholding) /.test(n) && !/\d\s*\/\s*10/.test(l))) return null;
+    const ana = para[0];
+    // Tutar komisyonun kendisiyse ("5.000 TL komisyon, oranı %5") satış tutarı sorulmuştur
+    if (/^\S{0,4}\s*(?:\w+ ){0,1}komisyon/.test(l.slice(ana.son)) && !/^\S{0,4}\s*(?:satis\w*|ciro\w*|tahsilat\w*) /.test(l.slice(ana.son)) || /komisyon\w*(?: tutari| bedeli)?\s*[:=]?\s*$/.test(l.slice(0, ana.start))) return null;
+    const tev = tevkifatOrani(l, al('tev'));
+    if (tev === null || (tev && !kdvO.length)) return null;
+    const pazar = PAZARYERI.test(n);
+    if (sto.length && (pazar ? sto[0] !== 1 : !(sto[0] >= 5 && sto[0] < 50))) return null; // e-ticaret stopajı %1 ve matrahı satış; diğerlerinde matrah komisyon
+
+    const F = (x) => `${fmt(x, isEn)} ${ana.cur}`; const Y = (v) => yuzdeYaz(v, isEn);
+    const k = round2(ana.value * kom[0] / 100); const kdv = kdvO.length ? round2(k * kdvO[0] / 100) : 0; const tevT = round2(kdv * tev);
+    const st = sto.length ? round2((pazar ? ana.value : k) * sto[0] / 100) : 0; const net = round2(k + kdv - tevT - (pazar ? 0 : st));
+    const lines = [isEn ? `Commission: ${F(ana.value)} × ${Y(kom[0])} = ${F(k)}` : `Komisyon: ${F(ana.value)} × ${Y(kom[0])} = ${F(k)}`];
+    if (kdvO.length) lines.push(isEn ? `VAT: ${F(k)} × ${Y(kdvO[0])} = ${F(kdv)}; commission invoice ${F(k + kdv)}` : `KDV: ${F(k)} × ${Y(kdvO[0])} = ${F(kdv)}; komisyon faturası ${F(k + kdv)}`);
+    if (tev) lines.push(isEn ? `VAT withholding ${Math.round(tev * 10)}/10: ${F(tevT)} paid via KDV-2 (360)` : `Tevkifat ${Math.round(tev * 10)}/10: ${F(tevT)} KDV-2 ile ödenir (360)`);
+    if (st && !pazar) lines.push(isEn ? `Withholding tax: ${F(k)} × ${Y(sto[0])} = ${F(st)} (360)` : `Stopaj: ${F(k)} × ${Y(sto[0])} = ${F(st)} (360)`);
+    if (tev || (st && !pazar)) lines.push(isEn ? `Payable to the agent: ${F(net)}` : `Aracıya ödenecek net: ${F(net)}`);
+    if (st && pazar) lines.push(isEn ? `E-commerce withholding: ${F(ana.value)} × ${Y(1)} = ${F(st)} (base is the sale excluding VAT; commission is not deducted)` : `E-ticaret stopajı: ${F(ana.value)} × ${Y(1)} = ${F(st)} (matrah KDV hariç satış, komisyon düşülmez; satıcıda 193)`);
+    if (!kdvO.length && !st && / (kalir|kalan|kaliyor|kalacak|ele gecen|elime|remain\w*|left) /.test(n)) lines.push(isEn ? `Remaining: ${F(ana.value - k)}` : `Kalan: ${F(ana.value - k)}`);
+    return { kind: 'komisyon', values: { tutar: ana.value, komisyon: k, kdv, tevkifat: tevT, stopaj: st, net }, lines };
+  }
+
+  /* ---------- Temel finansal oranlar ---------- */
+  const ORAN_ADI = {
+    cari: /cari (?:oran|likidite)\w*|\bcurrent ratio/g,
+    asit: /asit[- ]?test\w*(?: oran\w*)?|likidite oran(?:i|ini|imiz)?\b|\bacid[- ]?test(?: ratio)?|\bquick ratio/g,
+    brutMarj: /brut (?:satis )?kar\w* (?:marj|oran)\w*|brut marj\w*|\bgross (?:profit )?margin/g,
+    netMarj: /net (?:donem )?kar\w* (?:marj|oran)\w*|net marj\w*|\bnet (?:profit )?margin/g,
+    borcOz: /(?:toplam )?borc\w*\s*(?:\/|-|bolu)?\s*oz ?(?:sermaye|kaynak)\w* oran\w*|(?:toplam )?borc\w*\s*\/\s*oz ?(?:sermaye|kaynak)\w*|\bdebt[- ]?(?:to[- ]|\/ ?)equity(?: ratio)?/g
+  };
+  const KALEM = [ // uzun ad önce: "satışların maliyeti" satış, "kısa vadeli borç" borç sanılmasın
+    ['kvyk', /kisa vadeli (?:yabanci kaynak|borc|yukumluluk)\w*(?: toplami)?|\bkvyk\w*|\b(?:current|short[- ]term) liabilit(?:y|ies)/g],
+    ['kfb', /\bshort[- ]term (?:debts?|borrowings?|loans?)/g], // yalnız finansal borç: cari oranın paydası değildir
+    ['uvyk', /uzun vadeli (?:yabanci kaynak|borc|yukumluluk)\w*(?: toplami)?|\buvyk\w*|\b(?:long[- ]term|non[- ]?current) (?:liabilit(?:y|ies)|debts?|borrowings?)/g],
+    ['donen', /donen varlik\w*(?: toplami)?|\bcurrent assets?/g],
+    ['smm', /satis(?:lar)?in(?:in)? maliyet\w*|satilan \w+(?:lar|ler)?\w* maliyet\w*|\bsmm\b|\bcost of (?:goods sold|sales|revenues?)|\bcogs\b/g],
+    ['brut', /brut (?:satis )?kar\w*|\bgross profit/g],
+    ['net', /net (?:donem )?kar\w*|\bnet (?:profit|income|earnings)/g],
+    ['satis', /(?:net )?satis\w*(?: hasilat\w*| gelir\w*| tutar\w*)?|\bhasilat\w*|\bciro\w*|\b(?:net )?(?:sales|revenues?|turnover)/g],
+    ['stok', /\bstok\w*|\bticari mal\w*|\binventor(?:y|ies)|\bstocks?\b/g],
+    ['ozk', /oz ?(?:sermaye|kaynak)\w*|\b(?:shareholders?'? |owners?'? |total )?equity/g],
+    ['borc', /toplam (?:borc|yabanci kaynak|yukumluluk)\w*|\byabanci kaynak\w*|\bborc\w*|\btotal (?:debts?|liabilit(?:y|ies))|\bdebts?\b|\bliabilit(?:y|ies)\b/g]
+  ];
+  function computeOranlar(q, isEn) {
+    let l = fold(q);
+    if (!/oran|marj|ratio|margin|cari likidite|borc|debt/.test(l)) return undefined;
+    const sil = (re) => { let var_ = false; l = l.replace(re, (m) => { var_ = true; return ' '.repeat(m.length); }); return var_; };
+    const istenen = Object.keys(ORAN_ADI).filter((k) => sil(ORAN_ADI[k]));
+    if (!istenen.length) return undefined;
+    // Tarih ve yıl tutar değildir
+    const tarihsiz = String(q).replace(/\b\d{1,2}[./]\d{1,2}[./]\d{2,4}\b|\b(?:19|20)\d\d\b(?![.,]?\d)/g, (m) => ' '.repeat(m.length)).replace(/\b\d{1,2}(?= (?:Ocak|Şubat|Mart|Nisan|Mayıs|Haziran|Temmuz|Ağustos|Eylül|Ekim|Kasım|Aralık|January|February|March|April|May|June|July|August|September|October|November|December)\b)/gi, (m) => ' '.repeat(m.length));
+    const sayi = extractMoney(tarihsiz, isEn, true).map((x) => ({ v: x.value, cur: x.cur, start: x.start, end: x.son }));
+    if (!sayi.length) return undefined; // "Cari oran nedir?": kavram sorusu
+    if (/%|yuzde|per ?cent|zarar|\bloss/.test(l) || new Set(sayi.map((x) => x.cur).filter(Boolean)).size > 1 || sayi.length > 6) return null;
+    const ad = [];
+    KALEM.forEach(([k, re]) => { l = l.replace(re, (m, i) => { ad.push({ ad: k, start: i, end: i + m.length }); return ' '.repeat(m.length); }); });
+    const rol = esle(l, sayi, ad);
+    if (!rol || new Set(rol).size !== rol.length) return null;
+    const p = Object.fromEntries(rol.map((k, i) => [k, sayi[i].v]));
+    const kisa = p.kvyk !== undefined ? p.kvyk : p.kfb;
+    if (p.borc === undefined && kisa !== undefined && p.uvyk !== undefined) p.borc = kisa + p.uvyk;
+    const S = (x) => x.toLocaleString(isEn ? 'en-US' : 'tr-TR', { maximumFractionDigits: 2 });
+    const O = (x) => fmt(x, isEn); const Y = (x) => yuzdeYaz(x * 100, isEn);
+    const var2 = (...k) => k.every((x) => p[x] !== undefined);
+    const T = isEn
+      ? { cari: 'Current ratio = current assets / current liabilities', asit: 'Acid-test = (current assets − inventory) / current liabilities', smm: 'Gross margin = (net sales − cost of sales) / net sales', brut: 'Gross margin = gross profit / net sales', net: 'Net margin = net profit / net sales', bo: 'Debt-to-equity = total debt / equity' }
+      : { cari: 'Cari oran = dönen varlıklar / kısa vadeli borçlar', asit: 'Asit-test = (dönen varlıklar − stoklar) / kısa vadeli borçlar', smm: 'Brüt kâr marjı = (net satışlar − satışların maliyeti) / net satışlar', brut: 'Brüt kâr marjı = brüt kâr / net satışlar', net: 'Net kâr marjı = net kâr / net satışlar', bo: 'Borç/özsermaye = toplam borç / özsermaye' };
+    const H = {
+      cari: () => (var2('donen', 'kvyk') && p.kvyk > 0 ? [p.donen / p.kvyk, `${T.cari} = ${S(p.donen)} / ${S(p.kvyk)}`, O] : null),
+      asit: () => (var2('donen', 'stok', 'kvyk') && p.kvyk > 0 && p.stok <= p.donen ? [(p.donen - p.stok) / p.kvyk, `${T.asit} = (${S(p.donen)} − ${S(p.stok)}) / ${S(p.kvyk)}`, O] : null),
+      brutMarj: () => (!(p.satis > 0) || (p.brut === undefined) === (p.smm === undefined) ? null : p.brut !== undefined ? (p.brut <= p.satis ? [p.brut / p.satis, `${T.brut} = ${S(p.brut)} / ${S(p.satis)}`, Y] : null) : [(p.satis - p.smm) / p.satis, `${T.smm} = (${S(p.satis)} − ${S(p.smm)}) / ${S(p.satis)}`, Y]),
+      netMarj: () => (var2('net', 'satis') && p.satis > 0 && p.net <= p.satis ? [p.net / p.satis, `${T.net} = ${S(p.net)} / ${S(p.satis)}`, Y] : null),
+      borcOz: () => (var2('borc', 'ozk') && p.ozk > 0 ? [p.borc / p.ozk, `${T.bo} = ${p.uvyk !== undefined && kisa !== undefined ? `(${S(kisa)} + ${S(p.uvyk)})` : S(p.borc)} / ${S(p.ozk)}`, O] : null)
+    };
+    const sonuc = istenen.map((k) => [k, H[k]()]);
+    if (sonuc.some(([, x]) => !x)) return null; // sorulan oranlardan birinin verisi eksik
+    return { kind: 'oran', values: Object.fromEntries(sonuc.map(([k, x]) => [k, Math.round(x[0] * 1e4) / 1e4])), lines: sonuc.map(([, x]) => `${x[1]} = ${x[2](x[0])}`) };
+  }
+
   /*
    * compute(soru, { isEn }) → null | { kind, values, lines, prompt, card }
-   * Sırası: kur (döviz tutarı varsa) → KDV → amortisman. Aynı anda iki türün tetiklenmesi → belirsiz, null.
+   * Aynı anda iki türün tetiklenmesi → belirsiz, null. İskonto ve komisyon matrahı değiştirdiği için düz KDV hesabının yerine geçer.
    */
   function compute(question, opts = {}) {
-    const q = String(question || '');
-    if (!q.trim() || !/\d/.test(q)) return null;
     const isEn = !!opts.isEn;
-    const hits = [computeKur, computeKdv, computeAmortisman].map((fn) => { try { return fn(q, isEn); } catch { return null; } }).filter(Boolean);
+    const q = isEn ? String(question || '') : sozRakam(question);
+    if (!q.trim() || !/\d/.test(q)) return null;
+    const dene = (fn) => { try { return fn(q, isEn); } catch { return null; } };
+    const [isk, kom, oran] = [computeIskonto, computeKomisyon, computeOranlar].map(dene);
+    if (isk === null || kom === null || oran === null) return null;
+    const hits = [isk, kom, oran, ...[computeKur, ...(isk || kom ? [] : [computeKdv]), computeAmortisman].map(dene)].filter(Boolean);
     if (hits.length !== 1) return null;
     const r = hits[0];
     r.prompt = (isEn ? '[CALC — computed by the app; use these figures exactly, do not recompute]\n' : '[HESAP — uygulama hesapladı; rakamları aynen kullan, yeniden hesaplama]\n') + r.lines.join('\n');
@@ -330,11 +604,11 @@
   const DEADLINE_WORDS = / (ne zaman|son gun|son gunu|kacinda|kacina kadar|hangi gun|hangi tarih|deadline|due date|due|when is|when are|when do|when should) /;
   function detectType(n) {
     const found = [];
-    const kdv2 = / (kdv ?2|kdv-2|sorumlu sifat) /.test(n);
+    const kdv2 = / (kdv ?2|kdv-2|kdv iki|(?:2|iki) (?:no ?lu|numarali) (?:kdv|katma deger)|sorumlu sifat\w*|kdv[ -]?1 (?:ve|ile) 2|vat[ -]?2|vat two|reverse[- ]charge) /.test(n);
     if (kdv2) found.push({ id: 'kdv2', label: 'KDV-2', day: 25 });
     if (/ (muhsgk|muhtasar) /.test(n)) found.push({ id: 'muhsgk', label: 'MUHSGK', day: 26 });
     if (/ (gecici vergi|provisional tax) /.test(n)) found.push({ id: 'gecici', label: 'Geçici vergi', day: 17 });
-    if (/ (kdv ?1|kdv-1|vat return) /.test(n) || (!kdv2 && / kdv /.test(n))) found.push({ id: 'kdv1', label: 'KDV-1', day: 28 });
+    if (/ (kdv ?1|kdv-1|vat[ -]?1|vat one) /.test(n) || (!kdv2 && / (kdv|vat return) /.test(n))) found.push({ id: 'kdv1', label: 'KDV-1', day: 28 });
     return found.length === 1 ? found[0] : null; // iki beyan birden → belirsiz
   }
 
@@ -353,7 +627,7 @@
    * son günü bugünden sonra gelen ilk dönem yılı alınır. Tatil listesi dışındaki yıllarda null.
    */
   function deadlineFor(question, now, isEnOpt) {
-    const q = String(question || '');
+    const q = isEnOpt === true ? String(question || '') : sozRakam(question);
     const n = nq(q);
     if (!DEADLINE_WORDS.test(n)) return null;
     const type = detectType(n);
@@ -460,5 +734,5 @@
   const FIGURE_RE = / (oran|orani|oranlari|yuzde|%|tutar|tutari|kac|kac tl|ne kadar|had|haddi|esik|esigi|sinir|siniri|limit|limiti|tavan|tavani|taban|tabani|ne zaman|son gun|son gunu|kacinda|tarih|tarihi|vade|rate|rates|amount|how much|how many|threshold|cap|ceiling|limit|deadline|due date|when is) /;
   function isFigureQuestion(question) { return FIGURE_RE.test(nq(question).replace(/%(\S)/g, '% $1')); }
 
-  return { parseNum, extractMoney, extractPercents, compute, deadlineFor, nextBusinessDay, isFigureQuestion, checkDeadlineAnswer, HOLIDAYS, HALF_DAYS };
+  return { parseNum, extractMoney, extractPercents, sozRakam, compute, deadlineFor, nextBusinessDay, isFigureQuestion, checkDeadlineAnswer, HOLIDAYS, HALF_DAYS };
 }));

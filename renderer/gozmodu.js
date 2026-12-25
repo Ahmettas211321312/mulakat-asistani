@@ -3,8 +3,9 @@
  * Canlı ekran yardımları (app.js'ten sonra yüklenir). İkisi de yereldir: ağ ya da model çağrısı yoktur.
  *  1) Kurtarma çubuğu: kurtarici.js'in bulduğu düzeltme cümlesini 8 sn gösterir, tek tıkla kapanır.
  *     Yalnız "Ses: Çift" modunda çalışır; tek mikrofonda konuşan ayrılamadığı için kapalıdır.
- *  2) Göz Teması şeridi: masaüstünde pencereyi ana süreç boyutlandırır (goz-modu kanalı), burada yalnız görünüm değişir.
- *     window.electronAPI yoksa (PWA) pencere işlemi yapılmaz, yalnız üstte kompakt şerit görünümü açılır.
+ *  2) Göz Teması şeridi: masaüstünde pencereyi ana süreç ekranın alt ortasına alır (goz-modu kanalı), burada yalnız görünüm değişir.
+ *     Taşıma tutamacı index.html'deki .goz stilleriyle çalışır. window.electronAPI yoksa (PWA) pencere işlemi yapılmaz,
+ *     yalnız altta kompakt şerit görünümü açılır.
  * Dosya yüklenmezse app.js'teki isteğe bağlı çağrılar sessizce atlanır; canlı akış etkilenmez.
  * ============================================================ */
 (() => {

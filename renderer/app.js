@@ -1526,6 +1526,7 @@ function resetConversationState() {
   window.kurtariciSifirla?.();
   cancelProfileRequests();
   if (typeof cancelFollowUps === 'function') cancelFollowUps();
+  ceviriIptal();
   hazirSon = { id: '', at: 0 };
   lastDetectedLang = langSelect.value === 'en' ? 'en' : 'tr';
   specAttempts = 0;
@@ -1601,7 +1602,8 @@ function loadCompanyHistory(targetKey = null) {
     const frag = document.createDocumentFragment();
     qaItems.forEach((item) => {
       const strip = item.strip || (MUH && MUH.quickJournalStrip && Array.isArray(item.mevzuat) && item.mevzuat.length ? MUH.quickJournalStrip(item.q) : '');
-      const { card, ansEl } = createCardDOM(item.q, item.a || '', item.cardType || 'personal', item.badge || 'KAYITLI', strip);
+      const { card, ansEl, cevEl } = createCardDOM(item.q, item.a || '', item.cardType || 'personal', item.badge || 'KAYITLI', strip);
+      ceviriYerel(cevEl, item.q); // eski kart için istek gönderilmez
       historyCards.set(item, card);
       attachActions(card, item.q, ansEl, false, item);
       updateCodeTracker(card, item.mevzuat, item.spoken);
@@ -2332,6 +2334,7 @@ function setLatencyStatus(ms, note = '', sttMs = null) {
 function clearHistory() {
   cancelSpokenSave();
   resetConversationState();
+  ceviriBellek.clear();
   sessionHistory = [];
   firstAnswer = true;
   const all = getAllHistories();
@@ -3172,6 +3175,78 @@ function radarRozeti(soru) {
   } catch (err) { console.warn('[Radar]', err && err.message); return null; }
 }
 
+/*
+ * İngilizce sorunun Türkçesi (renderer/ceviri.js): soru satırının altında tek satır.
+ * Bilinen soru cihazdaki sözlükten kartla aynı anda gelir. Bilinmeyende, ana cevap isteği gönderildikten SONRA arka planda
+ * Helium'a yalnız soru cümlesi gider. Yeni soru onu iptal eder; ağ, anahtar ya da kota yoksa kart olduğu gibi kalır.
+ */
+const CEV = (typeof window !== 'undefined' && window.CEVIRI) || null;
+const CEVIRI_BEKLE_MS = 120;
+const ceviriBellek = new Map(); // yalnız RAM: soru → Türkçesi
+let ceviriIs = null;            // { card, timer, ctrl }
+let ceviriSonra = 0;            // kota ya da hata sonrası bekleme
+// Çeviri ve hesap kalıplarının ilk derlenmesi ilk soruya kalmasın: açılıştan sonra boşta, küçük adımlarla bir kez ısıtılır
+[
+  () => CEV && ['warm up the first question', 'it’s the second question'].forEach(CEV.yerel),
+  () => CEV && ['warm up the third question', 'it’s the fourth question'].forEach(CEV.yerel),
+  ...['yüz bin liralık mal, yüzde on iskonto, yüzde yirmi KDV, onda dokuz tevkifat', '100.000 TL satışta %5 komisyon, %20 KDV, %20 stopaj', 'Dönen varlıklar 500.000 TL, stok 200.000 TL, kısa vadeli borç 250.000 TL; asit-test?', 'Mart 2027 KDV beyannamesi ne zaman?']
+    .map((q) => () => HESAP && [1, 2].forEach(() => { HESAP.compute(q); HESAP.deadlineFor(q, new Date(), false); })),
+  ...['5% commission on a 100,000 TL sale, 20% VAT, 10% discount', 'Current assets are 500,000 and current liabilities are 250,000. What is the current ratio?']
+    .map((q) => () => HESAP && [1, 2].forEach(() => HESAP.compute(q, { isEn: true })))
+].forEach((adim, i) => setTimeout(() => { try { adim(); } catch (err) { console.warn('[Isıtma]', err && err.message); } }, 1500 + i * 60));
+
+function ceviriIptal(card = null) {
+  if (!ceviriIs || (card && ceviriIs.card !== card)) return;
+  clearTimeout(ceviriIs.timer);
+  ceviriIs.ctrl.abort();
+  ceviriIs = null;
+}
+function ceviriSatiri(soru) {
+  try {
+    if (!CEV || NLP.detectLang(soru, '', isEnglishText(soru, '', false) ? 'en' : 'tr') !== 'en') return null;
+    const el = document.createElement('div'); // boş satır: yeri baştan ayrılır, cevap ekrana geldikten sonra doldurulur
+    el.className = 'ceviri';
+    el.lang = 'tr';
+    return el;
+  } catch (err) { console.warn('[Çeviri]', err && err.message); return null; }
+}
+// Cihazdaki sözlük ya da bu oturumda çevrilmiş soru. true: yerelde yok, modele sorulabilir
+function ceviriYerel(el, soru) {
+  if (!CEV || !el) return false;
+  try {
+    const anahtar = CEV.sade(soru);
+    const metin = CEV.yerel(soru) || ceviriBellek.get(anahtar) || '';
+    const ayni = CEV.sade(metin) === anahtar; // "SAP?" gibi çevirisi kendisi olan söz
+    el.textContent = el.title = ayni ? '' : metin;
+    el.hidden = ayni || !metin;
+    return !metin;
+  } catch (err) { el.hidden = true; console.warn('[Çeviri]', err && err.message); return false; }
+}
+function ceviriIste(card, el, soru) {
+  ceviriIptal();
+  if (!ceviriYerel(el, soru) || !store.get('gmKey', '') || navigator.onLine === false) return;
+  if (Math.max(ceviriSonra, modelCooldownUntil[DEFAULT_MODEL] || 0) > Date.now()) return;
+  const is = { card, ctrl: new AbortController(), timer: null };
+  ceviriIs = is;
+  el.hidden = false; // yeri ayrılı kalır; hata olursa boş durur, cevap yerinden oynamaz
+  is.timer = setTimeout(async () => {
+    try {
+      const { text } = await geminiGenerateText({ signal: is.ctrl.signal, timeoutMs: 6000, background: true, raw: true, modeller: [DEFAULT_MODEL], body: CEV.istek(soru) });
+      const metin = is.ctrl.signal.aborted ? '' : CEV.coz(text, soru);
+      if (!metin) return;
+      if (ceviriBellek.size >= 60) ceviriBellek.delete(ceviriBellek.keys().next().value);
+      ceviriBellek.set(CEV.sade(soru), metin);
+      const boy = el.offsetHeight;
+      el.textContent = el.title = metin;
+      if (el.offsetHeight !== boy) scrollCardIntoView(card); // iki satıra taştıysa cevabın sonu görünür kalsın
+    } catch (err) {
+      if (is.ctrl.signal.aborted) return;
+      ceviriSonra = Date.now() + (err && err.status === 429 ? 60000 : 15000);
+      console.warn('[Çeviri]', err && err.message);
+    } finally { if (ceviriIs === is) ceviriIs = null; }
+  }, CEVIRI_BEKLE_MS);
+}
+
 function createCardDOM(questionText, replyText, type, badgeText, stripText = '') {
   const card = document.createElement('div');
   card.className = `qa-card ${type}`;
@@ -3193,6 +3268,8 @@ function createCardDOM(questionText, replyText, type, badgeText, stripText = '')
   header.appendChild(qSpan);
   header.appendChild(meta);
   card.appendChild(header);
+  const cevEl = typeof ceviriSatiri === 'function' ? ceviriSatiri(questionText) : null;
+  if (cevEl) card.appendChild(cevEl);
   if (stripText) {
     const stripEl = document.createElement('div');
     stripEl.className = 'qa-strip';
@@ -3205,7 +3282,7 @@ function createCardDOM(questionText, replyText, type, badgeText, stripText = '')
   ansEl.className = 'qa-a';
   card.appendChild(ansEl);
   setAnswerText(ansEl, replyText);
-  return { card, ansEl, latEl, radarEl };
+  return { card, ansEl, latEl, radarEl, cevEl };
 }
 
 // Ö3/Ö4: uygulamanın hesapladığı rakam/tarih satırı (yalnız createElement/textContent)
@@ -3248,7 +3325,7 @@ function showCard(questionText, replyText, type = 'instant', badgeText = '0ms AN
     replyText = kilitle(replyText, { q: questionText, isEn: isEnglishText(questionText, '', false) });
     if (!replyText) { type = 'screen'; badgeText = 'KİLİT'; replyText = 'Yanıt kimlik denetiminden geçmedi.'; }
   }
-  const { card, ansEl } = createCardDOM(questionText, replyText, type, badgeText);
+  const { card, ansEl, cevEl } = createCardDOM(questionText, replyText, type, badgeText);
   let entry = null;
   if (type !== 'screen') {
     entry = { q: String(questionText).trim(), a: replyText, spoken: '', cardType: type, badge: badgeText, ts: Date.now() };
@@ -3261,6 +3338,7 @@ function showCard(questionText, replyText, type = 'instant', badgeText = '0ms AN
   if (type !== 'screen') telaffuzEkle(card, ansEl, replyText);
   appendCard(card);
   scrollCardIntoView(card);
+  if (type !== 'screen') ceviriIste(card, cevEl, questionText); else ceviriYerel(cevEl, questionText);
   return { card, ansEl, entry };
 }
 
@@ -3517,7 +3595,11 @@ function buildAnswerBody(job) {
   if (!rawAcc.blocks.length && oncekiSoz) rawAcc = accountingContextFor(`${oncekiSoz} ${job.q}`, false);
   job.deneyimNot = kimlik ? kimlik.deneyimUyari(job.q, kayit, `${hamCv} ${store.get('starStories', '') || ''}`, oncekiSoz) : '';
   if (sorular.length) job.deneyimNot = [...new Set(sorular.map((x, i) => (job.yerel[i] ? job.yerel[i].uyari : kimlik ? kimlik.deneyimUyari(x, kayit, hamCv, '') : '')).filter(Boolean))].join(' ');
-  const techQ = rawAcc.blocks.length > 0 || rawAcc.live || (!!MUH && MUH.isTechnicalQuestion(job.q));
+  // Ö3: soruda net tutar/oran varsa uygulama hesaplar. Hesap çıkan soru her zaman tekniktir ("borç 600 bin, özsermaye 400 bin, oranı?")
+  const H = typeof HESAP !== 'undefined' ? HESAP : null;
+  let calc = null;
+  if (H) { try { calc = H.compute(job.q, { isEn: !!job.isEn }); } catch (err) { console.warn('[Hesap]', err); } }
+  const techQ = rawAcc.blocks.length > 0 || rawAcc.live || !!calc || (!!MUH && MUH.isTechnicalQuestion(job.q));
   const personalStar = /(?:bir durum|zor bir|hata yaptığın|hata yakaladığın|çatışma|anlaşmazlık|başardığın|krizi nasıl|nasıl çözdün|kimlerle|hangi ekiplerle|analiz yaptığın|baskı altında|yetişmeyen|yaşadığın|karşılaştığın|tell me about a time|describe a situation|share a time|walk me through a time|challenging|conflict|mistake|error|caught|handled a difficult|who did you work with|under pressure|tight deadline|disagree)/i.test(job.q);
   // İngilizce davranışsal soru: Situation / Action / Result satırları. Çoklu soru akışı önceliklidir
   const star3 = !sorular.length && !!job.isEn && typeof KON !== 'undefined' && !!KON && KON.davranissal(job.q);
@@ -3547,12 +3629,10 @@ function buildAnswerBody(job) {
   job.mevzuat = acc.blocks.map((b) => b.spec || b.id);
   job.strip = acc.strip || '';
   job.accBlocks = acc.blocks;
-  // Ö3 + Ö4: yalnızca soruda net tutar/oran (ya da net dönem) varsa uygulama hesaplar; istem GİRDİsine eklenir (çıktı tavanı 1024 aynı)
-  let calc = null;
+  // Ö3 + Ö4: hesap ve (net dönem varsa) takvim sonucu istem GİRDİsine eklenir (çıktı tavanı 1024 aynı)
   let cal = null;
-  const H = typeof HESAP !== 'undefined' ? HESAP : null;
-  if (!isStar && H) {
-    try { calc = H.compute(job.q, { isEn: !!job.isEn }); } catch (err) { calc = null; console.warn('[Hesap]', err); }
+  if (isStar) calc = null;
+  else if (H) {
     try { cal = H.deadlineFor(job.q, new Date(), !!job.isEn); } catch (err) { cal = null; console.warn('[Takvim]', err); }
   }
   job.calc = [calc && calc.card, cal && cal.card].filter(Boolean).join('  |  ');
@@ -3673,6 +3753,7 @@ function createAnswerJob(q, { isManual = false, hint = '', speculative = false, 
   for (const ctrl of automaticProbes) ctrl.abort();
   window.cancelInterviewSummary?.();
   if (typeof cancelFollowUps === 'function') cancelFollowUps(); // takip sorusu isteği yeni cevapla yarışmasın
+  if (typeof ceviriIptal === 'function') ceviriIptal(); // önceki sorunun çevirisi de
   const job = {
     timing: { localStart: performance.now(), local: 0, model: null },
     id: ++jobSeq, q, norm: normalizeText(q), isManual, hint, speculative, takip, sorular: [], yerel: [],
@@ -3802,7 +3883,7 @@ function friendlyError(err) {
 // İşi bir karta bağlar (iş o ana kadar ilerlemiş olabilir — spekülatif devralma)
 function presentJob(job, displayQ, triggerAt, sttMs = null) {
   const badgeLabel = `${job.cfg.badge} · ${job.isEn ? 'EN' : 'TR'}`;
-  const { card, ansEl, latEl, radarEl } = createCardDOM(displayQ, '...', job.cfg.cardType, badgeLabel, job.strip || ''); // istek bundan önce gönderildi
+  const { card, ansEl, latEl, radarEl, cevEl } = createCardDOM(displayQ, '...', job.cfg.cardType, badgeLabel, job.strip || ''); // istek bundan önce gönderildi
   if (job.calc) addCalcLine(card, ansEl, job.calc);
   // Köprü: İngilizce cevap beklenirken okunacak ilk cümle, 0 ms. Cevap hazırsa (ön-hazır iş) gösterilmez
   let kopruEl = null;
@@ -3837,6 +3918,7 @@ function presentJob(job, displayQ, triggerAt, sttMs = null) {
     if (Array.isArray(job.mevzuat) && job.mevzuat.length) updateCodeTracker(card, job.mevzuat, '');
   };
   const removeCard = () => {
+    ceviriIptal(card);
     if (!cardAdded) return;
     const was = card.isConnected;
     card.remove();
@@ -3980,6 +4062,7 @@ function presentJob(job, displayQ, triggerAt, sttMs = null) {
   if (kopruEl && !cardAdded) { addCard(); scrollCardIntoView(card); } // köprü cümlesi modeli beklemez
   if (radarEl && !cardAdded) { addCard(); scrollCardIntoView(card); } // niyet rozeti de soru geldiği anda görünür
   onUpdate();
+  if (cardAdded || job.state === 'running') ceviriIste(card, cevEl, displayQ); // ana istek yolda; çeviri ondan sonra sıraya girer
 }
 
 /* ---------- Spekülatif başlatma ---------- */

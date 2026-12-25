@@ -153,7 +153,7 @@ if (typeof document !== 'undefined' && typeof store !== 'undefined' && document.
 
   /* ---------- Görsel ---------- */
   function gorselAyarla(g) {
-    gorsel = g; const o = $('studyoOnizleme'); o.textContent = '';
+    gorsel = g; const o = $('studyoOnizleme'); o.textContent = ''; window.faturaGorselDegisti?.(!!g);
     if (!g) { o.style.display = 'none'; return; }
     const i = el('img'); i.alt = 'Analiz edilecek görsel'; i.src = `data:${g.mime};base64,${g.data}`; o.appendChild(i);
     o.appendChild(dugme('Görseli kaldır', 'warn', () => gorselAyarla(null))); o.style.display = 'flex';
@@ -319,4 +319,7 @@ if (typeof document !== 'undefined' && typeof store !== 'undefined' && document.
       r.notlar.forEach((n) => k.appendChild(el('div', 'hint', n))); indirmeler(k, `Denetim ${f.name.replace(/\.\w+$/, '')}`, r.tablolar); k.scrollIntoView({ block: 'nearest' });
     } catch (err) { showToast(`Denetlenemedi: ${hataMetni(err)}`, 'err'); } finally { b.disabled = false; }
   });
+
+  // Fatura kayıt akışı (renderer/fatura_akis.js) aynı kart, tablo, indirme ve istek yolunu kullanır
+  window.STUDYO_ARAC = { ac, el, dugme, kart, rozet, tabloCiz, goster, indir, gonder, hataMetni, modeller: () => ST.modelZinciri(primaryModel(), fallbackModel()), gorsel: () => gorsel, gorselSec: () => $('studyoGorselBtn').click(), mesgul: () => !!calisan };
 })();

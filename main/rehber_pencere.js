@@ -3,12 +3,14 @@
  * Copilot PRO — Sesli Masaüstü Kontrolü & Ekran Rehberi (ana süreç oturumu)
  * Canlı mülakat hattından ayrıdır: kendi penceresi, kendi ses soketi, kendi Gemini isteği vardır.
  * Durumlar: kapali → dinliyor → dusunuyor → (onizleme → yurutuyor) → bitti.  Esc her durumda kapali'ya döner.
- * d: { electron:{BrowserWindow,ipcMain,screen,desktopCapturer,globalShortcut,shell,app}, kok, istek(url,init), ayar(), korumali(), dilKurali(), spawnFn? }
+ * d: { electron:{BrowserWindow,ipcMain,screen,desktopCapturer,globalShortcut,shell,app,clipboard}, kok, istek(url,init), ayar(), korumali(), dilKurali(), spawnFn?,
+ *      belge?(istek): "ekrandaki faturayı işle" komutunu ana pencereye devreder, anaPencere?(gizle), serit?(): açık Göz Teması şeridinin yeri }
  * ============================================================ */
 const path = require('path');
 const fs = require('fs');
 const { spawn } = require('child_process');
 const A = require('./desktop_agent.js');
+const FIS = require('./fis_ekran.js');
 
 const API = 'https://generativelanguage.googleapis.com/v1beta/models/';
 const TARAYICI = { chrome: ['Google\\Chrome\\Application\\chrome.exe'], edge: ['Microsoft\\Edge\\Application\\msedge.exe'], firefox: ['Mozilla Firefox\\firefox.exe'] };
@@ -17,7 +19,7 @@ const bekle = (ms) => new Promise((r) => setTimeout(r, ms));
 function olustur(d) {
   const { BrowserWindow, ipcMain, screen, desktopCapturer, globalShortcut, shell, app } = d.electron;
   const win32 = d.win32 !== undefined ? d.win32 : process.platform === 'win32';
-  let w = null; let durum = 'kapali'; let nesil = 0; let ekran = null; let aktif = null; let yar = null; let ctrl = null; let bekleyen = null; let kare = null; let uygListe = null; let fokusSoz = Promise.resolve();
+  let w = null; let durum = 'kapali'; let nesil = 0; let ekran = null; let aktif = null; let yar = null; let ctrl = null; let bekleyen = null; let kare = null; let uygListe = null; let fokusSoz = Promise.resolve(); let fis = null; let fisSira = 0;
   const canli = () => !!w && !w.isDestroyed();
   const yolla = (o) => { if (canli()) w.webContents.send('rehber-durum', o); };
   const gec = (yeni, ek = {}) => { durum = yeni; yolla({ durum: yeni, ...ek }); };
@@ -60,12 +62,18 @@ function olustur(d) {
     return true;
   }
   function kapat() {
-    nesil++; durum = 'kapali'; bekleyen = null; kare = null;
+    const fisVardi = !!fis; fis = null; nesil++; durum = 'kapali'; bekleyen = null; kare = null;
     if (ctrl) { ctrl.abort(); ctrl = null; }
     if (yar) { yar.oldur(); yar = null; } // yürüyen tuş/fare işlemi de anında kesilir
     try { globalShortcut.unregister('Escape'); } catch { /* yoksay */ }
     if (canli()) { const x = w; w = null; x.destroy(); }
+    if (fisVardi && typeof d.anaPencere === 'function') d.anaPencere(false);
     return true;
+  }
+  // Göz Teması şeridi komut çubuğunun yerindeyse (alt orta) çubuk üstte açılır
+  function altDolu() {
+    const s = typeof d.serit === 'function' ? d.serit() : null; if (!s) return false; const b = ekran.bounds; const orta = b.x + b.width / 2;
+    return s.y < b.y + b.height && s.y + s.height > b.y + b.height - 200 && s.x < orta + 350 && s.x + s.width > orta - 350;
   }
   function gizlilik(v) { if (canli()) w.setContentProtection(!!v); }
 
@@ -111,6 +119,7 @@ function olustur(d) {
         if (!uygListe) { uygListe = A.baslatMenusu(); try { uygListe.push(...(await yardimci().cagir('apps', {}, 20000)).apps.filter((q) => q.name && q.id).map((q) => ({ ad: q.name, tur: 'appid', hedef: q.id }))); } catch { /* Başlat Menüsü kısayolları yeter */ } }
         x = A.uygulamaCoz(ad, kendi, uygListe) || A.pathtaBul(ad);
       }
+      if (!x && A.programSitesi(ad)) return ACICI.url(A.programSitesi(ad)); // kurulu değilse tarayıcıdaki sürümü
       if (!x) throw new Error(`"${ad}" bulunamadı. Ayarlar → Ekran Rehberi kısayollarına ekleyebilirsin.`);
       const kok = process.env.SystemRoot || 'C:\\Windows';
       if (x.tur === 'url') return ACICI.url(x.hedef);
@@ -127,36 +136,48 @@ function olustur(d) {
     async klasor(ad) { const p = A.klasorCoz(ad, (k) => app.getPath(k)); if (!p) throw new Error('Yalnızca kendi kullanıcı klasörlerin açılır.'); await acYol(p); }
   };
 
+  /* ---------- Model isteği (komut planı ve fiş yeri aynı yolu kullanır) ---------- */
+  async function modelIste(ay, komutMetni, sistem, coz) {
+    const b = kare.getSize(); const k = b.width > 2560 ? kare.resize({ width: 2560, quality: 'best' }) : kare;
+    ctrl = new AbortController(); const sure = setTimeout(() => ctrl && ctrl.abort(), 45000);
+    try {
+      return await A.planIste({
+        komut: komutMetni, gorsel: { mime: 'image/jpeg', data: k.toJPEG(92).toString('base64') }, sistem, signal: ctrl.signal, ...(coz ? { coz } : {}),
+        // Neon seçiliyse Rehber Helium ile çalışır (hız)
+        modeller: [/^(?:models\/)?gemini-(?:4-)?neon(?:-|$)/i.test(String(ay.gmModel || '')) ? 'gemini-helium' : String(ay.gmModel || 'gemini-helium'), 'gemini-3.8-flash', 'gemini-3-flash-preview'],
+        gonder: (m, body, signal) => d.istek(`${API}${encodeURIComponent(m.replace(/^models\//, ''))}:generateContent`, { method: 'POST', headers: { 'content-type': 'application/json', 'x-goog-api-key': String(ay.gmKey) }, body: JSON.stringify(body), signal })
+      });
+    } finally { clearTimeout(sure); }
+  }
+  // Rehber açıkken kullanıcı başka pencereye geçmiş olabilir: kendi pencerelerimiz dışında en üstteki alınır
+  async function aktifBul() {
+    try { const l = await yardimci().cagir('windows'); const en = (l.windows || []).find((x) => x && x.pid !== process.pid && !x.min && !/^(program manager|windows input experience)$/i.test(x.title)); if (en) aktif = en; } catch (err) { if (!win32) throw err; }
+  }
+
   /* ---------- Komut akışı ---------- */
   async function komut(ham) {
     const s = String(ham || '').replace(/\s+/g, ' ').trim().slice(0, 500);
     if (!s || !canli()) return;
-    if (durum === 'onizleme') { if (A.onayMi(s)) return onayla(bekleyen && bekleyen.no); if (A.iptalMi(s)) return kapat(); return; }
+    if (durum === 'onizleme') { if (A.onayMi(s) || (bekleyen && bekleyen.devam && A.devamMi(s))) return onayla(bekleyen && bekleyen.no); if (A.iptalMi(s)) return kapat(); return; }
     if (durum === 'dusunuyor' || durum === 'yurutuyor') { if (A.iptalMi(s)) kapat(); return; }
     if (A.iptalMi(s)) return kapat();
     if (A.onayMi(s)) return;
     const no = nesil; const gecerli = () => no === nesil && canli();
     try {
       const y = A.komutYasak(s); if (y) throw new Error(y);
-      gec('dusunuyor', { komut: s, cizim: [] });
-      await fokusSoz; if (!gecerli()) return;
-      // Rehber açıkken kullanıcı başka pencereye geçmiş olabilir: kendi pencerelerimiz dışında en üstteki alınır
-      try { const l = await yardimci().cagir('windows'); const en = (l.windows || []).find((x) => x && x.pid !== process.pid && !x.min && !/^(program manager|windows input experience)$/i.test(x.title)); if (en) aktif = en; } catch (err) { if (!win32) throw err; }
-      if (!gecerli()) return;
-      let plan = A.yerelKomut(s); const ay = d.ayar(); let profil = A.profilBul(ay.rehberProfil, aktif);
+      const belge = typeof d.belge === 'function' ? A.belgeKomutu(s) : null;
+      if (belge) { kapat(); d.belge({ ...belge, komut: s }); return; } // görüntüyü ana pencere alır; katman görüntüye girmesin diye önce kapanır
+      let plan = A.kisayolKomut(s, A.kisayollariOku(d.ayar().rehberKisayollar)) || A.hizliKomut(s) || A.yerelKomut(s); // yerel sözlük: ağ ve ekran görüntüsü yok
+      gec('dusunuyor', { komut: s, cizim: [], yerel: !!plan });
+      if (!plan || plan.adimlar.some((a) => !a.eylem.startsWith('open_'))) { // site ve uygulama açmak öndeki pencereyi beklemez
+        await fokusSoz; if (!gecerli()) return;
+        await aktifBul(); if (!gecerli()) return;
+      }
+      const ay = d.ayar(); let profil = A.profilBul(ay.rehberProfil, aktif);
       if (!plan) {
         if (!ay.gmKey) throw new Error('Önce Ayarlar (⚙) kısmından Gemini API anahtarını gir.');
         kare = await yakala(); if (!gecerli()) return;
-        const b = kare.getSize(); const k = b.width > 2560 ? kare.resize({ width: 2560, quality: 'best' }) : kare;
-        ctrl = new AbortController(); const sure = setTimeout(() => ctrl && ctrl.abort(), 45000);
-        try {
-          plan = await A.planIste({
-            komut: s, gorsel: { mime: 'image/jpeg', data: k.toJPEG(92).toString('base64') }, sistem: A.istem(profil, aktif, d.dilKurali ? d.dilKurali() : ''), signal: ctrl.signal,
-            // Neon seçiliyse Rehber Helium ile çalışır (hız)
-            modeller: [/^(?:models\/)?gemini-(?:4-)?neon(?:-|$)/i.test(String(ay.gmModel || '')) ? 'gemini-helium' : String(ay.gmModel || 'gemini-helium'), 'gemini-3.8-flash', 'gemini-3-flash-preview'],
-            gonder: (m, body, signal) => d.istek(`${API}${encodeURIComponent(m.replace(/^models\//, ''))}:generateContent`, { method: 'POST', headers: { 'content-type': 'application/json', 'x-goog-api-key': String(ay.gmKey) }, body: JSON.stringify(body), signal })
-          });
-        } finally { clearTimeout(sure); }
+        plan = await modelIste(ay, s, A.istem(profil, aktif, d.dilKurali ? d.dilKurali() : ''));
         if (!gecerli()) return;
       }
       const cizim = plan.adimlar.filter((a) => a.kutu).map((a) => ({ ...A.kutuDip(a.kutu, ekran), sekil: a.eylem === 'highlight' ? a.sekil : 'kutu', etiket: a.etiket, hedef: a.eylem !== 'highlight' }));
@@ -172,28 +193,64 @@ function olustur(d) {
     const b = bekleyen;
     if (durum !== 'onizleme' || !b || b.no !== no || Date.now() - b.an < 400) return; // önizleme görülmeden gelen Enter onay sayılmaz
     bekleyen = null; const n = nesil;
-    try { await calistir(b.plan, b.komut, true, {}); } catch (err) { if (n === nesil && canli()) gec('bitti', { hata: err.message, cizim: [] }); }
+    try { if (b.devam) return await fisGoster(); await calistir(b.plan, b.komut, true, {}, b.fis ? () => fisYazildi(b) : null); } catch (err) { if (n === nesil && canli()) gec('bitti', { hata: err.message, cizim: [] }); }
   }
-  async function calistir(plan, s, onayli, ek) {
+  async function calistir(plan, s, onayli, ek, son = null) {
     const no = nesil; const iptal = () => no !== nesil || !canli();
     const yalnizGoster = plan.adimlar.every((a) => a.eylem === 'highlight');
     if (!yalnizGoster) {
       gec('yurutuyor', { ...ek, toplam: plan.adimlar.length }); tikGec(true); w.setFocusable(false); // çubuk odağı ve tıklamayı kapmasın
-      await A.yurut(plan, { komut: s, onayli, ekran, iptal, win: (op, v, ms) => yardimci().cagir(op, v, ms), kendiPid: [process.pid], aktif, ac: ACICI, ekranAyni, ilerle: (i) => yolla({ adim: i + 1 }) }).finally(() => { if (!iptal()) { w.setFocusable(true); w.setAlwaysOnTop(true, 'screen-saver'); } });
+      await A.yurut(plan, { komut: s, onayli, ekran, iptal, win: (op, v, ms) => yardimci().cagir(op, v, ms), kendiPid: [process.pid], aktif, ac: ACICI, ekranAyni, yapistir, ilerle: (i) => yolla({ adim: i + 1 }) }).finally(() => { if (!iptal()) { w.setFocusable(true); w.setAlwaysOnTop(true, 'screen-saver'); } });
       if (iptal()) return;
+      if (son) return son();
     }
     gec('bitti', { ...ek, cizim: yalnizGoster ? ek.cizim : [], tamam: !yalnizGoster });
     if (!yalnizGoster) { await bekle(1500); if (!iptal() && durum === 'bitti') kapat(); }
   }
 
+  /* ---------- Fişi ekranda göster / doldur ----------
+   * Fiş ana pencereden gelir ve index.js'te fatura kilidinden yeniden geçer. Ana pencere bu sürede gizlenir ki hedefin üstünü kapatmasın.
+   * Akış: ekrana bak → satırların yerini işaretle → onay → doldur. Kaydet düğmesine hiçbir zaman basılmaz. */
+  async function yapistir(metin) { d.electron.clipboard.writeText(metin); await yardimci().cagir('chord', { v: [0x11, 0x56] }); await bekle(400); } // fiş panoda kalır: Excel gecikirse yanlış içerik yapışmasın
+  function fisAc(veri) {
+    if (!win32) throw new Error('Ekranda doldurma yalnızca Windows’ta çalışır.');
+    kapat(); if (typeof d.anaPencere === 'function') d.anaPencere(true);
+    ac(); fis = veri; fisSira = 0; return true;
+  }
+  async function fisGoster() {
+    const no = nesil; const f = fis; const gecerli = () => no === nesil && canli() && fis === f;
+    try {
+      gec('dusunuyor', { komut: 'Fişin yazılacağı hücreler aranıyor', cizim: [] });
+      await fokusSoz; if (!gecerli()) return;
+      await aktifBul(); if (!gecerli()) return;
+      if (!aktif) throw new Error('Açık pencere bulunamadı; önce Excel’i ya da muhasebe programını aç.');
+      const ay = d.ayar(); if (!ay.gmKey) throw new Error('Önce Ayarlar (⚙) kısmından Gemini API anahtarını gir.');
+      kare = await yakala(); if (!gecerli()) return;
+      const yer = await modelIste(ay, FIS.metin(f, fisSira), FIS.istem(aktif), FIS.yerCoz); if (!gecerli()) return;
+      const p = FIS.plan(f, yer, aktif, fisSira); const cizim = p.isaretler.map((x) => ({ ...A.kutuDip(x.kutu, ekran), sekil: 'kutu', etiket: x.etiket, hedef: true, yan: true }));
+      if (!p.adimlar.length) throw new Error(p.mesaj);
+      bekleyen = { no: ++nesil, plan: { mesaj: '', adimlar: p.adimlar }, komut: '', an: Date.now(), fis: f, sonraki: p.sonraki };
+      gec('onizleme', { cizim, mesaj: p.mesaj, profil: aktif.title ? aktif.title.slice(0, 40) : '', no: bekleyen.no, maddeler: p.maddeler, onayMetni: 'Doldur (Enter)' }); w.focus();
+    } catch (err) { if (gecerli()) gec('bitti', { hata: err.name === 'AbortError' ? 'Zaman aşımı; yeniden dene.' : err.message, cizim: [] }); }
+  }
+  async function fisYazildi(b) {
+    const no = nesil; const l = b.fis.satirlar;
+    if (b.sonraki < l.length) { // form ekranı: kalan satırlar için kullanıcı programda yeni satırı açar
+      fisSira = b.sonraki; bekleyen = { no: ++nesil, devam: true, an: Date.now() };
+      gec('onizleme', { cizim: [], mesaj: `${b.sonraki}/${l.length} satır yazıldı. Satırı programda onayla, yeni boş satır açılınca devam et.`, no: bekleyen.no, maddeler: l.slice(b.sonraki, b.sonraki + 8).map(FIS.satirYaz), onayMetni: 'Sıradaki satır (Enter)' }); w.focus(); return;
+    }
+    gec('bitti', { cizim: [], tamam: true, mesaj: `Fiş yazıldı. Toplam borç ve alacak ${b.fis.borc.toLocaleString('tr-TR', { minimumFractionDigits: 2 })} TL. Kontrol edip kaydetmeyi sen yap.` });
+    await bekle(4000); if (no === nesil && durum === 'bitti') kapat();
+  }
+
   /* ---------- IPC: yalnız rehber penceresinden ---------- */
-  ipcMain.on('rehber-hazir', (e) => { if (benim(e)) { const a = d.ayar(); yolla({ durum, basla: true, dgKey: String(a.dgKey || '') }); } });
+  ipcMain.on('rehber-hazir', (e) => { if (benim(e)) { const a = d.ayar(); yolla({ durum, basla: true, dgKey: String(a.dgKey || ''), altDolu: altDolu(), ...(fis ? { sessiz: true } : {}) }); if (fis) fisGoster(); } });
   ipcMain.on('rehber-komut', (e, s) => { if (benim(e) && typeof s === 'string') komut(s); });
   ipcMain.on('rehber-onay', (e, no) => { if (benim(e)) onayla(no); });
   ipcMain.on('rehber-iptal', (e) => { if (benim(e)) kapat(); });
   ipcMain.on('rehber-dinle', (e) => { if (benim(e) && durum === 'bitti') { nesil++; gec('dinliyor', { cizim: [] }); } });
   ipcMain.on('rehber-fare', (e, ustunde) => { if (benim(e) && durum !== 'yurutuyor') tikGec(!ustunde); });
 
-  return { ac, kapat, gizlilik, komut, onayla, durum: () => durum, pencere: () => w };
+  return { ac, kapat, gizlilik, komut, onayla, fis: fisAc, durum: () => durum, pencere: () => w };
 }
 module.exports = { olustur };

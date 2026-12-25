@@ -157,7 +157,7 @@ function main(files = {}) {
     app: { getPath: () => root, setPath: noop, commandLine: { appendSwitch: noop }, on: noop, requestSingleInstanceLock: () => true, whenReady: () => new Promise(noop) },
     ipcMain: { on: (k, f) => { ipc[k] = f; }, handle: (k, f) => { ipc[k] = f; } },
     screen: { getPrimaryDisplay: () => ({ workArea: { x: 0, y: 0, width: 1440, height: 900 } }) },
-    BrowserWindow: Win, safeStorage: { isEncryptionAvailable: () => false }, net: {}
+    BrowserWindow: Win, safeStorage: { isEncryptionAvailable: () => false }, net: {}, desktopCapturer: { getSources: async () => [] }
   };
   const req = createRequire(path.join(root, 'index.js'));
   const ctx = vm.createContext({

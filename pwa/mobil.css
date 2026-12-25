@@ -61,6 +61,10 @@ html.pwa, html.pwa body { height: 100vh; height: 100dvh; background: #121216; ov
   .pwa #studyoPanel summary, .pwa #beyanPanel summary { min-height: 44px; display: flex; align-items: center; font-size: 15px; }
   .pwa .st-form label, .pwa .st-ozet span, .pwa .st-alt, .pwa .st-rozet, .pwa .grafik-ipucu, .pwa .grafik-baslik { font-size: 13px; }
   .pwa .st-tablo table { font-size: 13px; }
+  /* Yevmiye fişi telefona sığsın: Alacak sütunu kaydırmadan görünür */
+  .pwa .fis-tablo .st-tablo table { font-size: 12px; }
+  .pwa .fis-tablo .st-tablo th { white-space: normal; padding: 4px; }
+  .pwa .fis-tablo .st-tablo td { padding: 4px; min-width: 0; }
   .pwa .st-form select { width: 100%; }
 
   /* Cevap kartları */
@@ -69,6 +73,7 @@ html.pwa, html.pwa body { height: 100vh; height: 100dvh; background: #121216; ov
   .pwa #answerBox { flex: 1 1 auto; font-size: 15px; padding: 8px; }
   .pwa .qa-card { padding: 12px; margin-bottom: 10px; border-radius: 10px; overflow-wrap: anywhere; }
   .pwa .qa-q { font-size: 13.5px; line-height: 1.4; flex-wrap: wrap; }
+  .pwa .ceviri { font-size: 13px; line-height: 18px; min-height: 18px; }
   .pwa .qa-a { line-height: 1.6; }
   .pwa .qa-strip { font-size: 13px; line-height: 1.45; padding: 6px 8px; }
   .pwa .badge, .pwa .lat, .pwa .code-tracker, .pwa .takip-lab, .pwa .vu-wrap { font-size: 11.5px; }
@@ -87,13 +92,14 @@ html.pwa, html.pwa body { height: 100vh; height: 100dvh; background: #121216; ov
   .pwa .topbar { margin-bottom: 2px; padding-bottom: 4px; }
 }
 
-/* Göz Teması: telefonda pencere boyutlandırılmaz; ekranın üstünde (ön kameranın altında) kompakt şerit kalır */
-.pwa.goz .popup { height: calc(204px + env(safe-area-inset-top)); max-height: 100dvh; border-radius: 0 0 14px 14px; border-bottom: 1px solid #2a2a2a; padding: calc(4px + env(safe-area-inset-top)) calc(58px + env(safe-area-inset-right)) 4px calc(12px + env(safe-area-inset-left)); }
+/* Göz Teması: telefonda pencere boyutlandırılmaz; ekranın altında (gezinme çubuğunun üstünde) kompakt şerit kalır */
+.pwa.goz .popup { position: fixed; left: 0; right: 0; top: auto; bottom: 0; width: min(100vw, 720px); margin: 0 auto; height: calc(204px + env(safe-area-inset-bottom)); max-height: 100dvh; border-radius: 14px 14px 0 0; border-top: 1px solid #2a2a2a; padding: 4px calc(58px + env(safe-area-inset-right)) calc(4px + env(safe-area-inset-bottom)) calc(12px + env(safe-area-inset-left)); -webkit-app-region: none; }
+.pwa.goz .popup::before { display: none; } /* telefonda taşıma tutamacı yok */
 .pwa.goz #answerBox { margin: 26px 0 0; padding: 0; }
 .pwa.goz .qa-card { padding: 0; margin: 0; }
-.pwa.goz .radar { left: calc(12px + env(safe-area-inset-left)); top: calc(4px + env(safe-area-inset-top)); max-width: calc(100% - 76px); font-size: 12.5px; }
+.pwa.goz .radar { left: calc(12px + env(safe-area-inset-left)); top: 4px; max-width: calc(100% - 76px); font-size: 12.5px; }
 .pwa.goz .qa-a, .pwa.goz .qa-a.tp, .pwa.goz .kopru { font-size: calc(var(--ans-font) + 3px); line-height: 1.45; }
-.pwa.goz #kurtarmaYuva { left: 8px; right: 58px; top: calc(3px + env(safe-area-inset-top)); }
+.pwa.goz #kurtarmaYuva { left: 8px; right: 58px; top: 3px; }
 .pwa.goz #kurtarma { min-height: 0; padding: 3px 8px; white-space: normal; line-height: 1.35; }
-.pwa.goz #gozKenar { width: 44px; right: calc(7px + env(safe-area-inset-right)); top: calc(6px + env(safe-area-inset-top)); bottom: 6px; gap: 6px; }
-.pwa.goz #toastBar { position: fixed; top: calc(214px + env(safe-area-inset-top)); bottom: auto; left: 12px; right: 12px; }
+.pwa.goz #gozKenar { width: 44px; right: calc(7px + env(safe-area-inset-right)); top: 6px; bottom: calc(6px + env(safe-area-inset-bottom)); gap: 6px; }
+.pwa.goz #toastBar { position: fixed; top: auto; bottom: calc(214px + env(safe-area-inset-bottom)); left: 12px; right: 12px; }

@@ -57,6 +57,9 @@
     .qa-card.star { border-left-color: #f59e0b; background: #271e0d; }
     .qa-card.pinned { box-shadow: inset 0 0 0 1px #f59e0b; border-left-width: 4px; }
     .qa-q { font-size: 10.5px; color: #94a3b8; margin-bottom: 3px; display: flex; justify-content: space-between; gap: 6px; }
+    /* İngilizce sorunun Türkçesi: soru satırının altında küçük ve soluk. Yeri baştan ayrılır, sonradan gelince cevap aşağı kaymaz */
+    .ceviri { font-size: 10.5px; line-height: 14px; min-height: 14px; color: #7f8ea3; margin: -1px 0 4px; display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 2; overflow: hidden; overflow-wrap: anywhere; }
+    .ceviri[hidden] { display: none; }
     .badge { font-size: 9px; padding: 1px 5px; border-radius: 4px; background: #2563eb; color: #fff; white-space: nowrap; height: fit-content; }
     .badge.instant-b { background: #16a34a; }
     .badge.screen-b { background: #7c3aed; }
@@ -88,16 +91,19 @@
     #kurtarma { display: none; position: absolute; left: 0; right: 0; top: 0; width: 100%; text-align: left; font-family: inherit; font-size: 12.5px; line-height: 1.35; font-weight: 600; padding: 5px 9px; color: #1c1206; background: #fbbf24; border: 1px solid #f59e0b; border-radius: 6px; box-shadow: 0 6px 18px rgba(0, 0, 0, 0.55); }
     #kurtarma:hover { background: #fcd34d; }
     #kurtarma.acik { display: block; }
-    /* Göz Teması: kamera altında ince şerit (~640×125). Yalnız niyet etiketi, son cevabın akışı, kurtarma cümlesi ve 2 düğme */
+    /* Göz Teması: ekranın altında ince şerit (640×120). Yalnız niyet etiketi, son cevabın akışı, kurtarma cümlesi ve 2 düğme */
     #gozKenar { display: none; }
-    .goz .popup { position: relative; padding: 3px 40px 3px 10px; border-radius: 0 0 12px 12px; border-top-width: 0; }
+    /* Tutamaç: üst satır ve sol kenar (işaret çizgisi). Buradan tutulup taşınır; cevap alanı, düğmeler ve kurtarma cümlesi taşımaz */
+    .goz .popup { position: relative; padding: 3px 40px 3px 10px; border-radius: 12px; -webkit-app-region: drag; }
+    .goz .popup::before { content: ''; position: absolute; left: 3px; top: 50%; width: 3px; height: 44px; margin-top: -22px; border-radius: 2px; background: rgba(148, 163, 184, 0.6); }
+    .goz #answerBox, .goz #kurtarma, .goz #toastBar, .goz #gozKenar button { -webkit-app-region: no-drag; }
     .goz .popup > :not(#answerBox):not(#kurtarmaYuva):not(#gozKenar):not(#toastBar) { display: none !important; }
     .goz #answerBox { flex: 1 1 auto; margin: 22px 0 0; padding: 0; border: 0; border-radius: 0; background: transparent; font-size: 15px; scrollbar-width: none; }
     .goz #answerBox > .qa-card:not(:last-child) { display: none; }
     .goz .qa-card { background: transparent !important; border: 0; padding: 0; margin: 0; box-shadow: none !important; }
     .goz .qa-card > :not(.radar):not(.qa-a):not(.kopru), .goz .kopru.sonuk { display: none !important; }
     .goz .radar { position: absolute; left: 10px; top: 3px; max-width: calc(100% - 56px); margin: 0; font-size: 11.5px; }
-    .goz .qa-a, .goz .qa-a.tp, .goz .kopru { max-width: none; font-size: calc(var(--ans-font) + 4.5px); line-height: 1.35; margin: 0; } /* 125 px'e 4 satır tam sığar */
+    .goz .qa-a, .goz .qa-a.tp, .goz .kopru { max-width: none; font-size: calc(var(--ans-font) + 4.5px); line-height: 1.28; margin: 0; } /* 120 px'e 4 satır tam sığar */
     .goz .tp-line { margin: 0; }
     .goz #kurtarmaYuva { position: absolute; left: 6px; right: 40px; top: 2px; }
     .goz #kurtarma { font-size: 13px; line-height: 20px; padding: 0 8px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; box-shadow: none; }
@@ -235,6 +241,16 @@
     .st-rozet { font-size: 11px; font-weight: 600; } .st-rozet.ok { color: #4ade80; } .st-rozet.bad { color: #fbbf24; }
     .st-kart pre { margin: 4px 0; padding: 6px; background: #020617; border-radius: 5px; font-size: 10.5px; overflow: auto; max-height: 220px; color: #cbd5e1; user-select: text; }
     .st-gorsel { display: flex; flex-direction: column; gap: 5px; align-items: flex-start; }
+    /* Fatura kaydı: sesli okunacak fiş ve kırmızı uyarı kutusu */
+    #faturaBtn { flex: 1; min-height: 32px; font-size: 12.5px; font-weight: 600; }
+    .fis-oku { font-size: calc(var(--ans-font) + 2px); line-height: 1.5; font-weight: 500; color: #f8fafc; background: #0b2233; border-left: 3px solid #2dd4bf; border-radius: 5px; padding: 8px 10px; user-select: text; }
+    .st-kart.fis-red { border-left-color: #ef4444; }
+    .fis-hata { background: #450a0a; border: 1px solid #ef4444; border-radius: 6px; padding: 8px 10px; color: #fee2e2; font-size: 12.5px; line-height: 1.5; user-select: text; }
+    .fis-hata ul { margin: 4px 0 0; padding-left: 18px; }
+    .fis-tablo .st-tablo table { font-size: 12.5px; }
+    .fis-tablo .st-tablo td:first-child { font-weight: 700; color: #bae6fd; }
+    .fis-dayanak { font-size: 11.5px; line-height: 1.45; color: #cbd5e1; user-select: text; }
+    .st-form input.fis-kotu { border-color: #ef4444; background: #2a0f12; }
     .grafik-baslik { font-size: 11.5px; font-weight: 600; color: #e2e8f0; }
     .grafik svg { display: block; } .grafik [tabindex]:focus { outline: none; stroke: #e2e8f0; stroke-width: 1.5; }
     .grafik-gosterge { display: flex; flex-wrap: wrap; gap: 4px; margin: 4px 0; } .grafik-gosterge button { display: inline-flex; align-items: center; gap: 5px; color: #cbd5e1; background: transparent; }
@@ -309,7 +325,7 @@
       <button id="beyanBtn" title="Beyanname &amp; Mizan Motoru: mizandan KDV, MUHSGK, geçici, kurumlar taslağı">Beyan</button>
       <button id="tur2Btn" title="2. Tur Karşı Hamle: görüşme sonrası riskli anlar, gelecek takip soruları ve teşekkür mesajı">2. Tur</button>
       <button id="camBtn" title="Kamera altına hizala">Kamera</button>
-      <button id="gozBtn" title="Göz Teması: kameranın altında ince şerit; yalnız niyet etiketi, cevap akışı ve kurtarma cümlesi (Ctrl+Shift+G)">Göz Teması</button>
+      <button id="gozBtn" title="Göz Teması: ekranın altında ince şerit; yalnız niyet etiketi, cevap akışı ve kurtarma cümlesi. Üst kenarından tutup taşıyabilirsin (Ctrl+Shift+G)">Göz Teması</button>
       <button id="protectBtn" class="auto-on" title="Ekran paylaşımından gizle">Gizli: AÇIK</button>
       <div class="opacity-wrap">
         <input id="opacitySlider" type="range" min="0.35" max="1" step="0.05" value="0.94" title="Opaklık">
@@ -406,6 +422,10 @@
       <div class="label" style="color:#7dd3fc;">
         <span>Ekran &amp; Finans Stüdyosu</span>
         <button id="studyoKapat" class="mini" title="Kapat (Esc)">✕</button>
+      </div>
+      <div class="row">
+        <button id="faturaBtn" class="teal" title="Aktif ekranı yakalar (uygulama görüntüye girmez), belgeyi okur, rakamları yeniden hesaplar ve denk yevmiye fişi çıkarır. Sesle: Ctrl+Shift+R, &quot;ekrandaki faturayı işle&quot;">Ekrandaki Faturayı / Belgeyi Kaydet</button>
+        <button id="faturaDur" class="warn" style="display:none;">Durdur</button>
       </div>
       <div class="row">
         <button id="studyoKirp" class="purple" title="Ekrandan alan sürükleyerek seç (Ctrl+Shift+S)">Alan Kırp</button>
@@ -567,7 +587,7 @@
       <div id="editsList" class="mevzuat-result" style="display:none;"></div>
       <div id="rehberAyar" style="display:flex; flex-direction:column; gap:6px;">
         <div class="row">
-          <span class="hint" style="flex:1;" title="Sesle ya da yazıyla uygulama açar, ekrandaki yeri işaretler; tıklama ve yazmayı onayınla yapar. Komutla birlikte ekran görüntüsü Google'a gider.">Ekran Rehberi (Ctrl+Shift+R) · Esc durdurur</span>
+          <span class="hint" style="flex:1;" title="Sesle ya da yazıyla site ve uygulama açar, pencere, sekme ve sesi yönetir, ekrandaki yeri işaretler; tıklama ve yazmayı onayınla yapar. Aşağıdaki örnekler yerelde çözülür; ekrana bakması gereken komutlarda ekran görüntüsü Google'a gider.">Ekran Rehberi (Ctrl+Shift+R) · Esc durdurur</span>
           <select id="rehberProfil" title="Rehber profili">
             <option value="">Profil: otomatik</option>
             <option value="muhasebe">Muhasebe &amp; ERP</option>
@@ -578,6 +598,16 @@
           <button id="rehberAcBtn" class="teal">Aç</button>
         </div>
         <textarea id="rehberKisayol" rows="2" spellcheck="false" placeholder="Kendi uygulama kısayolların, her satıra bir tane:&#10;Logo = C:\LOGO\Tiger\Tiger.exe" title="Ad = .exe/.lnk yolu, klasör ya da https:// adresi"></textarea>
+        <details>
+          <summary style="cursor:pointer; font-size:11.5px; color:#7dd3fc;">Sesli komut örnekleri</summary>
+          <div class="hint" style="line-height:1.6;">
+            <div>Site ve arama: "Twitter aç", "YouTube'da KDV tevkifatı ara", "Google'da ... ara", "GİB aç", "İnteraktif Vergi Dairesi aç", "TCMB kurlarını aç"</div>
+            <div>Pencere ve sekme: "tam ekran yap", "küçült", "pencere değiştir", "Excel'e geç", "yeni sekme", "sekmeyi kapat", "geri", "yenile"</div>
+            <div>Ses: "sesi aç", "sesi biraz kıs", "sustur", "müziği durdur", "sonraki şarkı"</div>
+            <div>Sayfa ve yazı: "aşağı kaydır", "en alta in", "şunu yaz: ..." (yazmadan önce onay sorar)</div>
+            <div>Belge: "ekrandaki faturayı işle", "yevmiye fişini çıkar ve Excel'e aktar"</div>
+          </div>
+        </details>
       </div>
       <div class="row" style="flex-wrap:wrap;">
         <button id="yedekExportBtn" class="teal" style="flex:1;" title="Profiller, CV/STAR, düzenlenmiş cevaplar, notlar, şirket hafızası ve prova geçmişini tek dosyaya yazar">Yedeği Dışa Aktar (JSON)</button>
@@ -644,6 +674,7 @@
   <script src="renderer/konusma.js"></script>
   <script src="renderer/radar.js"></script>
   <script src="renderer/kurtarici.js"></script>
+  <script src="renderer/ceviri.js"></script>
   <script src="renderer/app.js"></script>
   <script src="renderer/ozellikler.js"></script>
   <script src="renderer/sorularim.js"></script>
@@ -656,6 +687,8 @@
   <script src="renderer/grafik.js"></script>
   <script src="renderer/xlsx_yaz.js"></script>
   <script src="renderer/studyo.js"></script>
+  <script src="renderer/fatura.js"></script>
+  <script src="renderer/fatura_akis.js"></script>
   <script src="renderer/rehber_ayar.js"></script>
   <script src="renderer/beyanname_motoru.js"></script>
   <script src="renderer/beyanname.js"></script>

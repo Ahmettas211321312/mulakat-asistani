@@ -34,7 +34,8 @@ if (!gotLock) app.quit();
 const DEFAULT_SIZE = { width: 460, height: 620 };
 const CAM_SIZE = { maxWidth: 840, height: 350 };
 const MIN_SIZE = { width: 320, height: 240 };
-const GOZ_SIZE = { width: 640, height: 125 }; // Göz Teması: kamera altındaki ince şerit
+const GOZ_SIZE = { width: 640, height: 120 }; // Göz Teması: ekranın altındaki ince şerit
+const GOZ_ALT_BOSLUK = 8;                      // şerit ile görev çubuğu arasındaki boşluk (px)
 const MIN_OPACITY = 0.35;
 const SCREENSHOT_MAX = { width: 1440, height: 900 };
 const LLM_HOST = 'generativelanguage.googleapis.com';
@@ -280,6 +281,7 @@ function flushSync(force = false) {
 let win = null;
 let isCamMode = false;
 let gozOnce = null;                   // Göz Teması açıkken: pencerenin önceki konum ve boyutu (null = kapalı)
+let gozTasindi = false;               // şerit bu açılışta fareyle taşındı mı? Yalnız bellekte durur, kaydedilmez
 let isClickThrough = false;
 let isContentProtected = true;
 let normalBounds = null;
@@ -348,19 +350,26 @@ function rememberNormalBounds() {
   }, 400);
 }
 
-// Göz Teması: ekranın üst ortası (web kameranın hemen altı)
+// Göz Teması: ekranın en alt ortası, görev çubuğunun hemen üstü (workArea görev çubuğunu dışarıda bırakır)
 function gozBoundsFor(display) {
   const wa = display.workArea;
+  const { height } = GOZ_SIZE;
   const width = Math.min(GOZ_SIZE.width, wa.width);
-  return { width, height: GOZ_SIZE.height, x: wa.x + Math.round((wa.width - width) / 2), y: wa.y };
+  return { width, height, x: wa.x + Math.round((wa.width - width) / 2), y: Math.max(wa.y, wa.y + wa.height - height - GOZ_ALT_BOSLUK) };
 }
 
 const ayniKutu = (a, b) => ['x', 'y', 'width', 'height'].every((k) => a[k] === b[k]);
+function yerlestir(hedef) {
+  win.setBounds(hedef);
+  if (!ayniKutu(win.getBounds(), hedef)) win.setBounds(hedef); // farklı ölçekli (DPI) monitöre geçişte ilk çağrı eski ölçekle uygulanabilir
+}
 
 // Şerit açılırken konum ve boyut saklanır; kapanınca pencere aynı yere aynı boyutla döner. Ekran paylaşımı koruması değişmez.
+// Şerit her açılışta alt ortadan başlar: fareyle taşınan yer geçicidir, hiçbir yere yazılmaz.
 function gozModuDegistir() {
   if (!winAlive()) return;
   if (gozOnce && !win.isVisible()) return showWindowInactive(); // Ctrl+Shift+H ile gizlenen şerit: ilk basış şeridi geri getirir
+  gozTasindi = false;
   if (!gozOnce) {
     clearTimeout(boundsSaveTimer);
     boundsSaveTimer = null;
@@ -371,12 +380,12 @@ function gozModuDegistir() {
       scheduleWrite();
     }
     win.setMinimumSize(MIN_SIZE.width, GOZ_SIZE.height); // alt sınır (240) şeridi büyütmesin
-    win.setBounds(gozBoundsFor(screen.getDisplayNearestPoint(screen.getCursorScreenPoint())));
+    yerlestir(gozBoundsFor(screen.getDisplayNearestPoint(screen.getCursorScreenPoint())));
+    win.setResizable(false); // kenardaki boyutlandırma payı tutamacı kapatmasın; şerit yalnız taşınır
   } else {
+    win.setResizable(true);
     // Monitör bu arada çıkarıldıysa pencere görünür bir yere alınır; aksi hâlde konum ve boyut birebir
-    const hedef = isVisibleOnSomeDisplay(gozOnce) ? gozOnce : normalizeNormalBounds(gozOnce);
-    win.setBounds(hedef);
-    if (!ayniKutu(win.getBounds(), hedef)) win.setBounds(hedef); // farklı ölçekli (DPI) monitörden dönüşte ilk çağrı eski ölçekle uygulanabilir
+    yerlestir(isVisibleOnSomeDisplay(gozOnce) ? gozOnce : normalizeNormalBounds(gozOnce));
     win.setMinimumSize(MIN_SIZE.width, MIN_SIZE.height);
     gozOnce = null;
   }
@@ -388,7 +397,13 @@ function gozModuDegistir() {
 
 function ensureOnScreen() {
   if (!winAlive()) return;
-  if (gozOnce) return win.setBounds(gozBoundsFor(screen.getDisplayMatching(win.getBounds())));
+  if (gozOnce) {
+    // Taşınmamış şerit yeni alt ortaya oturur; elle taşınan yerinde kalır, yalnız ekran dışına taştıysa içeri alınır
+    const b = win.getBounds();
+    const display = screen.getDisplayMatching(b);
+    const alt = gozBoundsFor(display);
+    return win.setBounds(gozTasindi ? clampToWorkArea({ ...alt, x: b.x, y: b.y }, display.workArea) : alt);
+  }
   if (isCamMode) win.setBounds(camBoundsFor(screen.getDisplayMatching(win.getBounds())));
   else win.setBounds(normalizeNormalBounds(win.getBounds()));
 }
@@ -558,6 +573,28 @@ safeHandle('crop-screen', async (e) => {
   return png.length <= 14 * 1024 * 1024 ? { mime: 'image/png', data: png.toString('base64') } : { mime: 'image/jpeg', data: img.toJPEG(95).toString('base64') };
 });
 
+// "Ekrandaki Faturayı / Belgeyi Kaydet": farenin bulunduğu ekran, fiziksel çözünürlükte. Uygulamanın kendi pencereleri görüntüye girmez.
+safeHandle('belge-yakala', async (e) => {
+  if (!winAlive() || e.sender !== win.webContents) throw new Error('İzin verilmeyen pencere.');
+  if (rehber) rehber.kapat();
+  const display = screen.getDisplayNearestPoint(screen.getCursorScreenPoint());
+  const k = display.scaleFactor || 1;
+  const { width, height } = display.size;
+  const gorunur = win.isVisible();
+  const opaklik = win.getOpacity();
+  let sources;
+  try {
+    if (gorunur) { win.setOpacity(0); await sleep(150); } // pencere kapanmaz, koruma bayrağı değişmez; yalnız görüntü alınırken saydamlaşır
+    sources = await desktopCapturer.getSources({ types: ['screen'], thumbnailSize: { width: Math.round(width * k), height: Math.round(height * k) } });
+  } finally { if (gorunur && winAlive()) win.setOpacity(opaklik); }
+  const src = sources.find((s) => String(s.display_id) === String(display.id)) || (sources.length === 1 ? sources[0] : null);
+  if (!src && sources.length > 1) throw new Error('Farenin bulunduğu monitör eşleştirilemedi; fareyi belgenin olduğu ekrana götürüp yeniden dene.');
+  if (!src || !src.thumbnail || src.thumbnail.isEmpty()) throw new Error('Ekran görüntüsü alınamadı (ekran kaydı izni gerekli olabilir).');
+  const boy = src.thumbnail.getSize();
+  const png = src.thumbnail.toPNG();
+  return { w: boy.width, h: boy.height, ...(png.length <= 14 * 1024 * 1024 ? { mime: 'image/png', data: png.toString('base64') } : { mime: 'image/jpeg', data: src.thumbnail.toJPEG(95).toString('base64') }) };
+});
+
 const xlsxYaz = require('./renderer/xlsx_yaz.js');
 function excelJs() { // ilk kullanımda yüklenir: açılış süresi etkilenmez
   try { return require('exceljs'); } catch { throw new Error('exceljs kurulu değil: proje klasöründe "npm install" çalıştır.'); }
@@ -587,19 +624,35 @@ safeHandle('studio-save', async (e, o) => {
  * İlk kullanımda yüklenir; açılış süresini ve canlı mülakat hattını etkilemez.
  * ============================================================ */
 let rehber = null;
-function rehberAc() {
+let anaGizlendi = false; // fiş ekrana yazılırken ana pencere hedefin üstünü kapatmasın
+function anaPencereGizle(gizle) {
+  if (!winAlive()) return;
+  if (gizle) { anaGizlendi = win.isVisible(); if (anaGizlendi) win.hide(); } else if (anaGizlendi) { anaGizlendi = false; showWindowInactive(); }
+}
+function rehberKur() {
   if (!rehber) {
     rehber = require('./main/rehber_pencere.js').olustur({
-      electron: { BrowserWindow, ipcMain, screen, desktopCapturer, globalShortcut, app, shell: require('electron').shell },
+      electron: { BrowserWindow, ipcMain, screen, desktopCapturer, globalShortcut, app, clipboard, shell: require('electron').shell },
       kok: __dirname,
       istek: (url, init) => { if (!isAllowedLlmUrl(url)) throw new Error('İzin verilmeyen LLM adresi.'); return doFetch(url, init); },
       ayar: () => decryptedView(readDB()),
       korumali: () => isContentProtected,
+      serit: () => (gozOnce && winAlive() && win.isVisible() ? win.getBounds() : null),
+      anaPencere: anaPencereGizle,
+      belge: (istek) => { if (winAlive() && !win.isVisible()) showWindowInactive(); sendToRenderer('belge-isle', istek); }, // "ekrandaki faturayı işle" sesli komutu
       dilKurali: () => { try { return require('./renderer/tr_muhasebe_2026.js').PROMPT_RULES.lang.tr.short; } catch { return ''; } }
     });
   }
-  rehber.ac();
+  return rehber;
 }
+function rehberAc() { rehberKur().ac(); }
+// Yevmiye fişini ekranda işaretle ve onayla doldur: arayüzden gelen fiş burada aynı kilitten (Borç = Alacak, TDHP) yeniden geçer
+safeHandle('fis-ekran', (e, fis) => {
+  if (!winAlive() || e.sender !== win.webContents) throw new Error('İzin verilmeyen pencere.');
+  const k = require('./renderer/fatura.js').fisKilidi(fis && fis.satirlar);
+  if (!k.tamam) throw new Error(`Fiş kilidi: ${k.hatalar[0]}`);
+  return rehberKur().fis({ satirlar: k.satirlar, borc: k.borc, tarih: /^\d{4}-\d{2}-\d{2}$/.test(fis.tarih) ? fis.tarih : '' });
+});
 safeOn('rehber-ac', (e) => { if (winAlive() && e.sender === win.webContents) rehberAc(); });
 
 // Beyanname özet raporu: ana pencerenin yalnız #beyanYazdir bölümü (print CSS) → Masaüstüne PDF
@@ -1152,6 +1205,7 @@ function createWindow() {
     frame: false,
     transparent: true,
     skipTaskbar: true,
+    movable: true,
     resizable: true,
     opacity: initialOpacity,
     show: false,
@@ -1180,8 +1234,9 @@ function createWindow() {
 
   win.on('moved', rememberNormalBounds);
   win.on('resized', rememberNormalBounds);
-  // Göz Teması şeridi yerine kilitlidir: fareyle taşınmaz, boyutu değişmez
-  ['will-move', 'will-resize'].forEach((olay) => win.on(olay, (e) => { if (gozOnce) e.preventDefault(); }));
+  // Göz Teması şeridi tutamacından (üst satır, sol kenar) fareyle serbestçe taşınır; boyutu sabittir
+  win.on('will-move', () => { if (gozOnce) gozTasindi = true; });
+  win.on('will-resize', (e) => { if (gozOnce) e.preventDefault(); });
   win.on('session-end', () => { shuttingDown = true; flushSync(true); }); // Windows oturum kapanışı
   win.on('closed', () => {
     if (rehber) rehber.kapat(); // rehber açıkken ana pencere kapanırsa uygulama arkada kalmasın

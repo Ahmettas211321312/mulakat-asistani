@@ -244,15 +244,15 @@ function pencere(h, { bounds = { x: 1407, y: 33, width: 471, height: 655 }, moni
   Object.assign(h.electron.screen, { getAllDisplays: () => ekranlar, getCursorScreenPoint: () => imlec, getDisplayNearestPoint: icinde, getDisplayMatching: (b) => icinde({ x: b.x + b.width / 2, y: b.y + b.height / 2 }) });
   const wc = { isDestroyed: () => false, send: (...a) => w.giden.push(a) };
   Object.assign(w, { webContents: wc, isDestroyed: () => false, isMinimized: () => false, isVisible: () => w.gorunur, showInactive: () => { w.gorunur = true; }, getBounds: () => ({ ...w.b }),
-    setMinimumSize: (x, y) => { w.min = [x, y]; }, setContentProtection: (v) => w.koruma.push(v), setAlwaysOnTop: (...a) => w.ust.push(a), on: (k, f) => { w.olay[k] = f; },
+    setMinimumSize: (x, y) => { w.min = [x, y]; }, setResizable: (v) => { w.boyutlanir = v; }, setContentProtection: (v) => w.koruma.push(v), setAlwaysOnTop: (...a) => w.ust.push(a), on: (k, f) => { w.olay[k] = f; },
     setBounds: (b) => { const ilk = w.oynak; w.oynak = false; w.b = { ...b, width: Math.max(b.width, w.min[0]) + (ilk ? 37 : 0), height: Math.max(b.height, w.min[1]) }; if (w.olay.moved) w.olay.moved(); } });
   h.run('(w) => { win = w; }')(w);
   return w;
 }
-test('Göz Teması: üst ortada 640×125, koruma ve üstte kalma aynen; kapanınca konum ve boyut birebir döner', () => {
+test('Göz Teması: alt ortada 640×120, koruma ve üstte kalma aynen; kapanınca konum ve boyut birebir döner', () => {
   const h = main(); const w = pencere(h); const once = w.getBounds();
   h.run('isContentProtected = true; gozModuDegistir()');
-  assert.deepEqual(w.b, { x: 640, y: 0, width: 640, height: 125 });
+  assert.deepEqual(w.b, { x: 640, y: 1040 - 120 - 8, width: 640, height: 120 }); // çalışma alanının (görev çubuğunun) 8 px üstü
   assert.deepEqual([w.koruma.at(-1), w.ust.at(-1)], [true, [true, 'screen-saver']]);
   assert.deepEqual(w.giden.at(-1), ['goz-modu-changed', true]);
   assert.deepEqual({ ...h.run('readDB().windowBounds') }, once, 'şeritteyken kapanırsa sonraki açılış normal boyutta');
@@ -268,7 +268,7 @@ test('Göz Teması: ekran paylaşımı koruması kullanıcı ne seçtiyse öyle 
   assert.ok(w.koruma.every((v) => v === false));
   assert.ok(w.gorunur);
   w.gorunur = false; h.run('gozModuDegistir()'); // şerit gizlenmişse ilk basış şeridi gösterir, ikincisi kapatır
-  assert.deepEqual([w.gorunur, w.b.height], [true, 125]);
+  assert.deepEqual([w.gorunur, w.b.height], [true, 120]);
   h.run('gozModuDegistir()'); assert.equal(w.b.height, 655);
 });
 
@@ -276,7 +276,7 @@ test('Göz Teması: imlecin olduğu monitör kullanılır; kısmen ekran dışı
   const iki = [{ x: 0, y: 0, width: 1920, height: 1040 }, { x: 1920, y: 40, width: 1536, height: 824 }];
   const h = main(); const w = pencere(h, { bounds: { x: -73, y: 411, width: 517, height: 701 }, monitorler: iki, imlec: { x: 2500, y: 300 } });
   h.run('gozModuDegistir()');
-  assert.deepEqual(w.b, { x: 1920 + 448, y: 40, width: 640, height: 125 });
+  assert.deepEqual(w.b, { x: 1920 + 448, y: 40 + 824 - 120 - 8, width: 640, height: 120 });
   w.oynak = true; // dönüşte ilk setBounds eski ölçekle uygulanır
   h.run('gozModuDegistir()');
   assert.deepEqual(w.b, { x: -73, y: 411, width: 517, height: 701 });
@@ -286,20 +286,60 @@ test('Göz Teması: monitör çıkarılırsa pencere görünür alana döner; ş
   const h = main(); const w = pencere(h, { bounds: { x: 2100, y: 100, width: 460, height: 620 }, monitorler: [{ x: 0, y: 0, width: 1920, height: 1040 }, { x: 1920, y: 0, width: 1920, height: 1040 }] });
   h.run('gozModuDegistir()');
   h.ipc['toggle-cam-mode']({ sender: w.webContents });
-  assert.deepEqual([w.b.width, w.b.height, h.run('isCamMode')], [640, 125, false]);
+  assert.deepEqual([w.b.width, w.b.height, h.run('isCamMode')], [640, 120, false]);
   h.run('rememberNormalBounds()');
   assert.equal(h.run('readDB().windowBounds').x, 2100);
   const kalan = [{ workArea: { x: 0, y: 0, width: 1920, height: 1040 } }];
   h.electron.screen.getAllDisplays = () => kalan; h.electron.screen.getPrimaryDisplay = () => kalan[0]; h.electron.screen.getDisplayMatching = () => kalan[0];
-  h.run('ensureOnScreen()'); assert.deepEqual([w.b.y, w.b.height], [0, 125]);
+  h.run('ensureOnScreen()'); assert.deepEqual([w.b.y, w.b.height], [912, 120]);
   h.run('gozModuDegistir()');
   assert.ok(w.b.x >= 0 && w.b.x + w.b.width <= 1920 && w.b.height >= 240, JSON.stringify(w.b));
+});
+
+// createWindow'un kaydettiği gerçek olay dinleyicileriyle; fare sürüklemesi Windows'taki sırayla: will-move → taşıma → moved
+function suruklenen(h, ayar) {
+  h.run('setTimeout = (f) => { f(); return 1; }'); pencere(h, ayar); h.run('createWindow()'); const kaynak = h.run('win'); const w = pencere(h, ayar);
+  kaynak.eventNames().forEach((k) => { w.olay[k] = (...a) => kaynak.emit(k, ...a); });
+  const dene = (olay) => { let izin = true; w.olay[olay]({ preventDefault: () => { izin = false; } }, {}); return izin; };
+  w.surukle = (x, y) => { const izin = dene('will-move'); if (izin) { w.b = { ...w.b, x, y }; w.olay.moved(); } return izin; };
+  w.boyutla = () => dene('will-resize');
+  return w;
+}
+const ALT_ORTA = { x: 640, y: 912, width: 640, height: 120 };
+test('Göz Teması: şerit fareyle istenen yere taşınır, boyutu değişmez; taşınan yer kaydedilmez, her açılış yine alt ortadadır', () => {
+  const h = main(); const w = suruklenen(h); const once = w.getBounds();
+  h.run('gozModuDegistir()'); assert.deepEqual(w.b, ALT_ORTA);
+  assert.equal(w.surukle(100, 200), true, 'sürükleme engellenmez'); assert.deepEqual(w.b, { ...ALT_ORTA, x: 100, y: 200 });
+  assert.deepEqual([w.boyutlanir, w.boyutla()], [false, false], 'kenardan boyutlandırma kapalıdır, tutamacı kapatmaz');
+  assert.deepEqual({ ...h.run('readDB().windowBounds') }, once, 'taşınan yer kayda girmez');
+  h.run('gozModuDegistir()'); assert.deepEqual(w.b, once); assert.deepEqual([w.boyutlanir, w.min], [true, [320, 240]]);
+  h.run('gozModuDegistir()'); assert.deepEqual(w.b, ALT_ORTA, 'kapatıp açınca sıfırlanır');
+  w.surukle(5, 5); h.run('flushSync(true)');
+  // Uygulama şerit taşınmışken kapandı: yeniden açılışta pencere normal yerinde, şerit yine alt ortada
+  const h2 = main(Object.fromEntries(h.docs)); assert.deepEqual({ ...h2.run('readDB().windowBounds') }, once); assert.equal(h2.run('gozOnce'), null);
+  const w2 = suruklenen(h2, { bounds: once }); h2.run('gozModuDegistir()'); assert.deepEqual(w2.b, ALT_ORTA);
+  assert.match(src('index.js'), /movable: true/); assert.doesNotMatch(src('index.js'), /setMovable/);
+});
+
+test('Göz Teması: ekran düzeni değişince elle taşınan şerit yerinde kalır (taşarsa içeri alınır), taşınmayan yeni alt ortaya oturur', () => {
+  const h = main(); const w = suruklenen(h); h.run('gozModuDegistir()');
+  const ekran = (width, height) => { const l = [{ workArea: { x: 0, y: 0, width, height } }]; h.electron.screen.getAllDisplays = () => l; h.electron.screen.getPrimaryDisplay = () => l[0]; h.electron.screen.getDisplayMatching = () => l[0]; h.run('ensureOnScreen()'); };
+  ekran(1920, 1000); assert.deepEqual(w.b, { ...ALT_ORTA, y: 872 }, 'görev çubuğu büyüdü');
+  w.surukle(100, 200); ekran(1920, 1040); assert.deepEqual(w.b, { ...ALT_ORTA, x: 100, y: 200 });
+  w.surukle(1700, 990); ekran(1366, 728); assert.ok(w.b.x + w.b.width <= 1366 && w.b.y + w.b.height <= 728 && w.b.height === 120, JSON.stringify(w.b));
+});
+
+test('Göz Teması tutamacı: üst satır ve sol kenar sürükler; cevap, kurtarma cümlesi, uyarı ve düğmeler sürüklemez. PWA şeridi altta', () => {
+  const html = src('index.html'); const kural = (s) => (html.match(new RegExp(`^\\s*${s.replace(/[.#]/g, '\\$&')} \\{([^}]*)\\}`, 'm')) || [])[1] || '';
+  assert.match(kural('.goz .popup'), /-webkit-app-region: drag/); assert.match(kural('.goz .popup::before'), /left: 3px/);
+  assert.match(kural('.goz #answerBox, .goz #kurtarma, .goz #toastBar, .goz #gozKenar button'), /-webkit-app-region: no-drag/); assert.match(kural('.goz #answerBox'), /margin: 22px 0 0/);
+  const css = src('pwa/mobil.css').split('\n').find((x) => x.startsWith('.pwa.goz .popup {')); assert.match(css, /position: fixed;.*top: auto; bottom: 0;/); assert.match(css, /safe-area-inset-bottom/); assert.doesNotMatch(css, /top: 0/);
 });
 
 test('Göz Teması kanalı: yalnız ana pencereden kabul edilir, beyaz listededir; G = Göz Teması, R = Ekran Rehberi', () => {
   const h = main(); const w = pencere(h); const once = w.getBounds();
   h.ipc['goz-modu']({ sender: { baska: true } }); assert.deepEqual(w.b, once);
-  h.ipc['goz-modu']({ sender: w.webContents }); assert.equal(w.b.height, 125);
+  h.ipc['goz-modu']({ sender: w.webContents }); assert.equal(w.b.height, 120);
   const pre = src('preload.js');
   assert.match(pre, /const SEND = new Set\(\[[^\]]*'goz-modu'/); assert.match(pre, /const RECEIVE = new Set\(\[[^\]]*'goz-modu-changed'/);
   assert.match(pre, /exposeInMainWorld\('electronAPI', \{ pencere: true \}\)/);

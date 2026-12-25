@@ -190,5 +190,119 @@ test('R12-3: canlı kontrol — canlı testteki hatalı cevap ve kaydırılmış
   assert.ok(H.checkDeadlineAnswer(bad, { final: '2027-05-20', raw: '2027-05-17', shifted: true, finalSpoken: '20 Mayıs 2027 Perşembe' }));
 });
 
+console.log('\nÖ3 ek: iskonto, komisyon ve finansal oranlar (veri eksik ya da belirsizse null)');
+const deger = (q, tur, beklenen, isEn = false) => {
+  const r = C(q, isEn);
+  assert.ok(r, `hesap çıkmalıydı: ${q}`);
+  assert.strictEqual(r.kind, tur, q);
+  Object.entries(beklenen).forEach(([k, v]) => assert.strictEqual(Math.round(r.values[k] * 10000) / 10000, v, `${q} → ${k}: ${r.values[k]}`));
+  assert.ok(r.prompt.startsWith('[HESAP') || r.prompt.startsWith('[CALC'), r.prompt.slice(0, 40));
+  assert.strictEqual(r.card, r.lines.join(' · '), 'kart satırı ile işlem adımları aynı');
+  return r;
+};
+const yok = (l, isEn = false) => l.forEach((q) => assert.strictEqual(C(q, isEn), null, `tahmin yürütülmemeli: ${q}`));
+
+test('İskonto tekli: net matrah, KDV ve genel toplam; işlem adımı kartta görünür', () => {
+  const r = deger('10.000 TL mal alışında %10 iskonto var, %20 KDV ile toplam ne olur?', 'iskonto', { brut: 10000, iskonto: 1000, oran: 10, net: 9000, kdv: 1800, toplam: 10800, odenecek: 10800 });
+  assert.ok(r.lines[0].includes('10.000,00 TL × %10 = 1.000,00 TL; net matrah 9.000,00 TL'), r.lines[0]);
+  assert.ok(r.lines.some((x) => x === 'Kayıt: 153 (B) 9.000,00 TL + 191 (B) 1.800,00 TL / 320 (A) 10.800,00 TL'), r.lines.join('\n'));
+  deger('KDV %20, iskonto %10, tutar 100.000 TL', 'iskonto', { net: 90000, kdv: 18000, toplam: 108000 }); // sıra önemsiz
+  deger('100.000 TL satışta 5.000 TL iskonto yaptık, KDV %20, kayıt?', 'iskonto', { iskonto: 5000, oran: 5, net: 95000, kdv: 19000, toplam: 114000 });
+  deger('KDV dahil 12.000 TL ürüne %10 iskonto, KDV %20', 'iskonto', { brut: 10000, net: 9000, kdv: 1800, toplam: 10800 });
+  deger("1.000 USD'lik alışta %10 iskonto, net tutar?", 'iskonto', { net: 900 });
+});
+test('İskonto kademeli: oranlar toplanmaz, sırayla uygulanır (%20 + %10 = %28)', () => {
+  const r = deger('Liste fiyatı 1.000 TL, %20 ve %10 kademeli iskonto uygulanırsa net fiyat ne olur?', 'iskonto', { net: 720, iskonto: 280, oran: 28 });
+  assert.ok(r.card.includes('(1 − %20) × (1 − %10)') && r.card.includes('%30 değil'), r.card);
+  deger("50.000 TL'lik mala önce %10, sonra %5 iskonto yaptık. KDV %20, genel toplam?", 'iskonto', { net: 42750, kdv: 8550, toplam: 51300 });
+  deger('50.000 TL mal, 10+5 iskonto, KDV %20', 'iskonto', { net: 42750, toplam: 51300 });
+  deger('50.000 TL mal, %10 + %5 + %2 iskonto, %20 KDV', 'iskonto', { net: 41895, kdv: 8379, toplam: 50274 });
+});
+test('İskonto + tevkifat: 9/10 kesinti KDV-2, satıcıya kalan ödenir; fiş dengeli', () => {
+  const r = deger('100.000 TL danışmanlık hizmeti aldık, %10 iskonto, %20 KDV, 9/10 tevkifat var', 'iskonto', { net: 90000, kdv: 18000, tevkifat: 16200, toplam: 108000, odenecek: 91800 });
+  assert.ok(r.lines.some((x) => x === 'Kayıt: 740/770 (B) 90.000,00 TL + 191 (B) 18.000,00 TL / 320 (A) 91.800,00 TL + 360 (A) 16.200,00 TL'), r.lines.join('\n'));
+  assert.strictEqual(90000 + 18000, 91800 + 16200);
+});
+test('İskonto kilidi: eksik oran, adet × fiyat, ters soru, geçersiz oran ve senet iskontosunda null', () => {
+  yok(['100.000 TL mal, %10 ve %5 iskonto', '100 adet, birim fiyatı 50 TL, %10 iskonto', '%10 iskontodan sonra 90.000 TL ödedik, liste fiyatı neydi?', "%10 iskontoyla 90.000 TL'ye aldık, iskontosuz fiyat ne?",
+    'Senedi %40 iskonto ettirdik, 100.000 TL senet', '100.000 TL mal, %10 iskonto, KDV ne kadar?', '100.000 TL mal, %10 iskonto, %18 KDV', '100.000 TL ve 50.000 TL mal, %10 iskonto', '100.000 TL mal, %110 iskonto',
+    '100.000 TL mal, iskonto %20 KDV', '5.000 TL iskonto aldık, kaydı?', '100.000 TL faturada %2 erken ödeme iskontosu', '100.000 USD ithalatta %5 iskonto, kur 35', '100.000 TL temizlik hizmeti, %10 iskonto, tevkifat var, %20 KDV', 'İskonto nedir, 611 hesap nasıl çalışır?']);
+  yok(['We paid 90,000 TL after the 10% discount. What was the list price?', 'Discount rate is 10%, cash flow of 100,000 TL in 2 years, NPV?'], true);
+});
+test('Komisyon: oransal tutar + KDV; tevkifat ve stopaj etkisiyle aracıya kalan net', () => {
+  deger('100.000 TL satışta %5 komisyon ve %20 KDV ne kadar?', 'komisyon', { komisyon: 5000, kdv: 1000 });
+  deger('%5 komisyon keserse 100.000 TL satıştan ne kalır?', 'komisyon', { komisyon: 5000 });
+  deger('Aracıya 200.000 TL satış için %3 komisyon ödüyoruz, %20 KDV, 9/10 tevkifat', 'komisyon', { komisyon: 6000, kdv: 1200, tevkifat: 1080, net: 6120 });
+  deger('Acenteye 100.000 TL üzerinden %10 komisyon, %20 KDV ve %20 stopaj', 'komisyon', { komisyon: 10000, kdv: 2000, stopaj: 2000, net: 10000 });
+});
+test('Pazaryeri komisyonu: %1 e-ticaret stopajının matrahı KDV hariç satıştır, komisyon düşülmez (193)', () => {
+  const r = deger('Pazaryeri 50.000 TL satıştan %15 komisyon kesti, KDV %20, stopaj %1', 'komisyon', { komisyon: 7500, kdv: 1500, stopaj: 500 });
+  assert.ok(/50\.000,00 TL × %1 = 500,00 TL/.test(r.card) && /193/.test(r.card), r.card);
+});
+test('Komisyon kilidi: KDV dahil matrah, eksik oran, BSMV, Takdir Komisyonu ve ters soruda null', () => {
+  yok(['100.000 TL satış, 5.000 TL komisyon, %20 KDV', '100.000 TL satışta %5 komisyon, KDV ne olur?', 'KDV dahil 120.000 TL satışta %5 komisyon, %20 KDV', 'Takdir Komisyonu kararıyla 100.000 TL stokta %20 değer düşüklüğü',
+    'Banka 100.000 TL tahsilattan %2 komisyon kesti, %5 BSMV', '100.000 TL satışta %5 komisyon, %8 KDV', '100.000 TL satışta %5 komisyon, stopaj var', '100.000 TL satışa %5 komisyon, %10 iskonto', 'komisyon 5.000 TL ve oranı %5 ise satış tutarı kaç?']);
+});
+test('Finansal oranlar: cari, asit-test, brüt ve net kâr marjı, borç/özsermaye (formül + adım + sonuç)', () => {
+  const r = deger('500.000 TL dönen varlık, 200.000 TL stok ve 250.000 TL kısa vadeli borç var. Cari oranı ve asit-test oranını hesaplar mısın?', 'oran', { cari: 2, asit: 1.2 });
+  assert.deepStrictEqual(r.lines, ['Cari oran = dönen varlıklar / kısa vadeli borçlar = 500.000 / 250.000 = 2,00', 'Asit-test = (dönen varlıklar − stoklar) / kısa vadeli borçlar = (500.000 − 200.000) / 250.000 = 1,20']);
+  deger('Dönen varlıklarımız 500.000, stoklarımız 200.000, kısa vadeli yabancı kaynaklarımız 250.000. Likidite oranı nedir?', 'oran', { asit: 1.2 });
+  assert.ok(deger('Net satışlar 1.000.000 TL, satışların maliyeti 700.000 TL ise brüt kâr marjı kaç?', 'oran', { brutMarj: 0.3 }).card.endsWith(' = %30'));
+  assert.ok(deger('Ciromuz 2,5 milyon TL, net kârımız 200 bin TL. Net kar marjı ne?', 'oran', { netMarj: 0.08 }).card.endsWith(' = %8'));
+  deger('Toplam borç 600.000, özsermaye 400.000 ise borç özsermaye oranı nedir?', 'oran', { borcOz: 1.5 });
+  deger('Kısa vadeli borç 200.000 TL, uzun vadeli borç 400.000 TL, özsermaye 400.000 TL; borç/özsermaye oranı?', 'oran', { borcOz: 1.5 });
+  deger('2025 yılında dönen varlıklar 500.000 TL, kısa vadeli borçlar 200.000 TL, cari oran kaç?', 'oran', { cari: 2.5 }); // yıl tutar sayılmaz
+});
+test('Oran kilidi: eksik kalem, iki dönem, karışık para birimi, eksi pay, sıfır payda ve ters soruda null', () => {
+  yok(['Cari oran nedir?', 'Dönen varlıklar 500.000 TL ise cari oran kaç?', 'Geçen yıl dönen varlık 400.000, bu yıl dönen varlık 500.000, KVYK 250.000; cari oran?', 'Dönen varlıklar 500.000 TL, KVYK 250.000 USD, cari oran?',
+    'Dönen varlık 200.000, stok 300.000, KVYK 100.000 asit test oranı?', 'Brüt kâr marjı %30, net satış 1.000.000 TL ise brüt kâr kaç?', 'Kâr marjı kaç, satış 1.000.000 TL, kâr 100.000 TL?', 'Net satışlar 1.000.000, net zarar 50.000, net kâr marjı?',
+    'Cari oran ve net kâr marjı? Dönen varlık 500.000, KVYK 250.000', 'KVYK 0 TL, dönen varlık 100.000 TL cari oran?', 'Dönen varlıklar 500.000, KVYK 250.000, stok yok; asit test?']);
+  yok(['What is a good current ratio?'], true);
+});
+test('İngilizce soruda iskonto, komisyon ve oranlar İngilizce adımlarla çıkar', () => {
+  const r = deger('We bought goods for 100,000 TL with chain discounts of 20% and 10%, VAT 20%. What is the net base?', 'iskonto', { net: 72000, kdv: 14400, toplam: 86400 }, true);
+  assert.ok(/^Chain discount: /.test(r.card) && !/İskonto|genel toplam/.test(r.card), r.card);
+  deger('Commission of 5% on a 100,000 TL sale, 20% VAT and 9/10 withholding', 'komisyon', { komisyon: 5000, kdv: 1000, tevkifat: 900, net: 5100 }, true);
+  deger('Current assets are 500,000 and current liabilities are 250,000. What is the current ratio?', 'oran', { cari: 2 }, true);
+  assert.ok(deger("Net profit is 80,000 and sales are 1,000,000. What's the net profit margin?", 'oran', { netMarj: 0.08 }, true).card.endsWith(' = 8%'));
+  deger('Total debt is 600,000 and equity is 400,000. What is the debt-to-equity ratio?', 'oran', { borcOz: 1.5 }, true);
+});
+test('Ses tanımanın yazıyla verdiği Türkçe sayılar rakama çevrilir; belirsiz ya da günlük söz olduğu gibi kalır', () => {
+  [['yüz bin liralık malı yüzde on iskontoyla aldık, KDV yüzde yirmi', '100000 liralık malı %10 iskontoyla aldık, KDV %20'], ['iki yüz elli bin TL', '250000 TL'], ['bir milyon iki yüz bin lira', '1200000 lira'], ['onda dokuz tevkifat', '9/10 tevkifat'],
+    ['yüzde iki buçuk', '%2,5'], ['on artı beş iskonto', '%10 + %5 iskonto']].forEach(([a, b]) => assert.strictEqual(H.sozRakam(a), b, a));
+  ['200 bin TL', 'yüz bin yüz bin TL', 'iki müşterim var', 'üç yıl çalıştım', 'bir gün geldi', 'beş yüz', 'KPMG bordrosundaydım', ''].forEach((a) => assert.strictEqual(H.sozRakam(a), a, a));
+  deger('Yüz bin liralık malı yüzde on iskontoyla aldık, KDV yüzde yirmi, kaydı nasıl?', 'iskonto', { net: 90000, kdv: 18000, toplam: 108000 });
+  deger('Yüz bin liralık satıştan yüzde iki buçuk komisyon alıyoruz, KDV yüzde yirmi', 'komisyon', { komisyon: 2500, kdv: 500 });
+  deger('Dönen varlıklar beş yüz bin, kısa vadeli borçlar iki yüz elli bin ise cari oran ne olur?', 'oran', { cari: 2 });
+  deger('Yüz bin lira yüzde yirmi KDV ne kadar?', 'kdv', { kdv: 20000 });
+});
+test('Alış kaydında gider hesabı: mal 153, hizmet 740/770, komisyon 760/770; türü belli olmayan gidere hesap yazılmaz', () => {
+  const kayit = (q) => (C(q).lines.find((x) => x.startsWith('Kayıt:')) || '').split(' (B)')[0];
+  assert.strictEqual(kayit('100.000 TL + %20 KDV mal aldık, indirilecek KDV kaydı nasıl?'), 'Kayıt: 153');
+  assert.strictEqual(kayit('5.000 TL komisyon faturası geldi, %20 KDV, kaydı?'), 'Kayıt: 760/770');
+  ['5.000 TL kırtasiye aldık, %20 KDV, kaydı?', '50.000 TL demirbaş aldık, %20 KDV, kaydı?', '3.000 TL yakıt aldık, %20 KDV, kaydı?'].forEach((q) => assert.ok(!/153/.test(C(q).card), `${q}: ${C(q).card}`));
+});
+test('Takvim: "2 No.lu KDV", "KDV iki", "sorumlu sıfatıyla", "VAT 2", "reverse-charge" → KDV-2 (ayın 25\'i); düz KDV → KDV-1 (28\'i)', () => {
+  ['Mart 2027 2 No.lu KDV beyannamesi ne zaman?', 'Mart 2027 KDV iki beyannamesinin son günü ne zaman', 'Mart 2027 iki numaralı KDV son gün', 'Mart 2027 sorumlu sıfatıyla KDV ne zaman ödenir'].forEach((q) => { const d = D(q, false); assert.ok(d && d.type === 'kdv2' && d.raw === '2027-04-25', `${q}: ${d && d.card}`); });
+  ['When is the VAT 2 return for March 2027 due?', 'When is the reverse-charge VAT for March 2027 due?'].forEach((q) => { const d = D(q, true); assert.ok(d && d.type === 'kdv2' && d.raw === '2027-04-25', `${q}: ${d && d.card}`); });
+  ['Mart 2027 KDV beyannamesi ne zaman verilir', 'Mart 2027 1 No.lu KDV beyannamesi ne zaman'].forEach((q) => { const d = D(q, false); assert.ok(d && d.type === 'kdv1' && d.raw === '2027-04-28', `${q}: ${d && d.card}`); });
+});
+
+test('Canlı akış: oran, komisyon ve iskonto sorusu TEKNİK kart açar; hesap modeli beklemeden görünür, isteme eklenir, çevrimdışı da çalışır', () => {
+  const { renderer } = require('./canli_ortam');
+  const ac = (ek) => { const h = renderer({ gmKey: 'gm-gizli-anahtar', ...ek }); h.advance(3000); h.events.length = 0; return h; };
+  const govde = (h) => h.events.filter((e) => e[0] === 'llm-start').map((e) => e[2].body);
+  [['Toplam borç 600.000, özsermaye 400.000 ise borç özsermaye oranı nedir?', '600.000 / 400.000 = 1,50'], ["%5 komisyon keserse 100.000 TL satıştan ne kalır?", 'Komisyon: 100.000,00 TL × %5 = 5.000,00 TL'],
+    ['Yüz bin liralık malı yüzde on iskontoyla aldık, KDV yüzde yirmi, kaydı nasıl?', 'genel toplam 108.000,00 TL'], ["Net profit is 80,000 and sales are 1,000,000. What's the net profit margin?", '80,000 / 1,000,000 = 8%']].forEach(([q, adim]) => {
+    const h = ac(); h.run(`generateAnswer(${JSON.stringify(q)}, false)`);
+    const k = h.element('answerBox').querySelectorAll('.qa-card').at(-1);
+    assert.ok(k, `kart hemen açılır: ${q}`); assert.ok(k.className.split(' ').includes('tech'), `${q}: ${k.className}`);
+    assert.ok(k.querySelector('.qa-calc').textContent.includes(adim), k.querySelector('.qa-calc').textContent);
+    const g = govde(h); assert.strictEqual(g.length, 1); assert.ok(g[0].includes('[HESAP') || g[0].includes('[CALC'), q); assert.ok(g[0].includes(adim), q);
+  });
+  const h = ac(); h.run('navigator.onLine = false'); h.run("generateAnswer('Dönen varlıklar 500.000 TL, kısa vadeli borçlar 250.000 TL ise cari oran kaç?', false)");
+  assert.ok(h.element('answerBox').querySelectorAll('.qa-card').at(-1).querySelector('.qa-a').textContent.includes('500.000 / 250.000 = 2,00')); assert.strictEqual(govde(h).length, 0);
+});
+
 console.log(`\n${passed} geçti, ${failed} başarısız`);
 process.exit(failed ? 1 : 0);
