@@ -37,7 +37,9 @@ Tabloda başlık 1. satır, veri 2. satırdan başlar; hesaplanan hücrede "form
     return { systemInstruction: { parts: [{ text: sistem }] }, contents: [{ role: 'user', parts }], ...(o.kod === false ? {} : { tools: [{ codeExecution: {} }] }), generationConfig };
   }
 
-  const modelZinciri = (birincil, yedek) => [...new Set([birincil, ...YEDEKLER, yedek].filter(Boolean))];
+  // Neon burada kullanılmaz (yüksek düşünmede çok yavaş): yerine Helium çalışır
+  const neonYerine = (m) => (/^(?:models\/)?gemini-(?:4-)?neon(?:-|$)/i.test(String(m || '')) ? 'gemini-helium' : m);
+  const modelZinciri = (birincil, yedek) => [...new Set([neonYerine(birincil), ...YEDEKLER, neonYerine(yedek)].filter(Boolean))];
 
   // 400'de yalnız reddedilen ayar düşürülür; null → bu modelle devam edilemez, sıradakine geç
   function dusur(ayar, hata) {

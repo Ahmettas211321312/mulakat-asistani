@@ -108,6 +108,9 @@
     if (!deneyim && !yalin && !ornekSoru && !TANIM.test(n)) return null;
     return { id: `kavram:${k.map((x) => x.id).join('+')}`, cevap: k.length === 1 ? k[0].cevap : k.map((x) => x.kisa).join(' ') };
   }
+  // Sabit sistem yönergesine giren kavram özeti (Neon): her çağrıda harfi harfine aynı
+  const SABIT = `TEMEL KAVRAMLAR (doğrulanmış; soruda ayrıca REFERANS verilirse referans üstündür, sorulmayan kavramı anlatma):\n${LISTE.map((x) => `- ${x.ara}: ${x.cevap}`).join('\n')}`;
+  const sabitMetin = () => SABIT;
   const mevzuatAnahtari = (q) => kavramlar(q).map((x) => x.ara);
 
   /* Ses tanıma: sık bozulan terimler. "kural", "bodrum" ve "problem" yalnız kendi bağlamında düzeltilir */
@@ -127,5 +130,5 @@
       .replace(r(`muhasebe\\s+problem(?:ini|leri|lerini|i)?(?=\\s+(?:kullan|biliyor|var\\s+mı))`), 'muhasebe programını');
   }
 
-  return { LISTE, duz, kavramlar, kavramSorusu, kisaCevap, mevzuatAnahtari, sttTerim };
+  return { LISTE, duz, kavramlar, kavramSorusu, kisaCevap, mevzuatAnahtari, sttTerim, sabitMetin };
 }));

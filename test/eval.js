@@ -59,13 +59,14 @@ function buildBody(q, cv, withReference) {
 
 const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
 
-// Uygulamayla aynı: Helium'da temperature/topP/topK gönderilmez, thinkingBudget asla; minimal düşünme payı +1024
+// Uygulamayla aynı: Helium/Neon'da temperature/topP/topK gönderilmez; Helium minimal (+1024 pay), Neon LOW (+2048 pay)
 function adaptBody(model, body) {
   if (body._adapted) return body;
-  if (!/^gemini-(?:4-)?(?:helium|hydrogen)(?:-|$)/i.test(model)) return body;
+  if (!/^gemini-(?:4-)?(?:helium|hydrogen|neon)(?:-|$)/i.test(model)) return body;
+  const neon = /neon/i.test(model);
   const { temperature, topP, topK, ...gen } = body.generationConfig || {};
-  if (gen.thinkingConfig && 'thinkingBudget' in gen.thinkingConfig) gen.thinkingConfig = { thinkingLevel: 'minimal' };
-  if (/helium/i.test(model) && Number(gen.maxOutputTokens) >= 64) gen.maxOutputTokens = Math.max(1024, Number(gen.maxOutputTokens)) + 1024;
+  if (neon) gen.thinkingConfig = { thinkingLevel: 'LOW' };
+  if ((neon || /helium/i.test(model)) && Number(gen.maxOutputTokens) >= 64) gen.maxOutputTokens = Math.max(1024, Number(gen.maxOutputTokens)) + (neon ? 2048 : 1024);
   return { ...body, generationConfig: gen, _adapted: true };
 }
 
@@ -87,7 +88,7 @@ async function callGemini(key, model, body, attempt = 0) {
       return callGemini(key, model, { ...rest, _noSearch: true }, attempt);
     }
     if (res.status === 429 && attempt < 2) { console.log('   429 kota — 30 sn bekleniyor…'); await sleep(30000); return callGemini(key, model, body, attempt + 1); }
-    if (res.status === 400 && /thinking/i.test(txt) && body.generationConfig.thinkingConfig) {
+    if (res.status === 400 && /thinking/i.test(txt) && !/neon/i.test(model) && body.generationConfig.thinkingConfig) {
       const { thinkingConfig, ...gen } = body.generationConfig;
       return callGemini(key, model, { ...body, generationConfig: gen }, attempt);
     }

@@ -42,6 +42,7 @@ function extractFn(source, fnName) {
 const heliumHelpers = () => [
   appSrc.match(/const HELIUM_RESERVE_TOKENS = \d+;/)[0],
   appSrc.match(/const NO_SAMPLING_MODEL_RE = .*;/)[0],
+  appSrc.match(/const NEON_RESERVE_TOKENS = \d+;/)[0], extractFn(appSrc, 'isNeonModel'),
   extractFn(appSrc, 'rejectsSampling'), extractFn(appSrc, 'isHeliumModel'), extractFn(appSrc, 'thinkingOrderFor')
 ];
 console.log('\nİ1 (P0-1 & P1-4): withThinking ve kalıcı gmThinkingModes önbelleği');
@@ -54,7 +55,7 @@ test('withThinking: mode="none" olduğunda önceden var olan thinkingConfig alan
   const code = [
     "const THINKING_MODES_KEY = 'gmThinkingModes';",
     "const THINKING_SAVED = new Set(['level', 'low', 'off']);",
-    "const THINKING_ORDER = ['level', 'low', 'budget0', 'default'];",
+    "const THINKING_ORDER = ['level', 'low', 'default'];",
     ...heliumHelpers(),
     'const thinkingSession = {};',
     extractFn(appSrc, 'savedThinkingModes'),
@@ -91,14 +92,15 @@ test('withThinking: mode="none" olduğunda önceden var olan thinkingConfig alan
 });
 
 console.log('\nRegresyon: EN cevap 8–10 kelimede kesilip "…" alıyordu (thinking 264 tok, maxOutputTokens 280)');
-const THINK_CONSTS = ["const THINKING_MODES_KEY = 'gmThinkingModes';", "const THINKING_ORDER = ['level', 'low', 'budget0', 'default'];",
-  'const THINKING_SAVED = new Set(THINKING_ORDER);', "const THINKING_LEGACY = { none: 'low', off: 'budget0' };",
+const THINK_CONSTS = ["const THINKING_MODES_KEY = 'gmThinkingModes';", "const THINKING_ORDER = ['level', 'low', 'default'];",
+  'const THINKING_SAVED = new Set(THINKING_ORDER);', "const THINKING_LEGACY = { none: 'low', off: 'low', budget0: 'level' };",
   'const THINKING_RESERVE_TOKENS = 512; const MIN_OUTPUT_TOKENS = 1024;', 'const thinkingSession = {};', ...heliumHelpers()];
 
-test('Kaynak sabitleri: tavan ≥ 1024, zincir minimal → low → budget0 → default, eski kayıt eşlemesi', () => {
+test('Kaynak sabitleri: tavan ≥ 1024, zincir minimal → low → default (bütçe yok), eski kayıt eşlemesi', () => {
   assert.ok(/const MIN_OUTPUT_TOKENS = (\d+);/.test(appSrc) && Number(appSrc.match(/const MIN_OUTPUT_TOKENS = (\d+);/)[1]) >= 1024);
-  assert.ok(appSrc.includes("const THINKING_ORDER = ['level', 'low', 'budget0', 'default'];"));
-  assert.ok(appSrc.includes("const THINKING_LEGACY = { none: 'low', off: 'budget0' };"));
+  assert.ok(appSrc.includes("const THINKING_ORDER = ['level', 'low', 'default'];"));
+  assert.ok(appSrc.includes("const THINKING_LEGACY = { none: 'low', off: 'low', budget0: 'level' };"));
+  assert.ok(!/thinkingBudget|thinking_budget/i.test(appSrc), 'app.js bütçe parametresi içermez');
   assert.ok(appSrc.includes("const DEFAULT_MODEL = 'gemini-helium';"), 'varsayılan model: Helium');
   assert.ok(appSrc.includes("const DEFAULT_FALLBACK_MODEL = 'gemini-3-flash-preview';"), 'yedek: gemini-3-flash-preview');
   // Cevaba " …" ekleyen tek nokta MAX_TOKENS'a bağlı; başka cevap budayıcı yok
@@ -107,16 +109,16 @@ test('Kaynak sabitleri: tavan ≥ 1024, zincir minimal → low → budget0 → d
   assert.ok(!/trimAtWordBoundary\([^)]*(job\.text|fin|finalText|fullReply)/.test(appSrc), 'cevap metni kelime sınırıyla budanmaz');
 });
 
-test('Eski gmThinkingModes kayıtları HIGH\'a kilitlenmez: "none" → low, "off" → budget0; yeni kayıtlar okunur', () => {
+test('Eski gmThinkingModes kayıtları HIGH\'a kilitlenmez: "none" ve "off" → low, "budget0" → minimal; yeni kayıtlar okunur', () => {
   const mem = { gmThinkingModes: { a: 'none', b: 'off', c: 'level', d: 'budget0', e: 'default', f: 'saçma' } };
   const code = [...THINK_CONSTS, ...['savedThinkingModes', 'getThinkingMode', 'setThinkingMode', 'withThinking'].map((f) => extractFn(appSrc, f)),
     'return { getThinkingMode, setThinkingMode, withThinking };'].join('\n');
   // eslint-disable-next-line no-new-func
   const api = new Function('store', code)({ get: (k, d) => (k in mem ? mem[k] : d), set: (k, v) => { mem[k] = v; } });
-  assert.deepStrictEqual(['a', 'b', 'c', 'd', 'e', 'f'].map(api.getThinkingMode), ['low', 'budget0', 'level', 'budget0', 'default', 'level']);
+  assert.deepStrictEqual(['a', 'b', 'c', 'd', 'e', 'f'].map(api.getThinkingMode), ['low', 'low', 'level', 'level', 'default', 'level']);
   assert.deepStrictEqual(api.withThinking({ generationConfig: {} }, 'level').generationConfig.thinkingConfig, { thinkingLevel: 'minimal' });
   assert.deepStrictEqual(api.withThinking({ generationConfig: {} }, 'low').generationConfig.thinkingConfig, { thinkingLevel: 'low' });
-  assert.deepStrictEqual(api.withThinking({ generationConfig: {} }, 'budget0').generationConfig.thinkingConfig, { thinkingBudget: 0 });
+  assert.deepStrictEqual(api.withThinking({ generationConfig: {} }, 'budget0').generationConfig.thinkingConfig, { thinkingLevel: 'low' });
   assert.strictEqual(api.withThinking({ generationConfig: { thinkingConfig: { thinkingLevel: 'high' } } }, 'default').generationConfig.thinkingConfig, undefined);
   api.setThinkingMode('g', 'none');
   assert.strictEqual(mem.gmThinkingModes.g, undefined, "geçici 'none' kaydedilmez");
@@ -156,7 +158,7 @@ async function thinkRequest(rejects, model, mem) {
   return { res, steps: sent.map((g) => [tag(g), g.maxOutputTokens]) };
 }
 
-test('geminiRequest: Gemini 3 → minimal (tek istek); 3.x minimal\'siz → low; 2.5 → thinkingBudget:0; hepsi ≥1024', async () => {
+test('geminiRequest: Gemini 3 → minimal (tek istek); 3.x minimal\'siz → low; ikisini de reddeden → ayarsız; hepsi ≥1024', async () => {
   const mem = {};
   const g3 = await thinkRequest(['budget0'], 'gemini-3-flash-preview', mem);
   assert.deepStrictEqual(g3.steps, [['minimal', 1024]]);
@@ -165,11 +167,11 @@ test('geminiRequest: Gemini 3 → minimal (tek istek); 3.x minimal\'siz → low;
   assert.deepStrictEqual(g38.steps, [['minimal', 1024], ['low', 1024]]);
   assert.strictEqual(mem.gmThinkingModes['gemini-3.8-flash'], 'low');
   const g25 = await thinkRequest(['minimal', 'low'], 'gemini-2.5-flash', mem);
-  assert.deepStrictEqual(g25.steps, [['minimal', 1024], ['low', 1024], ['budget0', 1024]]);
-  assert.strictEqual(mem.gmThinkingModes['gemini-2.5-flash'], 'budget0');
+  assert.deepStrictEqual(g25.steps, [['minimal', 1024], ['low', 1024], ['yok', 1024]]);
+  assert.strictEqual(mem.gmThinkingModes['gemini-2.5-flash'], 'default');
   const none = await thinkRequest(['minimal', 'low', 'budget0'], 'x-flash', mem);
-  assert.deepStrictEqual(none.steps.map((x) => x[0]), ['minimal', 'low', 'budget0', 'yok']);
-  assert.ok(none.res.ok && none.steps[3][1] >= 1024);
+  assert.deepStrictEqual(none.steps.map((x) => x[0]), ['minimal', 'low', 'yok']);
+  assert.ok(none.res.ok && none.steps[2][1] >= 1024);
   assert.strictEqual(mem.gmThinkingModes['x-flash'], 'default');
   // Eski 'none' kaydı olan model: minimal'i yeniden denemeden doğrudan low (ilk canlı soruda 400 gecikmesi yok)
   const legacy = await thinkRequest(['minimal'], 'eski-model', { gmThinkingModes: { 'eski-model': 'none' } });
@@ -1239,8 +1241,8 @@ test('Helium payload: thinkingConfig { thinkingLevel: "minimal" }; thinkingBudge
   const f = api.withThinkingReserve(api.withThinking(body, 'level', 'gemini-3-flash-preview'), 'level', 'gemini-3-flash-preview').generationConfig;
   assert.deepStrictEqual([f.temperature, f.topP, f.topK, f.thinkingConfig.thinkingLevel, f.maxOutputTokens], [0.1, 0.9, 40, 'minimal', 1536]);
   assert.strictEqual(body.generationConfig.temperature, 0.1, 'girdi değiştirilmez');
-  // 2.5 sınıfı yedek hâlâ thinkingBudget:0 alabilir (yalnız Helium/Hydrogen'de yasak)
-  assert.deepStrictEqual(api.withThinking(body, 'budget0', 'gemini-2.5-flash-lite').generationConfig.thinkingConfig, { thinkingBudget: 0 });
+  // Bütçe parametresi 2.5 sınıfı modele de gönderilmez
+  assert.deepStrictEqual(api.withThinking(body, 'budget0', 'gemini-2.5-flash-lite').generationConfig.thinkingConfig, { thinkingLevel: 'low' });
 });
 test('geminiRequest (Helium): tek istek minimal; minimal reddedilirse low → ayarsız, ASLA thinkingBudget; eski budget0 kaydı yok sayılır', async () => {
   const mem = {};
@@ -2167,6 +2169,125 @@ test('R18-3: canlı istem yalnız Deli Deli görüşmesinde hazır cevabı taş�
   assert.ok(extractFn(appSrc, 'matchPool').includes('HAZIR.forQuestion(text, activeCompanyKey)'));
   const h = fs.readFileSync(path.join(__dirname, '..', 'index.html'), 'utf8');
   assert.ok(h.indexOf('renderer/hazir.js') > h.indexOf('renderer/tr_muhasebe_2026.js') && h.indexOf('renderer/hazir.js') < h.indexOf('renderer/app.js'));
+});
+
+console.log('\nGemini 4 Neon: doğrudan LOW, bütçe yok, Helium yedeği, sabit sistem yönergesi (R41)');
+test('R41-1: Neon her modda { thinkingLevel: "LOW" } alır; minimal, bütçe ve örnekleme gitmez; 2048 düşünme payı; Helium aynen minimal', () => {
+  const api = new Function([...THINK_CONSTS, ...['withThinking', 'withThinkingReserve'].map((f) => extractFn(appSrc, f)), 'return { withThinking, withThinkingReserve };'].join('\n'))();
+  const body = { contents: [], generationConfig: { maxOutputTokens: 1024, temperature: 0.1, topP: 0.9, topK: 40, thinkingConfig: { thinkingBudget: 0 } } };
+  for (const model of ['gemini-4-neon', 'models/gemini-4-neon']) {
+    for (const mode of ['level', 'low', 'budget0', 'default', 'none']) {
+      const g = api.withThinkingReserve(api.withThinking(body, mode, model), mode, model).generationConfig;
+      assert.deepStrictEqual(g, { maxOutputTokens: 3072, thinkingConfig: { thinkingLevel: 'LOW' } }, `${model} ${mode}`);
+    }
+  }
+  const h = api.withThinkingReserve(api.withThinking(body, 'level', 'gemini-helium'), 'level', 'gemini-helium').generationConfig;
+  assert.deepStrictEqual(h, { maxOutputTokens: 2048, thinkingConfig: { thinkingLevel: 'minimal' } });
+});
+test('R41-2: geminiRequest Neon\'da tek istek atar; eski "level/budget0/default" kaydı yok sayılır; LOW reddedilirse ayarsız (HIGH) denenmez', async () => {
+  for (const eski of [undefined, 'level', 'budget0', 'default', 'none']) {
+    const r = await thinkRequest(['minimal'], 'gemini-4-neon', { gmThinkingModes: eski ? { 'gemini-4-neon': eski } : {} });
+    assert.deepStrictEqual(r.steps, [['LOW', 3072]], String(eski));
+  }
+  const red = await thinkRequest(['LOW'], 'gemini-4-neon', {});
+  assert.deepStrictEqual([red.steps, red.res.status], [[['LOW', 3072]], 400]);
+});
+function neonAkis(durum, mesaj = 'hata', zincir = ['gemini-4-neon', 'gemini-helium']) {
+  const reqs = [];
+  const code = ['const FIRST_TOKEN_TIMEOUT_MS = 40;', 'const RETRYABLE_STATUS = new Set([408, 429, 500, 502, 503, 504]);', 'const modelCooldownUntil = {};', 'const thinkingObserved = {};',
+    'const GROUNDING_FAIL_STATUS = new Set([400, 403, 429]); const groundingOff = {};', ...['hasSearchTool', 'withoutSearch', 'isModelGoneError', 'isNeonModel'].map((f) => extractFn(appSrc, f)),
+    extractFnObjParams(appSrc, 'streamWithFallback'), 'return { streamWithFallback, modelCooldownUntil };'].join('\n');
+  const iptal = () => Object.assign(new Error('abort'), { name: 'AbortError' });
+  const api = new Function('modelChain', 'geminiRequest', 'readApiError', 'streamGeminiSSE', 'delay', 'abortError', 'replaceGoneModel', 'console', code)(
+    () => zincir.slice(),
+    ({ model, signal }) => {
+      reqs.push(model);
+      const st = model === 'gemini-4-neon' ? durum : 200;
+      if (st === 'sessiz') return new Promise((_, red) => signal.addEventListener('abort', () => red(iptal())));
+      return Promise.resolve({ ok: st === 200, status: st, headers: { get: () => null } });
+    },
+    async (r) => `HTTP ${r.status} — ${mesaj}`, async (r, onChunk) => { onChunk('cevap'); return { finishReason: 'STOP' }; },
+    async () => {}, iptal, async () => '', { warn() {} });
+  return { reqs, api, run: () => api.streamWithFallback({ body: { contents: [] }, signal: new AbortController().signal, onChunk: () => false }) };
+}
+test('R41-3: Neon 400/403/404/429/503 ya da ilk kelime gecikmesi → aynı soruyu Helium cevaplar; 400/403/429\'da 1 dk dinlenir', async () => {
+  for (const st of [400, 403, 404, 429, 503, 'sessiz']) {
+    const h = neonAkis(st);
+    const meta = await h.run();
+    assert.deepStrictEqual([meta.model, h.reqs], ['gemini-helium', ['gemini-4-neon', 'gemini-helium']], String(st));
+    assert.strictEqual((h.api.modelCooldownUntil['gemini-4-neon'] || 0) > Date.now(), [400, 403, 429].includes(st), String(st));
+  }
+  const dusunme = neonAkis(400, 'Thinking level is unsupported');
+  assert.strictEqual((await dusunme.run()).model, 'gemini-helium');
+  // Geçersiz anahtar Helium'da da çalışmaz: boşuna ikinci istek yok
+  const anahtar = neonAkis(400, 'API key not valid. Please pass a valid API key.');
+  await assert.rejects(anahtar.run(), (e) => e.status === 400);
+  assert.deepStrictEqual(anahtar.reqs, ['gemini-4-neon']);
+});
+test('R41-4: Neon seçilince yedek her zaman Helium; varsayılan model Helium kalır; 404\'te Neon ayarı silinmez', async () => {
+  const mem = {};
+  const zincir = new Function('store', ["const DEFAULT_MODEL = 'gemini-helium'; const DEFAULT_FALLBACK_MODEL = 'gemini-3-flash-preview'; const modelCooldownUntil = {};",
+    appSrc.match(/const NEON_FALLBACK_MODEL = .*;/)[0], ...['cleanModel', 'primaryModel', 'fallbackModel', 'isNeonModel', 'modelChain'].map((f) => extractFn(appSrc, f)), 'return modelChain;'].join('\n'))(
+    { get: (k, d) => (k in mem ? mem[k] : d) });
+  assert.deepStrictEqual(zincir(), ['gemini-helium', 'gemini-3-flash-preview']);
+  for (const f of ['gemini-3-flash-preview', '', 'gemini-4-neon']) {
+    Object.assign(mem, { gmModel: 'gemini-4-neon', gmFallbackModel: f });
+    assert.deepStrictEqual(zincir(), ['gemini-4-neon', 'gemini-helium'], f);
+  }
+  const p = new Function(`${appSrc.slice(appSrc.indexOf('const MODEL_PRESETS = {'), appSrc.indexOf('/*\n * Tek seferlik geçiş'))}; return MODEL_PRESETS;`)();
+  assert.deepStrictEqual([p.neon.primary, p.neon.fallback, p.helium.primary, p.helium.fallback], ['gemini-4-neon', 'gemini-helium', 'gemini-helium', 'gemini-3-flash-preview']);
+  assert.ok(fs.readFileSync(path.join(__dirname, '..', 'index.html'), 'utf8').includes('<option value="neon">gemini-4-neon (LOW)'));
+  assert.ok(/isNeonModel\(model\)\) return ''/.test(extractFn(appSrc, 'autoReplaceModel')));
+});
+const KAVR41 = require('../renderer/kavram.js');
+function neonIstem(model, { jd = '', info = '' } = {}) {
+  const depo = { gmModel: model, jdText: jd };
+  const code = ['const DEFAULT_CV = "CV"; const PROMPT_CV_CHARS = 700; const PROMPT_JD_CHARS = 350; const PROMPT_NOTES_CHARS = 300; const MAX_PENDING_CHARS = 600;',
+    'const activeCompanyKey = "Deneme AŞ"; const MUH_RULES = MUH.PROMPT_RULES; const DEFAULT_MODEL = "gemini-helium"; const STATEMENT_CONTEXT_TTL_MS = 1; const recentStatementContext = ""; const recentStatementAt = 0;',
+    'let lastAccIds = []; let lastAccAt = 0; const ACC_FOLLOWUP_MS = 180000; const MIN_OUTPUT_TOKENS = 1024;',
+    'let hafiza = ""; function buildRecentContext() { return hafiza; } function getCompanyProfile() { return { companyInfo: INFO }; }',
+    ...['cleanModel', 'primaryModel', 'isNeonModel', 'accountingContextFor', 'buildAnswerBody'].map((f) => extractFn(appSrc, f)), 'return (j, h) => { hafiza = h || ""; return buildAnswerBody(j); };'].join('\n');
+  return new Function('store', 'NLP', 'MUH', 'HESAP', 'KIM', 'KAVR', 'INFO', code)({ get: (k, d) => (k in depo && depo[k] !== '' ? depo[k] : d) }, NLP, MUH, HESAP, KIM30, KAVR41, info);
+}
+test('R41-5: Neon\'da systemInstruction soru değişse de harfi harfine aynı (TR/EN, teknik/kişisel); soru, hafıza ve mevzuat bloğu yalnız contents\'te', () => {
+  const jd = `Genel muhasebe uzmanı aranıyor. ${'Beyanname deneyimi. '.repeat(40)}`;
+  const kur = neonIstem('gemini-4-neon', { jd, info: 'SITEBILGISI denetim ve vergi hizmeti' });
+  const sys = (b) => b.systemInstruction.parts[0].text; const usr = (b) => b.contents[0].parts[0].text;
+  for (const [en, sorular] of [
+    [false, ['Örtülü sermaye nedir?', 'KDV-2 beyannamesi ne zaman verilir?', 'KPMG\'de mutabakatı nasıl yapıyordunuz?', '2027 binek araç amortisman sınırı ne kadar?']],
+    [true, ['What is thin capitalization?', 'How do you post a KDV-2 entry?', 'What is accrual accounting?']]]) {
+    const govde = sorular.map((q, i) => { const j = mkJob(q, en); const b = kur(j, `HAFIZA${i}`); assert.ok(j.isTech, q); return b; });
+    govde.forEach((b, i) => {
+      assert.strictEqual(sys(b), sys(govde[0]), sorular[i]);
+      assert.ok(usr(b).includes(sorular[i]) && usr(b).includes(`HAFIZA${i}`) && !sys(b).includes(sorular[i]) && !sys(b).includes('HAFIZA'), sorular[i]);
+    });
+    assert.ok(sys(govde[0]).includes('SITEBILGISI') && !usr(govde[0]).includes('SITEBILGISI'));
+  }
+  const kisisel = ['En büyük zayıf yönün nedir?', 'Şirketimiz hakkında ne biliyorsunuz?', 'Neden bu işi istiyorsunuz?'].map((q) => { const j = mkJob(q); j.cfg = { cardType: 'personal', trRule: '2 cümle.' }; const b = kur(j); assert.ok(!j.isTech, q); return sys(b); });
+  assert.ok(kisisel.every((s) => s === kisisel[0]) && !kisisel[0].includes('TEKNİK SORU KALİTE KURALLARI') && kisisel[0].includes('KİŞİSEL GERÇEKLER KİLİDİ'));
+  const t = kur(mkJob('KDV-2 beyannamesi ne zaman verilir?'));
+  assert.ok(usr(t).includes(MUH.PROMPT_RULES.refHeader.tr) && !sys(t).includes(MUH.PROMPT_RULES.refHeader.tr), 'soruya özel mevzuat contents\'te');
+});
+test('R41-6: Neon teknik yönergesi 18 kavramı, tam Kişisel Gerçekler Kilidi\'ni ve kuralları taşır; Helium istemi bu eklerin hiçbirini almaz', () => {
+  const q = 'Örtülü sermaye nedir?';
+  const n = neonIstem('gemini-4-neon')(mkJob(q)); const h = neonIstem('gemini-helium')(mkJob(q));
+  const s = n.systemInstruction.parts[0].text; const hs = h.systemInstruction.parts[0].text;
+  assert.strictEqual(KAVR41.LISTE.length, 18);
+  KAVR41.LISTE.forEach((x) => assert.ok(s.includes(x.cevap), x.id));
+  assert.ok(s.includes(KIM30.istem(null)) && s.includes('TEKNİK SORU KALİTE KURALLARI') && s.length > 11000, String(s.length));
+  assert.ok(!hs.includes('TEMEL KAVRAMLAR') && hs.includes(KIM30.istem(null, false, { kisa: true })), 'Helium kısa kilitle ve eski istemle çalışır');
+  assert.ok(!h.contents[0].parts[0].text.includes('Saf teknik soru') && n.contents[0].parts[0].text.includes('Saf teknik soru'));
+});
+test('R41-7: Stüdyo ve Ekran Rehberi Neon seçiliyken Helium ile çalışır; önbellek sayacı okunur', () => {
+  const ST = require('../renderer/studyo.js');
+  assert.deepStrictEqual(ST.modelZinciri('gemini-4-neon', 'gemini-helium'), ST.modelZinciri('gemini-helium', ''));
+  assert.strictEqual(ST.modelZinciri('gemini-3.7-flash', '')[0], 'gemini-3.7-flash');
+  const rp = fs.readFileSync(path.join(__dirname, '..', 'main', 'rehber_pencere.js'), 'utf8');
+  const ifade = rp.match(/modeller: \[(.*?) : String\(ay\.gmModel \|\| 'gemini-helium'\)/)[1];
+  const f = new Function('ay', `return ${ifade} : String(ay.gmModel || 'gemini-helium');`);
+  assert.deepStrictEqual(['gemini-4-neon', 'models/gemini-4-neon', 'gemini-3.8-flash', ''].map((m) => f({ gmModel: m })), ['gemini-helium', 'gemini-helium', 'gemini-3.8-flash', 'gemini-helium']);
+  const meta = new Function(`${extractFn(appSrc, 'readPayloadMeta')}; return readPayloadMeta;`)();
+  assert.strictEqual(meta({ usageMetadata: { cachedContentTokenCount: 4433 } }).cached, 4433);
 });
 
 (async () => {

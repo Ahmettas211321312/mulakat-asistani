@@ -152,7 +152,8 @@ function olustur(d) {
         try {
           plan = await A.planIste({
             komut: s, gorsel: { mime: 'image/jpeg', data: k.toJPEG(92).toString('base64') }, sistem: A.istem(profil, aktif, d.dilKurali ? d.dilKurali() : ''), signal: ctrl.signal,
-            modeller: [String(ay.gmModel || 'gemini-helium'), 'gemini-3.8-flash', 'gemini-3-flash-preview'],
+            // Neon seçiliyse Rehber Helium ile çalışır (hız)
+            modeller: [/^(?:models\/)?gemini-(?:4-)?neon(?:-|$)/i.test(String(ay.gmModel || '')) ? 'gemini-helium' : String(ay.gmModel || 'gemini-helium'), 'gemini-3.8-flash', 'gemini-3-flash-preview'],
             gonder: (m, body, signal) => d.istek(`${API}${encodeURIComponent(m.replace(/^models\//, ''))}:generateContent`, { method: 'POST', headers: { 'content-type': 'application/json', 'x-goog-api-key': String(ay.gmKey) }, body: JSON.stringify(body), signal })
           });
         } finally { clearTimeout(sure); }
