@@ -1376,7 +1376,18 @@
     notes: (b.notes || []).map((x) => ({ note: x, rules: compileKeys(x.keys) }))
   }));
 
+  // Aynı ara metin, kesin metin, tür tespiti ve referans seçimi ortak puanı kullanır.
+  // Nihai seçimin tarih, düzeltme ve önceki konu bağımlılıkları bu önbelleğe girmez.
+  const scores = new Map();
   function scoreBlocks(question) {
+    const key = norm(question);
+    if (!scores.has(key)) {
+      if (scores.size >= 48) scores.delete(scores.keys().next().value);
+      scores.set(key, computeScores(question));
+    }
+    return scores.get(key).slice();
+  }
+  function computeScores(question) {
     const n = norm(question);
     if (n.trim().length < 2) return [];
     return COMPILED.map(({ block, rules, parts, notes }) => {
@@ -1441,6 +1452,7 @@
   }
 
   function setCorrections(list) {
+    clearAnalysis();
     CORRECTIONS = Array.isArray(list) ? list.filter(validCorrection).map((c) => ({ block: c.block, eski: c.eski, yeni: c.yeni })) : [];
     return CORRECTIONS.length;
   }
@@ -1593,7 +1605,21 @@
 
   // Türkçe kısaltma ve günlük söyleyiş (renderer/kavram.js): "FGK", "teknokent", "indirimler tarafı" doğru bölüme gider; iki kavramda ikisi de gelir
   const kavramApi = () => { try { return (typeof window !== 'undefined' && window.KAVRAM) || (typeof require === 'function' ? require('./kavram.js') : null); } catch { return null; } };
+  const selections = new Map();
+  function clearAnalysis() {
+    scores.clear();
+    selections.clear();
+  }
   function selectAccountingContext(soru, opts = {}) {
+    if (opts.now) return selectFresh(soru, opts);
+    const key = JSON.stringify([sektorEki(soru), opts.kopru !== false, opts.prevIds || [], new Date().toDateString()]);
+    if (!selections.has(key)) {
+      if (selections.size >= 32) selections.delete(selections.keys().next().value);
+      selections.set(key, selectFresh(soru, opts));
+    }
+    return selections.get(key).slice();
+  }
+  function selectFresh(soru, opts = {}) {
     const ilk = terimSec(soru, opts);
     const K = kavramApi();
     const ara = K && opts.kopru !== false ? K.mevzuatAnahtari(soru).slice(0, 2) : [];
@@ -2235,7 +2261,7 @@
     gun: { kdv1: 28, kdv2: 25, kdv3: 28, kdv4: 28, muhsgk: 26, damga: 26, konaklama: 26, gecici: 17, bsmv: 15, oiv: 15, kkdf: 15, otv: 15, otv1: [25, 10], sov: 20, etv: 20, dkv: 20, damgaMunferit: 15 }
   });
 
-  return { VERSION, VERIFIED_AT, BLOCKS, EXPIRING, BEYAN, MIN_SCORE, norm, scoreBlocks, setSektorKaynak, selectAccountingContext, formatReference,
+  return { VERSION, VERIFIED_AT, BLOCKS, EXPIRING, BEYAN, MIN_SCORE, norm, scoreBlocks, clearAnalysis, setSektorKaynak, selectAccountingContext, formatReference,
     needsLiveCheck, checkFreshness, isAccountingFollowUp, isTechnicalQuestion, isShortReference, isWideReference, stripTrailingFiller, PROMPT_RULES,
     glossaryFor, missingCodes, checkSpokenCodes, quickJournalStrip, extractTdhpCodes, setCorrections, blockFullText,
     requiredCodeGroups, codeGroupSatisfied, codeGroupLabel, forbidRulesFor, findForbidden,

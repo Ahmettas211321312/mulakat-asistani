@@ -76,7 +76,11 @@
   const SMALLTALK_CORE = "how are you(?: doing)?(?: today)?|how's it going|how is it going|how's your day|how was your (?:day|weekend|morning|week)|how have you been|where are you (?:joining|calling|dialing) (?:in )?from|nasıl gidiyor|nasılsın|nasılsınız|nasıl geçti hafta ?sonu|hafta ?sonun nasıl geçti|bugün nasılsın|bugün nasılsınız|nerelerdesiniz|nereden bağlanıyorsun|nereden bağlanıyorsunuz";
   const SMALLTALK_RE = new RegExp(`^(?:(?:hi|hello|hey|so|okay|ok|well|and|merhaba|selam|peki|evet)[\\s,]+)*(?:${SMALLTALK_CORE})(?:[\\s,]+(?:today|then|there|bugün|peki|ahmet|emre))*[\\s.!?…]*$`, 'i');
 
+  // Kapalı liste, dolgu sözcüklerini tek başına soruya dönüştürmez.
+  const shortQuestion = text => /^(?:peki bu|peki ya bu|bu ne|bu nedir|nas[iı]l i[şs]ler|nas[iı]l olur|nas[iı]l yani|why|and why|how so|what about this|how does it work)$/.test(
+    lower(text || '').replace(/[,?.!…]+/g, ' ').trim().replace(/\s+/g, ' '));
   function isNoise(text) {
+    if (shortQuestion(text)) return false;
     const t = lower(text).trim();
     if (!t || t.replace(/[^a-zçğıöşü0-9]/gi, '').length < 5) return true;
     if (NOISE_RE.test(t) || SMALLTALK_RE.test(t)) return true;
@@ -180,6 +184,7 @@
 
   function questionScore(text, _noTag = false, _strictTr = false) {
     const raw = String(text || '').trim();
+    if (shortQuestion(raw)) return Q_THRESHOLD;
     if (!raw || isNoise(raw)) return -10;
     const t = lower(raw);
     const wc = countWords(t);
@@ -240,7 +245,7 @@
   function isRealQuestion(text) {
     const raw = String(text || '').trim();
     if (!raw) return false;
-    if (kavramSorusu(raw)) return true;
+    if (shortQuestion(raw) || kavramSorusu(raw)) return true;
     const t = lower(raw);
     // "Bizim şirkette SAP kullanıyoruz, sen hangi modülleri kullandın" → açıklama + soru: son yan cümleye bak
     if (SELF_EXPLAIN_RE.test(t) && !/\?/.test(t)) {
@@ -280,6 +285,7 @@
   }
 
   function isIncompleteUtterance(text) {
+    if (shortQuestion(text)) return false;
     const t = lower(text).trim();
     if (!t || t.endsWith('?')) return false;
     if (isOpenEnded(t)) return true;
@@ -417,18 +423,25 @@
    */
   function speakerRuns(words) {
     const runs = [];
-    (Array.isArray(words) ? words : []).forEach((w) => {
-      if (!w || !Number.isInteger(w.speaker)) return;
-      const son = runs[runs.length - 1];
-      const t = String(w.punctuated_word || w.word || '');
-      if (son && son.speaker === w.speaker) son.words.push(t); else runs.push({ speaker: w.speaker, words: [t] });
-    });
+    const input = Array.isArray(words) ? words : [];
+    const first = input.find(w => Number.isInteger(w?.speaker))?.speaker;
+    for (const w of input) {
+      const t = String(w?.punctuated_word || w?.word || '').trim();
+      if (!t) continue;
+      const last = runs[runs.length - 1];
+      const speaker = Number.isInteger(w.speaker) ? w.speaker : last?.speaker ?? first ?? null;
+      if (last && last.speaker === speaker) last.words.push(t);
+      else runs.push({ speaker, words: [t] });
+    }
+    const noise = r => r.words.length < 3 && !shortQuestion(r.words.join(' ')) &&
+      !isRealQuestion(r.words.join(' ')) && !kavramApi()?.kavramlar(r.words.join(' ')).length;
     const temiz = [];
-    runs.forEach((r) => {
-      const son = temiz[temiz.length - 1];
-      if (son && (r.words.length < 3 || son.speaker === r.speaker)) son.words.push(...r.words); else temiz.push({ speaker: r.speaker, words: r.words.slice() });
-    });
-    if (temiz.length > 1 && temiz[0].words.length < 3) { temiz[1].words.unshift(...temiz[0].words); temiz.shift(); }
+    for (const r of runs) {
+      const last = temiz[temiz.length - 1];
+      if (last && (noise(r) || last.speaker === r.speaker)) last.words.push(...r.words);
+      else temiz.push(r);
+    }
+    if (temiz.length > 1 && noise(temiz[0])) { temiz[1].words.unshift(...temiz[0].words); temiz.shift(); }
     return temiz;
   }
   function speakerText(words) {
@@ -458,6 +471,7 @@
   const FOLLOWUP_BAD_END = new Set(['ve', 'and', 'or', 'but', 'ama', 'veya', 'then', 'sonra', 'so', 'yani', 'da', 'de', 'ki', 'the', 'a']);
   // "And why?", "Peki neden", "Ya Logo?" — önceki soruya bağlı kısa takip
   function isShortFollowUp(text) {
+    if (shortQuestion(text)) return true;
     const t = lower(text).trim();
     if (!t) return false;
     const stripped = t.replace(/[?.!…,]+/g, ' ').replace(/\s+/g, ' ').trim();
@@ -916,7 +930,7 @@
   return {
     lower, fold, normalizeText, countWords, trimAtWordBoundary, splitSentences, cleanResponseText,
     isNoise, questionScore, isRealQuestion, Q_THRESHOLD, isOpenEnded, isIncompleteUtterance, extractCandidateQuestion, splitQuestions, isContextRef, speakerRuns, speakerText, parseNumbered, isCompoundQuestion,
-    isShortFollowUp, FOLLOWUP_START_RE, detectLang, isProbingQuestion, detectQuestionType, keyMatches, findPoolItem,
+    shortQuestion, isShortFollowUp, FOLLOWUP_START_RE, detectLang, isProbingQuestion, detectQuestionType, keyMatches, findPoolItem,
     tokenSet, extractNumbers, sameNumbers, jaccard, contentTokens, echoScore, isEcho, isCompanyQuestion, poolNorm, isStrengthWeaknessQuestion,
     isExperienceQuestion, searchTerms, rankDocs, pickNoteLines,
     splitTeleprompterSentences, toTeleprompter, tokenizeHighlights, advanceReadSentence,

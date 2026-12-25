@@ -7,29 +7,34 @@
   if (typeof GORUSME === 'undefined' || !GORUSME_HAFIZA) return;
   const H = GORUSME_HAFIZA;
   const OZET_BEKLE_MS = 60000;   // başarısız özetten sonra bekleme
+  let ozetCtrl = null;
+  window.cancelInterviewSummary = () => ozetCtrl?.abort();
   let ozetSuruyor = false;
   let ozetSonra = 0;
 
   /* ---------- Uzun görüşme: eski bölümü arka planda özetle ---------- */
   async function ozetTuru() {
-    if (ozetSuruyor || Date.now() < ozetSonra) return;
+    if (specTimer || specJob?.state === 'running' || ozetSuruyor || Date.now() < ozetSonra) return;
     // Canlı cevap her zaman önceliklidir
     if ((visibleJob && visibleJob.state === 'running') || (modelCooldownUntil[primaryModel()] || 0) > Date.now() || navigator.onLine === false || !store.get('gmKey', '')) return;
     const is = H.ozetIsi();
     if (!is) return;
     ozetSuruyor = true;
+    ozetCtrl = new AbortController();
     try {
       const { text } = await geminiGenerateText({
-        timeoutMs: 25000, background: true, raw: true,
+        signal: ozetCtrl.signal, timeoutMs: 25000, background: true, raw: true,
         body: { contents: [{ parts: [{ text: GORUSME.ozetIstemi(is) }] }], generationConfig: { maxOutputTokens: 900, temperature: 0.1 } }
       });
       if (!H.ozetUygula(is.id, text)) ozetSonra = Date.now() + OZET_BEKLE_MS;
     } catch (err) {
       H.ozetIptal(is.id);
+      if (err.name === 'AbortError') return;
       ozetSonra = Date.now() + OZET_BEKLE_MS;
       console.warn('[Görüşme özeti]', err && err.message);
     } finally {
       ozetSuruyor = false;
+      ozetCtrl = null;
     }
   }
   setInterval(ozetTuru, 4000);
@@ -150,6 +155,13 @@
   const KAPANIS_MS = 7000;
   let kullanilan = [];      // bu görüşmede önerilmiş kapanış soruları
   let kullanilanKusak = -1;
+  window.resetInterviewQuestions = () => {
+    ozetCtrl?.abort();
+    ozetSonra = 0;
+    sonKart = null;
+    kullanilan = [];
+    kullanilanKusak = -1;
+  };
   // Hafızada sinyal yoksa: görüşmeye atıf yapmayan, işe dair düz soru
   const YEDEK = {
     tr: ['Ay sonu kapanışında bu pozisyonun üstleneceği işler tam olarak hangileri?', 'Beyannamelerin hazırlanması ve onayı ekipte nasıl paylaşılıyor?', 'Fatura onayları sistemde kimlerden geçiyor?'],
@@ -159,18 +171,21 @@
   window.SORULARIM_KAPANIS = async (q, isEn) => {
     const kusak = H.durum().kusak;
     if (kullanilanKusak !== kusak) { kullanilan = []; kullanilanKusak = kusak; }
-    const { card, ansEl, entry } = showCard(q, 'Görüşmeden soru seçiliyor...', 'instant', 'SORU', 'full');
+    const { card, ansEl } = showCard(q, 'Görüşmeden soru seçiliyor...', 'screen', 'SORU', 'yok');
     const goster = (soru, dayanak) => {
-      if (H.durum().kusak !== kusak || !card.isConnected) return;
+      if (H.durum().kusak !== kusak || !card.isConnected) return false;
+      const metin = kilitle(isEn ? `Thank you. ${soru}` : `Teşekkür ederim. ${soru}`, { q, isEn });
+      if (!metin) { card.remove(); return false; }
       kullanilan.push(soru);
-      const metin = isEn ? `Thank you. ${soru}` : `Teşekkür ederim. ${soru}`;
       setAnswerText(ansEl, metin);
-      if (entry) { entry.a = metin; saveCompanyHistory(); }
+      // Kapanışta dayanak görüşme hafızasından gelebilir. Yalnız ekranda tut.
+      attachActions(card, q, ansEl, true, null);
       const d = el('div', 'soru-dayanak', dayanak ? `Dayanak: ${dayanak}` : 'Dayanak: görüşmede somut bir ayrıntı bulunamadı, genel iş sorusu');
       card.insertBefore(d, card.querySelector('.card-actions'));
       scrollCardIntoView(card);
+      return true;
     };
-    const yedek = () => { const l = YEDEK[isEn ? 'en' : 'tr']; goster(l.find((x) => !kullanilan.includes(x)) || l[0], ''); };
+    const yedek = () => { const l = YEDEK[isEn ? 'en' : 'tr']; return goster(l.find((x) => !kullanilan.includes(x)) || l[0], ''); };
     const hazir = sonKart && sonKart.canli && sonKart.kusak === kusak ? sonKart.liste.find((x) => !kullanilan.includes(x.soru)) : null;
     if (hazir) return goster(hazir.soru, hazir.dayanak);
     if (!H.yeterli() || !store.get('gmKey', '')) return yedek();
@@ -184,12 +199,11 @@
         }
       });
       const r = GORUSME.denetle(text, { satirlar: H.karsiSatirlari(), jd, canli: true, onceki: kullanilan });
-      if (r.sorular.length) goster(r.sorular[0].soru, r.sorular[0].dayanak); else yedek();
+      return r.sorular.length ? goster(r.sorular[0].soru, r.sorular[0].dayanak) : yedek();
     } catch (err) {
       console.warn('[Kapanış sorusu]', err && err.message);
-      yedek();
+      return yedek();
     }
-    return undefined;
   };
 
   // Üstteki "Soru" düğmesi: kart ekrandaysa onu öne getirip günceller, yoksa yenisini açar

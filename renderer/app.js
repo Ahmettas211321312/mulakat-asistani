@@ -23,6 +23,7 @@ const {
   isIncompleteUtterance, extractCandidateQuestion, tokenSet, sameNumbers, jaccard
 } = NLP;
 
+const veri = window.VERI;
 const store = {
   data: (() => {
     const d = bridge.loadDbSync();
@@ -32,10 +33,12 @@ const store = {
     return this.data[key] !== undefined ? this.data[key] : defVal;
   },
   set(key, val) {
+    val = veri.clean(key, val);
     this.data[key] = val;
     bridge.send('db-set', key, val);
   },
   merge(obj) {
+    obj = Object.fromEntries(Object.entries(obj).map(([k, v]) => [k, veri.clean(k, v)]));
     Object.assign(this.data, obj);
     bridge.send('db-merge', obj);
   }
@@ -44,6 +47,9 @@ const store = {
 /* ============================================================
  * 2. DOM, toast, ayarlar
  * ============================================================ */
+bridge.useSessionKeys?.();
+const secretValues = () => [store.data.gmKey, store.data.dgKey];
+veri.protectLogs(console, secretValues);
 const $ = (id) => document.getElementById(id);
 const popupRoot = $('popupRoot');
 const ghostBanner = $('ghostBanner');
@@ -103,6 +109,7 @@ const PLACEHOLDER_TEXT = 'Soru duyulduğunda cevap anında burada akacak...';
 
 let toastTimer = null;
 function showToast(msg, type = 'info') {
+  msg = veri.redact(msg, secretValues());
   toastBar.textContent = msg;
   toastBar.className = type === 'err' ? 'err' : (type === 'ok' ? 'ok' : '');
   toastBar.style.display = 'block';
@@ -259,11 +266,11 @@ function kimlikUyari() {
 kimlikYaz();
 if (window.KIMLIK) {
   cvInput.addEventListener('input', kimlikUyari);
-  window.KIMLIK.ALANLAR.forEach((k) => { const e = kimlikAlan(k); if (e) e.addEventListener('change', () => { store.set('kimlikProfil', kimlikOku()); kimlikUyari(); }); });
+  window.KIMLIK.ALANLAR.forEach((k) => { const e = kimlikAlan(k); if (e) e.addEventListener('change', () => { saveIdentityField('kimlikProfil', kimlikOku()); kimlikUyari(); }); });
 }
 jdInput.value = store.get('jdText', '');
 companyNameInput.value = activeCompanyKey === 'Genel' ? '' : activeCompanyKey;
-cheatNotes.value = store.get('cheatSheetNotes', '');
+cheatNotes.value = activeNotes();
 audioSourceSelect.value = store.get('audioSource', 'system');
 paceSelect.value = store.get('speechPace', 'fast');
 langSelect.value = store.get('speechLang', 'trauto');
@@ -288,9 +295,23 @@ specChk.onchange = () => {
 };
 echoChk.onchange = () => store.set('echoGuard', echoChk.checked);
 
+function saveIdentityField(key, value) {
+  const before = editScope().identityVersion;
+  flushSpokenSave();
+  store.set(key, value);
+  if (before !== editScope().identityVersion) loadCompanyHistory();
+}
+
 function bindDebouncedSave(el, key, trim = true) {
   let t = null;
-  const save = () => { clearTimeout(t); t = null; store.set(key, trim ? el.value.trim() : el.value); };
+  const save = () => {
+    clearTimeout(t);
+    t = null;
+    if (key === 'jdText' && (companyNameInput.value.trim() || 'Genel') !== activeCompanyKey) return;
+    const value = trim ? el.value.trim() : el.value;
+    if (key === 'cvText') saveIdentityField(key, value);
+    else store.set(key, value);
+  };
   el.oninput = () => { clearTimeout(t); t = setTimeout(save, 250); };
   el.onblur = save;
   return () => { if (t) save(); };
@@ -315,17 +336,13 @@ const pendingFieldSaves = [
  * specMs         : ara (interim) metin bu kadar sabit kalırsa cevap spekülatif olarak başlatılır
  * ============================================================ */
 const PACE_CONFIG = {
-  fast:   { endpointing: 200, fallbackMs: 250, incompleteMs: 520,  statementMs: 1300, utteranceEndMs: 1000, specMs: 110 },
+  fast:   { endpointing: 300, fallbackMs: 350, incompleteMs: 520,  statementMs: 1300, utteranceEndMs: 1000, specMs: 110 },
   normal: { endpointing: 350, fallbackMs: 420, incompleteMs: 750,  statementMs: 1500, utteranceEndMs: 1100, specMs: 180 },
   slow:   { endpointing: 650, fallbackMs: 750, incompleteMs: 1100, statementMs: 1800, utteranceEndMs: 1400, specMs: 300 }
 };
-// Türkçe konuşmada soru içindeki kısa duraklamalar 200 ms'de soruyu bölebilir: hızlı profilde
-// cümle sonu 300 ms, yedek tetik 350 ms (diğer profillerdeki "cümle sonu + 50 ms" düzeniyle aynı).
-// İngilizce ses modelinde ve Normal/Yavaş profillerde değişiklik yok.
-const PACE_TR_FAST = { endpointing: 300, fallbackMs: 350 };
+// Nova-3 için en düşük sessizlik eşiği 300 ms. Flux ayrı EOT ayarlarını kullanır.
 function getPace() {
-  const base = PACE_CONFIG[paceSelect.value] || PACE_CONFIG.fast;
-  return base === PACE_CONFIG.fast && sttLang() !== 'en' ? { ...base, ...PACE_TR_FAST } : base;
+  return PACE_CONFIG[paceSelect.value] || PACE_CONFIG.fast;
 }
 
 /*
@@ -337,7 +354,6 @@ function getPace() {
  */
 let multiBroken = false;       // TR+EN çok dilli bağlantı açılamadı → bu oturum Türkçe Nova-3
 let diarizeEski = false;       // diarize_model reddedildi → eski diarize=true denenir
-let kisaKapanis = 0;           // konuşmacı ayrımlı bağlantı açılıp hiç sonuç vermeden kapandı
 const dgAcilan = new Set();    // bu oturumda en az bir kez açılmış bağlantı ayarları
 let diarizeBroken = false;     // konuşmacı ayrımı reddedildi → etiketsiz devam
 let langHintsBroken = false;   // language_hint reddedildi → çok dilli model ipucusuz
@@ -406,7 +422,8 @@ const FIRST_TOKEN_TIMEOUT_MS = 6500;
 const SPEC_TTL_MS = 12000;
 const MAX_SPEC_PER_UTTERANCE = 3;
 const PCM_SAMPLE_RATE = 16000;
-const PCM_RING_MAX_BYTES = PCM_SAMPLE_RATE * 2 * 5; // ağ kopmasında ~5 sn ses tamponu
+const DG_ACILIS_MS = 8000;
+const PCM_RING_MAX_BYTES = PCM_SAMPLE_RATE * 2 * (DG_ACILIS_MS + 1000) / 1000; // açılış + ilk yeniden deneme
 const RECONNECT_DELAYS = [300, 800, 1500, 3000, 5000];
 const SLOW_RETRY_MS = 6000;
 const USER_SCROLL_HOLD_MS = 4000;
@@ -450,6 +467,7 @@ let fallbackDelay = 0;
 let firstAnswer = true;
 let lastPoolId = '';
 let lastPoolTime = 0;
+let pendingQuestion = null;
 let lastAnsweredNorm = '';
 let lastAnsweredAt = 0;
 let lastTriggeredQ = '';
@@ -523,14 +541,17 @@ function cancelFallback() {
   clearTimeout(fallbackTimer);
   fallbackTimer = null;
   fallbackFn = null;
+  fragmentUntil = 0;
 }
 
 function postponeFallback() {
   if (!fallbackTimer || !fallbackFn) return;
+  if (fragmentUntil) fragmentUntil = Date.now() + FRAGMENT_MS;
   armFallback(fallbackDelay, fallbackFn);
 }
 
 function fireFallbackNow() {
+  if (fragmentPending()) return false;
   if (!fallbackTimer || !fallbackFn) return false;
   const f = fallbackFn;
   cancelFallback();
@@ -546,8 +567,10 @@ function abortError() {
 
 function delay(ms, signal) {
   return new Promise((resolve, reject) => {
-    const t = setTimeout(resolve, ms);
-    if (signal) signal.addEventListener('abort', () => { clearTimeout(t); reject(abortError()); }, { once: true });
+    if (signal?.aborted) return reject(abortError());
+    const onAbort = () => { clearTimeout(t); reject(abortError()); };
+    const t = setTimeout(() => { signal?.removeEventListener('abort', onAbort); resolve(); }, ms);
+    signal?.addEventListener('abort', onAbort, { once: true });
   });
 }
 
@@ -564,6 +587,7 @@ const THINKING_MODES_KEY = 'gmThinkingModes';
 const RETRYABLE_STATUS = new Set([408, 429, 500, 502, 503, 504]);
 const modelCooldownUntil = {};
 
+const rendererSession = crypto.randomUUID?.() || crypto.getRandomValues(new Uint32Array(4)).join('-');
 let llmSeq = 0;
 const llmHandlers = new Map();
 bridge.on('llm-event', (id, msg) => {
@@ -575,7 +599,7 @@ bridge.on('llm-event', (id, msg) => {
 function ipcFetch(url, { headers, body, signal, method = 'POST' }) {
   return new Promise((resolve, reject) => {
     if (signal && signal.aborted) { reject(abortError()); return; }
-    const id = ++llmSeq;
+    const id = `${rendererSession}:${++llmSeq}`;
     let controller = null;
     let settled = false;
     let closed = false;
@@ -602,7 +626,7 @@ function ipcFetch(url, { headers, body, signal, method = 'POST' }) {
       if (msg.t === 'head') {
         settled = true;
         const nullBody = [101, 204, 205, 304].includes(msg.status);
-        resolve(new Response(nullBody ? null : stream, { status: msg.status || 500, statusText: msg.statusText || '' }));
+        resolve(new Response(nullBody ? null : stream, { status: msg.status || 500, statusText: msg.statusText || '', headers: msg.retryAfter ? { 'Retry-After': msg.retryAfter } : {} }));
       } else if (msg.t === 'data') {
         if (!closed) try { controller.enqueue(msg.d); } catch {}
       } else if (msg.t === 'end') {
@@ -721,14 +745,16 @@ function withThinkingReserve(body, mode, model = '') {
   return next === max ? body : { ...body, generationConfig: { ...gen, maxOutputTokens: next } };
 }
 
-async function geminiRequest({ body, model = primaryModel(), stream = false, signal, fastThinking = false, key = null }) {
+async function geminiRequest({ body, model = primaryModel(), stream = false, signal, timing = null, fastThinking = false, key = null }) {
   const gmKey = key !== null ? key : String(store.get('gmKey', '') || '');
   const url = `${GEMINI_API}/${encodeURIComponent(model)}:${stream ? 'streamGenerateContent?alt=sse' : 'generateContent'}`;
-  const send = (mode) => ipcFetch(url, {
-    headers: { 'Content-Type': 'application/json', 'x-goog-api-key': gmKey },
-    signal,
-    body: JSON.stringify(withThinkingReserve(withThinking(body, mode, model), mode, model))
-  });
+  const send = (mode) => {
+    const payload = JSON.stringify(withThinkingReserve(withThinking(body, mode, model), mode, model));
+    if (timing) timing.requestAt = performance.now();
+    return ipcFetch(url, {
+      headers: { 'Content-Type': 'application/json', 'x-goog-api-key': gmKey }, signal, body: payload
+    });
+  };
   const order = thinkingOrderFor(model);
   let mode = fastThinking || isNeonModel(model) ? getThinkingMode(model) : 'none';
   let res = await send(mode);
@@ -749,7 +775,7 @@ async function readApiError(res) {
   const txt = await res.text().catch(() => '');
   let msg = '';
   try { msg = JSON.parse(txt)?.error?.message || ''; } catch {}
-  const detail = (msg || txt || '').replace(/\s+/g, ' ').trim().slice(0, 140);
+  const detail = veri.redact(msg || txt || '', secretValues()).replace(/\s+/g, ' ').trim().slice(0, 140);
   return `HTTP ${res.status}${detail ? ' — ' + detail : ''}`;
 }
 
@@ -891,7 +917,7 @@ function modelChain() {
  * zincirdeki sonraki modelle yeniden dener. İlk token geldikten sonra
  * oluşan hata yukarı fırlatılır (kısmi metin korunur).
  */
-async function streamWithFallback({ body, signal, onChunk, firstTokenMs = FIRST_TOKEN_TIMEOUT_MS, fastThinking = true, background = false, modeller = null }) {
+async function streamWithFallback({ body, signal, onChunk, timing = null, firstVisible = null, firstTokenMs = FIRST_TOKEN_TIMEOUT_MS, fastThinking = true, background = false, modeller = null }) {
   const STREAM_IDLE_MS = 8000; // akış başladıktan sonra en uzun sessizlik
   const chain = Array.isArray(modeller) && modeller.length ? modeller.slice() : modelChain(); // modeller: arka plan işi ana modeli meşgul etmesin
   let goneRetried = false;
@@ -911,6 +937,7 @@ async function streamWithFallback({ body, signal, onChunk, firstTokenMs = FIRST_
     const onOuter = () => att.abort();
     signal.addEventListener('abort', onOuter, { once: true });
     let gotFirst = false;
+    let leading = '';
     let stalled = false;
     let bosta = null; // akış başladıktan sonra veri kesilirse 20 sn beklemeden kısmi cevap gösterilir
     let koptu = false;
@@ -919,11 +946,12 @@ async function streamWithFallback({ body, signal, onChunk, firstTokenMs = FIRST_
     }, firstTokenMs);
     try {
       const reqBody = hasSearchTool(body) && groundingOff[model] ? withoutSearch(body) : body;
-      const res = await geminiRequest({ model, body: reqBody, stream: true, signal: att.signal, fastThinking });
+      const res = await geminiRequest({ model, body: reqBody, stream: true, signal: att.signal, timing, fastThinking });
       if (!res.ok) {
         lastStatus = res.status;
-        const ra = Number(res.headers && res.headers.get && res.headers.get('retry-after'));
-        retryWaitMs = Number.isFinite(ra) && ra > 0 && ra <= 5 ? Math.round(ra * 1000) : 0;
+        const ra = res.headers?.get?.('retry-after');
+        const wait = Number.isFinite(Number(ra)) ? Number(ra) * 1000 : Date.parse(ra) - Date.now();
+        retryWaitMs = wait > 0 ? Math.ceil(wait) : 0;
         const msg = await readApiError(res);
         // Google Search Grounding reddi (ör. Helium ücretsiz katmanda kapalı: 400/403/429) → aynı model aramasız bir kez daha;
         // bu oturumda o model için arama bir daha istenmez. Yine olmazsa zincirdeki yedek (gemini-3-flash-preview) devralır.
@@ -934,12 +962,12 @@ async function streamWithFallback({ body, signal, onChunk, firstTokenMs = FIRST_
           groundingOff[model] = true;
           console.warn(`[Gemini] ${model}: Google Search grounding reddedildi (${msg}); aramasız tekrar deneniyor.`);
           clearTimeout(ft);
-          signal.removeEventListener('abort', onOuter);
+          if (res.status === 429 && retryWaitMs) await delay(retryWaitMs, signal);
           i--;
           continue;
         }
         // Arka plan işleri (mevzuat kontrolü) canlı cevapların modelini bekleme süresine sokmaz
-        if (res.status === 429 && !background) modelCooldownUntil[model] = Date.now() + 60000;
+        if (res.status === 429 && !background) modelCooldownUntil[model] = Date.now() + Math.max(60000, retryWaitMs);
         if (isModelGoneError(res.status, msg)) {
           lastErr = Object.assign(new Error(`${model}: ${msg}`), { status: res.status });
           const swap = replaceGoneModel(model);
@@ -965,17 +993,40 @@ async function streamWithFallback({ body, signal, onChunk, firstTokenMs = FIRST_
         throw Object.assign(new Error(msg), { status: res.status });
       }
       const meta = await streamGeminiSSE(res, (chunk) => {
-        if (!gotFirst) { gotFirst = true; clearTimeout(ft); }
+        if (att.signal.aborted) throw abortError();
+        if (!gotFirst) {
+          leading += chunk;
+          const visible = typeof cleanResponseText === 'function' ? cleanResponseText(leading) : leading.trim();
+          if (!visible.replace(/[\u200B-\u200D\uFEFF\s]/g, '')) {
+            leading = leading.slice(-128);
+            return false;
+          }
+          // Örneğin "SK" henüz ekrana yazılmaz. İlk gerçek kelime gelene kadar süre işlemeli.
+          if (firstVisible && !firstVisible(visible)) return false;
+          chunk = leading;
+          if (timing) timing.model = Math.max(0, Math.round(performance.now() - timing.requestAt));
+          gotFirst = true;
+          clearTimeout(ft);
+        }
+        if (!/\S/.test(chunk)) return onChunk(chunk, model);
         clearTimeout(bosta);
         bosta = setTimeout(() => { koptu = true; att.abort(); }, STREAM_IDLE_MS);
         return onChunk(chunk, model);
       }, att.signal);
+      if (att.signal.aborted) throw abortError();
       meta.model = model;
       thinkingObserved[model] = meta.thoughts;
       // Düşünme tokenları kotayı bitirip hiç metin gelmediyse (MAX_TOKENS) yedek modelle aynı istek tekrarlanır
       if (!gotFirst && meta.finishReason === 'MAX_TOKENS' && !isLast && !meta.stopped) {
         lastErr = new Error(`${model}: düşünme kotayı doldurdu, metin gelmedi (MAX_TOKENS).`);
         continue;
+      }
+      // İçerik engellerini yeniden deneme. Boş başarılı yanıt ayrı bir protokol hatasıdır.
+      if (!gotFirst && !meta.stopped && !meta.blockReason && !meta.error &&
+          (!meta.finishReason || ['STOP', 'FINISH_REASON_UNSPECIFIED'].includes(meta.finishReason))) {
+        lastErr = Object.assign(new Error(`${model}: boş HTTP 200 yanıtı.`), { code: 'EMPTY_RESPONSE' });
+        if (!isLast) continue;
+        throw lastErr;
       }
       return meta;
     } catch (err) {
@@ -999,6 +1050,8 @@ async function streamWithFallback({ body, signal, onChunk, firstTokenMs = FIRST_
 
 // Akışsız kullanım (iyileştirme, soru önerisi, özet): aynı yedekleme mantığı
 async function geminiGenerateText({ body, fastThinking = true, signal = null, timeoutMs = 20000, firstTokenMs = 0, raw = false, background = false, modeller = null }) {
+  const scope = profileLife.signal;
+  signal = signal ? AbortSignal.any([signal, scope]) : scope;
   const ctrl = new AbortController();
   let timedOut = false;
   const onExternalAbort = () => ctrl.abort();
@@ -1013,6 +1066,7 @@ async function geminiGenerateText({ body, fastThinking = true, signal = null, ti
       body, fastThinking, background, modeller, signal: ctrl.signal, firstTokenMs: firstTokenMs > 0 ? firstTokenMs : Math.min(9000, timeoutMs),
       onChunk: (c) => { text += c; return false; }
     });
+    if (signal.aborted) throw abortError();
     const clean = cleanResponseText(text);
     if (!clean) throw new Error(emptyReplyMessage(meta));
     return { text: raw ? String(text).trim() : clean, finishReason: meta.finishReason };
@@ -1031,9 +1085,14 @@ async function geminiGenerateText({ body, fastThinking = true, signal = null, ti
  * (ilk canlı soruda 400+tekrar gecikmesi olmaz) hem de POST yolunu ısıtır.
  */
 const thinkingProbeDone = {};
-async function probeThinking(model, key = null) {
+const automaticProbes = new Set();
+function liveRequestPending() {
+  return !!(specTimer || specJob?.state === 'running' || visibleJob?.state === 'running' || pendingQuestion);
+}
+async function probeThinking(model, key = null, automatic = false) {
   const t0 = performance.now();
   const ctrl = new AbortController();
+  if (automatic) automaticProbes.add(ctrl);
   const tId = setTimeout(() => ctrl.abort(), 9000);
   try {
     const res = await geminiRequest({
@@ -1044,11 +1103,13 @@ async function probeThinking(model, key = null) {
     if (!res.ok) return { ok: false, ms, error: await readApiError(res) };
     let thoughts = 0;
     try { thoughts = Number((await res.json())?.usageMetadata?.thoughtsTokenCount) || 0; } catch {}
+    if (ctrl.signal.aborted) throw abortError();
     thinkingObserved[model] = thoughts;
     return { ok: true, ms, mode: getThinkingMode(model), thoughts, helium: isHeliumModel(model), neon: isNeonModel(model) };
   } catch (err) {
     return { ok: false, ms: Math.round(performance.now() - t0), error: err.name === 'AbortError' ? 'Zaman aşımı' : err.message };
   } finally {
+    automaticProbes.delete(ctrl);
     clearTimeout(tId);
   }
 }
@@ -1321,7 +1382,7 @@ function thinkingLabel(r) {
 }
 
 function probeThinkingOnce() {
-  if (!store.get('gmKey', '')) return;
+  if (liveRequestPending() || !store.get('gmKey', '')) return;
   const known = savedThinkingModes();
   [primaryModel(), fallbackModel()].filter(Boolean).forEach((m) => {
     if (thinkingProbeDone[m]) return;
@@ -1331,7 +1392,7 @@ function probeThinkingOnce() {
       return;
     }
     thinkingProbeDone[m] = true;
-    probeThinking(m).then((r) => {
+    probeThinking(m, null, true).then((r) => {
       if (!r.ok) {
         thinkingProbeDone[m] = false;
         const st = Number((String(r.error || '').match(/^HTTP (\d{3})/) || [])[1]) || 0;
@@ -1385,7 +1446,7 @@ if (gmPresetSelect) {
   };
   [gmModelInput, gmFallbackInput].forEach((el) => el.addEventListener('input', syncModelPreset));
 }
-setTimeout(() => refreshModelNotice(), 20000);
+setTimeout(() => { if (!liveRequestPending()) refreshModelNotice(); }, 20000);
 
 let lastWarmAt = 0;
 function warmGeminiConnection(force = false) {
@@ -1408,20 +1469,27 @@ function updateMemoryBadge() {
   memoryStatus.textContent = `${activeCompanyKey} · ${qCount} soru kayıtlı`;
 }
 
+const historyCards = new WeakMap();
 function saveCompanyHistory() {
   clearTimeout(spokenSaveTimer);
   spokenSaveTimer = null;
   const all = getAllHistories();
+  // Farklı kimlikle kaydedilmiş turları silmeden sakla. Birleştirme yalnız diske yazılan kopyada yapılır.
+  const version = typeof editScope === 'function' ? editScope().identityVersion : '';
+  const saved = activeCompanyKey === 'Genel' ? genelOturum : all[activeCompanyKey];
+  const hidden = (Array.isArray(saved) ? saved : []).filter(x => x?.identityVersion && x.identityVersion !== version && !sessionHistory.includes(x));
+  const current = [...hidden, ...sessionHistory].slice(-MAX_HISTORY);
   if (activeCompanyKey === 'Genel') {
-    genelOturum = sessionHistory.slice(-MAX_HISTORY);
+    genelOturum = current;
     all.Genel = [...acilisGenel, ...genelOturum].slice(-MAX_HISTORY);
     oturumBilgi.yaz('genelEski', all.Genel.length - genelOturum.length);
-  } else all[activeCompanyKey] = sessionHistory.slice(-MAX_HISTORY);
+  } else all[activeCompanyKey] = current;
   store.set('companyHistories', all);
   updateMemoryBadge();
 }
 
 function pushHistory(entry) {
+  entry.identityVersion = editScope().identityVersion;
   sessionHistory.push(entry);
   if (sessionHistory.length > MAX_HISTORY) sessionHistory.splice(0, sessionHistory.length - MAX_HISTORY);
   saveCompanyHistory();
@@ -1445,7 +1513,23 @@ function cancelSpokenSave() {
 }
 
 // Şirket değişince / hafıza silinince geçici konuşma durumunu sıfırla
+let profileLife = new AbortController();
+function cancelProfileRequests() {
+  profileLife.abort();
+  profileLife = new AbortController();
+  bridge.send('web-abort');
+}
 function resetConversationState() {
+  analysisCache.clear();
+  MUH?.clearAnalysis?.();
+  window.resetInterviewQuestions?.();
+  cancelProfileRequests();
+  if (typeof cancelFollowUps === 'function') cancelFollowUps();
+  hazirSon = { id: '', at: 0 };
+  lastDetectedLang = langSelect.value === 'en' ? 'en' : 'tr';
+  specAttempts = 0;
+  clearTimeout(noteTimer);
+  noteSaved.textContent = 'Hazır';
   abortVisibleJob();
   cancelSpeculation();
   cancelFallback();
@@ -1461,6 +1545,7 @@ function resetConversationState() {
   lastSummaryText = '';
   lastPoolId = '';
   lastPoolTime = 0;
+  pendingQuestion = null;
   lastAnsweredNorm = '';
   lastAnsweredAt = 0;
   lastTriggeredQ = '';
@@ -1469,6 +1554,13 @@ function resetConversationState() {
   lastAccAt = 0;
   lastAutoJob = null;
   ivUtteranceStartAt = 0;
+  lastIvWordsAt = lastCandidateVoiceAt = 0;
+  echoDropped = userScrollAt = lastFrozenNoticeAt = 0;
+  latStatus.textContent = '';
+  latStatus.title = '';
+  ivKonusmaci = tetikKonusmaci = null;
+  lastIvInterimText = '';
+  window.__manualTypedQ = '';
   spokenTarget = null;
   recentFinals = { interviewer: [], candidate: [] };
   if (GORUSME_HAFIZA) GORUSME_HAFIZA.temizle();
@@ -1483,12 +1575,22 @@ function ensurePlaceholder(text = PLACEHOLDER_TEXT) {
 
 function loadCompanyHistory(targetKey = null) {
   flushSpokenSave();
+  if (noteWriteTimer) { clearTimeout(noteWriteTimer); noteWriteTimer = null; saveNotes(); }
   if (targetKey) activeCompanyKey = targetKey.trim() || 'Genel';
+  cheatNotes.value = activeNotes();
+  if (notGetirBtn) notGetirBtn.style.display = activeCompanyKey === 'Genel' && store.get('cheatSheetNotesOnceki', '') ? '' : 'none';
   resetConversationState();
+  renderEditsList();
+  if (isListening) restartSocketsOnly();
   const all = getAllHistories();
   const saved = activeCompanyKey === 'Genel' ? genelOturum : Array.isArray(all[activeCompanyKey]) ? all[activeCompanyKey] : [];
   sessionHistory = saved.filter((x) => x && typeof x === 'object').map((x) => ({ ...x })).slice(-MAX_HISTORY);
   answerBox.textContent = '';
+  const version = editScope().identityVersion;
+  sessionHistory = sessionHistory.filter(item => !item.identityVersion || item.identityVersion === version);
+  for (const item of sessionHistory) {
+    if (item.q && item.a) item.a = kilitle(item.a, { q: item.q, isEn: isEnglishText(item.q, '', false), mevzuat: item.mevzuat, isTech: !!item.mevzuat });
+  }
   const qaItems = sessionHistory.filter((x) => x.q);
   if (qaItems.length === 0) {
     firstAnswer = true;
@@ -1499,7 +1601,7 @@ function loadCompanyHistory(targetKey = null) {
     qaItems.forEach((item) => {
       const strip = item.strip || (MUH && MUH.quickJournalStrip && Array.isArray(item.mevzuat) && item.mevzuat.length ? MUH.quickJournalStrip(item.q) : '');
       const { card, ansEl } = createCardDOM(item.q, item.a || '', item.cardType || 'personal', item.badge || 'KAYITLI', strip);
-      item._card = card;
+      historyCards.set(item, card);
       attachActions(card, item.q, ansEl, false, item);
       updateCodeTracker(card, item.mevzuat, item.spoken);
       updateForbidWarning(card, item.a || '', item.mevzuat, item.cal);
@@ -1522,8 +1624,7 @@ function historyDocText(h) {
 }
 
 /*
- * Bağlam: son 2 kayıt + aynı şirketteki en alakalı 2 eski cevap
- * (+ bu şirkette yoksa diğer görüşmelerden en alakalı 1 hikâye, tutarlılık için)
+ * Yalnız etkin şirketin son 6 turu ve en alakalı 2 eski cevabı
  * + son açıklama bağlamı. Toplam karakter bütçesiyle sınırlı (token tasarrufu).
  */
 function buildRecentContext(currentQ = '') {
@@ -1534,22 +1635,7 @@ function buildRecentContext(currentQ = '') {
   for (let tur = 0; bas > 0 && tur < ROLLING_TURNS; bas--) if (sessionHistory[bas - 1].q) tur++;
   const recent = sessionHistory.slice(bas);
   const older = sessionHistory.slice(0, bas).filter((h) => h.q);
-  const related = currentQ && older.length ? NLP.rankDocs(currentQ, older, historyDocText, 2) : [];
-
-  let crossLine = '';
-  if (currentQ && related.length === 0 && activeCompanyKey !== 'Genel') { // şirket seçilmediyse eski görüşmeler karışmaz (temiz başlangıç)
-    const others = [];
-    const all = getAllHistories();
-    Object.keys(all).forEach((k) => {
-      if (k === activeCompanyKey || !Array.isArray(all[k])) return;
-      all[k].slice(-MAX_HISTORY).forEach((h) => { if (h && h.q && (h.spoken || h.a)) others.push(h); });
-    });
-    const best = others.length ? NLP.rankDocs(currentQ, others, historyDocText, 1, 2.2) : [];
-    if (best.length) {
-      const h = best[0];
-      crossLine = `Earlier interview (same candidate, keep story consistent):\nQ: ${String(h.q).slice(0, 120)}\nA: ${suz(h.spoken || h.a).slice(0, 220)}`;
-    }
-  }
+  const related = activeCompanyKey !== 'Genel' && currentQ && older.length ? NLP.rankDocs(currentQ, older, historyDocText, 2) : [];
 
   // Eski (yanlış) önerilerdeki kişisel bilgiler yeni cevaba taşınmaz
   const fmt = (h, uzun = true) => {
@@ -1561,7 +1647,6 @@ function buildRecentContext(currentQ = '') {
 
   const blocks = [];
   related.filter((h) => !recent.includes(h)).forEach((h) => blocks.push(fmt(h)));
-  if (crossLine) blocks.push(crossLine);
   recent.forEach((h, i) => blocks.push(fmt(h, i >= recent.length - 3))); // son turlar uzun, eskiler kısa
   turSorusu = '';
   const akis = (typeof sonAkis !== 'undefined' ? sonAkis : []).filter((x) => x.metin && Date.now() - x.t < AKIS_MS).slice(-6);
@@ -1633,16 +1718,36 @@ notesBtn.onclick = () => {
   if (!open) cheatNotes.focus();
 };
 
+function activeNotes() {
+  const notes = store.get('companyNotes', {});
+  if (Object.hasOwn(notes, activeCompanyKey)) return String(notes[activeCompanyKey] || '');
+  return activeCompanyKey === 'Genel' ? store.get('cheatSheetNotes', '') : '';
+}
+function saveNotes() {
+  store.set('companyNotes', { ...store.get('companyNotes', {}), [activeCompanyKey]: cheatNotes.value });
+}
+function promptNotes() {
+  const rows = [];
+  const all = { ...store.get('companyNotes', {}), [activeCompanyKey]: cheatNotes.value };
+  for (const [name, note] of Object.entries(all)) {
+    if (typeof note !== 'string') continue;
+    for (const row of note.split(/\r?\n/)) {
+      const global = /^\s*@global\s+/i;
+      if (name === activeCompanyKey || global.test(row)) rows.push(row.replace(global, ''));
+    }
+  }
+  return rows.join('\n').trim();
+}
 // Önceki oturumların notları açılışta gelmez; istenirse bu düğmeyle geri yüklenir
 const notGetirBtn = $('notGetirBtn');
 if (notGetirBtn) {
-  const eski = () => String(store.get('cheatSheetNotesOnceki', '') || '').trim();
+  const eski = () => activeCompanyKey === 'Genel' ? String(store.get('cheatSheetNotesOnceki', '') || '').trim() : '';
   notGetirBtn.style.display = eski() ? '' : 'none';
   notGetirBtn.onclick = () => {
     const e = eski();
     if (!e || cheatNotes.value.includes(e)) return;
     cheatNotes.value = cheatNotes.value.trim() ? `${cheatNotes.value.trim()}\n\n${e}` : e;
-    store.set('cheatSheetNotes', cheatNotes.value);
+    saveNotes();
     showToast('Önceki notlar yüklendi.', 'ok');
   };
 }
@@ -1654,7 +1759,7 @@ cheatNotes.oninput = () => {
   noteSaved.textContent = 'Kaydediliyor...';
   noteWriteTimer = setTimeout(() => {
     noteWriteTimer = null;
-    store.set('cheatSheetNotes', cheatNotes.value);
+    saveNotes();
     noteSaved.textContent = 'Kaydedildi';
     clearTimeout(noteTimer);
     noteTimer = setTimeout(() => { noteSaved.textContent = 'Hazır'; }, 1200);
@@ -1663,7 +1768,7 @@ cheatNotes.oninput = () => {
 cheatNotes.onblur = () => {
   clearTimeout(noteWriteTimer);
   noteWriteTimer = null;
-  store.set('cheatSheetNotes', cheatNotes.value);
+  saveNotes();
 };
 
 function getProfilesObj() {
@@ -1677,7 +1782,7 @@ function getProfilesObj() {
 function loadProfiles() {
   const profiles = getProfilesObj();
   // İlanı kaydedilmemiş ama notu ya da geçmişi olan şirketler de seçilebilsin
-  const adlar = new Set([...Object.keys(profiles), ...Object.keys(getCompanyProfiles()), ...Object.keys(getAllHistories())]);
+  const adlar = new Set([...Object.keys(profiles), ...Object.keys(getCompanyProfiles()), ...Object.keys(getAllHistories()), ...Object.keys(store.get('companyNotes', {}))]);
   adlar.delete('Genel');
   while (profileSelect.options.length > 1) profileSelect.remove(1); // ilk satır: "-- Kayıtlı Şirket Seç --"
   [...adlar].sort((a, b) => a.localeCompare(b, 'tr')).forEach((name) => {
@@ -1697,12 +1802,10 @@ profileSelect.onchange = () => {
     const jd = String(profiles[name] || '');
     companyNameInput.value = name;
     jdInput.value = jd;
-    const prevTerms = getKeyterms().join('|');
     store.merge({ jdText: jd, lastCompany: name });
     loadCompanyHistory(name);
     fillCompanyFields(name);
     renderJdTermsPreview();
-    if (isListening && prevTerms !== getKeyterms().join('|')) restartSocketsOnly();
     const cnt = sessionHistory.filter((x) => x.q).length;
     showToast(`${name} yüklendi (${cnt} kayıtlı soru).`, 'ok');
   } else {
@@ -1720,19 +1823,17 @@ profileSelect.onchange = () => {
 $('saveProfileBtn').onclick = () => {
   const name = companyNameInput.value.trim();
   const jd = jdInput.value.trim();
-  if (!name || !jd) return showToast('Şirket adı ve iş ilanı (JD) gir.', 'err');
+  if (!veri.validKey(name) || !jd) return showToast('Şirket adı ve iş ilanı (JD) gir.', 'err');
   flushSpokenSave();
   const profiles = getProfilesObj();
   profiles[name] = jd;
   store.merge({ jdProfiles: profiles, jdText: jd, lastCompany: name });
-  const all = getAllHistories();
   if (name === activeCompanyKey) {
     saveCompanyHistory();
-  } else if (!all[name] && sessionHistory.length > 0) {
-    activeCompanyKey = name; // mevcut oturum yeni profile taşınır (bilinçli davranış)
-    saveCompanyHistory();
+    if (isListening) restartSocketsOnly();
   } else {
     loadCompanyHistory(name);
+    fillCompanyFields(name);
   }
   loadProfiles();
   updateMemoryBadge();
@@ -1751,7 +1852,11 @@ armConfirm(delProfileBtn, 'Sil', () => {
   delete all[name];
   const cps = getCompanyProfiles();
   delete cps[name];
-  const patch = { jdProfiles: profiles, companyHistories: all, companyProfiles: cps };
+  const companyNotes = { ...store.get('companyNotes', {}) };
+  delete companyNotes[name];
+  if (isActive) { clearTimeout(noteWriteTimer); noteWriteTimer = null; }
+  const patch = { jdProfiles: profiles, companyHistories: all, companyProfiles: cps, companyNotes,
+    answerEdits: store.get('answerEdits', []).filter(x => x.companyKey !== name) };
   if (isActive) {
     patch.lastCompany = '';
     patch.jdText = '';
@@ -1760,9 +1865,8 @@ armConfirm(delProfileBtn, 'Sil', () => {
   if (isActive) {
     companyNameInput.value = '';
     jdInput.value = '';
-    activeCompanyKey = 'Genel';
-    loadProfiles();
     loadCompanyHistory('Genel');
+    loadProfiles();
     fillCompanyFields('');
   } else {
     loadProfiles();
@@ -1810,13 +1914,20 @@ companyInfoInput.onblur = () => {
   if (n) saveCompanyProfile(n, { companyInfo: companyInfoInput.value.trim() });
 };
 
+// Şirket adı yazılırken A'nın ilanı ve URL'leri B'nin formunda kalmasın.
+companyNameInput.addEventListener('input', () => {
+  cancelProfileRequests();
+  const name = companyNameInput.value.trim();
+  if (activeCompanyKey !== 'Genel' || getProfilesObj()[name]) jdInput.value = getProfilesObj()[name] || '';
+  fillCompanyFields(name);
+});
 async function withBusyButton(btn, busyLabel, fn) {
   if (btn.disabled) return;
   const idle = btn.textContent;
   btn.disabled = true;
   btn.textContent = busyLabel;
   try { await fn(); } catch (err) {
-    showToast(stripIpcPrefix(err && err.message ? err.message : err), 'err');
+    if (err?.name !== 'AbortError') showToast(stripIpcPrefix(err && err.message ? err.message : err), 'err');
   } finally {
     btn.disabled = false;
     btn.textContent = idle;
@@ -1835,7 +1946,10 @@ fetchCompanyBtn.onclick = () => withBusyButton(fetchCompanyBtn, 'Çekiliyor...',
   if (!name) return showToast('Önce Şirket Adı alanını doldur.', 'err');
   if (!url) return showToast('Şirket web sitesi URL’sini gir.', 'err');
   if (!store.get('gmKey', '')) return showToast('Önce Gemini API anahtarını gir.', 'err');
+  const scope = profileLife.signal;
+  const target = profileTargetName();
   const r = await bridge.invoke('web-fetch', { url, kind: 'company' });
+  if (scope.aborted || target !== profileTargetName()) return;
   if (!r || !r.ok) return showToast(fetchFailMessage(r), 'err');
   fetchCompanyBtn.textContent = 'Özetleniyor...';
   const { text } = await geminiGenerateText({
@@ -1845,6 +1959,7 @@ fetchCompanyBtn.onclick = () => withBusyButton(fetchCompanyBtn, 'Çekiliyor...',
       generationConfig: { maxOutputTokens: 400, temperature: 0.2 }
     }
   });
+  if (scope.aborted || target !== profileTargetName() || companyUrlInput.value.trim() !== url) return;
   companyInfoInput.value = text;
   saveCompanyProfile(name, { companyInfo: text, companyUrl: r.url || url });
   showToast(`Şirket bilgisi kaydedildi (${name}${r.hasAbout ? ', Hakkımızda sayfası dahil' : ''}). Sektör profili hazırlanıyor...`, 'ok');
@@ -1856,7 +1971,10 @@ fetchJdBtn.onclick = () => withBusyButton(fetchJdBtn, 'Çekiliyor...', async () 
   const url = jdUrlInput.value.trim();
   if (!url) return showToast('İlan linkini (URL) gir.', 'err');
   if (!store.get('gmKey', '')) return showToast('Önce Gemini API anahtarını gir.', 'err');
+  const scope = profileLife.signal;
+  const target = profileTargetName();
   const r = await bridge.invoke('web-fetch', { url, kind: 'jd' });
+  if (scope.aborted || target !== profileTargetName()) return;
   if (!r || !r.ok) return showToast(fetchFailMessage(r), 'err');
   fetchJdBtn.textContent = 'Özetleniyor...';
   const { text } = await geminiGenerateText({
@@ -1866,9 +1984,10 @@ fetchJdBtn.onclick = () => withBusyButton(fetchJdBtn, 'Çekiliyor...', async () 
       generationConfig: { maxOutputTokens: 450, temperature: 0.1 }
     }
   });
+  if (scope.aborted || target !== profileTargetName() || jdUrlInput.value.trim() !== url) return;
   if (/^ILAN_YOK/i.test(text.trim())) return showToast('Sayfada iş ilanı metni bulunamadı. İlanı JD kutusuna yapıştırabilirsin.', 'err');
   jdInput.value = text;
-  store.set('jdText', text);
+  if (!target) store.set('jdText', text);
   renderJdTermsPreview();
   const name = profileTargetName();
   if (name) {
@@ -1911,7 +2030,7 @@ function flushAllPendingSaves() {
   if (noteWriteTimer) {
     clearTimeout(noteWriteTimer);
     noteWriteTimer = null;
-    store.set('cheatSheetNotes', cheatNotes.value);
+    saveNotes();
   }
   if (opacitySaveTimer) {
     clearTimeout(opacitySaveTimer);
@@ -1976,6 +2095,7 @@ $('settingsBtn').onclick = () => {
     if (typeof closeLatPanel === 'function') closeLatPanel();
     try { if (typeof onSettingsOpen === 'function') onSettingsOpen(); } catch (err) { console.warn('[Ayarlar]', err); }
     refreshModelNotice();
+    refreshHealth();
   }
   maskApiKeys(); // açılışta da kapanışta da anahtarlar gizli başlar
   settingsDiv.style.display = open ? 'none' : 'flex';
@@ -2016,7 +2136,10 @@ initKeyToggles();
 $('saveSettings').onclick = () => {
   const newComp = companyNameInput.value.trim();
   const targetKey = newComp || 'Genel';
+  if (!veri.validKey(targetKey)) return showToast('Geçersiz şirket adı.', 'err');
   const changed = targetKey !== activeCompanyKey;
+  const prevIdentity = editScope().identityVersion;
+  flushSpokenSave();
   const prevTerms = getKeyterms().join('|');
   store.merge({
     dgKey: dgKeyInput.value.trim(),
@@ -2036,23 +2159,21 @@ $('saveSettings').onclick = () => {
   try { renderModelNotice(); } catch {}
   try { syncModelPreset(); } catch {}
   if (changed) {
-    flushSpokenSave();
-    const all = getAllHistories();
-    if (Array.isArray(all[targetKey]) && all[targetKey].length > 0) {
-      loadCompanyHistory(targetKey);
-    } else {
-      activeCompanyKey = targetKey;
-      saveCompanyHistory();
-    }
+    loadCompanyHistory(targetKey);
+    fillCompanyFields(newComp);
     loadProfiles();
-  }
-  if (isListening && (changed || prevTerms !== getKeyterms().join('|'))) restartSocketsOnly(); // anahtar terimler (elle + ilandan) güncellensin
+  } else if (prevIdentity !== editScope().identityVersion) loadCompanyHistory();
+  else if (isListening && prevTerms !== getKeyterms().join('|')) restartSocketsOnly();
   maskApiKeys();
   settingsDiv.style.display = 'none';
   let starTodo = 0;
   try { if (typeof starPlaceholderCount === 'function') starTodo = starPlaceholderCount(); } catch {}
   if (starTodo) showToast(`Ayarlar kaydedildi. ${starTodo} STAR hikâyesinde "[rakam ekle]" duruyor; rakamları doldurursan cevaplar güçlenir.`, 'info');
-  else showToast('Ayarlar kalıcı veritabanına kaydedildi.', 'ok');
+  else refreshHealth().then(state => {
+    if (state?.readOnly) showToast('Dosya okunamadı. Ayarlar yalnız bu oturumda geçerli.', 'err');
+    else if (state?.temporary?.some(k => store.get(k))) showToast('Anahtarlar yalnız RAM’de. Yeniden açılışta tekrar gir.', 'info');
+    else showToast('Ayarlar kaydedildi.', 'ok');
+  });
 };
 
 testApiBtn.onclick = async () => {
@@ -2198,9 +2319,9 @@ function renderTranscript(liveInterviewer = null, ignoredNote = '') {
 
 // LLM süresi (tetikleme → ilk token) renk eşiği; STT bekleme ayrıca gösterilir
 function setLatencyStatus(ms, note = '', sttMs = null) {
-  const stt = Number.isFinite(sttMs) ? `STT ${sttMs} + LLM ${ms} = ${sttMs + ms}ms` : `${ms}ms`;
+  const stt = Number.isFinite(sttMs) ? `STT ${sttMs} + yanıt ${ms} = ${sttMs + ms}ms` : `${ms}ms`;
   latStatus.textContent = `⚡ ${stt}${note ? ' · ' + note : ''}`;
-  latStatus.title = 'STT: son kelime transkripte düştükten tetiklemeye kadar bekleme · LLM: tetiklemeden ilk Gemini token’ına kadar';
+  latStatus.title = 'STT son kelimenin ses zamanından (yoksa ilk gözlemden) tetiklemeye, yanıt ilk görünür metne kadar ölçülür.';
   latStatus.style.color = ms < 600 ? '#4ade80' : (ms < 1100 ? '#fbbf24' : '#f87171');
 }
 
@@ -2253,7 +2374,7 @@ exportBtn.onclick = async () => {
   }
   exportBtn.disabled = true;
   try {
-    const fileName = await bridge.invoke('export-log', lines.join('\n'));
+    const fileName = await bridge.invoke('export-log', veri.redact(lines.join('\n'), secretValues()));
     exportBtn.textContent = 'Kaydedildi';
     exportBtn.classList.add('auto-on');
     setTimeout(() => {
@@ -2269,6 +2390,30 @@ exportBtn.onclick = async () => {
 };
 
 /* ---------- Havuz, mükerrer, dil ---------- */
+const analysisCache = new Map();
+function analysisFor(text) {
+  if (!analysisCache.has(text)) {
+    if (analysisCache.size >= 32) analysisCache.delete(analysisCache.keys().next().value);
+    const q = extractCandidateQuestion(text);
+    analysisCache.set(text, { q, real: isRealQuestion(q), incomplete: isIncompleteUtterance(q) });
+  }
+  return analysisCache.get(text);
+}
+function instantFor(q, hint) {
+  const result = analysisFor(q);
+  const key = [hint, modeSelect.value, langSelect.value, dgLangHint, lastDetectedLang, hazirSon.id,
+    Date.now() - hazirSon.at < 180000, editScope().identityVersion, store.get('starStories', ''), store.get('jdText', '')].join('|');
+  if (result.instantKey !== key) {
+    result.instant = anlikYanit(q, hint);
+    result.instantKey = key;
+  }
+  return result.instant && { ...result.instant };
+}
+function poolFor(text) {
+  const result = analysisFor(text);
+  if (!Object.hasOwn(result, 'pool')) result.pool = NLP.findPoolItem(POOL, text);
+  return result.pool;
+}
 function matchPool(text, hint = '', dryRun = false) {
   if (typeof cokluSoru === 'function' && cokluSoru(text).length) return null; // çoklu soru tek havuz cevabına düşüp diğerini yutmasın
   // Deli Deli görüşmesinde adayın hazırladığı cevap varsa genel havuz cevabı onun önüne geçmez
@@ -2277,7 +2422,8 @@ function matchPool(text, hint = '', dryRun = false) {
   if (typeof KIM !== 'undefined' && KIM && (KIM.konular(text).length || KIM.gecmis(text, kimlikKayit()) || (KIM.tanitim && KIM.tanitim(text, kimlikKayit())) || KIM.kapanisSorusu(text))) return null;
   // Teknik/mevzuat sorusu → Gemini + mevzuat referansı; havuz yalnızca kişisel/İK soruları içindir
   if (MUH && (MUH.selectAccountingContext(text).length || MUH.isTechnicalQuestion(text))) return null;
-  const item = NLP.findPoolItem(POOL, text);
+  if (typeof fixedProfileAllowed === 'function' && !fixedProfileAllowed()) return null;
+  const item = poolFor(text);
   if (!item) return null;
   const now = Date.now();
   if (item.id === lastPoolId && now - lastPoolTime < 12000) return 'COOLDOWN';
@@ -2289,6 +2435,7 @@ function matchPool(text, hint = '', dryRun = false) {
 }
 
 function isDuplicateQuestion(norm, now) {
+  if (typeof pendingQuestion !== 'undefined' && pendingQuestion?.norm === norm) return true;
   if (!norm || !lastAnsweredNorm) return false;
   if (now - lastAnsweredAt > DEDUP_WINDOW_MS) return false;
   if (norm === lastAnsweredNorm) return true;
@@ -2395,15 +2542,21 @@ function setAnswerText(el, raw) {
   const sentences = typeof NLP.splitTeleprompterSentences === 'function'
     ? NLP.splitTeleprompterSentences(text)
     : NLP.toTeleprompter(text).split('\n').filter(Boolean);
-  el.textContent = '';
   const card = el.closest && el.closest('.qa-card');
   const doneIdx = card && typeof card._tpDoneIdx === 'number' ? card._tpDoneIdx : -1;
+  if (!el.firstElementChild?.classList.contains('tp-line')) el.textContent = '';
+  // Normal akışta yalnız son cümle değişir. Son düzeltme başa dokunursa da doğru satır güncellenir.
   sentences.forEach((s, idx) => {
-    const row = document.createElement('div');
-    row.className = 'tp-line' + (idx === 0 ? ' tp-lead' : '') + (idx <= doneIdx ? ' tp-done' : (doneIdx >= 0 && idx === doneIdx + 1 ? ' tp-next' : ''));
+    const row = el.children[idx] || document.createElement('div');
+    const cls = 'tp-line' + (idx === 0 ? ' tp-lead' : '') + (idx <= doneIdx ? ' tp-done' : (doneIdx >= 0 && idx === doneIdx + 1 ? ' tp-next' : ''));
+    if (row.className !== cls) row.className = cls;
+    if (row._sentence === s) return;
+    row.textContent = '';
     renderHighlightedLine(row, s, secim);
-    el.appendChild(row);
+    row._sentence = s;
+    if (!row.parentNode) el.appendChild(row);
   });
+  while (el.children.length > sentences.length) el.lastElementChild.remove();
   if (card) card._tpSentences = sentences;
 }
 
@@ -2482,16 +2635,16 @@ function updateForbidWarning(card, text, mevzuatSpecs, cal) {
 
 function refreshAllCodeTrackers() {
   sessionHistory.forEach((entry) => {
-    if (entry && entry._card && entry._card.isConnected && Array.isArray(entry.mevzuat)) {
-      updateCodeTracker(entry._card, entry.mevzuat, entry.spoken || '');
+    if (entry && historyCards.get(entry) && historyCards.get(entry).isConnected && Array.isArray(entry.mevzuat)) {
+      updateCodeTracker(historyCards.get(entry), entry.mevzuat, entry.spoken || '');
     }
   });
 }
 
 // Ö1 + Ö4: Yalnızca kesinleşen (is_final) mikrofon cümlelerinde çalışır; geriye asla gitmez (titreşimsiz)
 function syncSpokenFeedback(entry) {
-  if (!entry || !entry._card || !entry._card.isConnected) return;
-  const card = entry._card;
+  if (!entry || !historyCards.get(entry) || !historyCards.get(entry).isConnected) return;
+  const card = historyCards.get(entry);
   const spoken = String(entry.spoken || '').trim();
   if (Array.isArray(entry.mevzuat) && entry.mevzuat.length) {
     updateCodeTracker(card, entry.mevzuat, spoken);
@@ -2537,7 +2690,11 @@ async function refineAnswer(q, action, ansEl, card, historyEntry, actionBtns) {
   const lockTr = refText ? ' Referanstaki oran, tarih ve Borç/Alacak kodlarının dışına çıkma.' : '';
 
   let task = '';
-  if (action === 'translate') {
+  if (action === 'technical') {
+    task = isEn
+      ? 'Give the rule, then a practical journal entry or control, in at most three sentences. Keep every amount unchanged. Do not invent rates, deadlines or account codes.' + lockEn
+      : 'En çok üç cümlede önce kuralı, sonra uygulanabiliyorsa borç ve alacak kaydını veya kontrol adımını ver. Tutarları değiştirme. Oran, tarih veya hesap kodu uydurma.' + lockTr;
+  } else if (action === 'translate') {
     task = ansLang === 'en'
       ? 'Translate into natural, concise Turkish in first person. Keep exact TDHP account codes and numbers. No markdown. ONLY Turkish.'
       : 'Translate into natural, professional English in first person. Keep exact TDHP account codes and numbers. No markdown. ONLY English.';
@@ -2567,7 +2724,9 @@ async function refineAnswer(q, action, ansEl, card, historyEntry, actionBtns) {
 
   card.classList.add('busy');
   actionBtns.forEach((b) => { b.disabled = true; });
-  ansEl.textContent = 'Güncelleniyor...';
+  const previousScope = typeof profileLife !== 'undefined' ? profileLife.signal : null;
+  // Okunmakta olan metin, yeni sürüm doğrulanana kadar ekranda kalır.
+  card.setAttribute?.('aria-busy', 'true');
   try {
     const { text: hamMetin } = await geminiGenerateText({
       timeoutMs: 12000,
@@ -2577,20 +2736,28 @@ async function refineAnswer(q, action, ansEl, card, historyEntry, actionBtns) {
       }
     });
     let text = typeof kilitle === 'function' ? kilitle(hamMetin, { q, isEn: outEn, isTech: techQ, mevzuat: refCtx }) : hamMetin;
+    if (previousScope?.aborted) return;
+    if (!text.trim()) throw new Error('Kimlik denetimi metni engelledi.');
     if (typeof ingTerim === 'function') text = ingTerim(text, outEn);
+    card._showUndo?.(currentAns);
     card._tpDoneIdx = -1;
     setAnswerText(ansEl, text);
     const mevSpecs = (historyEntry && historyEntry.mevzuat) || (card && card._mevzuatSpecs)
       || (techQ && MUH && MUH.selectAccountingContext ? MUH.selectAccountingContext(q).map((b) => b.spec || b.id) : []);
     updateForbidWarning(card, text, mevSpecs, historyEntry && historyEntry.cal);
+    if (typeof telaffuzEkle === 'function') {
+      card.querySelector('.telaffuz')?.remove();
+      telaffuzEkle(card, ansEl, text);
+    }
     if (historyEntry && sessionHistory.includes(historyEntry)) {
       historyEntry.a = text;
       saveCompanyHistory();
     }
   } catch (err) {
     setAnswerText(ansEl, currentAns);
-    showToast(`Güncelleme başarısız: ${err.message}`, 'err');
+    if (!previousScope?.aborted) showToast(`Güncelleme başarısız: ${err.message}`, 'err');
   } finally {
+    card.removeAttribute?.('aria-busy');
     card.classList.remove('busy');
     actionBtns.forEach((b) => { b.disabled = false; });
   }
@@ -2623,6 +2790,9 @@ function attachActions(card, questionText, ansEl, simpleCopyOnly = false, histor
     freezeBtn.title = pinned ? 'Dondurmayı kaldır' : 'Bu kartı görünümde tut (kamera modunda silinmez)';
   };
   freezeBtn.onclick = () => {
+    if (!card.classList.contains('pinned') && answerBox.querySelectorAll('.qa-card.pinned').length >= 6) {
+      return showToast('En fazla 6 kart dondurabilirsin.', 'info');
+    }
     const pinned = card.classList.toggle('pinned');
     syncFreeze();
     if (pinned) scrollCardIntoView(card, true);
@@ -2649,6 +2819,33 @@ function attachActions(card, questionText, ansEl, simpleCopyOnly = false, histor
     actions.appendChild(exBtn);
     actions.appendChild(shBtn);
     actions.appendChild(trBtn);
+    const technical = document.createElement('button');
+    technical.textContent = 'Teknik';
+    technical.title = 'Kural, kayıt veya kontrol adımıyla yeniden yaz';
+    technical.onclick = () => refineAnswer(questionText, 'technical', ansEl, card, historyEntry, busyGroup);
+    const undo = document.createElement('button');
+    undo.textContent = 'Geri al';
+    undo.hidden = true;
+    card._showUndo = previous => {
+      undo.hidden = false;
+      undo.onclick = () => {
+        const restored = kilitle(previous, { q: questionText, isEn: ingilizceMi(previous) });
+        if (!restored) return;
+        card._tpDoneIdx = -1;
+        setAnswerText(ansEl, restored);
+        if (historyEntry && sessionHistory.includes(historyEntry)) {
+          historyEntry.a = restored;
+          saveCompanyHistory();
+        }
+        recheckAnswer(card, questionText, restored, historyEntry);
+        card.querySelector('.telaffuz')?.remove();
+        telaffuzEkle(card, ansEl, restored);
+        undo.hidden = true;
+        undo.onclick = null;
+      };
+    };
+    actions.append(technical, undo);
+    busyGroup.push(technical, undo);
     // Cevap Düzenle & Hatırla: yerinde düzenle → kaydet; kayıtlı düzeltme kartında "Yeniden Üret"; kayıt varsa "Kaydı Sil"
     const editBtn = document.createElement('button');
     editBtn.textContent = 'Düzenle';
@@ -2711,12 +2908,34 @@ function attachActions(card, questionText, ansEl, simpleCopyOnly = false, histor
 }
 
 /* ---------- Cevap Düzenle & Hatırla ---------- */
+// Sürüm yalnız eşleştirme içindir. Profil veya CV değişince eski metin otomatik kullanılmaz.
+let scopeCache;
+function editScope() {
+  const record = kimlikKayit(), cv = store.get('cvText', ''), jd = store.get('jdText', '');
+  if (scopeCache && scopeCache.record === record && scopeCache.cv === cv && scopeCache.jd === jd &&
+      scopeCache.scope.companyKey === activeCompanyKey) return scopeCache.scope;
+  const raw = JSON.stringify([KIM?.SURUM, KIM?.profil(record), cv]);
+  let a = 2166136261, b = 5381;
+  for (let i = 0; i < raw.length; i++) {
+    a = Math.imul(a ^ raw.charCodeAt(i), 16777619);
+    b = Math.imul(b, 33) ^ raw.charCodeAt(i);
+  }
+  const scope = Object.freeze({ companyKey: activeCompanyKey, identityVersion: `v1.${a >>> 0}.${b >>> 0}` });
+  scopeCache = { record, cv, jd, scope };
+  return scope;
+}
 function getSavedEdits() {
   if (!DUZ) return [];
-  try { return DUZ.sanitizeList(store.get(EDITS_KEY, [])); } catch { return []; }
+  try {
+    const scope = typeof editScope === 'function' ? editScope() : {};
+    return DUZ.sanitizeList(store.get(EDITS_KEY, [])).filter(x => DUZ.sameScope(x, scope));
+  } catch { return []; }
 }
 function setSavedEdits(list) {
-  store.set(EDITS_KEY, DUZ ? DUZ.sanitizeList(list) : []);
+  if (!DUZ) return;
+  const scope = typeof editScope === 'function' ? editScope() : {};
+  const others = DUZ.sanitizeList(store.get(EDITS_KEY, [])).filter(x => !DUZ.sameScope(x, scope));
+  store.set(EDITS_KEY, [...DUZ.sanitizeList(list), ...others].sort((a, b) => b.ts - a.ts).slice(0, DUZ.MAX_ITEMS));
   renderEditsList();
 }
 function deleteSavedEdit(id) {
@@ -2726,7 +2945,13 @@ function deleteSavedEdit(id) {
 // Güvenlik kilidiyle eşleşen kayıt (sayı/tutar/oran/yıl/dönem ya da hesap/takvim sonucu farklıysa null)
 function findSavedEdit(q) {
   if (!DUZ) return null;
-  try { return DUZ.find(getSavedEdits(), q, { H: HESAP, now: new Date() }); } catch (err) { console.warn('[Düzeltme]', err); return null; }
+  try {
+    const scope = typeof editScope === 'function' ? editScope() : {};
+    const e = DUZ.find(getSavedEdits(), q, { ...scope, H: HESAP, now: new Date() });
+    if (!e || typeof kilitle !== 'function') return e;
+    const a = kilitle(e.a, { q, isEn: e.isEn });
+    return a ? { ...e, a } : null;
+  } catch (err) { console.warn('[Düzeltme]', err); return null; }
 }
 function markCardEdited(card) {
   const meta = card && card.querySelector('.qa-meta');
@@ -2800,6 +3025,10 @@ function startInlineEdit(card, questionText, ansEl, historyEntry, btns = []) {
   ta.focus();
 }
 function applyEditedAnswer(card, questionText, ansEl, historyEntry, text) {
+  if (typeof kilitle === 'function') {
+    text = kilitle(text, { q: questionText, isEn: isEnglishText(questionText, '', false) });
+    if (!text) return showToast('Kimlik doğrulanamadı.', 'err');
+  }
   card._tpDoneIdx = -1;
   setAnswerText(ansEl, text);
   if (historyEntry && sessionHistory.includes(historyEntry)) {
@@ -2811,6 +3040,7 @@ function applyEditedAnswer(card, questionText, ansEl, historyEntry, text) {
   if (DUZ) {
     try {
       const entry = DUZ.makeEntry(questionText, text, {
+        ...(typeof editScope === 'function' ? editScope() : {}),
         id: card._editId || undefined,
         isEn: isEnglishText(questionText, '', false),
         cardType: (historyEntry && historyEntry.cardType) || 'tech',
@@ -2832,6 +3062,7 @@ function applyEditedAnswer(card, questionText, ansEl, historyEntry, text) {
 // Kayıtlı düzeltmeyi Gemini'yi beklemeden kart olarak gösterir
 function showSavedEdit(q, saved) {
   const { card, ansEl, entry } = showCard(q, saved.a, 'edited', '✎ Kayıtlı Düzeltme', 'full');
+  if (!entry) return { card, ansEl, entry };
   card._editId = saved.id;
   card._editedHit = true;
   if (entry) entry.edited = true;
@@ -2842,7 +3073,7 @@ function showSavedEdit(q, saved) {
   }
   try {
     const list = getSavedEdits().map((x) => (x.id === saved.id ? { ...x, uses: (x.uses || 0) + 1, lastUsed: Date.now() } : x));
-    store.set(EDITS_KEY, list);
+    setSavedEdits(list);
   } catch { /* sayaç kritik değil */ }
   return { card, ansEl, entry };
 }
@@ -2869,7 +3100,8 @@ function renderEditsList() {
     qEl.textContent = it.q;
     const aEl = document.createElement('div');
     aEl.className = 'edit-item-a';
-    aEl.textContent = it.a.length > 220 ? it.a.slice(0, 219) + '…' : it.a;
+    const safe = kilitle(it.a, { q: it.q, isEn: it.isEn });
+    aEl.textContent = safe.length > 220 ? safe.slice(0, 219) + '…' : safe;
     const meta = document.createElement('div');
     meta.className = 'edit-item-meta';
     const info = document.createElement('span');
@@ -2969,8 +3201,8 @@ function addCalcLine(card, ansEl, text) {
 
 function trimDomCards() {
   const cards = answerBox.querySelectorAll('.qa-card:not(.pinned):not(.editing)');
-  const excess = cards.length - MAX_DOM_CARDS;
-  for (let i = 0; i < excess; i++) cards[i].remove();
+  const excess = answerBox.querySelectorAll('.qa-card').length - MAX_DOM_CARDS;
+  for (let i = 0; i < Math.min(excess, cards.length); i++) cards[i].remove();
 }
 
 function prepareAnswerContainer() {
@@ -2987,15 +3219,20 @@ function prepareAnswerContainer() {
 function appendCard(card) {
   prepareAnswerContainer();
   answerBox.appendChild(card);
+  trimDomCards();
   notifyIfFrozen();
 }
 
 function showCard(questionText, replyText, type = 'instant', badgeText = '0ms ANLIK', actionMode = 'full') {
+  if (type !== 'screen') {
+    replyText = kilitle(replyText, { q: questionText, isEn: isEnglishText(questionText, '', false) });
+    if (!replyText) { type = 'screen'; badgeText = 'KİLİT'; replyText = 'Yanıt kimlik denetiminden geçmedi.'; }
+  }
   const { card, ansEl } = createCardDOM(questionText, replyText, type, badgeText);
   let entry = null;
   if (type !== 'screen') {
     entry = { q: String(questionText).trim(), a: replyText, spoken: '', cardType: type, badge: badgeText, ts: Date.now() };
-    entry._card = card;
+    historyCards.set(entry, card);
     pushHistory(entry);
     spokenTarget = entry;
   }
@@ -3019,20 +3256,20 @@ function getModeConfig(questionText) {
   const activeMode = selected === 'auto' ? NLP.detectQuestionType(questionText) : selected;
   if (activeMode === 'star') {
     return {
-      cardType: 'star', badge: 'STAR', maxTokens: 340, forced: selected === 'star',
+      cardType: 'star', badge: 'STAR', forced: selected === 'star',
       enRule: '3-4 short STAR sentences (max 65 words): 1) Situation/task, 2) Exact accounting or Excel action + stakeholder, 3) Outcome; give a figure ONLY if it is in the CV or the story, never invent one. Max 15 words per sentence; complete every sentence.',
       trRule: '3-4 kısa STAR cümlesi (maks 65 kelime): 1) Durum, 2) Muhasebe veya Excel adımı + paydaş, 3) Sonuç; rakamı YALNIZ CV\'de ya da hikâyede varsa ver, uydurma. Cümle başına en çok 15 kelime; cümleyi asla yarım bırakma.'
     };
   }
   if (activeMode === 'tech') {
     return {
-      cardType: 'tech', badge: 'TEKNİK', maxTokens: 280,
+      cardType: 'tech', badge: 'TEKNİK',
       enRule: '3-4 short sentences in plain B1-B2 English (max 55 words, max 15 words each): exact control, stakeholder/deliverable, and close/audit impact. Complete every sentence.',
       trRule: '2-3 net kıdemli finans cümlesi (maks 50 kelime): yapılan kontrol, paydaş/çıktı ve kapanış/denetim etkisi. Cümleyi asla yarım bırakma.'
     };
   }
   return {
-    cardType: 'personal', badge: 'DOĞAL', maxTokens: 230,
+    cardType: 'personal', badge: 'DOĞAL',
     enRule: '2-3 short spoken sentences in first person (max 42 words, max 15 words each). Concrete and direct. If it is only a remark, reply with 1 short sentence.',
     trRule: '2-3 kısa, doğal cümle (toplam maks 42 kelime, cümle başına en çok 15). Somut ve net. Soru değil de bir yorum ya da bilgiyse tek kısa cümle.'
   };
@@ -3051,8 +3288,9 @@ const DEFAULT_CV = 'Ahmet Emre Taş, 25. Anadolu Üniversitesi İşletme Yöneti
 // Kişisel Gerçekler Kilidi (renderer/kimlik.js): biyografik bilgi yalnız profilden gelir; model cevabı ekrana ve hafızaya süzülerek girer
 const KIM = (typeof window !== 'undefined' && window.KIMLIK) || null;
 const kimlikKayit = () => store.get('kimlikProfil', null);
+function fixedProfileAllowed() { return !!KIM?.sabitUygun(kimlikKayit()); }
 function kilitle(text, job = null, kismi = false) {
-  if (!KIM || !text) return String(text || '');
+  if (!KIM || !text) return '';
   if (job && job.sorular && job.sorular.length && !job.tekMadde) { // her madde kendi sorusuna göre süzülür, numarası korunur
     const p = NLP.parseNumbered(text);
     if (p.maddeler.length) {
@@ -3064,16 +3302,18 @@ function kilitle(text, job = null, kismi = false) {
     }
   }
   try {
-    const r = KIM.temizle(text, kimlikKayit(), { soru: job ? job.q : '', isEn: !!(job && job.isEn), teknik: !!(job && job.isTech && job.mevzuat && job.mevzuat.length), kismi });
+    const profile = kimlikKayit();
+    if (KIM.profil(profile).ingilizce === 'B1') text = String(text).replace(/\bB1\+/gi, 'B1');
+    const r = KIM.temizle(text, profile, { soru: job ? job.q : '', isEn: !!(job && job.isEn), teknik: !!(job && job.isTech && job.mevzuat && job.mevzuat.length), kismi });
     if (job && !kismi) job.kilit = r.ihlaller;
     return r.metin;
-  } catch (err) { console.warn('[Kimlik]', err && err.message); return String(text); }
+  } catch (err) { console.warn('[Kimlik]', err && err.message); return ''; }
 }
 // Yaşanmış olay ve kavram soruları: metin kayıttan gelir, model olay uyduramaz. Aday kendi hikâyesini yazdıysa ona dokunulmaz
 const KAVR = (typeof window !== 'undefined' && window.KAVRAM) || null;
 function kayitliCevap(q, isEn) {
   try {
-    if (KON && KON.ornekIstegi(q) && !(MUH && MUH.isTechnicalQuestion(q))) {
+    if ((typeof fixedProfileAllowed !== 'function' || fixedProfileAllowed()) && KON && KON.ornekIstegi(q) && !(MUH && MUH.isTechnicalQuestion(q))) {
       const o = KON.starOrnek(q);
       const kendi = o && typeof pickStarStory === 'function' ? pickStarStory(q) : '';
       if (o && (!kendi || kendi === o.en.replace(/\n/g, ' ') || kendi === o.tr)) return { konu: 'ornek', id: `ornek:${o.id}`, cevap: KON.ornekMetni(o, isEn), uyari: o.teyit ? 'Genel örnek: yaşadığın bir olayla örtüşüyorsa söyle; işyeri ya da isim sorulursa uydurma.' : '' };
@@ -3093,7 +3333,7 @@ function anlikYanit(q, hint = '') {
     if (cokluSoru(q).length) return null; // çoklu soru: bütün maddeler modele, dayanaklarıyla gider
     const isEn = isEnglishText(q, hint, false);
     const hz = typeof HAZIR !== 'undefined' ? HAZIR.forQuestion(q, activeCompanyKey) : null; // o şirkete hazırlanan cevap önceliklidir
-    if (hz) {
+    if (hz && (typeof fixedProfileAllowed !== 'function' || fixedProfileAllowed())) {
       if (!HAZIR.anindaMi(hz, q) || (!hz.sabit && hz.id === hazirSon.id && Date.now() - hazirSon.at < 180000)) return null; // aynı soru yeniden sorulursa model farklı sözle anlatır
       return { konu: 'hazir', id: hz.id, cevap: HAZIR.metin(hz, isEn), uyari: hz.uyari || '' };
     }
@@ -3121,12 +3361,7 @@ const PROMPT_CV_CHARS = 700;
 const PROMPT_JD_CHARS = 350;
 const PROMPT_NOTES_CHARS = 300;
 
-/*
- * Muhasebe mevzuatı artık sistem promptunda DEĞİL: renderer/tr_muhasebe_2026.js içindeki
- * 12 izole konudan yalnızca soruyla eşleşen 1-2 tanesi (Şahıs–Limited karşılaştırmasında en çok 3) "MEVZUAT REFERANSI" olarak eklenir.
- * CV/kişisel sorularda referans boş kalır (0 ek token). Google araması yalnızca
- * değişebilen güncel had/oran/ceza sorularında açılır (gecikmeyi ve maliyeti düşürür).
- */
+// Soruya uygun mevzuat blokları yerel motor tarafından seçilir.
 const MUH = (typeof window !== 'undefined' && window.TR_MUHASEBE_2026) || null;
 if (typeof HAZIR !== 'undefined' && HAZIR.setIlan) HAZIR.setIlan(() => store.get('jdText', ''));
 // Seçili şirketin sektörü: şirket seçiliyken önceki görüşmeden kalan ilan metni (ör. enerji ilanı) sektörü değiştirmez
@@ -3201,10 +3436,10 @@ function yerelCevap(q, isEn) {
     const hz = typeof HAZIR !== 'undefined' && HAZIR ? HAZIR.forQuestion(q, activeCompanyKey) : null;
     const y = kimlik ? kimlik.yanit(q, store.get('kimlikProfil', null), { isEn, teknik: !!(MUH && MUH.isTechnicalQuestion(q)), cv: String(store.get('cvText', '') || '') }) : null;
     // Tek maddelik soruda kısa kilit cevabı, uzun hazır metinden iyidir
-    if (hz && !(y && ['staj', 'program', 'bildirim', 'askerlik', 'baslama'].includes(y.konu))) return { id: hz.id, cevap: HAZIR.metin(hz, isEn), uyari: hz.uyari || '', turkce: !hz.en };
+    if (hz && (typeof fixedProfileAllowed !== 'function' || fixedProfileAllowed()) && !(y && ['staj', 'program', 'bildirim', 'askerlik', 'baslama'].includes(y.konu))) return { id: hz.id, cevap: HAZIR.metin(hz, isEn), uyari: hz.uyari || '', turkce: !hz.en };
     const kc = !y && typeof kayitliCevap === 'function' ? kayitliCevap(q, isEn) : null;
     if (kc) return kc;
-    if (!y && typeof POOL !== 'undefined' && NLP.findPoolItem) { // ücret beklentisi, güçlü yön gibi sorular: havuz metni dayanak olur
+    if (!y && (typeof fixedProfileAllowed !== 'function' || fixedProfileAllowed()) && typeof POOL !== 'undefined' && NLP.findPoolItem) { // ücret beklentisi, güçlü yön gibi sorular: havuz metni dayanak olur
       const h = NLP.findPoolItem(POOL, q);
       if (h) return { id: `havuz:${h.id}`, cevap: isEn ? h.en : h.tr, uyari: '' };
     }
@@ -3214,7 +3449,8 @@ function yerelCevap(q, isEn) {
 }
 function cokluSoru(q) {
   if (typeof NLP.splitQuestions !== 'function') return [];
-  const parca = NLP.splitQuestions(q);
+  const cache = typeof analysisFor === 'function' ? analysisFor(q) : {};
+  const parca = cache.parts ||= NLP.splitQuestions(q);
   if (parca.length < 2) return [];
   if (typeof HAZIR !== 'undefined' && HAZIR && HAZIR.tanitimMi && HAZIR.tanitimMi(q)) return []; // sohbetli tanıtım sorusu tek karttır
   const hz = typeof HAZIR !== 'undefined' && HAZIR ? HAZIR.forQuestion(q, activeCompanyKey) : null;
@@ -3231,7 +3467,9 @@ function buildAnswerBody(job) {
   job.yerel = sorular.map((x) => yerelCevap(x, !!job.isEn));
   const kimlik = typeof KIM !== 'undefined' && KIM ? KIM : null;
   const kayit = kimlik ? store.get('kimlikProfil', null) : null;
-  const hamCv = String(store.get('cvText', '') || DEFAULT_CV);
+  const fixed = typeof fixedProfileAllowed !== 'function' || fixedProfileAllowed();
+  const storedCv = store.get('cvText', '');
+  const hamCv = String(fixed ? storedCv || DEFAULT_CV : storedCv === DEFAULT_CV ? '' : storedCv);
   const cv = (kimlik ? kimlik.cvTemizle(hamCv, kayit) : hamCv).slice(0, PROMPT_CV_CHARS);
   const companyQ = NLP.isCompanyQuestion(job.q);
   // Neon + Türkçe teknik soru: sistem yönergesi soruya göre DEĞİŞMEZ (örtük önbellek aynı ön eki arar); soruya özel her şey contents'e gider.
@@ -3239,7 +3477,7 @@ function buildAnswerBody(job) {
   const neonSecili = typeof isNeonModel === 'function' && typeof primaryModel === 'function' && isNeonModel(primaryModel());
   const jdTam = String(store.get('jdText', '') || '');
   const memory = buildRecentContext(job.q);
-  const notes = NLP.pickNoteLines(store.get('cheatSheetNotes', ''), job.q, 3, PROMPT_NOTES_CHARS);
+  const notes = NLP.pickNoteLines(typeof promptNotes === 'function' ? promptNotes() : '', job.q, 3, PROMPT_NOTES_CHARS);
   const q = job.q.slice(-MAX_PENDING_CHARS);
   const compound = !job.takip && NLP.isCompoundQuestion(job.q); // takipte önceki soru yalnız bağlamdır
   const companyName = activeCompanyKey !== 'Genel' ? activeCompanyKey : '';
@@ -3313,7 +3551,7 @@ function buildAnswerBody(job) {
   try { story = typeof pickStarStory === 'function' && (isStar || NLP.isExperienceQuestion(job.q)) ? pickStarStory(job.q) : ''; } catch { story = ''; }
   // Deli Deli hazırlığı (renderer/hazir.js): yalnız o şirkette ve eşleşen soruda; hazırlanan cevap hikâyenin yerini alır
   let prepared = '';
-  try { prepared = typeof HAZIR !== 'undefined' ? HAZIR.promptBlock(HAZIR.forQuestion(job.q, companyName), !!job.isEn) : ''; } catch { prepared = ''; }
+  try { prepared = typeof HAZIR !== 'undefined' && (typeof fixedProfileAllowed !== 'function' || fixedProfileAllowed()) ? HAZIR.promptBlock(HAZIR.forQuestion(job.q, companyName), !!job.isEn) : ''; } catch { prepared = ''; }
   if (star3 && !story) job.deneyimNot = 'Kayıtlı bir olay örneğin yok: kendi gerçek örneğini söyle, yaşamadığın olayı anlatma.';
   if (star3 && story && typeof KON.starOrnek === 'function') { const o = KON.starOrnek(job.q); if (o && o.teyit && story === o.en.replace(/\n/g, ' ')) job.deneyimNot = 'Genel örnek: yaşadığın bir olayla örtüşüyorsa söyle; işyeri ya da isim sorulursa uydurma.'; }
   if (sorular.length) prepared = ''; // çoklu soruda her sorunun dayanağı ayrı satırda verilir
@@ -3364,7 +3602,7 @@ function buildAnswerBody(job) {
     const storyBlock = story ? `Candidate's own story (use the same facts and numbers; add nothing invented): ${story}\n` : prepared;
     const liveLine = useSearch ? 'Current threshold/rate/penalty question: verify the 2026 value with Google Search; for fixed rules rely on the reference. If the new year\'s Official Gazette communique is not yet published, never present YDO-projected or decimal figures as final legal thresholds: give the last confirmed year\'s amount and say the new figures become final with the communique (GVK repeated art. 123 rounding).\n' + MUH_RULES.lang.en.search : '';
     const unsureLine = unsure ? `No reference for this figure: never invent an exact amount/rate/date${useSearch ? ' unless the search clearly confirms it' : ''}; give the general rule and say "I would confirm the current figure".\n` : '';
-    const starFmt = 'EXACTLY three lines and nothing else, each on its own line and max 15 words:\nSituation: ...\nAction: ...\nResult: ...\nUse ONLY real facts from the personal lock, the CV and the story (KPMG serving Borusan, Crowe with seven clients, Satguru). '
+    const starFmt = 'EXACTLY three lines and nothing else, each on its own line and max 15 words:\nSituation: ...\nAction: ...\nResult: ...\nUse ONLY real facts from the personal lock, the CV and the story. '
       + (story ? 'Do not add any other event, client name, amount or date; never say the candidate caused the error unless the story says so. ' : 'No specific event is recorded, so describe the usual real work situation and how the candidate handles it; do NOT invent an event, client, amount, date or outcome figure. For deadlines, the true routine is: a monthly calendar of tax and SSI deadlines, asking for missing documents early, informing the manager right away. ')
       + 'Start the first line directly with "Situation:".';
     const nazaliHazir = !!prepared && prepared.includes('B1-B2 wording');
@@ -3412,8 +3650,11 @@ let specTimer = null;
 let specAttempts = 0;
 
 function createAnswerJob(q, { isManual = false, hint = '', speculative = false, takip = false } = {}) {
+  for (const ctrl of automaticProbes) ctrl.abort();
+  window.cancelInterviewSummary?.();
   if (typeof cancelFollowUps === 'function') cancelFollowUps(); // takip sorusu isteği yeni cevapla yarışmasın
   const job = {
+    timing: { localStart: performance.now(), local: 0, model: null },
     id: ++jobSeq, q, norm: normalizeText(q), isManual, hint, speculative, takip, sorular: [], yerel: [],
     cfg: getModeConfig(q), isEn: isEnglishText(q, hint, !speculative),
     text: '', state: 'running', meta: null, error: null, timedOut: false, keepPartial: false,
@@ -3441,11 +3682,16 @@ async function runAnswerJob(job) {
   if (typeof navigator !== 'undefined' && navigator.onLine === false) {
     job.state = 'error'; job.error = new Error('İnternet bağlantısı yok (çevrimdışı)'); emitJob(job); return;
   }
+  job.timing.local = Math.round(performance.now() - job.timing.localStart);
   const grounded = Array.isArray(body.tools) && body.tools.length > 0;
   const timer = setTimeout(() => { job.timedOut = true; job.ctrl.abort(); }, grounded ? GROUNDED_ANSWER_TIMEOUT_MS : ANSWER_TIMEOUT_MS);
   try {
     const meta = await streamWithFallback({
-      body,
+      body, timing: job.timing,
+      firstVisible: text => {
+        if (!job.isManual && text.length < 4 && 'SKIP'.startsWith(text.toUpperCase())) return false;
+        return !!canliBicim(text, job, true).trim();
+      },
       firstTokenMs: grounded ? GROUNDED_FIRST_TOKEN_MS : FIRST_TOKEN_TIMEOUT_MS,
       signal: job.ctrl.signal,
       onChunk: (chunk, model) => {
@@ -3469,7 +3715,11 @@ async function runAnswerJob(job) {
       }
       if (typeof kilitle === 'function') job.text = kilitle(cleanResponseText(job.text), job);
       if (typeof canliBicim === 'function' && KON && job.isEn) { try { const d = KON.sadelestir(job.text); job.text = job.star3 ? KON.starDuzelt(d) : d; } catch (err) { console.warn('[Konuşma dili]', err && err.message); } }
-      if (job.sorular && job.sorular.length) eksikMaddeleriTamamla(job);
+      if (job.sorular && job.sorular.length) {
+        eksikMaddeleriTamamla(job);
+        job.text = kilitle(job.text, job);
+      }
+      if (!job.text.trim()) job.state = 'empty';
     }
   } catch (err) {
     if (job.ctrl.signal.aborted || (err && err.name === 'AbortError')) job.state = job.timedOut ? 'timeout' : 'aborted';
@@ -3509,7 +3759,7 @@ function yerelPanel(job) {
 // Tek soruda: gerçek STAR örneği, kilitli/hazır cevap ya da havuz metni (model yanıt vermezse boş kart kalmaz)
 function yerelTek(job) {
   try {
-    if (job.star3 && KON) { const o = KON.starOrnek(job.q); if (o) return o.en; }
+    if (job.star3 && KON && (typeof fixedProfileAllowed !== 'function' || fixedProfileAllowed())) { const o = KON.starOrnek(job.q); if (o) return o.en; }
     const y = yerelCevap(job.q, !!job.isEn);
     return y && y.cevap && !(y.turkce && job.isEn) ? y.cevap : '';
   } catch { return ''; }
@@ -3517,14 +3767,16 @@ function yerelTek(job) {
 
 function abortVisibleJob(keepPartial = false) {
   if (!visibleJob) return;
+  if (pendingQuestion === visibleJob) pendingQuestion = null;
   visibleJob.keepPartial = keepPartial;
   visibleJob.abort();
   visibleJob = null;
 }
 
 function friendlyError(err) {
-  if (err && err.status) return `Gemini API Hatası (${err.message}). Anahtarı, model adını veya kotayı kontrol et.`;
-  return 'Bağlantı hatası: ' + (err && err.message ? err.message : String(err));
+  const message = veri.redact(err?.message || err, secretValues());
+  if (err && err.status) return `Gemini API Hatası (${message}). Anahtarı, model adını veya kotayı kontrol et.`;
+  return 'Bağlantı hatası: ' + message;
 }
 
 // İşi bir karta bağlar (iş o ana kadar ilerlemiş olabilir — spekülatif devralma)
@@ -3550,7 +3802,8 @@ function presentJob(job, displayQ, triggerAt, sttMs = null) {
   const logLatency = (extra) => {
     try {
       if (typeof recordLatency === 'function') {
-        recordLatency({ stt: Number.isFinite(sttMs) ? sttMs : null, first: firstMs, model: job.model || '', spec: !!fromSpec,
+        recordLatency({ stt: Number.isFinite(sttMs) ? sttMs : null, local: job.timing.local, modelTTFT: job.timing.model,
+          first: firstMs == null ? null : firstMs + (sttMs || 0), model: job.model || '', spec: !!fromSpec,
           fallback: !!(job.model && job.model !== primaryModel()), manual: !!job.isManual,
           sttLang: sttLang(), ep: sttConfigInfo().tag, terms: !keytermsBroken, ...extra });
       }
@@ -3575,7 +3828,7 @@ function presentJob(job, displayQ, triggerAt, sttMs = null) {
     if (latEl.textContent) return;
     const ms = Math.max(0, Math.round(performance.now() - triggerAt));
     firstMs = ms;
-    latEl.textContent = Number.isFinite(sttMs) ? `STT ${sttMs} · LLM ${ms}ms` : `${ms}ms`;
+    latEl.textContent = `İlk ${ms + (sttMs || 0)} ms · model ${job.timing.model ?? '–'} ms`;
     const thoughts = job.model ? thinkingObserved[job.model] : 0;
     setLatencyStatus(ms, [fromSpec ? 'ön-hazır' : '', job.model && job.model !== primaryModel() ? 'yedek model' : '',
       thoughts > 0 ? `${isNeonModel(job.model) ? '' : '⚠ '}thinking ${thoughts} tok (${job.model})` : ''].filter(Boolean).join(' · '), sttMs);
@@ -3583,10 +3836,17 @@ function presentJob(job, displayQ, triggerAt, sttMs = null) {
   const renderer = createRenderScheduler(() => {
     if (!cardAdded) return;
     if (kopruEl) kopruEl.classList.add('sonuk');
-    setAnswerText(ansEl, canliBicim(cleanResponseText(job.text), job, true) || '...');
-    scrollCardIntoView(card);
+    const visible = canliBicim(cleanResponseText(job.text), job, true);
+    if (!visible || visible === ansEl.dataset.raw) return;
+    setAnswerText(ansEl, visible);
+    markLatency();
+    if (!job.nextScroll || performance.now() >= job.nextScroll) {
+      job.nextScroll = performance.now() + 100;
+      scrollCardIntoView(card);
+    }
   });
   const showError = (msg, allowFallback = false) => {
+    msg = veri.redact(msg, secretValues());
     if (bridge.mobil) msg = String(msg).replace('Ctrl+Shift+A ile', 'Cevapla düğmesiyle'); // telefonda kısayol yok
     if (job.historyRef !== sessionHistory) { removeCard(); return; }
     addCard();
@@ -3594,11 +3854,12 @@ function presentJob(job, displayQ, triggerAt, sttMs = null) {
     const partial = canliBicim(cleanResponseText(job.text), job, true);
     // Ö13: cevap hiç gelmediyse (ağ/Gemini hatası, zaman aşımı) referans şeridi + ilk adımlar çevrimdışı kart olarak gösterilir
     let fb = '';
-    if (allowFallback && !partial) fb = yerelPanel(job);
+    if (allowFallback && !partial) fb = yerelPanel(job) || offlineNumbers(displayQ, job.isEn);
     if (!fb && allowFallback && !partial) fb = yerelTek(job);
     if (!fb && allowFallback && !partial && MUH && typeof MUH.offlineFallback === 'function') {
       try { fb = MUH.offlineFallback(job.accBlocks || [], !!job.isEn, job.calc || ''); } catch (err) { fb = ''; console.warn('[Çevrimdışı]', err); }
     }
+    if (fb) fb = kilitle(fb, job);
     if (fb && typeof ingTerim === 'function') fb = ingTerim(fb, !!job.isEn);
     if (fb) { card.classList.add('offline-fb'); ansEl.style.whiteSpace = 'pre-line'; }
     setAnswerText(ansEl, partial ? `${partial}\n[${msg}]` : (fb ? `${fb}\n[${msg}]` : msg));
@@ -3621,7 +3882,6 @@ function presentJob(job, displayQ, triggerAt, sttMs = null) {
       if (!/\S/.test(job.text)) return;
       if (!job.isManual && maybeSkip()) return;
       addCard();
-      markLatency();
       if (firstPaint) { firstPaint = false; renderer.now(); } else renderer.schedule();
       return;
     } else {
@@ -3632,22 +3892,24 @@ function presentJob(job, displayQ, triggerAt, sttMs = null) {
           const fin = cleanResponseText(job.text);
           const finalText = job.meta && job.meta.finishReason === 'MAX_TOKENS' && !/[.!?…]$/.test(fin) ? `${fin} …` : fin;
           addCard();
-          markLatency();
           if (kopruEl) kopruEl.classList.add('sonuk');
           setAnswerText(ansEl, finalText);
+          markLatency();
           if (job.isEn) telaffuzEkle(card, ansEl, finalText);
           {
             const totalMs = Math.max(0, Math.round(performance.now() - triggerAt));
             latEl.textContent += ` · ✓ ${(totalMs / 1000).toFixed(1)}sn`;
             latEl.title = `İlk kelime ${firstMs}ms · cevap tamamlandı ${totalMs}ms${job.model ? ' · model: ' + job.model : ''}${fromSpec ? ' · ön-hazır' : ''}${job.meta && job.meta.cached ? ` · önbellekten ${job.meta.cached} token` : ''}`;
-            logLatency({ total: totalMs });
+            latEl.title += ` · STT ${sttMs ?? '–'} · yerel ${job.timing.local} · model ${job.timing.model ?? '–'} · bekleme ${(sttMs || 0) + firstMs} · toplam ${(sttMs || 0) + totalMs} ms`;
+            logLatency({ total: (sttMs || 0) + totalMs });
           }
           const entry = { q: displayQ, a: finalText, spoken: '', cardType: job.cfg.cardType, badge: badgeLabel, ts: Date.now() };
           if (job.strip) entry.strip = job.strip;
           if (job.cal) entry.cal = job.cal; // takvim kaydırması kontrolü (yeni anahtar; eski kayıtlarda yok)
           if (Array.isArray(job.mevzuat) && job.mevzuat.length) entry.mevzuat = job.mevzuat.slice();
-          entry._card = card;
+          historyCards.set(entry, card);
           pushHistory(entry);
+          if (finalText) job.answeredQuestion?.();
           // Spekülatif olarak hazırlanıp sunulan cevaplar da takip sorusu hafızasını günceller
           if (Array.isArray(job.mevzuat) && job.mevzuat.length) { lastAccIds = job.mevzuat.slice(); lastAccAt = Date.now(); }
           spokenTarget = entry;
@@ -3677,8 +3939,8 @@ function presentJob(job, displayQ, triggerAt, sttMs = null) {
           if (job.historyRef === sessionHistory) logLatency({ failed: 'error' });
           break;
         case 'empty':
-          if (job.isManual || (job.meta && (job.meta.error || job.meta.blockReason))) showError(`${emptyReplyMessage(job.meta)} Ctrl+Shift+A ile tekrar deneyebilirsin.`);
-          else removeCard();
+          showError(`${emptyReplyMessage(job.meta)} Tekrar deneyebilirsin.`, true);
+          logLatency({ failed: 'empty' });
           break;
         default: // skip
           removeCard();
@@ -3686,6 +3948,7 @@ function presentJob(job, displayQ, triggerAt, sttMs = null) {
     }
     job.listeners.delete(onUpdate);
     if (visibleJob === job) visibleJob = null;
+    if (pendingQuestion === job) pendingQuestion = null;
   };
 
   job.listeners.add(onUpdate);
@@ -3699,6 +3962,14 @@ function presentJob(job, displayQ, triggerAt, sttMs = null) {
 }
 
 /* ---------- Spekülatif başlatma ---------- */
+// Ağ veya anahtar yoksa mevcut deterministik motorun net hesaplarını yine göster.
+function offlineNumbers(q, en) {
+  if (!HESAP || !/\d/.test(q)) return '';
+  const calc = HESAP.compute(q, { isEn: en });
+  const cal = HESAP.deadlineFor(q, new Date(), en);
+  const due = cal && /^202[67]-/.test(cal.final) ? cal.card : '';
+  return [calc?.lines.join('\n'), due].filter(Boolean).join('\n');
+}
 function speculationEnabled() {
   return store.get('speculative', true) !== false && autoMode && !!store.get('gmKey', '');
 }
@@ -3715,6 +3986,7 @@ function cancelSpeculation() {
   clearTimeout(specTimer);
   specTimer = null;
   if (specJob) {
+    clearTimeout(specJob.expiry);
     specJob.abort();
     specJob = null;
   }
@@ -3723,39 +3995,38 @@ function cancelSpeculation() {
 function startSpeculation(q, hint) {
   if (specJob && sameQuestion(specJob.norm, normalizeText(q))) return;
   if (specAttempts >= MAX_SPEC_PER_UTTERANCE) return;
-  if (specJob) specJob.abort();
+  if (specJob) cancelSpeculation();
   specAttempts++;
   const j = createAnswerJob(q, { hint, speculative: true });
   specJob = j;
-  j.listeners.add(() => {
+  j.done.then(() => {
     // Hata/zaman aşımı olan spekülasyon devralınmaz; normal yoldan yeniden denenir
-    if (specJob === j && ['error', 'timeout', 'aborted', 'empty'].includes(j.state)) specJob = null;
+    if (specJob === j && !['running', 'done'].includes(j.state)) cancelSpeculation();
   });
-  setTimeout(() => {
+  j.expiry = setTimeout(() => {
     if (specJob === j) { j.abort(); specJob = null; }
   }, SPEC_TTL_MS);
 }
 
 function scheduleSpeculation(text, hint, immediate = false) {
-  if (!speculationEnabled()) return;
-  const q = extractCandidateQuestion(text);
-  if (!q || countWords(q) < 4 || !isRealQuestion(q) || isIncompleteUtterance(q)) {
-    clearTimeout(specTimer);
-    specTimer = null;
-    return;
-  }
-  if (modeSelect.value !== 'star' && matchPool(q, hint, true)) return; // havuz zaten 0ms
-  if (findSavedEdit(q)) return; // kayıtlı düzeltme zaten 0ms → boşuna Gemini çağrısı yok
-  if (KIM && (KIM.kapanisSorusu(q) || anlikYanit(q, hint))) return; // modelsiz cevap
-  const merged = compoundWithPrevious(q); // birleşik soruysa spekülasyon da birleşik metinle yapılır
-  const norm = normalizeText(merged);
-  if (merged === q && isDuplicateQuestion(norm, Date.now())) return;
-  if (specJob && sameQuestion(specJob.norm, norm)) {
-    clearTimeout(specTimer);
-    specTimer = null;
-    return;
-  }
   clearTimeout(specTimer);
+  specTimer = null;
+  if (!speculationEnabled()) return cancelSpeculation();
+  const { q, real, incomplete } = analysisFor(text.trim());
+  if (!q || countWords(q) < 4 || !real || incomplete) {
+    return cancelSpeculation();
+  }
+  // Çalışan ön isteği de iptal et, fakat aynı soruya ait kullanılabilir işi koru.
+  const merged = compoundWithPrevious(q);
+  const norm = normalizeText(merged);
+  if (specJob && !sameQuestion(specJob.norm, norm)) cancelSpeculation();
+  if (modeSelect.value !== 'star' && matchPool(q, hint, true)) return cancelSpeculation();
+  if (specJob) {
+    if (findSavedEdit(q)) return cancelSpeculation();
+  } else if (findSavedEdit(q)) return;
+  if (KIM && (KIM.kapanisSorusu(q) || instantFor(q, hint))) return cancelSpeculation();
+  if (merged === q && isDuplicateQuestion(norm, Date.now())) return cancelSpeculation();
+  if (specJob && sameQuestion(specJob.norm, norm)) return;
   const fire = () => {
     specTimer = null;
     startSpeculation(merged, hint);
@@ -3770,7 +4041,8 @@ function takeSpeculation(q) {
   const j = specJob;
   specJob = null;
   if (!j) return null;
-  if (j.historyRef === sessionHistory && sameQuestion(j.norm, normalizeText(q)) && ['running', 'done', 'skip'].includes(j.state)) {
+  clearTimeout(j.expiry);
+  if (j.historyRef === sessionHistory && sameQuestion(j.norm, normalizeText(q)) && ['running', 'done'].includes(j.state)) {
     return j;
   }
   j.abort();
@@ -3784,15 +4056,19 @@ async function generateAnswer(textToAnswer, isManual = false, capturedHint = '',
   const takip = !!(opts && opts.takip);
   if (!compound && !takip && cokluSoru(cleanQ).length) compound = true;
   sonAnlik = null;
-  const triggerAt = performance.now();
-  const sttMs = !isManual && lastIvWordsAt ? Math.max(0, Math.min(15000, Date.now() - lastIvWordsAt)) : null;
+  const triggerAt = opts?.triggerAt ?? performance.now();
+  const sttMs = isManual ? null : opts?.sttMs ?? null;
 
   const norm = normalizeText(cleanQ);
   if (!isManual && !compound && isDuplicateQuestion(norm, Date.now())) {
     cancelSpeculation();
     return;
   }
-  markAnswered(cleanQ);
+  const answeredQuestion = () => { markAnswered(cleanQ); };
+  const localReady = label => {
+    answeredQuestion();
+    localLatency(label, triggerAt, sttMs);
+  };
 
   // Kayıtlı düzeltme: aynı/çok benzer soru + aynı sayı/dönem kilidi → Gemini'yi beklemeden anında
   if (!compound && !(opts && opts.skipEdits)) {
@@ -3801,21 +4077,27 @@ async function generateAnswer(textToAnswer, isManual = false, capturedHint = '',
       lastAutoJob = null;
       cancelSpeculation();
       abortVisibleJob();
-      showSavedEdit(cleanQ, saved);
-      setLatencyStatus(0, 'kayıtlı düzeltme');
+      const result = showSavedEdit(cleanQ, saved);
+      if (!result.entry) return;
+      localReady('kayıtlı düzeltme');
       return;
     }
   }
 
   // Kapanış: "Sizin sormak istediğiniz bir şey var mı?" → görüşme hafızasından tek soru (renderer/sorularim.js)
-  if (!(compound && cokluSoru(cleanQ).length) && KIM && KIM.kapanisSorusu(cleanQ) && !(anlikYanit(cleanQ, capturedHint) || {}).id && typeof window.SORULARIM_KAPANIS === 'function') {
+  if (!(compound && cokluSoru(cleanQ).length) && KIM && KIM.kapanisSorusu(cleanQ) && !(instantFor(cleanQ, capturedHint) || {}).id && typeof window.SORULARIM_KAPANIS === 'function') {
     lastAutoJob = null;
     cancelSpeculation();
     abortVisibleJob();
-    window.SORULARIM_KAPANIS(cleanQ, isEnglishText(cleanQ, capturedHint));
+    const token = { norm };
+    pendingQuestion = token;
+    try {
+      const shown = await window.SORULARIM_KAPANIS(cleanQ, isEnglishText(cleanQ, capturedHint));
+      if (shown && pendingQuestion === token) answeredQuestion();
+    } finally { if (pendingQuestion === token) pendingQuestion = null; }
     return;
   }
-  const anlik = compound || takip ? null : anlikYanit(cleanQ, capturedHint);
+  const anlik = compound || takip ? null : instantFor(cleanQ, capturedHint);
   if (anlik) {
     if (typeof ingTerim === 'function') anlik.cevap = ingTerim(anlik.cevap, isEnglishText(cleanQ, capturedHint, false));
     lastAutoJob = null;
@@ -3823,10 +4105,11 @@ async function generateAnswer(textToAnswer, isManual = false, capturedHint = '',
     abortVisibleJob();
     if (['hazir', 'ornek', 'kavram'].includes(anlik.konu)) hazirSon = { id: anlik.id, at: Date.now() };
     isEnglishText(cleanQ, capturedHint, true); // dil hafızası: sonraki kısa soru aynı dilde kalsın
-    const { card } = showCard(cleanQ, anlik.cevap, 'instant', ['hazir', 'bildirim', 'ornek', 'kavram', 'kariyer', 'ekip', 'yabanci'].includes(anlik.konu) ? 'HAZIR' : anlik.uyari ? 'BİLGİ YOK' : anlik.konu === 'iltifat' || anlik.konu === 'surec' ? 'KISA' : 'PROFİL', 'full');
+    const { card, entry } = showCard(cleanQ, anlik.cevap, 'instant', ['hazir', 'bildirim', 'ornek', 'kavram', 'kariyer', 'ekip', 'yabanci'].includes(anlik.konu) ? 'HAZIR' : anlik.uyari ? 'BİLGİ YOK' : anlik.konu === 'iltifat' || anlik.konu === 'surec' ? 'KISA' : 'PROFİL', 'full');
+    if (!entry) return;
     addNotLine(card, anlik.uyari);
     anlikKaydet(cleanQ, card);
-    setLatencyStatus(0, 'profil');
+    localReady('profil');
     return;
   }
 
@@ -3837,12 +4120,28 @@ async function generateAnswer(textToAnswer, isManual = false, capturedHint = '',
       lastAutoJob = null;
       cancelSpeculation();
       abortVisibleJob();
-      anlikKaydet(cleanQ, showCard(cleanQ, instantReply, 'instant', '0ms ANLIK', 'full').card);
-      setLatencyStatus(0, 'havuz');
+      const result = showCard(cleanQ, instantReply, 'instant', '0ms ANLIK', 'full');
+      if (!result.entry) return;
+      anlikKaydet(cleanQ, result.card);
+      localReady('havuz');
       return;
     }
   }
 
+  if (!store.get('gmKey', '') || navigator.onLine === false) {
+    const numbers = !compound && offlineNumbers(cleanQ, isEnglishText(cleanQ, capturedHint, false));
+    if (numbers) {
+      cancelSpeculation();
+      abortVisibleJob();
+      lastAutoJob = null;
+      const { card, entry } = showCard(cleanQ, numbers, 'tech', 'YEREL HESAP');
+      if (!entry) return;
+      anlikKaydet(cleanQ, card);
+      addNotLine(card, 'Yalnız yerel hesap. Takvimde özel süre uzatımlarını ayrıca teyit et.');
+      localReady('yerel hesap');
+      return;
+    }
+  }
   if (!store.get('gmKey', '')) {
     cancelSpeculation();
     showCard(cleanQ, 'Ayarlar (⚙) kısmından Gemini API anahtarını gir.', 'screen', 'HATA', 'simple');
@@ -3859,6 +4158,9 @@ async function generateAnswer(textToAnswer, isManual = false, capturedHint = '',
 
   if (visibleJob && visibleJob !== job) visibleJob.abort(); // eski cevap yeni soruyla yarışmasın
   visibleJob = job;
+  pendingQuestion = job;
+  job.timing.local += Math.round((job.speculative ? performance.now() : job.timing.localStart) - triggerAt);
+  job.answeredQuestion = answeredQuestion;
   presentJob(job, cleanQ, triggerAt, sttMs);
 }
 
@@ -4028,13 +4330,13 @@ function mergeFollowUp(candidateQ) {
 
 /*
  * Birleşik soru: görüşmeci 1. soruyu sorup kısa bir nefesten sonra (≤ COMPOUND_GAP_MS)
- * 2. soruyu eklerse ya da 1. sorunun cevabı hâlâ akarken 2. soru gelirse, iki soru
+ * 2. soruyu aday yanıtlamadan eklerse, iki soru
  * tek metinde birleştirilir ve tek cevap üretilir (önceki soru kaybolmaz).
  */
 function compoundWithPrevious(q) {
   const prev = lastAutoJob || sonAnlik; // anında gösterilen cevabın hemen ardından gelen ikinci soru da birleşir
   if (!prev || prev.historyRef !== sessionHistory || !lastTriggeredQ || prev.displayQ !== lastTriggeredQ) return q;
-  if (!(prev.state === 'running' || (prev.state === 'done' && panelAraligi()))) return q;
+  if (!['running', 'done'].includes(prev.state) || !panelAraligi()) return q;
   const prevNorm = normalizeText(lastTriggeredQ);
   const curNorm = normalizeText(q);
   if (!curNorm || prevNorm.includes(curNorm) || curNorm.includes(prevNorm)) return q; // tekrar ya da zaten birleşik
@@ -4045,11 +4347,11 @@ function compoundWithPrevious(q) {
 function panelAraligi() {
   if (!(ivUtteranceStartAt > 0) || lastCandidateVoiceAt > lastTriggeredAt + 400) return false;
   const farkli = ivKonusmaci !== null && tetikKonusmaci !== null && ivKonusmaci !== tetikKonusmaci;
-  return ivUtteranceStartAt - lastTriggeredAt <= (farkli ? PANEL_GAP_MS : COMPOUND_GAP_MS);
+  return ivUtteranceStartAt >= lastTriggeredAt && ivUtteranceStartAt - lastTriggeredAt <= (farkli ? PANEL_GAP_MS : COMPOUND_GAP_MS);
 }
 function anlikKaydet(q, card) {
   const entry = sessionHistory[sessionHistory.length - 1];
-  sonAnlik = { state: 'done', historyRef: sessionHistory, displayQ: q, card, entry: entry && entry._card === card ? entry : null };
+  sonAnlik = { state: 'done', historyRef: sessionHistory, displayQ: q, card, entry: entry && historyCards.get(entry) === card ? entry : null };
 }
 
 function retirePreviousForCompound() {
@@ -4087,7 +4389,17 @@ function oncekininDevami(q) {
   return !!a && b.length > a.length && b.includes(a);
 }
 
-function triggerNow(isManual = false) {
+function turnTiming() {
+  return { triggerAt: performance.now(), sttMs: lastIvWordsAt ? Math.max(0, Date.now() - lastIvWordsAt) : null };
+}
+function localLatency(label, start, stt) {
+  const local = Math.max(0, Math.round(performance.now() - start));
+  const first = (stt || 0) + local;
+  setLatencyStatus(local, label, stt);
+  if (typeof recordLatency === 'function') recordLatency({ stt, local, modelTTFT: null, first, total: first, source: label });
+}
+function triggerNow(isManual = false, timing = null) {
+  timing ||= turnTiming();
   cancelFallback();
   const __typed = (window.__manualTypedQ || '').trim();
   if (isManual && __typed) { window.__manualTypedQ = ''; const __b = document.getElementById('transcriptBox'); if (__b) __b.textContent = ''; }
@@ -4095,15 +4407,16 @@ function triggerNow(isManual = false) {
     ? (__typed || `${pendingTranscript} ${latestInterimText}`.trim() || recentStatementContext.trim())
     : pendingTranscript.trim();
 
-  if (rawCombined.length < 4) {
+  if (rawCombined.length < 4 && !NLP.shortQuestion(rawCombined)) {
     if (isManual) showToast('Henüz cevaplanacak soru metni yok.', 'info');
     return;
   }
 
-  let candidateQ = isManual ? rawCombined : extractCandidateQuestion(rawCombined);
+  const analysis = analysisFor(rawCombined);
+  let candidateQ = isManual ? rawCombined : analysis.q;
   const capturedHint = dgLangHint;
 
-  if (!isManual && !isRealQuestion(candidateQ) && !matchPool(candidateQ, capturedHint, true)) {
+  if (!isManual && !analysis.real && !matchPool(candidateQ, capturedHint, true)) {
     // "Peki neden?", "Ya Logo?" gibi kısa takip soruları önceki soruya bağlıysa kaçırma
     const followUp = NLP.isShortFollowUp(candidateQ) && lastTriggeredQ && Date.now() - lastTriggeredAt < FOLLOWUP_RESCUE_MS;
     if (!followUp) {
@@ -4115,7 +4428,7 @@ function triggerNow(isManual = false) {
   let compound = false;
   let takip = false;
   // Kendi başına anlamlı kişisel/kapanış sorusu önceki soruyla birleştirilmez ("… kaç yıl tecrübeniz var? Askerlik durumunuz nedir?")
-  const tekBasina = !isManual && KIM && (KIM.kapanisSorusu(candidateQ) || !!anlikYanit(candidateQ, capturedHint));
+  const tekBasina = !isManual && KIM && (KIM.kapanisSorusu(candidateQ) || !!instantFor(candidateQ, capturedHint));
   if (!isManual && (!tekBasina || ((lastAutoJob || sonAnlik) && panelAraligi()))) {
     const merged = compoundWithPrevious(candidateQ);
     if (merged !== candidateQ) {
@@ -4138,7 +4451,7 @@ function triggerNow(isManual = false) {
   dgLangHint = '';
   specAttempts = 0;
   renderTranscript();
-  generateAnswer(candidateQ, isManual, capturedHint, compound, takip ? { takip: true } : null);
+  generateAnswer(candidateQ, isManual, capturedHint, compound, { takip, ...timing });
 }
 
 // Ucu açık biten cümlede ("yoksa hani", "nasıl bir kariyer") sessizlik işareti beklemeyi kısaltmaz: devamı gelebilir
@@ -4150,7 +4463,7 @@ function ucuAcikBekle() {
 }
 
 function handleUtteranceEnd() {
-  if (!autoMode) return;
+  if (fragmentPending() || !autoMode) return;
   if (ucuAcikBekle()) return;
   if (fireFallbackNow()) return;
   if (pendingTranscript.trim()) triggerNow(false);
@@ -4170,12 +4483,26 @@ function majorityWordLang(wordsArr) {
   return best;
 }
 
-function handleInterviewerResult(data, alt, text) {
+// Yalnız eksik terimleri ve belirsiz kısa parçaları beklet. Tam soru doğrudan tetiklenir.
+const FRAGMENT_MS = 600;
+let fragmentUntil = 0;
+function fragmentPending() { return !!pendingTranscript && Date.now() < fragmentUntil; }
+function waitForFragment(q) {
+  const bare = q.replace(/[\s.…,:;-]+$/g, '');
+  if (!bare || /\?$/.test(q) || NLP.shortQuestion(q) || countWords(bare) > 3) return false;
+  return /^(?:peki|peki ya|bu|nas[iı]l|how|what about|ya)$/i.test(bare) ||
+    !!KAVR?.kisaKavram(`${bare} ne`) || /^(?:kdv|sgk|vuk|tfrs|ifrs|vat|tevkifat|stopaj|mizan)$/i.test(bare);
+}
+function handleInterviewerResult(data, alt, text, speechEndAt = null) {
   if (text.trim() && !pendingTranscript && !latestInterimText) { ivUtteranceStartAt = Date.now(); ivKonusmaci = null; }
   if (ivKonusmaci === null) { const r = NLP.speakerRuns(alt && alt.words); if (r.length) ivKonusmaci = r[0].speaker; }
   // STT bekleme ölçümü: yeni kelime ilk göründüğü an (final, interim ile aynıysa zamanı değiştirmez)
-  if (!data.is_final && text !== lastIvInterimText) { lastIvInterimText = text; lastIvWordsAt = Date.now(); }
-  else if (data.is_final && lastIvWordsAt < ivUtteranceStartAt) lastIvWordsAt = Date.now();
+  if (normalizeText(text) !== normalizeText(lastIvInterimText) || lastIvWordsAt < ivUtteranceStartAt) {
+    lastIvInterimText = text;
+    lastIvWordsAt = Date.now();
+  }
+  // Nova sözcük zamanları akıştaki PCM başlangıcına göredir. Yoksa ilk gözlem zamanı kullanılır.
+  if (Number.isFinite(speechEndAt)) lastIvWordsAt = speechEndAt;
   if (data.is_final) lastIvInterimText = '';
   const detected = data.channel?.detected_language
     || (Array.isArray(alt?.languages) && alt.languages[0])
@@ -4206,11 +4533,23 @@ function handleInterviewerResult(data, alt, text) {
   gorusmeyeEkle('interviewer', text);
   pendingTranscript = trimAtWordBoundary(`${pendingTranscript} ${text}`.replace(/\s+/g, ' ').trim(), MAX_PENDING_CHARS);
 
-  const candidateQ = extractCandidateQuestion(pendingTranscript);
-  const isQ = isRealQuestion(candidateQ);
-  const incomplete = isIncompleteUtterance(candidateQ);
+  const timing = turnTiming();
+  fragmentUntil = 0;
+  const { q: candidateQ, real: isQ, incomplete } = analysisFor(pendingTranscript);
+  if (autoMode && waitForFragment(candidateQ)) {
+    pendingTranscript = pendingTranscript.replace(/[\s.…,:;-]+$/g, '');
+    cancelSpeculation();
+    fragmentUntil = Date.now() + FRAGMENT_MS;
+    armFallback(FRAGMENT_MS, () => {
+      fragmentUntil = 0;
+      if (isQ) triggerNow(false);
+      else commitStatementContext();
+    });
+    renderTranscript();
+    return;
+  }
 
-  const poolHit = autoMode && modeSelect.value !== 'star' && !((lastAutoJob || sonAnlik) && compoundWithPrevious(candidateQ) !== candidateQ) ? NLP.findPoolItem(POOL, candidateQ) : null;
+  const poolHit = autoMode && modeSelect.value !== 'star' && !((lastAutoJob || sonAnlik) && compoundWithPrevious(candidateQ) !== candidateQ) ? poolFor(candidateQ) : null;
   if (poolHit && (!incomplete || data.speech_final || poolHit.directPrompt)) {
     const instant = matchPool(candidateQ, dgLangHint, false);
     if (instant === 'COOLDOWN') {
@@ -4227,13 +4566,15 @@ function handleInterviewerResult(data, alt, text) {
       dgLangHint = '';
       specAttempts = 0;
       renderTranscript();
-      markAnswered(candidateQ);
       lastTriggeredQ = candidateQ;
       lastTriggeredAt = Date.now();
       lastAutoJob = null;
       abortVisibleJob();
-      anlikKaydet(candidateQ, showCard(candidateQ, instant, 'instant', '0ms ANLIK', 'full').card);
-      setLatencyStatus(0, 'havuz');
+      const result = showCard(candidateQ, instant, 'instant', '0ms ANLIK', 'full');
+      if (!result.entry) return;
+      anlikKaydet(candidateQ, result.card);
+      markAnswered(candidateQ);
+      localLatency('havuz', timing.triggerAt, timing.sttMs);
       return;
     }
   }
@@ -4244,7 +4585,7 @@ function handleInterviewerResult(data, alt, text) {
   const pace = getPace();
   const endsWithQ = text.trim().endsWith('?');
   if (isQ && (endsWithQ || (data.speech_final && !incomplete))) {
-    triggerNow(false);
+    triggerNow(false, timing);
   } else if (data.speech_final && !isQ) {
     // Son ifade tek başına kısa bir takip sorusuysa triggerNow kurtarır; değilse bağlama at
     if (NLP.isShortFollowUp(candidateQ) && lastTriggeredQ) triggerNow(false);
@@ -4255,8 +4596,8 @@ function handleInterviewerResult(data, alt, text) {
   } else {
     armFallback(pace.statementMs, () => {
       if (!pendingTranscript) return;
-      const qCheck = extractCandidateQuestion(pendingTranscript);
-      if (isRealQuestion(qCheck) || (NLP.isShortFollowUp(qCheck) && lastTriggeredQ)) triggerNow(false);
+      const { q: qCheck, real } = analysisFor(pendingTranscript);
+      if (real || (NLP.isShortFollowUp(qCheck) && lastTriggeredQ)) triggerNow(false);
       else commitStatementContext();
     });
   }
@@ -4279,7 +4620,8 @@ function handleCandidateResult(data, text) {
         syncSpokenFeedback(spokenTarget);
       } else {
         const entry = { type: 'candidate', spoken: clean.slice(0, 600), ts: Date.now() };
-        sessionHistory.push(entry);
+        entry.identityVersion = editScope().identityVersion;
+  sessionHistory.push(entry);
         if (sessionHistory.length > MAX_HISTORY) sessionHistory.splice(0, sessionHistory.length - MAX_HISTORY);
         spokenTarget = entry;
       }
@@ -4500,14 +4842,16 @@ function closePipeline(p) {
 
 function flushPipelineRing(p, handle) {
   const socket = handle && handle.socket ? handle.socket : handle;
-  try {
-    for (const b of p.ring) {
-      if (handle && handle.flux) fluxQueue(handle, b);
+  while (p.ring.length) {
+    const b = p.ring[0];
+    try {
+      if (handle?.flux) fluxQueue(handle, b);
       else socket.send(b);
-    }
-  } catch {}
-  p.ring = [];
-  p.ringBytes = 0;
+    } catch { return false; }
+    p.ring.shift();
+    p.ringBytes -= b.byteLength;
+  }
+  return true;
 }
 
 // Flux: 20 ms'lik worklet parçalarını 80 ms'de birleştirip gönder
@@ -4523,9 +4867,14 @@ function fluxQueue(h, buf) {
     for (const b of h.fluxBuf) { all.set(b, off); off += b.byteLength; }
     const sendChunk = all.slice(0, FLUX_CHUNK_BYTES);
     const rem = all.slice(FLUX_CHUNK_BYTES);
+    try { h.socket.send(sendChunk.buffer); }
+    catch (err) {
+      h.fluxBuf.pop(); // son parça pipelineSend tarafından tekrar sıraya alınır
+      h.fluxBytes -= bytes.byteLength;
+      throw err;
+    }
     h.fluxBuf = rem.byteLength ? [rem] : [];
     h.fluxBytes = rem.byteLength;
-    try { h.socket.send(sendChunk.buffer); } catch { break; }
   }
 }
 
@@ -4533,17 +4882,17 @@ function pipelineSend(p, buf) {
   if (p.closed || pipelines[p.role] !== p) return;
   const h = channelHandles[p.role];
   if (h && h.state === 'open' && h.socket.readyState === WebSocket.OPEN) {
-    if (p.ring.length) flushPipelineRing(p, h);
-    if (h.flux) {
-      fluxQueue(h, buf);
-      return;
-    }
-    try { h.socket.send(buf); } catch {}
-  } else {
-    p.ring.push(buf);
-    p.ringBytes += buf.byteLength;
-    while (p.ringBytes > PCM_RING_MAX_BYTES && p.ring.length) p.ringBytes -= p.ring.shift().byteLength;
+    try {
+      if (!p.ring.length || flushPipelineRing(p, h)) {
+        if (h.flux) fluxQueue(h, buf);
+        else h.socket.send(buf);
+        return;
+      }
+    } catch { /* gönderilemeyen parça da halkada korunur */ }
   }
+  p.ring.push(buf);
+  p.ringBytes += buf.byteLength;
+  while (p.ringBytes > PCM_RING_MAX_BYTES && p.ring.length) p.ringBytes -= p.ring.shift().byteLength;
 }
 
 async function getSystemStream() {
@@ -4712,6 +5061,7 @@ async function refreshAudioOnly(reason = '') {
       const op = pipelines[role];
       const np = built[role];
       np.sourceKind = kind;
+      np.stt = op.stt;
       np.ring = op.ring;            // bekleyen tampon kaybolmaz
       np.ringBytes = op.ringBytes;
       op.closed = true;
@@ -4810,6 +5160,29 @@ setInterval(() => {
   }
 }, 1000);
 
+// Anahtarların kendisi ve önekleri gösterilmez. Durum için ağ isteği gerekmez.
+async function refreshHealth() {
+  const ui = $('connectionHealth');
+  const live = $('liveHealth');
+  if (!ui || !live) return;
+  let state;
+  try { state = bridge.mobil ? { temporary: ['gmKey', 'dgKey'] } : await bridge.invoke('db-health'); }
+  catch { state = null; }
+  const key = k => !store.get(k) ? 'eksik' : state?.readOnly || state?.temporary?.includes(k) ? 'yalnız RAM' : 'girildi';
+  const cooldown = Math.ceil(((modelCooldownUntil[primaryModel()] || 0) - Date.now()) / 1000);
+  const roles = Object.values(channelHandles).filter(Boolean).map(h => {
+    const status = { open: 'bağlı', connecting: 'bağlanıyor', retrying: 'yeniden deneniyor', failed: 'hata' }[h.state];
+    return [h.role === 'candidate' ? 'Aday' : 'Görüşmeci', status, h.lang, h.diarize ? 'ayrım açık' : '', h.usedTerms ? '' : 'terimsiz'].filter(Boolean).join(' · ');
+  });
+  const lines = [navigator.onLine ? 'Ağ çevrimiçi' : 'Ağ çevrimdışı', `Gemini ${key('gmKey')}`, `Deepgram ${key('dgKey')}`];
+  const text = [lines.join(' · '), `${modelChain().join(' → ')}${cooldown > 0 ? ` · ana model ${cooldown} sn bekliyor` : ''}`,
+    ...roles, state?.readOnly ? 'Veritabanı okunamadı. Dosyalar korunuyor, bu oturum kaydedilmeyecek.' : ''].filter(Boolean).join('\n');
+  if (ui.textContent !== text) ui.textContent = live.textContent = text;
+  return state;
+}
+setInterval(() => {
+  if (settingsDiv.style.display === 'flex' || $('latPanel')?.style.display === 'flex') refreshHealth();
+}, 2000);
 function refreshConnStatus() {
   if (!isListening) return;
   const hs = Object.values(channelHandles);
@@ -4911,12 +5284,12 @@ function renderJdTermsPreview() {
   renderJdTermsPreview();
 }
 
-function buildDeepgramUrl(kind, withTerms, diarize = false) {
-  const lang = sttLang(); // 'tr' | 'en' | 'multi' — hepsi Nova-3 (Türkçe artık Nova-2 değil)
+function buildDeepgramUrl(kind, withTerms, diarize = false, options = null) {
+  const lang = options?.lang || sttLang(); // 'tr' | 'en' | 'multi' — hepsi Nova-3 (Türkçe artık Nova-2 değil)
   const pace = getPace();
   const params = [
     `model=nova-3&language=${lang}`,
-    ...(lang === 'multi' ? sttLangHints().map((h) => `language_hint=${h}`) : []),
+    ...(lang === 'multi' ? (options?.hints || sttLangHints()).map((h) => `language_hint=${h}`) : []),
     'smart_format=true',
     'no_delay=true',
     'interim_results=true',
@@ -4969,18 +5342,22 @@ function handleSocketMessage(role, handle, msg) {
     }
     if (data.type && data.type !== 'Results') return;
 
-    handle.sonuc = true;
-    kisaKapanis = 0;
     const alt = data.channel?.alternatives?.[0];
     const ham = (role === 'interviewer' && NLP.speakerText(alt && alt.words)) || (typeof alt?.transcript === 'string' ? alt.transcript : '');
     const text = KIM ? KIM.sttDuzelt(ham, kimlikKayit()) : ham;
-    if (!text) {
+    if (!text.trim()) {
       if (role === 'interviewer' && autoMode && data.is_final && data.speech_final && !ucuAcikBekle()) fireFallbackNow();
       return;
     }
+    handle.sonuc = true;
+    handle.channelState.failures = 0;
+    handle.channelState.quickCloses = 0;
     if (role === 'candidate') handleCandidateResult(data, text);
     else {
-      handleInterviewerResult(data, alt, text);
+      const end = alt?.words?.at(-1)?.end;
+      const at = Number.isFinite(end) && end > 0 ? handle.audioStartAt + Math.round(end * 1000) : NaN;
+      const age = Date.now() - at;
+      handleInterviewerResult(data, alt, text, age >= 0 && age < 30000 ? at : null);
       // Flux "büyük ihtimalle bitti" dedi → spekülatif cevabı beklemeden başlat (EndOfTurn gelince aynen kullanılır)
       if (data.fluxEvent === 'EagerEndOfTurn' && autoMode && !interviewerIsLeak(text)) {
         scheduleSpeculation(`${pendingTranscript} ${text}`, dgLangHint, true);
@@ -5010,14 +5387,12 @@ function scheduleReconnect(role, handle, pipeline, dgKey, nextRetry) {
   }, wait);
 }
 
-const DG_ACILIS_MS = 8000;
 const DG_SESSIZ_MS = 30000;      // ses giderken Deepgram'dan hiç mesaj gelmezse
 const DG_BIRIKME_BAYT = 128000;  // gönderilemeyen ~4 sn ses
 function dgYedekSifirla() {
   keytermsBroken = false;
   diarizeBroken = false;
   diarizeEski = false;
-  kisaKapanis = 0;
   fluxBroken = false;
   fluxV15Broken = false;
   multiBroken = false;
@@ -5046,24 +5421,30 @@ function connectChannel(role, dgKey, retryCount = 0) {
   if (!pipeline || pipeline.closed || !isListening) return;
   teardownChannel(role);
 
-  const useTerms = !keytermsBroken;
+  // Görüşmeciye özgü Flux ve diarize tercihleri adayın Nova-3 seçeneklerini değiştirmez.
+  const channelState = pipeline.stt ||= { failures: 0, quickCloses: 0 };
+  const candidate = role === 'candidate';
+  const useTerms = candidate ? !channelState.noTerms : !keytermsBroken;
   const flux = useFluxFor(role, pipeline.kind);
   const trMulti = !flux && langSelect.value === 'trauto' && sttLang() === 'multi';
   const diarize = role === 'interviewer' && !flux && !diarizeBroken; // Flux konuşmacı etiketi vermez
+  const candidateMulti = candidate && langSelect.value === 'trauto' && !channelState.trOnly;
+  const lang = candidate && langSelect.value === 'trauto' ? (candidateMulti ? 'multi' : 'tr') : sttLang();
+  const hints = candidate ? (candidateMulti && !channelState.noHints ? ['tr', 'en'] : []) : sttLangHints();
   const handle = {
-    diarize, role, socket: null, recorder: null, reconnectTimer: null, keepAliveTimer: null, openedAt: 0,
+    channelState, lang, diarize, role, socket: null, recorder: null, reconnectTimer: null, keepAliveTimer: null, openedAt: 0,
     state: retryCount > 0 ? 'retrying' : 'connecting', retry: retryCount, usedTerms: useTerms,
     flux, fluxLast: '', fluxBuf: [], fluxBytes: 0, lastAudioAt: 0,
-    trMulti, usedHints: trMulti && sttLangHints().length > 0,
+    trMulti: candidate ? candidateMulti : trMulti, usedHints: hints.length > 0,
     fluxV15: flux && !fluxV15Broken, sonMesajAt: 0, acilisTimer: null, asildi: false
   };
   // Ayar imzası: aynı ayarla daha önce açıldıysa açılamama ret değil ağ sorunudur
-  handle.imza = [role, sttLang(), flux, handle.fluxV15, useTerms, diarize && (diarizeEski ? 'eski' : 'yeni'), handle.usedHints].join('|');
+  handle.imza = [role, lang, flux, handle.fluxV15, useTerms, diarize && (diarizeEski ? 'eski' : 'yeni'), handle.usedHints].join('|');
   channelHandles[role] = handle;
 
   let socket;
   try {
-    socket = new WebSocket(flux ? buildFluxUrl(useTerms) : buildDeepgramUrl(pipeline.kind, useTerms, diarize && diarizeEski ? 'eski' : diarize), ['token', dgKey]);
+    socket = new WebSocket(flux ? buildFluxUrl(useTerms) : buildDeepgramUrl(pipeline.kind, useTerms, diarize && diarizeEski ? 'eski' : diarize, { lang, hints }), ['token', dgKey]);
   } catch {
     handle.state = 'failed';
     refreshConnStatus();
@@ -5077,6 +5458,8 @@ function connectChannel(role, dgKey, retryCount = 0) {
     if (channelHandles[role] !== handle || handle.openedAt) return;
     handle.asildi = true;
     try { socket.close(); } catch {}
+    // Bazı ağ geçişlerinde close olayı hiç gelmez. Geç gelirse tek zamanlayıcıyı yeniler.
+    if (!handle.reconnectTimer && channelHandles[role] === handle) agSorunu(role, handle, pipeline, dgKey, retryCount);
   }, DG_ACILIS_MS);
   refreshConnStatus();
 
@@ -5102,13 +5485,14 @@ function connectChannel(role, dgKey, retryCount = 0) {
       multiWarnShown = true;
       showToast('Çok dilli ses modeli açılamadı; bu oturum Türkçe modelle sürüyor (İngilizce sorular zayıf yazılabilir). Dinle\'yi yeniden başlatınca tekrar denenir.', 'err');
     }
-    if (!handle.usedTerms && keytermsBroken && !keytermWarnShown) {
+    if (!candidate && !handle.usedTerms && keytermsBroken && !keytermWarnShown) {
       keytermWarnShown = true;
       showToast('Deepgram bağlantısı özel terimlerle açılamadı; bu oturum terimsiz sürüyor (terim doğruluğu düşebilir). Ayarlar → özel terimleri kısaltıp Dinle\'yi yeniden başlat.', 'err');
     }
 
     const cur = pipelines[role] || pipeline;
     if (cur.kind === 'pcm') {
+      handle.audioStartAt = handle.openedAt - Math.round((cur.ringBytes || 0) * 1000 / (2 * PCM_SAMPLE_RATE));
       flushPipelineRing(cur, handle); // bağlantı kurulurken biriken sesi kayıpsız gönder (Flux'ta 80ms çerçeveli)
     } else {
       try {
@@ -5160,7 +5544,13 @@ function connectChannel(role, dgKey, retryCount = 0) {
     }
   };
 
-  socket.onclose = () => {
+  const retrySettings = () => {
+    clearTimeout(handle.reconnectTimer);
+    handle.reconnectTimer = setTimeout(() => {
+      if (isListening && channelHandles[role] === handle) connectChannel(role, dgKey, retryCount);
+    }, 100);
+  };
+  socket.onclose = (event = {}) => {
     clearTimeout(handle.acilisTimer);
     clearInterval(handle.keepAliveTimer);
     handle.keepAliveTimer = null;
@@ -5172,81 +5562,75 @@ function connectChannel(role, dgKey, retryCount = 0) {
       handle.recorder = null;
     }
     if (!isListening || channelHandles[role] !== handle) return;
-    // Ağ sorunu: bu ayar daha önce açılmıştı ya da bağlantı asılı kaldı → özellik kapatılmaz, aynı ayarla yeniden denenir
-    if (handle.openedAt === 0 && (handle.asildi || dgAcilan.has(handle.imza))) {
+    // Kısa ağ kopmalarında iyi bilinen ayar korunur. Israrlı ret aynı imzada sonsuza kadar dönmez.
+    const quick = handle.openedAt > 0 && !handle.sonuc && Date.now() - handle.openedAt < 5000;
+    const rejected = [1003, 1008].includes(event.code);
+    if (!handle.openedAt && !rejected && (handle.asildi || dgAcilan.has(handle.imza))) {
+      if (!navigator.onLine || ++channelState.failures <= 7) {
+        agSorunu(role, handle, pipeline, dgKey, retryCount);
+        return;
+      }
+      dgAcilan.delete(handle.imza);
+    }
+    if (quick && ++channelState.quickCloses >= 2) {
+      channelState.quickCloses = 0;
+      if (handle.diarize) {
+        diarizeBroken = true;
+        console.warn('Deepgram konuşmacı ayrımı kesildi. Etiketsiz devam ediliyor.');
+      } else if (navigator.onLine) handle.openedAt = 0;
+    }
+    if (candidate && !handle.openedAt && navigator.onLine) {
+      if (handle.usedHints) channelState.noHints = true;
+      else if (handle.usedTerms) channelState.noTerms = true;
+      else if (handle.trMulti) channelState.trOnly = true;
+      else Object.assign(channelState, { noHints: false, noTerms: false, trOnly: false, failures: 0 });
       agSorunu(role, handle, pipeline, dgKey, retryCount);
       return;
-    }
-    // Konuşmacı ayrımı kabul edilip hiç sonuç gelmeden iki kez kapandıysa etiketsiz devam
-    if (handle.openedAt > 0 && handle.diarize && !handle.sonuc && Date.now() - handle.openedAt < 5000 && !diarizeBroken && ++kisaKapanis >= 2) {
-      diarizeBroken = true;
-      console.warn('Deepgram konuşmacı ayrımlı bağlantı hemen kapanıyor; etiketsiz devam ediliyor.');
     }
     // Flux v1.5 hiç açılmadıysa → önce v1.0 takma adı (flux-general-en) denenir
     if (handle.openedAt === 0 && handle.flux && handle.fluxV15 && navigator.onLine && !fluxV15Broken) {
       fluxV15Broken = true;
       console.warn('Deepgram Flux v1.5 açılmadı; flux-general-en (v1.0) deneniyor.');
-      handle.reconnectTimer = setTimeout(() => {
-        if (isListening && channelHandles[role] === handle) connectChannel(role, dgKey, retryCount);
-      }, 100);
-      return;
+      return retrySettings();
     }
     // Flux hiç açılmadıysa (hesap erişimi/parametre) → bu oturum Nova-3 İngilizce ile devam et
     if (handle.openedAt === 0 && handle.flux && navigator.onLine && !fluxBroken) {
       fluxBroken = true;
       console.warn('Deepgram Flux bağlantısı açılmadı; Nova-3 İngilizce ile devam ediliyor.');
-      handle.reconnectTimer = setTimeout(() => {
-        if (isListening && channelHandles[role] === handle) connectChannel(role, dgKey, retryCount);
-      }, 100);
-      return;
+      return retrySettings();
     }
     // Canlı uçta diarize_model reddedildiyse önce eski diarize=true denenir
     if (handle.openedAt === 0 && handle.diarize && navigator.onLine && !diarizeEski && !diarizeBroken) {
       diarizeEski = true;
       console.warn('Deepgram diarize_model reddedildi; diarize=true deneniyor.');
-      handle.reconnectTimer = setTimeout(() => {
-        if (isListening && channelHandles[role] === handle) connectChannel(role, dgKey, retryCount);
-      }, 100);
-      return;
+      return retrySettings();
     }
     // Konuşmacı ayrımı reddedildiyse (plan/eşzamanlılık sınırı) → aynı ayarlarla etiketsiz devam
     if (handle.openedAt === 0 && handle.diarize && navigator.onLine && !diarizeBroken) {
       diarizeBroken = true;
       console.warn('Deepgram konuşmacı ayrımı açılmadı; etiketsiz devam ediliyor.');
-      handle.reconnectTimer = setTimeout(() => {
-        if (isListening && channelHandles[role] === handle) connectChannel(role, dgKey, retryCount);
-      }, 100);
-      return;
+      return retrySettings();
     }
     // TR+EN: dil ipucu reddedildiyse (400) önce ipucusuz çok dilli model denenir
     if (handle.openedAt === 0 && handle.usedHints && navigator.onLine && !langHintsBroken) {
       langHintsBroken = true;
       console.warn('Deepgram language_hint reddedildi; çok dilli model ipucusuz deneniyor.');
-      handle.reconnectTimer = setTimeout(() => {
-        if (isListening && channelHandles[role] === handle) connectChannel(role, dgKey, retryCount);
-      }, 100);
-      return;
+      return retrySettings();
     }
     // Anahtar terim parametresi bu model/dilde desteklenmiyorsa bağlantı hiç açılmaz → terimsiz tekrar dene
     if (handle.openedAt === 0 && handle.usedTerms && navigator.onLine && !keytermsBroken) {
       keytermsBroken = true;
       console.warn('Deepgram keyterm/keywords reddedildi; terimsiz devam ediliyor.');
-      handle.reconnectTimer = setTimeout(() => {
-        if (isListening && channelHandles[role] === handle) connectChannel(role, dgKey, retryCount);
-      }, 100);
-      return;
+      return retrySettings();
     }
     // TR+EN: çok dilli model hiç açılmadıysa → bu oturum eski Türkçe Nova-3 ile devam (cevaplar kesilmesin)
     if (handle.openedAt === 0 && handle.trMulti && navigator.onLine && !multiBroken) {
       multiBroken = true;
       console.warn('Deepgram çok dilli bağlantı açılmadı; Türkçe Nova-3 ile devam ediliyor.');
-      handle.reconnectTimer = setTimeout(() => {
-        if (isListening && channelHandles[role] === handle) connectChannel(role, dgKey, retryCount);
-      }, 100);
-      return;
+      return retrySettings();
     }
     // Bütün yedekler de açılmadıysa sorun ayarda değil ağda/anahtardadır: sonraki deneme tam ayarla başlar
-    if (handle.openedAt === 0 && navigator.onLine && ![...dgAcilan].some((x) => x.startsWith(`${role}|`))) dgYedekSifirla();
+    if (!candidate && !handle.openedAt && navigator.onLine) dgYedekSifirla();
     const stableSession = handle.openedAt > 0 && (Date.now() - handle.openedAt > 5000);
     scheduleReconnect(role, handle, pipeline, dgKey, stableSession ? 1 : retryCount + 1);
   };
@@ -5258,7 +5642,6 @@ function restartSocketsOnly() {
   cancelFallback();
   keytermsBroken = false;
   diarizeEski = false;
-  kisaKapanis = 0;
   dgAcilan.clear();
   diarizeBroken = false;
   keytermWarnShown = false;
@@ -5270,7 +5653,12 @@ function restartSocketsOnly() {
   multiWarnShown = false;
   Object.keys(pipelines).forEach((role) => {
     const p = pipelines[role];
-    if (p && !p.closed && p.stream.active) connectChannel(role, dgKey, 0);
+    if (p && !p.closed && p.stream.active) {
+      p.stt = null;
+      p.ring.length = 0;
+      p.ringBytes = 0;
+      connectChannel(role, dgKey, 0);
+    }
   });
 }
 
@@ -5312,7 +5700,6 @@ async function startListening() {
   isListening = true;
   keytermsBroken = false;
   diarizeEski = false;
-  kisaKapanis = 0;
   dgAcilan.clear();
   diarizeBroken = false;
   keytermWarnShown = false;
@@ -5467,6 +5854,10 @@ setInterval(() => {
 
 window.addEventListener('beforeunload', () => {
   flushAllPendingSaves();
+  cancelProfileRequests();
+  cancelSpeculation();
+  for (const id of llmHandlers.keys()) bridge.send('llm-abort', id);
+  llmHandlers.clear();
   abortVisibleJob();
   stopListening();
 });

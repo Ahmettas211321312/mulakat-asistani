@@ -35,6 +35,7 @@ function pickStarStory(question, storiesOverride = null) {
   if (!Array.isArray(storiesOverride)) {
     const kendi = pickStarStory(question, getStarStories()); // adayın kendi yazdığı hikâye önceliklidir
     if (kendi) return kendi;
+    if (typeof fixedProfileAllowed === 'function' && !fixedProfileAllowed()) return '';
     const K = typeof KONUSMA !== 'undefined' ? KONUSMA : null;
     const o = K && (K.davranissal(question) || K.trDavranissal(question)) ? K.starOrnek(question) : null;
     return o ? (K.davranissal(question) ? o.en : o.tr).replace(/\n/g, ' ') : '';
@@ -628,7 +629,7 @@ function scheduleFollowUps(info, card, question, answer) {
     if (local.length || localOnly) { renderFollowUps(card, local); return; }
     takipTimer = setTimeout(async () => {
       takipTimer = null;
-      const busy = (visibleJob && visibleJob.state === 'running') || (modelCooldownUntil[TAKIP_MODEL] || 0) > Date.now() || navigator.onLine === false;
+      const busy = (typeof specJob !== 'undefined' && specJob?.state === 'running') || (visibleJob && visibleJob.state === 'running') || (modelCooldownUntil[TAKIP_MODEL] || 0) > Date.now() || navigator.onLine === false;
       if (busy || !card.isConnected || !store.get('gmKey', '')) return;
       const ctrl = new AbortController();
       takipCtrl = ctrl;
@@ -935,7 +936,7 @@ function latencyStats(log = latencyLog) {
     n: log.length, ok: ok.length,
     timeouts: log.filter((x) => x.failed === 'timeout').length,
     errors: log.filter((x) => x.failed === 'error').length,
-    stt: st('stt'), first: st('first'), total: st('total'),
+    stt: st('stt'), local: st('local'), modelTTFT: st('modelTTFT'), first: st('first'), total: st('total'),
     fallback: ok.filter((x) => x.fallback).length,
     spec: ok.filter((x) => x.spec).length,
     models
@@ -950,7 +951,7 @@ function latBottleneck(s) {
   if ((s.timeouts + s.errors) / s.n >= 0.2) return 'Sık zaman aşımı/hata: internet bağlantısını ve API kotasını kontrol et (Ayarlar → Bağlantıyı Test Et).';
   if (s.ok && s.fallback / s.ok >= 0.3) return 'Birincil model sık düşüyor (kota/429 veya yoğunluk): cevapların çoğu yedek modelden geliyor.';
   const stt = s.stt.med;
-  const first = s.first.med;
+  const first = s.modelTTFT?.med ?? s.first.med;
   if (Number.isFinite(stt) && stt >= 900 && (!Number.isFinite(first) || stt > first)) return 'En çok bekleme konuşma sonunu algılamada (STT): görüşmeci sustuktan sonra tetikleme geç geliyor.';
   if (Number.isFinite(first) && first >= 1500) return 'Model ilk kelimeyi geç veriyor: ağ yavaş veya model yoğun; "Bağlantıyı Test Et" ile ms değerine bak.';
   if (Number.isFinite(s.total.med) && s.total.med >= 7000) return 'İlk kelime hızlı ama cevaplar geç tamamlanıyor (uzun cevap veya yavaş akış).';
@@ -995,15 +996,19 @@ function renderLatPanel() {
   const last = latencyLog.slice(-5).reverse().map((x) => {
     const t = new Date(x.ts).toLocaleTimeString('tr-TR', { hour: '2-digit', minute: '2-digit', second: '2-digit' });
     if (x.failed) return `${t}  <span class="bad">${x.failed === 'timeout' ? 'zaman aşımı' : 'hata'}</span>`;
-    return `${t}  STT ${latFmt(x.stt)} · ilk ${latFmt(x.first)} · bitiş ${latFmt(x.total)}${x.spec ? ' · ön-hazır' : ''}${x.fallback ? ' · yedek' : ''}`;
+    return `${t}  STT ${latFmt(x.stt)} · yerel ${latFmt(x.local)} · model ${latFmt(x.modelTTFT)} · ilk ${latFmt(x.first)} · bitiş ${latFmt(x.total)}${x.spec ? ' · ön-hazır' : ''}${x.fallback ? ' · yedek' : ''}`;
   }).join('\n');
   renkliYaz(body, [
     cfgLine,
     ...(mixed ? ['<span class="mid">Ölçümler farklı ses ayarlarıyla alınmış; karşılaştırma için Sıfırla\'ya basıp yeniden ölç.</span>'] : []),
     `${s.n} cevap · ${s.ok} başarılı${s.timeouts ? ` · ${s.timeouts} zaman aşımı` : ''}${s.errors ? ` · ${s.errors} hata` : ''}`,
     row('STT bekleme', s.stt, 700, 1200),
-    row('İlk kelime', s.first, 800, 1500),
-    row('Bitiş', s.total, 3500, 6500),
+    row('Yerel analiz', s.local, 50, 150),
+    row('Model TTFT', s.modelTTFT, 800, 1500),
+    row('İlk görünüm', s.first, 900, 1800),
+    row('Toplam', s.total, 3500, 6500),
+    'STT son kelimenin ses zamanından (yoksa ilk gözlemden) tetiklemeye kadar ölçülür. İlk görünüm ve toplam STT beklemesini içerir.',
+    'Model süresi son istekte ilk metne kadardır. Yerel yanıtlarda boş kalır. Ön istek süreleri çakışabilir.',
     `Ön-hazır (spekülatif): ${s.spec}/${s.ok} · yedek model: ${s.fallback}/${s.ok}`,
     `Modeller: ${models}`,
     `<b>Teşhis:</b> ${escapeText(s.bottleneck)}`,
@@ -1278,12 +1283,6 @@ function sectorSourceTexts(name) {
   return { info: String(cp.companyInfo || '').trim(), jd: String(live || (typeof saved === 'string' ? saved : '') || '').trim() };
 }
 
-function sectorPanelManual() {
-  const s = _hasDOM ? $('sectorInput') : null;
-  const r = _hasDOM ? $('roleFocusInput') : null;
-  return { sector: s ? s.value.trim() : '', roleFocus: r ? r.value.trim() : '' };
-}
-
 // manual: { sector, roleFocus } — panelde elle yazılanlar (yanlış tespit düzeltmesi); otomatik akışta boş
 function refreshSectorProfile(name, { silent = false, manual = {} } = {}) {
   const say = (m, t) => { if (!silent && typeof showToast === 'function') showToast(m, t); };
@@ -1293,12 +1292,14 @@ function refreshSectorProfile(name, { silent = false, manual = {} } = {}) {
   const ms = cleanSectorLabel(manual.sector);
   if (!src.info && !src.jd && !ms) { say('Önce "Bilgileri Çek" veya "İlanı Çek" ile şirket/ilan metni ekle ya da sektörü elle yaz.', 'err'); return Promise.resolve(null); }
   if (sectorBusy[name]) return sectorBusy[name];
+  const signal = typeof profileLife !== 'undefined' ? profileLife.signal : null;
   sectorBusy[name] = (async () => {
     try {
       const { text } = await geminiGenerateText({
         timeoutMs: 30000, background: true,
         body: { contents: [{ parts: [{ text: sectorPrompt(name, src.info, src.jd, manual) }] }], generationConfig: { maxOutputTokens: 1024, temperature: 0.2 } }
       });
+      if (signal?.aborted) return null;
       const patch = mergeSectorProfile(sectorProfileOf(name), parseSectorProfile(text), manual);
       saveCompanyProfile(name, patch);
       if (typeof showToast === 'function' && (!silent || patch.sector)) {
@@ -1308,6 +1309,7 @@ function refreshSectorProfile(name, { silent = false, manual = {} } = {}) {
       }
       return patch;
     } catch (err) {
+      if (signal?.aborted) return null;
       say('Sektör profili oluşturulamadı: ' + (err && err.message ? err.message : err), 'err');
       return null;
     } finally {

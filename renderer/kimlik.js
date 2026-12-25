@@ -109,12 +109,17 @@
     const p = {};
     ALANLAR.forEach((k) => {
       let v = kayit && typeof kayit === 'object' && typeof kayit[k] === 'string' ? kayit[k] : VARSAYILAN[k];
+      if (k === 'ek' && kayit?.surum === SURUM && typeof kayit.ek !== 'string') v = '';
       const eski = kayit && (kayit.surum === '9' ? ESKI_9 : kayit.surum === '8' ? ESKI_8 : kayit.surum === '7' ? ESKI_7 : kayit.surum === '6' ? ESKI_6 : kayit.surum === '5' ? ESKI_5 : kayit.surum === '4' ? ESKI_4 : kayit.surum === '3' ? ESKI_3 : kayit.surum === '2' ? ESKI_2 : !kayit.surum ? ESKI : null);
       if (eski && eski[k] && v.trim() === eski[k]) v = VARSAYILAN[k];
       if (ENERJI[k] && (v.trim() === ENERJI[k] || v.trim() === VARSAYILAN[k])) v = enerjiMi() ? ENERJI[k] : VARSAYILAN[k];
-      if (k === 'ek' && !v.trim() && kayit && kayit.surum !== SURUM) v = VARSAYILAN.ek;
+      if (k === 'ek' && !v.trim() && kayit && /^([1-9]|10|11)$/.test(kayit.surum)) v = VARSAYILAN.ek;
       p[k] = String(v).replace(/\s+/g, ' ').trim().slice(0, SINIR[k] || 160);
     });
+    // V10'un alanı yalnız serbest nottu. O sürümün ücret varsayımını sadece eski kayıt okunurken koru.
+    if (kayit?.surum === '10' && !/maaş|ücret|beklenti/i.test(p.ek)) {
+      Object.defineProperty(p, 'eskiUcret', { value: VARSAYILAN.ek });
+    }
     return p;
   }
 
@@ -305,7 +310,12 @@
 
   const istenen = (soru) => { const m = duz(soru).match(/ (\d{1,2}|bes|alti|yedi|sekiz|dokuz|on|five|six|seven|eight|ten) (yil|years?)/); return m ? Number(m[1]) || YAZIYLA[m[1]] || 0 : 0; };
   const sayEn = (l) => (l.length > 1 ? `${l.slice(0, -1).join(', ')} and ${l[l.length - 1]}` : l[0] || '');
-  const varsayilanGecmis = (p) => p.detay === VARSAYILAN.detay || p.detay === ENERJI.detay;
+  const varsayilanGecmis = (p) => ['detay', 'sirketler', 'isler', 'yil', 'programlar'].every(k =>
+    p[k] === VARSAYILAN[k] || (ENERJI[k] && p[k] === ENERJI[k]));
+  const sabitUygun = kayit => {
+    const p = profil(kayit);
+    return varsayilanGecmis(p) && ALANLAR.every(k => k === 'ek' || p[k] === VARSAYILAN[k] || p[k] === ENERJI[k]);
+  };
   const sirketOzet = (p) => say(liste(p.sirketler).slice(0, 3).map((x) => x.replace(/\s*\([^)]*\)/, '')));
   function gercek(konu, p, soru, en) {
     const n = yilSayi(p);
@@ -323,24 +333,25 @@
         if (en) return /düz lise/i.test(tur) ? `I went to a regular high school${okul ? `, ${okul}` : ''}, not a vocational one.` : '';
         return `${/meslek|ticaret/.test(fold(soru)) && !/meslek/i.test(tur) ? 'Meslek lisesi değil, ' : ''}${tur} mezunuyum${okul ? `; ${okul}'nda okudum` : ''}.${p.universite ? ` Ardından ${uniKisa(p)} ${lisansMi(p) ? 'lisansını' : 'bölümünü'} çalışırken bitirdim.` : ''}`.replace(/^./, (c) => c.toLocaleUpperCase('tr-TR'));
       }
-      case 'egitim': return !p.universite ? '' : en ? `I hold ${lisansMi(p) ? 'a bachelor\'s' : 'a'} degree in Business Administration from Anadolu University. I completed it while working.` : `${uniKisa(p)} ${lisansMi(p) ? 'lisans ' : ''}mezunuyum. Okulu çalışırken bitirdim.`;
+      case 'egitim': return !p.universite || (en && p.universite !== VARSAYILAN.universite) ? '' : en ? `I hold ${lisansMi(p) ? 'a bachelor\'s' : 'a'} degree in Business Administration from Anadolu University. I completed it while working.` : `${uniKisa(p)} ${lisansMi(p) ? 'lisans ' : ''}mezunuyum. Okulu çalışırken bitirdim.`;
       case 'askerlik': return !p.askerlik ? '' : /muaf/i.test(p.askerlik) ? (en ? 'I am exempt from military service.' : 'Askerlikten muafım.') : en ? '' : `Askerlik durumum: ${p.askerlik.replace(/[.\s]+$/, '')}.`;
       case 'ingilizce': return !p.ingilizce ? '' : en ? `My English is at ${p.ingilizce} level.` : `İngilizcem ${p.ingilizce} düzeyinde.`;
       case 'kariyer': {
+        if (!varsayilanGecmis(p)) return '';
         const t = sirketTuru();
         if (t === 'danisman') return en ? 'I want to stay in outsourcing and advisory. I got used to this way of working at Crowe and KPMG. Working with many clients helps me grow. I want to specialise in tax and legislation.' : 'Danışmanlık ve dış kaynak tarafında kalmak istiyorum. Crowe ve KPMG\'de bu çalışma düzenine alıştım. Birden fazla müşteriyle çalışmak beni geliştiriyor. Vergi ve mevzuat tarafında uzmanlaşmak istiyorum.';
         return t !== 'reel' ? '' : en ? 'I want to do end-to-end accounting inside one company. My outsourcing years gave me a strong base. Now I want to own the process from booking to closing and tax returns.' : 'Şirket içinde, uçtan uca muhasebe yapmak istiyorum. Dış kaynak tarafında farklı firmalar gördüm, temelim oradan geliyor. Artık kayıttan kapanışa ve beyannameye kadar tek şirketin sürecini üstlenmek istiyorum.';
       }
       case 'ekip': return !varsayilanGecmis(p) || / (kpmg|borusan|satguru)\w* /.test(duz(soru)) ? '' : en ? 'At Crowe, we were around fifty people.' : 'Crowe\'da yaklaşık elli kişiydik.';
       case 'yabanci': return !p.ingilizce ? '' : en ? 'I know the accounting terms in English. I keep practising my speaking.' : 'Muhasebe terimlerini İngilizce biliyorum. Konuşma pratiğimi de geliştiriyorum.';
-      case 'olay': return en ? 'At KPMG, serving Borusan, I found a difference in a month-end account reconciliation. I checked the SAP FI and MM records and found the cause. With my manager\'s approval, I corrected it before closing.' : 'KPMG üzerinden Borusan\'da ay sonu cari mutabakatında bir fark gördüm. SAP FI ve MM kayıtlarını karşılaştırıp nedenini buldum. Kapanıştan önce yönetici onayıyla düzelttim.';
+      case 'olay': return !varsayilanGecmis(p) ? '' : en ? 'At KPMG, serving Borusan, I found a difference in a month-end account reconciliation. I checked the SAP FI and MM records and found the cause. With my manager\'s approval, I corrected it before closing.' : 'KPMG üzerinden Borusan\'da ay sonu cari mutabakatında bir fark gördüm. SAP FI ve MM kayıtlarını karşılaştırıp nedenini buldum. Kapanıştan önce yönetici onayıyla düzelttim.';
       case 'seyahat': return !/seyahat engel\w* yok/.test(ekBilgi(p, 'seyahat')) ? '' : en ? 'I have no travel restrictions. I can travel for work.' : 'Seyahat engelim yok. İş için seyahat edebilirim.';
       case 'ucret': {
         const m = ucretBilgi(p);
         if (!m) return '';
         return en ? `My expectation is ${m[0]} to ${m[1]} thousand liras net per month.${m[2] ? ` That is about ${m[2]} thousand liras gross.` : ''} I'm open to discussing it based on the role.` : `Beklentim aylık net ${m[0]}-${m[1]} bin TL aralığında.${m[2] ? ` Bu, brüt yaklaşık ${m[2]} bin TL eder.` : ''} Görevin kapsamına göre konuşabiliriz.`;
       }
-      case 'edefter': return en ? 'I supported the e-Ledger process for Borusan, through KPMG. I did not run it on my own.' : 'e-Defter sürecine KPMG üzerinden Borusan\'da destek verdim. Süreci tek başıma yürütmedim.';
+      case 'edefter': return !varsayilanGecmis(p) ? '' : en ? 'I supported the e-Ledger process for Borusan, through KPMG. I did not run it on my own.' : 'e-Defter sürecine KPMG üzerinden Borusan\'da destek verdim. Süreci tek başıma yürütmedim.';
       case 'baslama': return !p.baslama ? '' : /hemen/i.test(p.baslama) ? (en ? 'I can start immediately.' : 'Hemen başlayabilirim.') : en ? '' : `İşe başlama durumum: ${p.baslama.replace(/[.\s]+$/, '')}.`;
       case 'ikamet': return !p.ilce ? '' : en ? `I live in ${p.ilce}, ${p.il || 'Istanbul'}. The commute works for me.` : `${bulunma(p.ilce)} oturuyorum. Ofisinize ulaşım benim için sorun olmaz.`;
       case 'sure': return !n ? '' : en ? `I have ${SAYI_EN[n] || n} years of experience in total${istenen(soru) > n ? ', slightly below what you asked for' : ''}, mainly at ${sayEn(liste(p.sirketler).slice(0, 3).map((x) => x.replace(/\s*\([^)]*\)/, '')))}.` : varsayilanGecmis(p) ? `Toplam ${yaz(n)} yıl muhasebe tecrübem var.${istenen(soru) > n ? ' İstediğiniz sürenin biraz altındayım.' : ''} Satguru'da bir buçuk, Crowe'da bir, KPMG'de bir buçuk yıl çalıştım. KPMG'deyken Borusan Holding ve grup şirketlerine hizmet verdim.` : `Toplam ${yaz(n)} yıl tecrübem var.${istenen(soru) > n ? ' İstediğiniz sürenin biraz altındayım.' : ''}${sirketOzet(p) ? ` Bu sürede ${sirketOzet(p)} tarafında çalıştım.` : ''} Kayıt, mutabakat ve beyanname işlerinin içindeydim.`;
@@ -384,7 +395,7 @@
   }
   // "net 50-55 bin TL (brüt ~65 bin TL)" → [50, 55, 65]; aday "diğer bilgiler" alanından değiştirebilir
   // Alanda bu konu yazmıyorsa adayın kesinleşen bilgisi geçerlidir; kendi yazdığı her zaman önceliklidir
-  const ekBilgi = (p, kok) => (fold(p.ek).includes(kok) ? fold(p.ek) : fold(VARSAYILAN.ek));
+  const ekBilgi = (p, kok) => (fold(p.ek).includes(kok) ? fold(p.ek) : kok === 'beklenti' && p.eskiUcret ? fold(p.eskiUcret) : '');
   const ucretBilgi = (p) => { const m = ekBilgi(p, 'beklenti').match(/maas beklenti\w*[^.;]*?(\d{2,3}) ?- ?(\d{2,3}) bin(?:[^.;]*?brut\D*(\d{2,3}) ?bin)?/); return m ? [m[1], m[2], m[3] || ''] : null; };
   /* Kısa ve kesin iki bilgi: işyeri süresi, e-Defter rolü (varsayılan iş geçmişi değişmediyse) */
   function kisaGercek(n, p, en) {
@@ -493,17 +504,24 @@
   // kisa: teknik soruda iş geçmişi ayrıntısı gönderilmez (ilk token süresi)
   function istem(kayit, isEn = false, { kisa = false } = {}) {
     const p = profil(kayit);
+    const preset = sabitUygun(kayit) && !bildirimKayitli(p);
+    if (p.sirketler !== VARSAYILAN.sirketler || p.programlar !== VARSAYILAN.programlar || p.yil !== VARSAYILAN.yil) {
+      if (p.detay === VARSAYILAN.detay || p.detay === ENERJI.detay) p.detay = '';
+      if (p.isler === VARSAYILAN.isler || p.isler === ENERJI.isler) p.isler = '';
+    }
     if (kisa) { p.detay = ''; p.ek = p.ek === VARSAYILAN.ek ? '' : p.ek; }
     if (!enerjiMi()) ['isler', 'detay', 'ek'].forEach((k) => { p[k] = enerjiKelime(p[k]); });
     const hedef = { danisman: ['KARİYER HEDEFİ: danışmanlık/dış kaynak tarafında kalmak, çok müşteriyle çalışıp vergide uzmanlaşmak. "Reel sektör istiyorum" DEME.\n', 'CAREER GOAL: stay in outsourcing/advisory, work with many clients and specialise in tax. Never say the candidate wants to move to industry.\n'], reel: ['KARİYER HEDEFİ: şirket içinde uçtan uca muhasebe.\n', 'CAREER GOAL: end-to-end accounting inside one company.\n'] }[sirketTuru()] || ['', ''];
     const tekIs = /kpmg/i.test(p.sirketler) && /borusan/i.test(p.sirketler);
     const s = (e, v) => (v ? `${e}: ${v}` : '');
     if (isEn) {
-      return ['PERSONAL FACTS LOCK (overrides CV, notes, memory and earlier answers):', s('total experience', p.yil && `${p.yil} years (never more)`), s('high school', p.lise), s('university', p.universite), s('lives in', [p.ilce, p.il].filter(Boolean).join(', ')), s('CPA internship', p.smmm), s('employers ONLY', p.sirketler), s('software ONLY', p.programlar), s('work actually done (may say "I did")', p.isler), s('by employer', p.detay), s('military service', p.askerlik), s('English', p.ingilizce), s('can start', p.baslama), s('other', p.ek)].filter(Boolean).join(' | ')
-        + '\nNever invent a personal fact, employer, project, software or figure that is not here or in the CV. For tasks marked DESTEK say "I supported", never "I prepared". If asked whether the candidate did something not listed, do not claim it; say briefly how it is done ("the way I know it is ...").\n' + (tekIs ? 'KPMG and Borusan are ONE job: payroll at KPMG, outsourced general accounting for Borusan Holding group companies. Never present them as two employers and never call it audit work. Mention Asset GLI only if asked.\n' : '') + 'The CPA (SMMM) internship has NOT started: never say it is in progress or completed. TURKSTAT reports, CBRT reports and tax cross-checks were NOT done personally: say so honestly, then say you understand the logic and adapt quickly. Never give client data, amounts or contract details; for health or military details say only "I am exempt from military service." Payroll and SSI: ONLY for one Crowe retail client, never at KPMG/Borusan. Never invent team size, meetings, correspondence or past incidents.\n' + hedef[1] + DIL_KURALI.en;
+      const facts = ['PERSONAL FACTS LOCK (overrides CV, notes, memory and earlier answers):', s('total experience', p.yil && `${p.yil} years (never more)`), s('high school', p.lise), s('university', p.universite), s('lives in', [p.ilce, p.il].filter(Boolean).join(', ')), s('CPA internship', p.smmm), s('employers ONLY', p.sirketler), s('software ONLY', p.programlar), s('work actually done (may say "I did")', p.isler), s('by employer', p.detay), s('military service', p.askerlik), s('English', p.ingilizce), s('can start', p.baslama), s('other', p.ek)].filter(Boolean).join(' | ')
+      if (!preset) return facts + '\nUse only the supplied facts. Never invent employers, dates, achievements, software or amounts. If absent, say the fact is unknown.\n' + DIL_KURALI.en;
+      return facts + '\nNever invent a personal fact, employer, project, software or figure that is not here or in the CV. For tasks marked DESTEK say "I supported", never "I prepared". If asked whether the candidate did something not listed, do not claim it; say briefly how it is done ("the way I know it is ...").\n' + (tekIs ? 'KPMG and Borusan are ONE job: payroll at KPMG, outsourced general accounting for Borusan Holding group companies. Never present them as two employers and never call it audit work. Mention Asset GLI only if asked.\n' : '') + 'The CPA (SMMM) internship has NOT started: never say it is in progress or completed. TURKSTAT reports, CBRT reports and tax cross-checks were NOT done personally: say so honestly, then say you understand the logic and adapt quickly. Never give client data, amounts or contract details; for health or military details say only "I am exempt from military service." Payroll and SSI: ONLY for one Crowe retail client, never at KPMG/Borusan. Never invent team size, meetings, correspondence or past incidents.\n' + hedef[1] + DIL_KURALI.en;
     }
-    return ['KİŞİSEL GERÇEKLER KİLİDİ (CV, not ve hafızadan üstündür)', s('toplam tecrübe', p.yil && `${p.yil} yıl (asla daha fazla deme)`), s('lise', p.lise), s('üniversite', p.universite), s('ikamet', [p.ilce, p.il].filter(Boolean).join(', ')), s('SMMM', p.smmm), s('çalıştığı yerler YALNIZ', p.sirketler), s('kullandığı programlar YALNIZ', p.programlar), s('bizzat yaptığı işler ("yaptım" denebilir)', p.isler), s('şirket ayrıntısı', p.detay), s('askerlik', p.askerlik && `${p.askerlik} (başka ayrıntı verme)`), s('İngilizce', p.ingilizce), s('işe başlama', p.baslama), s('diğer', p.ek)].filter(Boolean).join(' | ')
-      + '\nBurada ya da CV\'de olmayan kişisel bilgi, şirket, proje, program ve rakam UYDURMA. DESTEK yazan işlerde "destek verdim" de, "ben hazırladım" deme. ' + (enerjiMi() ? '258, yeniden değerleme, EPİAŞ ve YEKDEM kayıtlarını KPMG üzerinden Borusan EnBW Enerji\'de yaptı. ' : '258 ve yeniden değerlemeyi KPMG üzerinden Borusan grubunda yaptı. ') + 'Bordro/SGK YALNIZ Crowe\'da bir perakende müşterisine; KPMG/Borusan\'da bordro yapmadı. Ekip sayısı, toplantı, yazışma ve yaşanmış olay UYDURMA. Tutar/varlık örneği uydurma; kuralı referanstan anlat. "Yaptınız mı / kullandınız mı" sorusunda iş bu listede yoksa "yaptım, kullandım, rol aldım" DEME; "Kaydın mantığını şöyle bilirim" diye kısaca nasıl yapıldığını anlat.\n' + (tekIs ? 'KPMG VE BORUSAN TEK İŞTİR: bordro KPMG\'de, dış kaynak hizmet Borusan grubuna. "KPMG üzerinden Borusan\'da" de; iki ayrı işyeri gibi sayma, KPMG için "denetim yaptım" deme. Asset GLİ\'yi yalnız sorulursa söyle.\n' : '') + (/değerleme/i.test(p.isler) ? `${DEGERLEME}\n` : '') + hedef[0] + DIL_KURALI.tr;
+    const facts = ['KİŞİSEL GERÇEKLER KİLİDİ (CV, not ve hafızadan üstündür)', s('toplam tecrübe', p.yil && `${p.yil} yıl (asla daha fazla deme)`), s('lise', p.lise), s('üniversite', p.universite), s('ikamet', [p.ilce, p.il].filter(Boolean).join(', ')), s('SMMM', p.smmm), s('çalıştığı yerler YALNIZ', p.sirketler), s('kullandığı programlar YALNIZ', p.programlar), s('bizzat yaptığı işler ("yaptım" denebilir)', p.isler), s('şirket ayrıntısı', p.detay), s('askerlik', p.askerlik && `${p.askerlik} (başka ayrıntı verme)`), s('İngilizce', p.ingilizce), s('işe başlama', p.baslama), s('diğer', p.ek)].filter(Boolean).join(' | ')
+    if (!preset) return facts + '\nYalnız kayıtlı gerçekleri kullan. Şirket, tarih, olay, program ya da tutar uydurma. Kayıt yoksa belirt.\n' + DIL_KURALI.tr;
+    return facts + '\nBurada ya da CV\'de olmayan kişisel bilgi, şirket, proje, program ve rakam UYDURMA. DESTEK yazan işlerde "destek verdim" de, "ben hazırladım" deme. ' + (enerjiMi() ? '258, yeniden değerleme, EPİAŞ ve YEKDEM kayıtlarını KPMG üzerinden Borusan EnBW Enerji\'de yaptı. ' : '258 ve yeniden değerlemeyi KPMG üzerinden Borusan grubunda yaptı. ') + 'Bordro/SGK YALNIZ Crowe\'da bir perakende müşterisine; KPMG/Borusan\'da bordro yapmadı. Ekip sayısı, toplantı, yazışma ve yaşanmış olay UYDURMA. Tutar/varlık örneği uydurma; kuralı referanstan anlat. "Yaptınız mı / kullandınız mı" sorusunda iş bu listede yoksa "yaptım, kullandım, rol aldım" DEME; "Kaydın mantığını şöyle bilirim" diye kısaca nasıl yapıldığını anlat.\n' + (tekIs ? 'KPMG VE BORUSAN TEK İŞTİR: bordro KPMG\'de, dış kaynak hizmet Borusan grubuna. "KPMG üzerinden Borusan\'da" de; iki ayrı işyeri gibi sayma, KPMG için "denetim yaptım" deme. Asset GLİ\'yi yalnız sorulursa söyle.\n' : '') + (/değerleme/i.test(p.isler) ? `${DEGERLEME}\n` : '') + hedef[0] + DIL_KURALI.tr;
   }
 
   // CV metninden kayıtlı olmayan program adlarını çıkarır (istem için; depodaki CV'ye dokunulmaz)
@@ -532,6 +550,11 @@
     // Kısaltmalar açılır ("haven't" → "have not"): dürüst olumsuz cümle iddia sanılmasın, "I've used" da kaçmasın
     const n = duz(cumle).replace(/ (have|has|had|did|do|does|is|are|was|were|would|could|should)nt(?= )/g, ' $1 not').replace(/ cant(?= )/g, ' can not').replace(/ wont(?= )/g, ' will not').replace(/ ive(?= )/g, ' i have').replace(/ im(?= )/g, ' i am');
     const b = [];
+    if (!varsayilanGecmis(p) && / (i|my|we|\w+(?:dim|tim|dum|tum|yorum)) /.test(n)) {
+      for (const ad of ['kpmg', 'crowe', 'satguru', 'borusan']) {
+        if (n.includes(` ${ad}`) && !fold(p.sirketler).includes(ad)) b.push('sirket');
+      }
+    }
     const y = yilSayi(p);
     if (y) {
       const m = n.match(/ (\d{1,2}|bes|alti|yedi|sekiz|dokuz|on|five|six|seven|eight|ten) (yil|years?)\w* /);
@@ -556,6 +579,8 @@
     if (bildirimMi(n) && !bildirimKayitli(p) && / (i|we) (\w+ ){0,2}(prepared|submitted|handled|completed|filed|sent|managed|did|made|reported|performed|carried out)| (hazirladim|hazirliyordum|verdim|gonderdim|yaptim|yapiyordum|yurutuyordum|yuruttum|tamamladim|ilgilendim) /.test(n) && !/ (not|never|myself either|bizzat (hazirlamadim|yurutmedim)|degil\w*) /.test(n)) b.push('bildirim');
     // Ücret beklentisi yalnız kayıtlı aralıkla söylenir
     const uc = ucretBilgi(p);
+    if (!uc && / (maas beklenti\w*|salary expectation\w*|i expect) /.test(n) && /\d{2}/.test(n)) b.push('ucret');
+    if (!/seyahat engel\w* yok/.test(ekBilgi(p, 'seyahat')) && / (seyahat engelim yok|i have no travel restrictions|i can travel) /.test(n)) b.push('seyahat');
     if (uc && / (beklenti\w*|expect\w*|looking for|istiyorum|dusunuyorum) /.test(n) && / (maas\w*|ucret\w*|salary|net|brut|gross|lira\w*|tl) /.test(n)) {
       const r = (cumle.match(/\d{2,3}(?:[.,]\d{3})?/g) || []).map((x) => Number(x.replace(/[.,]\d{3}$/, '')));
       if (r.length && r.some((x) => !uc.includes(String(x)))) b.push('ucret');
@@ -640,7 +665,7 @@
     }
     return { metin: s, ihlaller };
   }
-  const IHLAL_AD = { kariyer: 'kariyer hedefi (danışmanlık)', ekip: 'kayıtta olmayan ekip sayısı', yabanci: 'kayıtta olmayan toplantı/yazışma', olay: 'kayıtta olmayan olay', sure: 'tecrübe süresi', lise: 'lise', ikamet: 'ikamet', staj: 'SMMM staj durumu', program: 'kayıtlı olmayan program', askerlik: 'askerlik', ingilizce: 'İngilizce düzeyi', baslama: 'işe başlama', egitim: 'eğitim', kpmg: 'KPMG–Borusan tek iş', ucret: 'ücret beklentisi', edefter: 'e-Defter rolü (destek)', seyahat: 'seyahat durumu', isyeri: 'program ve işyeri eşleşmesi', asset: 'Asset GLİ yalnız sorulursa', degerleme: 'VUK / TMS 16 yeniden değerleme ayrımı', bildirim: 'TÜİK / TCMB / karşıt inceleme bizzat yapılmadı', bordro: 'bordro yalnız Crowe\'da bir müşteriye yapıldı' };
+  const IHLAL_AD = { sirket: 'kayıtsız şirket', seyahat: 'seyahat', kariyer: 'kariyer hedefi (danışmanlık)', ekip: 'kayıtta olmayan ekip sayısı', yabanci: 'kayıtta olmayan toplantı/yazışma', olay: 'kayıtta olmayan olay', sure: 'tecrübe süresi', lise: 'lise', ikamet: 'ikamet', staj: 'SMMM staj durumu', program: 'kayıtlı olmayan program', askerlik: 'askerlik', ingilizce: 'İngilizce düzeyi', baslama: 'işe başlama', egitim: 'eğitim', kpmg: 'KPMG–Borusan tek iş', ucret: 'ücret beklentisi', edefter: 'e-Defter rolü (destek)', seyahat: 'seyahat durumu', isyeri: 'program ve işyeri eşleşmesi', asset: 'Asset GLİ yalnız sorulursa', degerleme: 'VUK / TMS 16 yeniden değerleme ayrımı', bildirim: 'TÜİK / TCMB / karşıt inceleme bizzat yapılmadı', bordro: 'bordro yalnız Crowe\'da bir müşteriye yapıldı' };
   const ihlalMetni = (l) => (l && l.length ? `Kişisel kilit düzeltti: ${l.map((x) => IHLAL_AD[x] || x).join(', ')}.` : '');
 
   /*
@@ -692,5 +717,5 @@
     return s;
   }
 
-  return { ENERJI, ENERJI_GECMIS, provaGecmis, setBaglam, enerjiMi, sirketTuru, VARSAYILAN, ALANLAR, SURUM, GECMIS, GECMIS_KONU, gecmis, tanitim, profil, bulunma, konular, yanit, sohbet, kapanisSorusu, istem, cvTemizle, temizle, ihlalMetni, dilDuzelt, uzunCumle, ROBOTIK, DIL_KURALI, deneyimSorusu, deneyimUyari, sttDuzelt, kayitsiz: (t, k) => kayitsiz(t, profil(k)), cumleler };
+  return { sabitUygun, ENERJI, ENERJI_GECMIS, provaGecmis, setBaglam, enerjiMi, sirketTuru, VARSAYILAN, ALANLAR, SURUM, GECMIS, GECMIS_KONU, gecmis, tanitim, profil, bulunma, konular, yanit, sohbet, kapanisSorusu, istem, cvTemizle, temizle, ihlalMetni, dilDuzelt, uzunCumle, ROBOTIK, DIL_KURALI, deneyimSorusu, deneyimUyari, sttDuzelt, kayitsiz: (t, k) => kayitsiz(t, profil(k)), cumleler };
 }));

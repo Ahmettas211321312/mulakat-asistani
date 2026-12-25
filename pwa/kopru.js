@@ -44,7 +44,15 @@
     }, 300);
   }
   const isDbKey = (k) => typeof k === 'string' && !!k && !/Enc$/.test(k);
+  // Masaüstündeki safeStorage mobilde bulunmaz. Uygulama açılışta geçici anahtar kipini seçer.
+  let sessionKeys = false;
+  const privateKeys = new Set(['gmKey', 'dgKey']);
+  function useSessionKeys() {
+    sessionKeys = true;
+    for (const key of privateKeys) writeKey(key, undefined);
+  }
   function writeKey(key, value) {
+    if (sessionKeys && privateKeys.has(key)) value = undefined;
     if (!isDbKey(key)) return;
     try {
       if (value === undefined) root.localStorage.removeItem(PREFIX + key);
@@ -94,7 +102,7 @@
       const init = { method, headers: safeHeaders(req.headers), signal: ctrl.signal, cache: 'no-store', credentials: 'omit', referrerPolicy: 'no-referrer' };
       if (method === 'POST') init.body = typeof req.body === 'string' ? req.body : JSON.stringify(req.body || {});
       const res = await root.fetch(req.url, init);
-      send({ t: 'head', status: res.status, statusText: res.statusText || '' });
+      send({ t: 'head', retryAfter: res.headers?.get('retry-after') || '', status: res.status, statusText: res.statusText || '' });
       if (res.body) {
         const reader = res.body.getReader();
         while (true) {
@@ -258,6 +266,7 @@
 
   root.copilot = {
     mobil: true,
+    useSessionKeys,
     loadDbSync,
     send(channel, ...args) { if (Object.prototype.hasOwnProperty.call(SEND, channel)) SEND[channel](...args); },
     invoke(channel, ...args) {

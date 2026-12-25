@@ -51,7 +51,7 @@
   }
 
   /* ---------- Durum ---------- */
-  window.rehber.durum((o) => {
+  const unsubscribe = window.rehber.durum((o) => {
     if (o.basla) { dgKey = o.dgKey || ''; giris.focus(); sesAc(); }
     if (o.uyari) yaz(o.uyari, true);
     if (o.cizim) ciz(o.cizim);
@@ -77,5 +77,5 @@
   mik.addEventListener('click', () => { if (ses) sesKapat(); else if (durum === 'bitti') window.rehber.dinle(); else sesAc(); });
   // Yalnız çubuk tıklanabilir; ekranın kalanı alttaki pencerelere geçer
   let ust = false; document.addEventListener('mousemove', (e) => { const r = cubuk.getBoundingClientRect(); const y = e.clientX >= r.left && e.clientX <= r.right && e.clientY >= r.top && e.clientY <= r.bottom; if (y !== ust) { ust = y; window.rehber.fare(y); } });
-  window.addEventListener('beforeunload', sesKapat);
+  window.addEventListener('beforeunload', () => { unsubscribe(); sesKapat(); });
 })();

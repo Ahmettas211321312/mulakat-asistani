@@ -133,6 +133,7 @@
     const isEn = !!meta.isEn;
     return {
       id: meta.id || `e${now.getTime().toString(36)}${Math.random().toString(36).slice(2, 6)}`,
+      ...(meta.companyKey && meta.identityVersion ? { companyKey: meta.companyKey, identityVersion: meta.identityVersion } : {}),
       q: question.slice(0, 600),
       norm: normQ(question),
       lock: lockSignature(question),
@@ -160,10 +161,13 @@
   }
 
   // Aynı soru tekrar düzenlenirse üzerine yazar (benzer + aynı kilit); en yeni başta, en çok MAX_ITEMS
+  function sameScope(a, b) {
+    return (a.companyKey || '') === (b.companyKey || '') && (a.identityVersion || '') === (b.identityVersion || '');
+  }
   function upsert(list, entry) {
     const items = sanitizeList(list);
     if (!entry) return items;
-    const idx = items.findIndex((x) => x.id === entry.id || (x.lock === entry.lock && similar(x.q, entry.q)));
+    const idx = items.findIndex((x) => sameScope(x, entry) && (x.id === entry.id || (x.lock === entry.lock && similar(x.q, entry.q))));
     const next = idx >= 0 ? items.filter((_, i) => i !== idx) : items.slice();
     const keep = idx >= 0 ? { ...entry, id: items[idx].id, uses: items[idx].uses || 0 } : entry;
     return [keep, ...next].slice(0, MAX_ITEMS);
@@ -179,6 +183,7 @@
     const now = opts.now || new Date();
     const H = opts.H || null;
     for (const e of items) {
+      if (!sameScope(e, opts)) continue;
       if (!similar(e.q, question)) continue;
       if (!lockOk(e, question, H, now, e.isEn)) continue;
       return e;
@@ -189,5 +194,5 @@
   // Kart üzerindeki "Kaydı Sil" için: bu soruya ait kayıt (kilit dahil) — find ile aynı kural
   function findForQuestion(list, q, opts = {}) { return find(list, q, opts); }
 
-  return { normQ, contentTokens, lockSignature, similar, tokMatch, makeEntry, upsert, remove, find, findForQuestion, sanitizeList, MAX_ITEMS };
+  return { sameScope, normQ, contentTokens, lockSignature, similar, tokMatch, makeEntry, upsert, remove, find, findForQuestion, sanitizeList, MAX_ITEMS };
 }));

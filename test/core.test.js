@@ -1801,7 +1801,9 @@ test('R35-2: Electron 46: yeni anahtar diske düz metin inmez; son girilen kazan
 test('R35-3: Electron 46: çözülemeyen veri ve yanıt vermeyen kasa açılışı kilitlemez, şifreli kayıt silinmez', async () => {
   const enc = hex35('K').toString('base64'); const d1 = { gmKeyEnc: enc }; const b = kur35(yeni35({ decryptStringAsync: async () => { throw new Error('bad'); } }), d1); assert.strictEqual(await b.kasa.hazirla(), true); assert.strictEqual(b.kasa.decryptedView(d1).gmKey, ''); assert.strictEqual(d1.gmKeyEnc, enc); assert.strictEqual(b.uyari.length, 1);
   const d2 = { gmKeyEnc: enc }; const s = kur35(yeni35({ isAsyncEncryptionAvailable: () => new Promise(() => {}) }), d2); assert.strictEqual(await s.kasa.hazirla(), false); assert.strictEqual(d2.gmKeyEnc, enc); assert.strictEqual(s.kasa.decryptedView(d2).gmKey, '');
-  const d3 = { gmKey: 'DUZ' }; const h = kur35(yeni35({ encryptStringAsync: async () => { throw new Error('x'); } }), d3); await h.kasa.hazirla(); assert.strictEqual(await h.kasa.gecir(d3), false); assert.strictEqual(d3.gmKey, 'DUZ', 'şifrelenmeden silinmez');
+  const d3 = { gmKey: 'DUZ' }; const h = kur35(yeni35({ encryptStringAsync: async () => { throw new Error('x'); } }), d3); await h.kasa.hazirla(); assert.strictEqual(await h.kasa.gecir(d3), true);
+  assert.ok(!('gmKey' in d3) && !JSON.stringify(d3).includes('DUZ'), 'şifreleme hatasında düz anahtar diske inmez');
+  assert.strictEqual(h.kasa.decryptedView(d3).gmKey, 'DUZ', 'anahtar yalnız RAM’de kalır');
   const kok = fs.readFileSync(path.join(__dirname, '..', 'index.js'), 'utf8'); assert.ok(/await migrateSecrets\(\);[\s\S]*createWindow\(\)/.test(kok) && !/safeStorage\.(en|de)cryptString/.test(kok)); assert.ok(require('../package.json').build.files.includes('main/**/*.js'));
 });
 test('R35-4: İngilizce iş geçmişi aynı gerçekleri kısa cümleyle söyler; Türkçe metin karışmaz', () => enerjide(() => {

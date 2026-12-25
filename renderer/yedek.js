@@ -6,10 +6,10 @@
  * Mantık saf işlevlerde (Node'da test edilir); arayüz bağlama en altta.
  * ============================================================ */
 (function (root, factory) {
-  const api = factory();
+  const api = factory(typeof module === 'object' && module.exports ? require('./veri') : root.VERI);
   if (typeof module === 'object' && module.exports) module.exports = api;
   else root.YEDEK = api;
-}(typeof self !== 'undefined' ? self : this, function () {
+}(typeof self !== 'undefined' ? self : this, function (V) {
   'use strict';
   const APP = 'CopilotPRO';
   const FORMAT = 1;
@@ -50,7 +50,8 @@
     const seen = new Set();
     const out = [];
     all.forEach(([x]) => {
-      const ids = [`id:${x.id || ''}`, `q:${x.norm || x.q}|${x.lock || ''}`];
+      const scope = [x.companyKey, x.identityVersion];
+      const ids = [JSON.stringify([...scope, 'id', x.id]), JSON.stringify([...scope, 'q', x.norm || x.q, x.lock || ''])];
       if ((x.id && seen.has(ids[0])) || seen.has(ids[1])) return;
       ids.forEach((k) => seen.add(k));
       out.push(x);
@@ -69,8 +70,9 @@
     answerMode: { clean: pick((v) => ['auto', 'personal', 'star', 'tech'].includes(v)) },
     speculative: flag, echoGuard: flag, teleprompter: flag, takipSorusu: flag,
     kimlikProfil: { clean: cleanMap(isStr), merge: mergeMap },
-    planGun: { clean: pick((v) => Number(v) >= 1 && Number(v) <= 30) },
+    planGun: { clean: pick((v) => ['number', 'string'].includes(typeof v) && Number.isInteger(Number(v)) && Number(v) >= 1 && Number(v) <= 30) },
     planHazir: { clean: cleanMap((v) => !!v && !isObj(v)), merge: mergeMap },
+    companyNotes: { clean: cleanMap(isStr), merge: mergeMap },
     jdProfiles: { clean: cleanMap(isStr), merge: mergeMap },
     companyProfiles: {
       clean: cleanMap(isObj),
@@ -104,13 +106,15 @@
       if (!includeKeys && SECRETS.includes(k)) return;
       if (!isObj(data) || !Object.prototype.hasOwnProperty.call(data, k)) return;
       const v = SCHEMA[k].clean(data[k]);
-      if (v !== undefined) out[k] = v;
+      if (v !== undefined) out[k] = V.clean(k, v);
     });
     return out;
   }
 
   function create(data, { includeKeys = false, now = new Date() } = {}) {
     const veri = cleanData(data, includeKeys === true);
+    const keys = SECRETS.map(k => data && data[k]);
+    for (const k of Object.keys(veri)) if (!SECRETS.includes(k)) veri[k] = V.scrub(veri[k], keys);
     return JSON.stringify({ uygulama: APP, tur: 'yedek', bicim: FORMAT, tarih: now.toISOString(), anahtarDahil: SECRETS.some((k) => !!veri[k]), veri }, null, 2);
   }
 
@@ -130,6 +134,7 @@
   function mergeInto(current, veri) {
     const cur = isObj(current) ? current : {};
     const patch = {};
+    veri = cleanData(veri, true);
     Object.keys(veri).forEach((k) => {
       const s = SCHEMA[k];
       if (!s) return;
@@ -162,10 +167,11 @@ if (typeof document !== 'undefined' && typeof store !== 'undefined') (() => {
   const file = $('yedekFile');
   const box = $('yedekOnizleme');
   if (!Y || !chk || !outBtn || !inBtn || !file || !box) return;
+  if (bridge.mobil) { chk.disabled = true; chk.checked = false; chk.title = 'Geçici anahtarlar aktarılmaz.'; }
   const say = (msg, type) => showToast(stripIpcPrefix(msg), type);
 
   outBtn.addEventListener('click', async () => {
-    const withKeys = chk.checked;
+    const withKeys = chk.checked && !bridge.mobil;
     outBtn.disabled = true;
     try {
       flushAllPendingSaves();
@@ -205,7 +211,7 @@ if (typeof document !== 'undefined' && typeof store !== 'undefined') (() => {
       store.merge(Y.mergeInto(store.data, y.veri));
       ok.disabled = true;
       no.disabled = true;
-      say('Yedek içe aktarıldı; uygulama yenileniyor...', 'ok');
+      say(bridge.mobil ? 'Yedek yüklendi. Yenilemeden sonra anahtarları yeniden gir.' : 'Yedek içe aktarıldı, uygulama yenileniyor...', 'ok');
       try { sessionStorage.removeItem('oturum'); } catch { /* yoksay */ } // yeni veriyle de temiz başlangıç
       setTimeout(() => bridge.send('reload-app'), 700);
     });

@@ -58,6 +58,7 @@ const WRITE_RETRY_MS = 1000;
 const BACKUP_INTERVAL_MS = 5 * 60 * 1000;
 
 let dbCache = null;
+let dbReadBlocked = false;
 let lastGoodJson = null;
 let writeTimer = null;
 let dirty = false;
@@ -71,11 +72,49 @@ const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
 /*
  * API anahtarları (gmKey, dgKey) diskte Windows hesabına bağlı şifreli tutulur (safeStorage/DPAPI):
  * database.json → gmKeyEnc / dgKeyEnc. Renderer her zamanki gibi düz gmKey/dgKey görür (yalnızca bellekte).
- * Şifreleme kullanılamıyorsa (ör. desteklenmeyen sistem) eski düz metin davranışı aynen sürer.
+ * Şifreleme yapılamazsa anahtar yalnızca oturum belleğinde kalır.
  */
 const { kasaKur, SECRET_KEYS } = require('./main/anahtar_kasasi');
 const kasa = kasaKur({ safeStorage, readDB: () => readDB(), degisti: () => scheduleWrite(0) });
 const { encryptSecrets, decryptedView } = kasa;
+
+const V = require('./renderer/veri');
+V.protectLogs(console, kasa.keys);
+function diskJson(db) {
+  const keys = kasa.keys();
+  // İkinci savunma katmanı. İç içe anahtar alanları da yazılmaz.
+  return JSON.stringify(db, (k, val) => {
+    if (/^(gmKey|dgKey|apiKey|authorization|password|secret|token)$/i.test(k)) return undefined;
+    if (typeof val !== 'string' || /^(dgKeyEnc|gmKeyEnc)$/.test(k)) return val;
+    return V.redact(val, keys);
+  });
+}
+// Güncellemeler üst düzey alanları değiştirir. Anlık kopya alınarak büyük şirket
+// arşivleri arasında ana sürecin ses/akış IPC mesajlarına sıra verilir.
+async function serializeSnapshot(db) {
+  const parts = [];
+  let sliceStart = Date.now();
+  const pair = (key, value) => JSON.stringify(key) + ':' + value;
+  for (const [key, value] of Object.entries(db)) {
+    if (['companyHistories', 'companyProfiles', 'companyNotes', 'jdProfiles'].includes(key) && isPlainObject(value)) {
+      const companies = [];
+      for (const [company, data] of Object.entries(value)) {
+        if (!V.validKey(company)) continue;
+        const encoded = diskJson(data);
+        if (encoded !== undefined) companies.push(pair(company, encoded));
+        if (Date.now() - sliceStart >= 5) {
+          await new Promise(resolve => setImmediate(resolve));
+          sliceStart = Date.now();
+        }
+      }
+      parts.push(pair(key, '{' + companies.join(',') + '}'));
+    } else {
+      const item = diskJson({ [key]: value });
+      if (item !== '{}') parts.push(item.slice(1, -1));
+    }
+  }
+  return '{' + parts.join(',') + '}';
+}
 
 function ensureDbDir() {
   if (!fs.existsSync(dbDir)) fs.mkdirSync(dbDir, { recursive: true });
@@ -88,24 +127,28 @@ function isPlainObject(v) {
 function readDB() {
   if (dbCache) return dbCache;
   try { ensureDbDir(); } catch (err) { console.error('[DB] Klasör oluşturulamadı:', err.message); }
+  let failed = false;
   for (const target of [dbFile, dbBakFile]) {
     try {
-      if (!fs.existsSync(target)) continue;
       const raw = fs.readFileSync(target, 'utf8').replace(/^﻿/, '').trim();
-      if (!raw) continue;
+      if (!raw) throw new Error('Boş veritabanı');
       const parsed = JSON.parse(raw);
-      if (!isPlainObject(parsed)) continue;
+      if (!isPlainObject(parsed)) throw new Error('Geçersiz veritabanı');
       dbCache = parsed;
-      lastGoodJson = raw;
+      lastGoodJson = target === dbBakFile || SECRET_KEYS.some(k => Object.hasOwn(parsed, k)) ? null : diskJson(parsed);
       if (target === dbBakFile) {
         console.warn('[DB] Ana dosya okunamadı, yedekten geri yüklendi.');
         dirty = true;
       }
       return dbCache;
     } catch (err) {
-      console.warn(`[DB] Okunamadı (${path.basename(target)}):`, err.message);
+      if (err.code === 'ENOENT') continue;
+      failed = true;
+      console.warn(`[DB] Okunamadı (${path.basename(target)}):`, err.code || err.name);
     }
   }
+  dbReadBlocked = failed;
+  if (failed) console.error('[DB] Okuma başarısız. Dosyalar korunuyor, yalnız RAM kullanılacak.');
   dbCache = {};
   return dbCache;
 }
@@ -158,6 +201,7 @@ async function persistAsync(json) {
 }
 
 function scheduleWrite(delay = WRITE_DEBOUNCE_MS) {
+  if (dbReadBlocked) return;
   dirty = true;
   if (shuttingDown) {
     flushSync(true); // kapanış sırasında gelen yazım kaybolmasın
@@ -171,14 +215,15 @@ function scheduleWrite(delay = WRITE_DEBOUNCE_MS) {
 }
 
 async function flushAsync() {
-  if (writing) return;
+  if (dbReadBlocked || !dbCache || writing) return;
   writing = true;
   try {
     while (dirty && !shuttingDown) {
       dirty = false;
       let json;
       try {
-        json = JSON.stringify(dbCache || {}, null, 2);
+        json = await serializeSnapshot(dbCache);
+        if (shuttingDown) break;
       } catch (err) {
         console.error('[DB] Serileştirme hatası:', err.message);
         break;
@@ -197,6 +242,7 @@ async function flushAsync() {
 }
 
 function flushSync(force = false) {
+  if (dbReadBlocked || !dbCache) return;
   if (writeTimer) {
     clearTimeout(writeTimer);
     writeTimer = null;
@@ -205,7 +251,7 @@ function flushSync(force = false) {
   dirty = false;
   let json;
   try {
-    json = JSON.stringify(dbCache || {}, null, 2);
+    json = diskJson(dbCache || {});
   } catch (err) {
     console.error('[DB] Kapanışta serileştirme hatası:', err.message);
     return;
@@ -340,7 +386,7 @@ function safeHandle(channel, fn) {
       return await fn(e, ...args);
     } catch (err) {
       console.error(`[IPC:${channel}]`, err);
-      throw new Error(err && err.message ? err.message : String(err));
+      throw new Error(V.redact(err?.message || err, kasa.keys()));
     }
   });
 }
@@ -348,12 +394,12 @@ function safeHandle(channel, fn) {
 safeOn('db-load-sync', (e) => { e.returnValue = decryptedView(readDB()); });
 
 safeOn('db-set', (e, key, value) => {
-  if (typeof key !== 'string' || !key || /Enc$/.test(key)) return;
+  if (typeof key !== 'string' || !key || /^(?:__proto__|constructor|prototype)$|Enc$/.test(key)) return;
   const db = readDB();
   if (value === undefined) {
     delete db[key];
     if (SECRET_KEYS.includes(key)) kasa.sil(db, key);
-  } else db[key] = value;
+  } else db[key] = V.clean(key, value);
   if (SECRET_KEYS.includes(key)) encryptSecrets(db);
   scheduleWrite();
 });
@@ -361,13 +407,14 @@ safeOn('db-set', (e, key, value) => {
 safeOn('db-merge', (e, partial) => {
   if (!isPlainObject(partial)) return;
   const clean = {};
-  for (const [k, v] of Object.entries(partial)) if (!/Enc$/.test(k)) clean[k] = v;
+  for (const [k, v] of Object.entries(partial)) if (!/^(?:__proto__|constructor|prototype)$|Enc$/.test(k)) clean[k] = V.clean(k, v);
   const db = readDB();
   Object.assign(db, clean);
   if (SECRET_KEYS.some((k) => k in clean)) encryptSecrets(db);
   scheduleWrite();
 });
 
+safeHandle('db-health', () => ({ readOnly: dbReadBlocked, temporary: kasa.temporary() }));
 safeHandle('db-path', () => dbFile);
 safeHandle('app-info', () => ({ electron: process.versions.electron, chrome: process.versions.chrome, version: app.getVersion() }));
 
@@ -398,7 +445,7 @@ safeHandle('export-log', async (e, content) => {
   const pad = (n) => String(n).padStart(2, '0');
   const stamp = `${now.getFullYear()}-${pad(now.getMonth() + 1)}-${pad(now.getDate())}_${pad(now.getHours())}-${pad(now.getMinutes())}-${pad(now.getSeconds())}`;
   const fileName = `CopilotPRO_Mulakat_${stamp}.txt`;
-  await fsp.writeFile(path.join(app.getPath('desktop'), fileName), content, 'utf8');
+  await fsp.writeFile(path.join(app.getPath('desktop'), fileName), V.redact(content, kasa.keys()), 'utf8');
   return fileName;
 });
 
@@ -407,6 +454,12 @@ safeHandle('export-backup', async (e, content) => {
   if (typeof content !== 'string' || content.length > 50 * 1024 * 1024) throw new Error('Yedek içeriği geçersiz.');
   const j = JSON.parse(content);
   if (!isPlainObject(j) || j.uygulama !== 'CopilotPRO' || j.tur !== 'yedek') throw new Error('Yedek içeriği geçersiz.');
+  const yedek = require('./renderer/yedek');
+  if (j.anahtarDahil && (dbReadBlocked || kasa.temporary().length)) throw new Error('Geçici anahtarlar dışa aktarılamaz. Anahtar kutusunu kapatın.');
+  const data = yedek.parse(content).veri;
+  const clean = V.scrub(data, kasa.keys());
+  if (j.anahtarDahil === true) for (const k of SECRET_KEYS) if (data[k]) clean[k] = data[k];
+  content = yedek.create(clean, { includeKeys: j.anahtarDahil === true });
   const d = new Date();
   const pad = (n) => String(n).padStart(2, '0');
   const fileName = `CopilotPRO_Yedek_${d.getFullYear()}-${pad(d.getMonth() + 1)}-${pad(d.getDate())}_${pad(d.getHours())}-${pad(d.getMinutes())}-${pad(d.getSeconds())}.json`;
@@ -611,7 +664,10 @@ function sanitizeHeaders(h) {
 }
 
 async function runLlmJob(sender, id, req) {
+  if (llmJobs.has(id)) return;
+  let job;
   const send = (msg) => {
+    if (job && (job.aborted || llmJobs.get(id) !== job)) return;
     try { if (!sender.isDestroyed()) sender.send('llm-event', id, msg); } catch {} // pencere yenilenirken çerçeve kapanmış olabilir
   };
   const method = req && req.method === 'GET' ? 'GET' : 'POST';
@@ -619,7 +675,7 @@ async function runLlmJob(sender, id, req) {
     send({ t: 'error', name: 'TypeError', message: 'İzin verilmeyen LLM adresi.' });
     return;
   }
-  const job = { ctrl: new AbortController(), reader: null, aborted: false };
+  job = { ctrl: new AbortController(), reader: null, aborted: false };
   llmJobs.set(id, job);
   try {
     const res = await doFetch(req.url, method === 'GET'
@@ -631,7 +687,7 @@ async function runLlmJob(sender, id, req) {
         signal: job.ctrl.signal
       });
     if (job.aborted) throw Object.assign(new Error('Aborted'), { name: 'AbortError' });
-    send({ t: 'head', status: res.status, statusText: res.statusText || '' });
+    send({ t: 'head', retryAfter: res.headers?.get('retry-after') || '', status: res.status, statusText: res.statusText || '' });
     if (!res.body || typeof res.body.getReader !== 'function') {
       const buf = new Uint8Array(await res.arrayBuffer());
       if (buf.length) send({ t: 'data', d: buf });
@@ -649,9 +705,9 @@ async function runLlmJob(sender, id, req) {
     send({ t: 'end' });
   } catch (err) {
     const aborted = job.aborted || (err && err.name === 'AbortError');
-    send({ t: 'error', name: aborted ? 'AbortError' : (err && err.name) || 'Error', message: (err && err.message) || String(err) });
+    send({ t: 'error', name: aborted ? 'AbortError' : (err && err.name) || 'Error', message: V.redact(err?.message || err, kasa.keys()) });
   } finally {
-    llmJobs.delete(id);
+    if (llmJobs.get(id) === job) llmJobs.delete(id);
   }
 }
 
@@ -939,8 +995,15 @@ async function webFetch(req, signal = null) {
   return { ok: true, url: main.finalUrl, title: main.title, text, hasAbout: !!about };
 }
 
+const webRequests = new Set();
+function abortWebRequests() {
+  for (const ctrl of webRequests) ctrl.abort();
+  webRequests.clear();
+}
+safeOn('web-abort', abortWebRequests);
 safeHandle('web-fetch', async (e, req) => {
   const ctrl = new AbortController();
+  webRequests.add(ctrl);
   let timer = null;
   try {
     return await Promise.race([
@@ -956,6 +1019,7 @@ safeHandle('web-fetch', async (e, req) => {
     ctrl.abort();
     return { ok: false, message: `Sayfa alınamadı: ${(err && err.message) || err}` };
   } finally {
+    webRequests.delete(ctrl);
     clearTimeout(timer);
   }
 });
@@ -1077,9 +1141,15 @@ function createWindow() {
     win = null;
   });
 
+  win.webContents.on('did-start-navigation', (_event, details, sameDocument, mainFrame) => {
+    const main = typeof details === 'object' ? details.isMainFrame : mainFrame;
+    const same = typeof details === 'object' ? details.isSameDocument : sameDocument;
+    if (main && !same) { abortAllLlmJobs(); abortWebRequests(); }
+  });
   win.webContents.on('render-process-gone', (e, details) => {
     console.error('[Renderer] Süreç sonlandı:', details && details.reason);
     abortAllLlmJobs();
+    abortWebRequests();
     if (shuttingDown || !details || details.reason === 'clean-exit') return;
     const now = Date.now();
     rendererCrashTimes = rendererCrashTimes.filter((t) => now - t < 60000);
@@ -1113,10 +1183,23 @@ app.on('second-instance', () => {
 // Açılışta tek seferlik geçiş: düz metin anahtarlar şifrelenir; eski yedekte de düz metin kalmaz
 async function migrateSecrets() {
   const db = readDB();
+  if (dbReadBlocked) return;
   const yeniApi = await kasa.hazirla(); // Electron 46+; 45'te hemen false döner
-  if (!(yeniApi ? await kasa.gecir(db) : encryptSecrets(db))) return;
+  const changed = yeniApi ? await kasa.gecir(db) : encryptSecrets(db);
+  // Önceki bir yarım geçişte yalnız yedekte açık anahtar kalmış olabilir.
+  if (!changed) {
+    try {
+      const backup = JSON.parse(fs.readFileSync(dbBakFile, 'utf8').replace(/^\uFEFF/, ''));
+      if (isPlainObject(backup) && SECRET_KEYS.some(k => Object.hasOwn(backup, k))) {
+        fs.writeFileSync(dbBakTmpFile, diskJson(backup), 'utf8');
+        fs.renameSync(dbBakTmpFile, dbBakFile);
+      }
+    } catch (err) { if (err.code !== 'ENOENT') console.warn('[DB] Yedek kontrol edilemedi.'); }
+    return;
+  }
+  lastGoodJson = null;
   try {
-    const json = JSON.stringify(db, null, 2);
+    const json = diskJson(db);
     ensureDbDir();
     for (const [file, tmp] of [[dbFile, dbSyncTmpFile], [dbBakFile, dbBakTmpFile]]) {
       fs.writeFileSync(tmp, json, 'utf8');
@@ -1124,7 +1207,7 @@ async function migrateSecrets() {
     }
     lastGoodJson = json;
     lastBackupAt = Date.now();
-    console.log('[DB] API anahtarları şifreli alana taşındı.');
+    console.log('[DB] Düz anahtar alanları kaldırıldı.');
   } catch (err) {
     console.error('[DB] Anahtar şifreleme geçişi yazılamadı:', err.message);
     dirty = true;
@@ -1163,6 +1246,7 @@ app.on('before-quit', () => {
   }
   shuttingDown = true;
   abortAllLlmJobs();
+  abortWebRequests();
   flushSync();
 });
 

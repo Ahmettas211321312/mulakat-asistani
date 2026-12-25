@@ -287,7 +287,7 @@
         <span>Hızlı Notlar / Kopya Kartı (Kalıcı DB)</span>
         <span><button id="notGetirBtn" class="mini" style="display:none;" title="Önceki oturumlardaki hızlı notları geri yükle">Önceki Notlar</button> <span id="noteSaved">Hazır</span></span>
       </div>
-      <textarea id="cheatNotes" placeholder="Örn: Maaş aralığı, şirket notları, STAR rakamları, kritik paydaşlar...&#10;İpucu: '!' ile başlayan satırlar her cevaba bağlam olarak eklenir; diğer satırlar soruyla ilgiliyse eklenir."></textarea>
+      <textarea id="cheatNotes" placeholder="Yalnız bu profilde kullanılır. Tüm profiller için satıra @global ile başla. Örn. @global ! Kısa yanıt ver.&#10;İpucu: '!' ile başlayan satırlar her cevaba bağlam olarak eklenir; diğer satırlar soruyla ilgiliyse eklenir."></textarea>
       <details id="kaliplar" open>
         <summary style="cursor:pointer; font-size:11.5px; color:#fbbf24;">İngilizce kurtarma kalıpları</summary>
         <div style="font-size:12px; line-height:1.5; color:#e2e8f0;"><span style="color:#94a3b8;">2 soru peş peşe:</span> Let me answer both questions briefly.</div>
@@ -556,6 +556,7 @@
         <span id="updateStatus" class="hint" title="Otomatik güncelleme: yeni sürüm arka planda iner, görüşme sırasında asla yeniden başlatmaz">Sürüm: -</span>
         <button id="updateInstallBtn" class="teal" style="display:none;" title="İndirilen sürümü şimdi kurar (dinleme kapalıyken)">Şimdi yeniden başlat</button>
       </div>
+      <div id="connectionHealth" class="hint" role="status" style="white-space:pre-line;line-height:1.55"></div>
       <div id="testResult"></div>
       <div class="row">
         <button id="testApiBtn" class="teal" style="flex:1;">API &amp; Sistem Testi</button>
@@ -579,6 +580,7 @@
         <b>Gecikme Panosu (bu oturum)</b>
         <span><button id="latResetBtn" class="warn" title="Ölçümleri sıfırla">Sıfırla</button> <button id="latCloseBtn" title="Kapat (Esc)">✕</button></span>
       </div>
+      <div id="liveHealth" class="hint" style="white-space:pre-line"></div>
       <div id="latBody" class="lat-body"></div>
     </div>
     <div id="answerBox" class="box">Soru duyulduğunda cevap anında burada akacak...</div>
@@ -586,6 +588,7 @@
 
   <div id="beyanYazdir"></div>
 
+  <script src="renderer/veri.js"></script>
   <script src="renderer/kavram.js"></script>
   <script src="renderer/nlp.js"></script>
   <script src="renderer/pool.js"></script>
