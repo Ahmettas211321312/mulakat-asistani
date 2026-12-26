@@ -5,7 +5,7 @@
  *            → LLM ağ köprüsü → Medya izni → Kısayollar → Yaşam döngüsü
  * ============================================================ */
 const {
-  app, BrowserWindow, globalShortcut, desktopCapturer, session, ipcMain, screen, clipboard, net, powerSaveBlocker, safeStorage
+  app, BrowserWindow, globalShortcut, desktopCapturer, session, ipcMain, screen, clipboard, net, powerSaveBlocker, safeStorage, utilityProcess
 } = require('electron');
 const fs = require('fs');
 const fsp = fs.promises;
@@ -669,12 +669,38 @@ function rehberKur() {
       serit: () => (gozOnce && winAlive() && win.isVisible() ? win.getBounds() : null),
       anaPencere: anaPencereGizle,
       belge: (istek) => { if (winAlive() && !win.isVisible()) showWindowInactive(); sendToRenderer('belge-isle', istek); }, // "ekrandaki faturayı işle" sesli komutu
+      degisti: rehberMesgulYaz,
       dilKurali: () => { try { return require('./renderer/tr_muhasebe_2026.js').PROMPT_RULES.lang.tr.short; } catch { return ''; } }
     });
   }
   return rehber;
 }
 function rehberAc() { rehberKur().ac(); }
+
+// "Hey Copilot" sesli uyandırma — main/uyandirma.js (yerel motor, ayrı süreç). Ayar açılmadıkça süreç başlamaz, Dinle açıkken kapalıdır
+let uyandirma = null;
+function uyandirmaKur() {
+  if (!uyandirma) {
+    uyandirma = require('./main/uyandirma.js').olustur({
+      fork: (betik) => utilityProcess.fork(betik, [], { serviceName: 'Copilot PRO Uyandirma', stdio: 'ignore' }),
+      kok: __dirname, paketli: !!app.isPackaged,
+      uyandi: () => rehberKur().uyan(),
+      bildir: (o) => sendToRenderer('uyandirma-olay', o)
+    });
+  }
+  return uyandirma;
+}
+let rehberMesgul = false; // rehber komut dinlerken ya da iş yaparken nöbet susar
+function rehberMesgulYaz(durum) {
+  const m = durum !== 'kapali' && durum !== 'bitti';
+  if (m !== rehberMesgul) { rehberMesgul = m; sendToRenderer('uyandirma-olay', { mesgul: m }); }
+}
+const anaPencereden = (fn) => (e, ...a) => { if (!winAlive() || e.sender !== win.webContents) throw new Error('İzin verilmeyen pencere.'); return fn(...a); };
+safeHandle('uyandirma-durum', anaPencereden(() => ({ mesaj: uyandirmaKur().eksik(), mesgul: rehberMesgul })));
+safeHandle('uyandirma-basla', anaPencereden((hassasiyet) => (listeningActive ? { durum: 'kapali', mesaj: '' } : uyandirmaKur().basla(hassasiyet))));
+safeOn('uyandirma-ses', anaPencereden((kare) => { if (uyandirma) uyandirma.ses(kare); }));
+safeOn('uyandirma-dur', anaPencereden(() => { if (uyandirma) uyandirma.dur(); }));
+safeOn('uyandirma-tetik', anaPencereden(() => { uyandirmaKur().tetikle(); })); // Dinle açıkken aday kanalı
 // Yevmiye fişini ekranda işaretle ve onayla doldur: arayüzden gelen fiş burada aynı kilitten (Borç = Alacak, TDHP) yeniden geçer
 safeHandle('fis-ekran', (e, fis) => {
   if (!winAlive() || e.sender !== win.webContents) throw new Error('İzin verilmeyen pencere.');
@@ -720,6 +746,7 @@ safeOn('set-protection', (e, v) => {
 let listeningActive = false; // otomatik güncelleme görüşme sırasında yeniden başlatmasın
 function listeningState(active) {
   listeningActive = !!active;
+  if (active && uyandirma) uyandirma.dur();
   if (active && powerBlockerId === -1) {
     powerBlockerId = powerSaveBlocker.start('prevent-app-suspension');
   } else if (!active && powerBlockerId !== -1) {
@@ -731,6 +758,7 @@ safeOn('listening-state', (e, active) => listeningState(active));
 // Pencere yenilenir, kapanır ya da çökerse dinleme, güç kilidi ve süren istekler bırakılır
 function releaseRenderer() {
   listeningState(false);
+  if (uyandirma) uyandirma.dur();
   abortAllLlmJobs();
   abortWebRequests();
 }
@@ -1404,6 +1432,7 @@ app.on('before-quit', (event) => {
 
 app.on('will-quit', () => {
   if (rehber) rehber.kapat();
+  if (uyandirma) uyandirma.dur();
   globalShortcut.unregisterAll();
   if (powerBlockerId !== -1) {
     try { powerSaveBlocker.stop(powerBlockerId); } catch {}

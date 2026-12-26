@@ -598,6 +598,15 @@
           <button id="rehberAcBtn" class="teal">Aç</button>
         </div>
         <textarea id="rehberKisayol" rows="2" spellcheck="false" placeholder="Kendi uygulama kısayolların, her satıra bir tane:&#10;Logo = C:\LOGO\Tiger\Tiger.exe" title="Ad = .exe/.lnk yolu, klasör ya da https:// adresi"></textarea>
+        <div class="row">
+          <label class="chk" style="flex:1;" title="Dinle kapalıyken mikrofonda yalnız bu sözü arar. Bu bilgisayarda çalışır; anahtar, internet ve ücret gerekmez. Dinle açıkken yalnız senin mikrofon kanalından (Çift) tetiklenir."><input id="uyandirmaChk" type="checkbox"> Sesli Uyandırma ("Hey Copilot")</label>
+          <select id="uyandirmaHas" title="Uyandırma hassasiyeti. Seni duymuyorsa yükselt, kendiliğinden açılıyorsa düşür">
+            <option value="dusuk">Hassasiyet: Düşük</option>
+            <option value="orta" selected>Hassasiyet: Orta</option>
+            <option value="yuksek">Hassasiyet: Yüksek</option>
+          </select>
+        </div>
+        <div id="uyandirmaDurum" class="hint" role="status" style="font-size:11px;"></div>
         <details>
           <summary style="cursor:pointer; font-size:11.5px; color:#7dd3fc;">Sesli komut örnekleri</summary>
           <div class="hint" style="line-height:1.6;">
@@ -693,6 +702,7 @@
   <script src="renderer/fatura.js"></script>
   <script src="renderer/fatura_akis.js"></script>
   <script src="renderer/rehber_ayar.js"></script>
+  <script src="renderer/uyandirma.js"></script>
   <script src="renderer/beyanname_motoru.js"></script>
   <script src="renderer/beyanname.js"></script>
 </body>

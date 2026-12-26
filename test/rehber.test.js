@@ -283,7 +283,7 @@ test('Göz Teması şeridi alt ortadaysa komut çubuğu üstte açılır', async
 
 title('Yalıtım, paketleme, arayüz');
 test('canlı hat ve stüdyo dosyaları modülden etkilenmez; yeni paket yok; dosyalar kuruluma girer', () => {
-  ['renderer/app.js', 'renderer/studyo.js', 'renderer/ozellikler.js'].forEach((f) => assert.ok(!/rehber|desktop_agent/i.test(src(f)), f)); const p = JSON.parse(src('package.json')); assert.deepStrictEqual(Object.keys(p.dependencies), ['electron-updater', 'exceljs']); ['rehber.html', 'rehber-preload.js', 'main/**/*.js', 'main/win_helper.ps1'].forEach((f) => assert.ok(p.build.files.includes(f), f)); assert.deepStrictEqual(p.build.asarUnpack, ['main/win_helper.ps1']);
+  ['renderer/app.js', 'renderer/studyo.js', 'renderer/ozellikler.js'].forEach((f) => assert.ok(!/rehber|desktop_agent/i.test(src(f)), f)); const p = JSON.parse(src('package.json')); assert.deepStrictEqual(Object.keys(p.dependencies), ['electron-updater', 'exceljs']); ['rehber.html', 'rehber-preload.js', 'main/**/*.js', 'main/win_helper.ps1'].forEach((f) => assert.ok(p.build.files.includes(f), f)); assert.deepStrictEqual(p.build.asarUnpack, ['main/win_helper.ps1', '**/sherpa-onnx*/**', 'assets/wake/**']);
   const m = src('index.js'); assert.ok(m.includes("safeRegister('CommandOrControl+Shift+R', rehberAc)") && m.includes("safeRegister('CommandOrControl+Shift+S'")); assert.ok(src('pwa/mobil.js').includes("'rehberAyar'"));
 });
 test('innerHTML/eval/satır içi betik yok; CSP yalnız Deepgram\'a açık; köprüde yalnız sabit kanallar', () => {

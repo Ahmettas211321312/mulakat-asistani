@@ -8,12 +8,13 @@ const { contextBridge, ipcRenderer } = require('electron');
 
 const SEND = new Set([
   'db-set', 'db-merge', 'set-opacity', 'hide-window', 'quit-app', 'set-protection', 'toggle-cam-mode',
-  'clipboard-write', 'edit-cmd', 'llm-start', 'llm-abort', 'web-abort', 'net-warm', 'listening-state', 'reload-app', 'rehber-ac', 'goz-modu'
+  'clipboard-write', 'edit-cmd', 'llm-start', 'llm-abort', 'web-abort', 'net-warm', 'listening-state', 'reload-app', 'rehber-ac', 'goz-modu',
+  'uyandirma-ses', 'uyandirma-dur', 'uyandirma-tetik'
 ]);
-const INVOKE = new Set(['db-health', 'db-flush', 'db-path', 'capture-screen', 'export-log', 'export-backup', 'crop-screen', 'xlsx-write', 'xlsx-read', 'studio-save', 'belge-yakala', 'fis-ekran', 'rapor-pdf', 'app-info', 'web-fetch', 'update-status', 'update-install']);
+const INVOKE = new Set(['db-health', 'db-flush', 'db-path', 'capture-screen', 'export-log', 'export-backup', 'crop-screen', 'xlsx-write', 'xlsx-read', 'studio-save', 'belge-yakala', 'fis-ekran', 'rapor-pdf', 'app-info', 'web-fetch', 'update-status', 'update-install', 'uyandirma-durum', 'uyandirma-basla']);
 const RECEIVE = new Set([
   'shortcut-conflict', 'cam-mode-changed', 'click-through-changed', 'trigger-screen-solve', 'trigger-ask',
-  'trigger-cancel', 'trigger-refine', 'scroll-answers', 'llm-event', 'window-shown', 'update-status', 'goz-modu-changed', 'belge-isle'
+  'trigger-cancel', 'trigger-refine', 'scroll-answers', 'llm-event', 'window-shown', 'update-status', 'goz-modu-changed', 'belge-isle', 'uyandirma-olay'
 ]);
 
 // Electron'a özel pencere özellikleri arayüzde bununla ayrılır (PWA'da window.electronAPI yoktur). İşlev ya da kanal taşımaz.

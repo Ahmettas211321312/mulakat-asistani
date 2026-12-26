@@ -4754,6 +4754,7 @@ function handleCandidateResult(data, text) {
   }
   if (clean.length > 1) lastCandidateVoiceAt = Date.now();
   if (typeof window !== 'undefined') window.kurtariciDinle?.(clean, !!data.is_final); // Cümle Kurtarıcı (yerel; renderer/gozmodu.js)
+  if (typeof window !== 'undefined') window.uyandirmaAday?.(clean, !!data.is_final); // "Hey Copilot" (yerel; yalnız aday kanalı)
   if (data.is_final) {
     if (clean.length > 2) {
       candidateLiveText = clean;
@@ -5901,6 +5902,7 @@ function stopListening() {
   resetVu();
   if (wasActive) bridge.send('listening-state', false);
   if (typeof bridge.takeAudioContext === 'function') bridge.takeAudioContext()?.close().catch(() => {});
+  if (wasActive && typeof window !== 'undefined') window.uyandirmaDon?.();
 }
 
 async function startListening() {
@@ -5918,6 +5920,7 @@ async function startListening() {
   const stale = () => myGen !== listenGen;
   isStarting = true;
   isListening = true;
+  if (typeof window !== 'undefined') window.uyandirmaSus?.(); // "Hey Copilot" nöbeti mikrofonu hemen bırakır (renderer/uyandirma.js)
   keytermsBroken = false;
   diarizeEski = false;
   dgAcilan.clear();

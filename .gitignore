@@ -3,6 +3,9 @@ node_modules/
 dist/
 dist-pwa/
 
+# "Hey Copilot" modeli (npm run wake:indir ile iner)
+assets/wake/
+
 # Yedekler ve geçici dosyalar
 *.bak
 *.bak_*

@@ -25,8 +25,11 @@
     cubuk.classList.toggle('ust', alt || (altDolu && !ust)); // çubuk hedefin ve şeridin üstünü kapatmasın
   }
 
-  /* ---------- Ses: Deepgram Nova-3 Türkçe ---------- */
+  /* ---------- Ses: Deepgram Nova-3 Türkçe (mülakat dili ne olursa olsun komutlar Türkçedir) ---------- */
   let ses = null; let sesNo = 0;
+  // "Hey Copilot" ile açıldıysa 8 sn söz gelmeyince kapanır: yanlış uyanmada mikrofon ve Deepgram açık kalmaz, nöbet döner
+  let sessiz = null; const sessizDur = () => { clearTimeout(sessiz); sessiz = null; };
+  const sessizKur = () => { clearTimeout(sessiz); sessiz = setTimeout(() => { sessiz = null; if (durum === 'dinliyor') window.rehber.iptal(); }, 8000); };
   function sesKapat() { sesNo++; mik.classList.remove('acik'); if (!ses) return; const s = ses; ses = null; try { if (s.kayit && s.kayit.state !== 'inactive') s.kayit.stop(); } catch { /* yoksay */ } s.akis.getTracks().forEach((t) => t.stop()); try { if (s.ws.readyState === 1) s.ws.send(JSON.stringify({ type: 'CloseStream' })); s.ws.close(); } catch { /* yoksay */ } }
   async function sesAc(terimli = true) {
     sesKapat(); const no = ++sesNo;
@@ -47,6 +50,7 @@
       if (ses !== bu) return; let j; try { j = JSON.parse(e.data); } catch { return; } if (j.type !== 'Results') return;
       const m = (j.channel && j.channel.alternatives && j.channel.alternatives[0] && j.channel.alternatives[0].transcript) || '';
       if (j.is_final && m) kesin = `${kesin} ${m}`.trim();
+      if (m && sessiz) sessizKur();
       const g = j.is_final ? kesin : `${kesin} ${m}`.trim(); if (g && durum === 'dinliyor') giris.value = g;
       if (j.speech_final && kesin) { const s = kesin; kesin = ''; window.rehber.komut(s); }
     };
@@ -55,6 +59,7 @@
 
   /* ---------- Durum ---------- */
   const unsubscribe = window.rehber.durum((o) => {
+    if (o.uyandirma) sessizKur(); else if (o.durum) sessizDur();
     if (o.basla) { dgKey = o.dgKey || ''; altDolu = !!o.altDolu; cubuk.classList.toggle('ust', altDolu); if (!o.sessiz) { giris.focus(); sesAc(); } }
     if (o.uyari) yaz(o.uyari, true);
     if (o.cizim) ciz(o.cizim);
@@ -74,7 +79,7 @@
     if (e.key !== 'Enter' || e.repeat) return;
     if (durum === 'onizleme') { e.preventDefault(); if (document.activeElement === $('vazgec')) window.rehber.iptal(); else window.rehber.onay(onayNo); } else if (e.target === giris && giris.value.trim()) { e.preventDefault(); window.rehber.komut(giris.value); }
   });
-  giris.addEventListener('input', () => { if (ses) sesKapat(); }); // yazmaya başlayınca ses araya girmesin
+  giris.addEventListener('input', () => { sessizDur(); if (ses) sesKapat(); }); // yazmaya başlayınca ses araya girmesin
   $('onay').addEventListener('click', (e) => { if (e.detail) window.rehber.onay(onayNo); });
   $('vazgec').addEventListener('click', () => window.rehber.iptal()); $('kapat').addEventListener('click', () => window.rehber.iptal());
   mik.addEventListener('click', () => { if (ses) sesKapat(); else if (durum === 'bitti') window.rehber.dinle(); else sesAc(); });

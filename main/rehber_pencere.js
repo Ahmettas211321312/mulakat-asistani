@@ -4,13 +4,15 @@
  * Canlı mülakat hattından ayrıdır: kendi penceresi, kendi ses soketi, kendi Gemini isteği vardır.
  * Durumlar: kapali → dinliyor → dusunuyor → (onizleme → yurutuyor) → bitti.  Esc her durumda kapali'ya döner.
  * d: { electron:{BrowserWindow,ipcMain,screen,desktopCapturer,globalShortcut,shell,app,clipboard}, kok, istek(url,init), ayar(), korumali(), dilKurali(), spawnFn?,
- *      belge?(istek): "ekrandaki faturayı işle" komutunu ana pencereye devreder, anaPencere?(gizle), serit?(): açık Göz Teması şeridinin yeri }
+ *      belge?(istek): "ekrandaki faturayı işle" komutunu ana pencereye devreder, anaPencere?(gizle), serit?(): açık Göz Teması şeridinin yeri,
+ *      degisti?(durum): "Hey Copilot" nöbeti rehber çalışırken susar }
  * ============================================================ */
 const path = require('path');
 const fs = require('fs');
 const { spawn } = require('child_process');
 const A = require('./desktop_agent.js');
 const FIS = require('./fis_ekran.js');
+const { at: uyandirmayiAt } = require('../renderer/uyandirma.js');
 
 const API = 'https://generativelanguage.googleapis.com/v1beta/models/';
 const TARAYICI = { chrome: ['Google\\Chrome\\Application\\chrome.exe'], edge: ['Microsoft\\Edge\\Application\\msedge.exe'], firefox: ['Mozilla Firefox\\firefox.exe'] };
@@ -19,10 +21,11 @@ const bekle = (ms) => new Promise((r) => setTimeout(r, ms));
 function olustur(d) {
   const { BrowserWindow, ipcMain, screen, desktopCapturer, globalShortcut, shell, app } = d.electron;
   const win32 = d.win32 !== undefined ? d.win32 : process.platform === 'win32';
-  let w = null; let durum = 'kapali'; let nesil = 0; let ekran = null; let aktif = null; let yar = null; let ctrl = null; let bekleyen = null; let kare = null; let uygListe = null; let fokusSoz = Promise.resolve(); let fis = null; let fisSira = 0;
+  let w = null; let durum = 'kapali'; let nesil = 0; let ekran = null; let aktif = null; let yar = null; let ctrl = null; let bekleyen = null; let kare = null; let uygListe = null; let fokusSoz = Promise.resolve(); let fis = null; let fisSira = 0; let uyandirildi = false;
   const canli = () => !!w && !w.isDestroyed();
   const yolla = (o) => { if (canli()) w.webContents.send('rehber-durum', o); };
-  const gec = (yeni, ek = {}) => { durum = yeni; yolla({ durum: yeni, ...ek }); };
+  const durumAl = (yeni) => { if (yeni === durum) return; durum = yeni; if (d.degisti) d.degisti(yeni); };
+  const gec = (yeni, ek = {}) => { durumAl(yeni); yolla({ durum: yeni, ...ek }); };
   const benim = (e) => canli() && e.sender === w.webContents;
   const tikGec = (gecsin) => { if (canli()) w.setIgnoreMouseEvents(gecsin, { forward: true }); };
 
@@ -49,7 +52,7 @@ function olustur(d) {
     w.webContents.setWindowOpenHandler(() => ({ action: 'deny' }));
     w.webContents.on('will-navigate', (e) => e.preventDefault());
     w.on('closed', () => { if (w === bu) { w = null; kapat(); } });
-    durum = 'dinliyor'; aktif = null; bekleyen = null;
+    durumAl('dinliyor'); aktif = null; bekleyen = null;
     // Acil durdurma: rehber açıkken Esc, hangi pencere önde olursa olsun buraya gelir
     try { globalShortcut.register('Escape', kapat); } catch { /* overlay içi Esc yedeği var */ }
     w.once('ready-to-show', () => {
@@ -61,8 +64,14 @@ function olustur(d) {
     w.loadFile(path.join(d.kok, 'rehber.html')).catch(() => kapat());
     return true;
   }
+  // "Hey Copilot": kapalıysa açılır, sonuç ekranındaysa yeni komut dinler; iş üstündeyken dokunulmaz. Söz gelmezse kendiliğinden kapanır
+  function uyan() {
+    if (!canli()) { ac(); uyandirildi = true; return true; }
+    if (durum !== 'bitti') return false;
+    nesil++; gec('dinliyor', { cizim: [], uyandirma: true }); return true;
+  }
   function kapat() {
-    const fisVardi = !!fis; fis = null; nesil++; durum = 'kapali'; bekleyen = null; kare = null;
+    const fisVardi = !!fis; fis = null; nesil++; uyandirildi = false; durumAl('kapali'); bekleyen = null; kare = null;
     if (ctrl) { ctrl.abort(); ctrl = null; }
     if (yar) { yar.oldur(); yar = null; } // yürüyen tuş/fare işlemi de anında kesilir
     try { globalShortcut.unregister('Escape'); } catch { /* yoksay */ }
@@ -156,7 +165,7 @@ function olustur(d) {
 
   /* ---------- Komut akışı ---------- */
   async function komut(ham) {
-    const s = String(ham || '').replace(/\s+/g, ' ').trim().slice(0, 500);
+    const s = uyandirmayiAt(String(ham || '').replace(/\s+/g, ' ').trim()).slice(0, 500); // "Hey Copilot, Excel'i aç" → "Excel'i aç"
     if (!s || !canli()) return;
     if (durum === 'onizleme') { if (A.onayMi(s) || (bekleyen && bekleyen.devam && A.devamMi(s))) return onayla(bekleyen && bekleyen.no); if (A.iptalMi(s)) return kapat(); return; }
     if (durum === 'dusunuyor' || durum === 'yurutuyor') { if (A.iptalMi(s)) kapat(); return; }
@@ -244,13 +253,13 @@ function olustur(d) {
   }
 
   /* ---------- IPC: yalnız rehber penceresinden ---------- */
-  ipcMain.on('rehber-hazir', (e) => { if (benim(e)) { const a = d.ayar(); yolla({ durum, basla: true, dgKey: String(a.dgKey || ''), altDolu: altDolu(), ...(fis ? { sessiz: true } : {}) }); if (fis) fisGoster(); } });
+  ipcMain.on('rehber-hazir', (e) => { if (benim(e)) { const a = d.ayar(); yolla({ durum, basla: true, dgKey: String(a.dgKey || ''), altDolu: altDolu(), ...(fis ? { sessiz: true } : {}), ...(uyandirildi ? { uyandirma: true } : {}) }); if (fis) fisGoster(); } });
   ipcMain.on('rehber-komut', (e, s) => { if (benim(e) && typeof s === 'string') komut(s); });
   ipcMain.on('rehber-onay', (e, no) => { if (benim(e)) onayla(no); });
   ipcMain.on('rehber-iptal', (e) => { if (benim(e)) kapat(); });
   ipcMain.on('rehber-dinle', (e) => { if (benim(e) && durum === 'bitti') { nesil++; gec('dinliyor', { cizim: [] }); } });
   ipcMain.on('rehber-fare', (e, ustunde) => { if (benim(e) && durum !== 'yurutuyor') tikGec(!ustunde); });
 
-  return { ac, kapat, gizlilik, komut, onayla, fis: fisAc, durum: () => durum, pencere: () => w };
+  return { ac, uyan, kapat, gizlilik, komut, onayla, fis: fisAc, durum: () => durum, pencere: () => w };
 }
 module.exports = { olustur };
