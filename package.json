@@ -9,6 +9,7 @@
     "dev": "electron . --enable-logging",
     "test": "node test/nlp.test.js && node test/muhasebe2026.test.js && node test/hesap.test.js && node test/duzeltme.test.js && node test/webfetch.test.js && node test/core.test.js && node test/gorusme.test.js && node test/studyo.test.js && node test/rehber.test.js && node test/beyanname.test.js && node test/temiz.test.js && node test/pwa.test.js && node test/guncelle.test.js",
     "posttest": "node test/canli.test.js && node test/pro.test.js && node test/fatura.test.js && node test/ceviri.test.js && node test/bakim.test.js && node test/uyandirma.test.js",
+    "test:e2e": "playwright test",
     "guncelle": "node scripts/guncelle.js",
     "eval": "electron test/eval-electron.js",
     "eval:node": "node test/eval.js",
@@ -30,7 +31,8 @@
   },
   "devDependencies": {
     "electron": "^45.8.2",
-    "electron-builder": "^26.18.1"
+    "electron-builder": "^26.18.1",
+    "playwright": "^1.66.1"
   },
   "optionalDependencies": {
     "sherpa-onnx-node": "^2.0.4"

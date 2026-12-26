@@ -18,6 +18,9 @@ Yeni Metin Belgesi*.txt
 # Canlı kalite testi sonuçları (cevap metinleri içerir)
 test/eval-sonuc-*.json
 
+# Pencere testi çıktısı (npm run test:e2e)
+test-results/
+
 # Sistem dosyaları
 Thumbs.db
 desktop.ini

@@ -70,7 +70,7 @@ test('Electron paketi ve npm run dist etkilenmez; yeni bağımlılık yok', () =
   assert.strictEqual(pkg.scripts.dist.includes('electron-builder'), true);
   assert.ok(!pkg.build.files.some((f) => /pwa/.test(f)));
   assert.deepStrictEqual(Object.keys(pkg.dependencies), ['electron-updater', 'exceljs']);
-  assert.deepStrictEqual(Object.keys(pkg.devDependencies).sort(), ['electron', 'electron-builder']);
+  assert.deepStrictEqual(Object.keys(pkg.devDependencies).sort(), ['electron', 'electron-builder', 'playwright']); // playwright: yalnız npm run test:e2e
   const reqs = [...src('scripts/build-pwa.js').matchAll(/require\('([^']+)'\)/g)].map((m) => m[1]).sort();
   assert.deepStrictEqual(reqs, ['crypto', 'fs', 'path']);
 });
