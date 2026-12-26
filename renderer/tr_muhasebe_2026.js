@@ -32,7 +32,7 @@
     { block: 'binek_gider_kisiti', until: '2026-12-31', label: 'Binek araç 2026 gider/amortisman tutarları (2027 tutarları GVK tebliğiyle)', key: '46.000' },
     { block: 'dis_ticaret', until: '2027-01-31', label: 'İBKB %35 zorunlu döviz satışı', part: 'ihracat', key: '31.01.2027' },
     { block: 'diger_hesap_vergiler', until: '2027-12-31', label: 'Konaklama Vergisi %1 indirimli oran', part: 'konaklama', key: '31.12.2027' },
-    { block: 'bordro_detay', until: '2026-12-31', label: 'SGK prim tavanı (2026)', part: 'brut_net', key: '297.270' },
+    { block: 'bordro_detay', until: '2026-12-31', label: 'Ücret gelir vergisi tarifesi 2026 (2027 dilimleri GVK tebliğiyle)', part: 'brut_net', key: '2027 dilimleri' },
     { block: 'bordro_detay', until: '2027-12-31', label: 'İmalatta 5 puan SGK indirimi (12145 sayılı CK)', part: 'brut_net', key: '31.12.2027' },
     { block: 'vergi_uygulama', until: '2027-12-31', label: 'TTK 376 kur farkı zararı istisnası', part: 'ttk376', key: '1.1.2028' },
     { block: 'kurumlar_vergisi', until: '2027-12-31', label: 'VUK enflasyon düzeltmesi ertelemesi (2025-2027)', note: 'enflasyon', key: '2027' },
@@ -81,7 +81,7 @@
       steps: [
         'KDVK md. 9 kapsamında kısmi ve tam tevkifatlı alışlar ile yurt dışı hizmet alımları ayrıştırılır (KDV-2 ikisini de kapsar); matrah 770/740/153 (B) kaydedilir.',
         'Yurt içi kısmi tevkifatta kesilen pay 360 Sorumlu Sıfatıyla KDV (A), kalan KDV + matrah 320 (A) olur; yurt dışı hizmet alımında satıcıya KDV ödenmez, KDV\'nin tamamı 360 (A), 320 yalnızca hizmet bedelidir.',
-        'Tevkif edilen KDV fiilen ödenene kadar ödeme şartlı 191 alt hesabında (veya 198 takip hesabında) izlenir; İzleyen ayın 25\'i KDV-2 ile beyan edilip 360 (B) / 102 (A) ödenir.',
+        'Tevkif edilen KDV fiilen ödenene kadar 192 Diğer KDV\'de ya da ödeme şartlı 191 alt hesabında (veya 198 takip hesabında) izlenir; İzleyen ayın 25\'i KDV-2 ile beyan edilip 360 (B) / 102 (A) ödenir.',
         'KRİTİK: Ödenmeyen KDV-2, KDV-1\'de 191 hesapta indirim konusu yapılamaz; 25\'inde ödenince indirilebilir 191 alt hesabına virmanlanarak ayın 28\'indeki KDV-1 beyannamesinde indirilir.'
       ],
       forbid: [
@@ -120,12 +120,12 @@
     {
       id: 'gecici_vergi',
       title: 'Geçici Vergi',
-      strip: '646/656 · 770/257 · 621/153 · 771/632 → 193 (B) / 360 (A) [370-371 yok] · 17\'si beyan & ödeme',
+      strip: '646/656 · 770/257 · 621/153 · 632 (B) / 771 (A), 771 (B) / 770 (A) · 193 (B) / 360 (A) [370-371 yok] · 17\'si beyan & ödeme',
       mustCodes: ['193', '360', '646|656', '770', '257', '621|620'],
       codes: '646/656 kur farkı, 770/257 amortisman, 621/153 veya 620/152 SMM, 770→771→632 yansıtma, 193 Peşin Ödenen Vergiler ve Fonlar, 360 Ödenecek Vergi ve Fonlar (ödemede 102 Bankalar)',
       steps: [
         'GVK mük. md. 120 ve KVK md. 32 uyarınca yılda 4 dönem beyan ve ödeme: 17 Mayıs, 17 Ağustos, 17 Kasım, 17 Şubat (KV oranı %25, finans %30).',
-        'Dönem sonu TCMB döviz alış kuruyla kur değerlemesi (646/656), amortisman (770/257), SMM (621/153 veya 620/152) ve 700→600 yansıtma (770→771→632) yapılır.',
+        'Dönem sonu TCMB döviz alış kuruyla kur değerlemesi (646/656), amortisman (770/257), SMM (621/153 veya 620/152) ve 700→600 yansıtma (770→771→632: 632 B / 771 A, kapanışta 771 B / 770 A) yapılır.',
         'Kümülatif ticari kâra KKEG (950/951) eklenip istisnalar ve geçmiş yıl zararları düşülerek mali kâr bulunur; önceki dönem hesaplanan en yüksek geçici vergi mahsup edilir.',
         'Tahakkuk SADECE 193 (B) / 360 (A) yapılır (370-371 asla 3 aylıkta kullanılmaz); yalnızca 360 (B) / 102 (A) ile fiilen ödenen 193 yıl sonunda 371\'e devredilebilir.'
       ],
@@ -169,13 +169,15 @@
           ],
           keys: [['enflasyon', 8], ['inflation', 7]] },
         { id: 'indirimli', title: 'İndirimli Kurumlar Vergisi (KVK 32/7-8)',
-          strip: 'KVK 32/7 ihracat 5 puan (%20) · 32/8 üretim: 2026 1 puan, 2027+ %12,5 (7582) · aynı kazançta birleşmez',
-          text: 'KVK md. 32/7 uyarınca münhasıran ihracat kazancına oran 5 puan indirimli (%20) uygulanır. KVK md. 32/8: sanayi sicil belgeli ve fiilen üretim yapan kurumların münhasıran üretim kazancına 2026\'da 1 puan indirim, 7582 sayılı Kanunla 2027 ve sonrası kazançlarda %12,5 oran uygulanır; aynı kazanç için ihracat indirimiyle birleşmez. 7599 sayılı Kanunla 2027\'den kıymetli maden ve petrol rafinerileri, tütün mamulleri ve alkollü içki üreticileri kapsam dışıdır.',
+          // "Üretimde kurumlar vergisi kaç?", "2027'de kurumlar vergisi oranı ne olacak?": yalnız genel oranı (%25) söylemek eksik kalır
+          when: (n) => (/ (kurumlar|corporate) /.test(n) && !/ uretim\w* (maliyet|gider|hesap)/.test(n) && ((/ (uretim|uretic|imalat|sanayi|fabrika|manufactur|zirai|tarimsal)/.test(n) && / (oran|puan|indirim|avantaj|kac|yuzde|degis|rate|reduc|incentive)/.test(n)) || (/ 2027 /.test(n) && / (oran|yuzde|degis|yeni|rate|chang)/.test(n))) ? 8 : 0),
+          strip: 'KVK 32/7 ihracat 5 puan (%20) · 32/8 üretim: 2026 1 puan, 2027+ %12,5 (zirai dahil, 7582) · aynı kazançta birleşmez',
+          text: 'KVK md. 32/7 uyarınca münhasıran ihracat kazancına oran 5 puan indirimli (%20) uygulanır. KVK md. 32/8: sanayi sicil belgeli ve fiilen üretim yapan kurumların münhasıran üretim kazancına 2026\'da 1 puan indirim, 7582 sayılı Kanunla (md. 8) 2027 ve sonrası kazançlarda %12,5 oran uygulanır; zirai üretim yapan kurumun zirai üretim kazancı da kapsama girer. Aynı kazanç için ihracat indirimiyle birleşmez. 7599 sayılı Kanunla (md. 11, RG 10.12.2026) 2027\'den kıymetli maden ve petrol rafinerileri, tütün mamulleri ve alkollü içki üreticileri kapsam dışıdır, genel oran uygulanır.',
           forbid: [
-            { label: 'Üretim kazancına %12,5 oran 2026\'da uygulanır deniyor (7582 — 2027 ve sonrası kazançlar)', re: /2026[^.]{0,30}(üretim|imalat)[^.]{0,40}%\s?12,5|(üretim|imalat)[^.]{0,40}%\s?12,5[^.]{0,30}2026 (yılında|kazanç)/i },
+            { label: 'Üretim kazancında %12,5 yanlış uygulanıyor (yalnız 2027 ve sonrası; rafineri, tütün ve alkollü içki üreticisi hariç: 7582, 7599)', re: /2026[^.]{0,30}(üretim|imalat)[^.]{0,40}%\s?12,5|(üretim|imalat)[^.]{0,40}%\s?12,5[^.]{0,30}2026 (yılında|kazanç)|(?:rafineri|tütün mamul|alkollü içki)[^.]{0,60}%\s?12,5[^.]{0,25}(?:uygulanır|yararlanır|vergilendirilir)/i },
             { label: 'İhracat ve üretim indirimi aynı kazançta birlikte uygulanır deniyor (KVK 32/8 hatası)', re: /(ihracat|5 puan)[^.]{0,50}(üretim|imalat|12,5)[^.]{0,40}(birlikte|ayrıca|toplam(da)?) uygulan(ır|abilir)/i }
           ],
-          keys: [['indirimli kurumlar', 9], ['ihracat kazanc', 8], ['uretim kazanc', 8], ['imalat kazanc', 8], ['reduced corporate', 8], ['32 8$', 7], ['32 7$', 7]] }
+          keys: [['indirimli kurumlar', 9], ['ihracat kazanc', 8], ['uretim kazanc', 8], ['imalat kazanc', 8], ['reduced corporate', 8], ['32 8$', 7], ['32 7$', 7], ['7582 sayili', 8], ['7599 sayili', 8]] }
       ]
     },
     {
@@ -374,11 +376,11 @@
           ],
           keys: [['ihracat', 7], ['export', 7], ['ibkb', 8], ['doviz bozdur', 6], ['doviz satis', 6], ['zorunlu satis', 6], ['180 gun', 5], ['601$', 5]] },
         { group: 'all', id: 'ihrac_kayitli',
-          strip: 'KDVK 11/1-c: 120+192 (B) / 600+391 (A) → tecil 360 (B)/392 (A) → 3 ay/90 gün GÇB ile 392 (B)/192 (A) terkin',
+          strip: 'KDVK 11/1-c: 120+192 (B) / 600+391 (A) → tecil 360 (B)/392 (A) → izleyen aybaşından 3 ay, GÇB: 392 (B)/192 (A)',
           mustCodes: ['120', '192', '391', '360', '392'],
-          text: 'İhraç kayıtlı satış (KDVK md. 11/1-c): satışta 120 + 192 Tecil Edilebilir KDV (B) / 600 + 391 (A), beyanda tecil 360 (B) / 392 (A); teslimi izleyen ay başından itibaren 3 ay / 90 gün içinde GÇB ile ihracat gerçekleşince 392 (B) / 192 (A) ile terkin edilir.',
+          text: 'İhraç kayıtlı satış (KDVK md. 11/1-c): satışta 120 + 192 Tecil Edilebilir KDV (B) / 600 + 391 (A), beyanda tecil 360 (B) / 392 (A). İhracat, teslim tarihini takip eden ay başından itibaren 3 ay içinde GÇB ile gerçekleşince 392 (B) / 192 (A) ile terkin edilir; süre gün değil takvim ayı sayılır (24 Mayıs teslimi için son gün 31 Ağustos). Mücbir sebepte, süre dolduktan sonraki 15 gün içinde başvurulursa 3 aya kadar ek süre verilebilir.',
           forbid: [
-            { label: 'İhraç kayıtlı satış KDV\'siz kesilir deniyor (yanlış — KDV hesaplanır, tecil edilir)', re: /ihraç kayıtlı[^.]{0,45}kdv'?siz fatura/i }
+            { label: 'İhraç kayıtlı satışta KDV\'siz fatura ya da 90 gün süresi deniyor (KDV hesaplanıp tecil edilir; süre teslimi izleyen ay başından 3 aydır)', re: /ihraç kayıtlı[^.]{0,45}kdv'?siz fatura|ihraç kayıtlı[^.]{0,90}\b(?:90|doksan) gün\b(?!\s*(?:değil|sayılmaz))/i }
           ],
           keys: [['ihrac kayitli', 9], ['terkin', 7], ['90 gun', 4]] },
         { group: 'all', id: 'kdv_iade',
@@ -634,14 +636,14 @@
     {
       id: 'ertelenmis_vergi',
       title: 'Ertelenmiş Vergi (TMS 12)',
-      strip: 'TFRS–VUK geçici fark × %25 → Ertelenmiş Vergi Varlığı / Yükümlülüğü (kalıcı fark/KKEG hariç)',
+      strip: 'Geçici fark × %25 · İndirilebilir → varlık, vergilendirilebilir → yükümlülük · Kalıcı fark (KKEG) hariç · TFRS–VUK',
       codesLabel: 'ZORUNLU KAVRAMLAR',
       codes: 'Ertelenmiş vergi varlığı ve ertelenmiş vergi yükümlülüğü (TFRS tablolarında; VUK/TDHP\'de tanınmaz)',
       steps: [
-        'Varlık ve yükümlülüklerin TFRS defter değeri ile vergi değeri arasındaki geçici farklar belirlenir; kalıcı farklar (ör. KKEG) ertelenmiş vergi doğurmaz.',
-        'Vergilendirilebilir geçici fark ertelenmiş vergi yükümlülüğü; indirilebilir geçici fark ve kullanılabilir mali zararlar ertelenmiş vergi varlığı doğurur; varlık ancak yeterli vergilendirilebilir kâr olasıysa kaydedilir.',
-        'Hesaplama, farkın kapanacağı dönemde geçerli olacak oranla yapılır (genel oran %25; KVK 32/8 üretim kazancında 2027\'den %12,5); örnek: kıdem tazminatı karşılığı indirilebilir geçici farktır, VUK ile TFRS amortisman farkı da geçici farktır.',
-        'Ertelenmiş vergi gideri/geliri kâr veya zararda, ilgili kalem diğer kapsamlı gelirdeyse (ör. TMS 19 aktüeryal kayıp) orada gösterilir; toplam vergi gideri = dönem vergisi + ertelenmiş vergi.'
+        'TFRS defter değeri ile vergi değeri arasındaki geçici farklar bulunur (zamanla kapanır); kalıcı farklar (ör. KKEG) ertelenmiş vergi doğurmaz.',
+        'Varlık TFRS\'de daha düşük ya da borç daha yüksekse indirilebilir fark → ertelenmiş vergi varlığı; tersi vergilendirilebilir fark → yükümlülük. Varlık ve mali zarar, ancak yeterli kâr olasıysa yazılır.',
+        'Tutar = fark × farkın kapanacağı dönemin oranı (genel oran %25; KVK 32/8 üretim kazancında 2027\'den %12,5). Örnek: kıdem karşılığı 400.000 × %25 = 100.000 TL varlık; amortisman farkı 200.000 × %25 = 50.000 TL yükümlülük; net 50.000 TL varlık.',
+        'Açılış ile kapanış arasındaki değişim kâr veya zarara yazılır; kaynağı diğer kapsamlı gelirse (ör. TMS 19) oraya gider. Toplam vergi gideri = dönem vergisi + ertelenmiş vergi.'
       ],
       keys: [
         ['ertelenmis vergi', 9], ['tms 12', 8], ['ias 12', 8], ['deferred tax', 9], ['gecici fark', 7], ['temporary difference', 7]
@@ -686,20 +688,20 @@
     {
       id: 'tfrs15',
       title: 'TFRS 15 Müşteri Sözleşmelerinden Hasılat',
-      strip: '5 Adım: Sözleşme → Edim → İşlem Bedeli → Dağıtım → Kontrol Devrinde Hasılat (avans: 340/380)',
+      strip: '5 adım → kontrol devrinde hasılat · Avans 340, süreye yayılan 380 · Teslim edilmiş faturasız: 181 (B) / 600 (A) · İade 610',
       codesLabel: 'ZORUNLU KAVRAMLAR',
-      codes: '5 adımlı model, edim yükümlülüğü, işlem bedeli, kontrolün devri, sözleşme varlığı/yükümlülüğü',
+      codes: '5 adım, edim yükümlülüğü, işlem bedeli, kontrolün devri, sözleşme varlığı/yükümlülüğü, iade yükümlülüğü',
       steps: [
-        '5 adım: sözleşmeyi belirle, ayrı edim yükümlülüklerini belirle, işlem bedelini belirle (değişken bedel, finansman bileşeni), bedeli tek başına satış fiyatlarına göre edimlere dağıt, edim yerine getirildikçe hasılatı kaydet.',
-        'Hasılat kontrol müşteriye geçince kaydedilir: zamanın belirli bir noktasında (teslimde) ya da zamanla (uzun süreli hizmet, inşaat; tamamlanma derecesine göre).',
-        'Değişken bedel (iade, prim, ciro indirimi) önemli bir iptal yaşanmaması yüksek olasılıklıysa dahil edilir; ürün + bakım paketinde bedel dağıtılır, bakım süreye yayılır.',
-        'Faturalanıp edimi yerine getirilmeyen tutar sözleşme yükümlülüğü (VUK\'ta 340 Alınan Sipariş Avansları / 380 Gelecek Aylara Ait Gelirler), yerine getirilip faturalanmayan tutar sözleşme varlığıdır; VUK farkı TFRS düzeltmesiyle giderilir.'
+        '5 adım: sözleşme, ayrı edim yükümlülükleri, işlem bedeli (değişken bedel dahil), tek başına satış fiyatıyla dağıtım, edim yerine getirilince hasılat. Ölçüt kontrolün devridir: teslimde ya da zamanla (hizmet, inşaat).',
+        'Avans hasılat değildir: 102 (B) / 340 Alınan Sipariş Avansları (A); teslimde 340 + 120 (B) / 600 + 391 (A). Peşin alınan dönemsel hizmet 380 hesabından aydan aya 600\'e geçer.',
+        'İade bekleniyorsa o kısım hasılat yazılmaz: TFRS\'de iade yükümlülüğü ve geri alınacak mal ayrılır. Fiilî iade 610 + 191 (B) / 120 (A); mal 153 (B) / 621 (A).',
+        'Dönem kesimi: aralıkta teslim edilip faturası kesilmeyen satış 181 (B) / 600 (A) ile o yıla yazılır; faturası kesilip teslim edilmeyen sözleşme yükümlülüğüdür. VUK farkı TFRS düzeltmesidir.'
       ],
       keys: [
         ['tfrs 15', 9], ['ifrs 15', 9], ['ufrs 15', 9], ['tfrs15', 9], ['ifrs15', 9], ['ufrs15', 9], ['edim yukumlulug', 9],
         ['performance obligation', 9], ['revenue recognition', 8], ['hasilatin taninma', 8], ['hasilat tanima', 8], ['hasilat kayd', 7],
         ['hasilatin kayd', 7], ['5 adim', 7], ['bes adim', 7], ['islem bedeli', 7], ['sozlesme varlig', 7], ['sozlesme yukumlulug', 7],
-        ['hasilat', 5], ['revenue', 5]
+        ['iade yukumlulug', 9], ['donem kesimi', 9], ['cut off', 8], ['refund liability', 9], ['hasilat', 5], ['revenue', 5]
       ]
     },
     {
@@ -973,6 +975,8 @@
           text: 'Gecikme zammı (6183 sayılı Kanun md. 51): 27.11.2026\'dan itibaren aylık %3,2\'dir (12028 sayılı CK, önceden %3,7); gecikme faizi ve pişmanlık zammı da bu orana bağlıdır. Tecil faizi yıllık %29\'dur (önceden %39). Eski borçta oran değişmeden önceki aylara eski oran uygulanır. Ödenen gecikme zammı KKEG\'dir: 689 (B) / 102 (A), nazımda 950/951. Oranlar yıl içinde değişebilir; ödeme günü GİB\'den teyit edilir.',
           keys: [['gecikme zammi', 12], ['gecikme faizi', 12], ['tecil faizi', 12], ['pismanlik zammi', 9]] },
         { group: 'detay', id: 'hadler',
+          // 2027 tutarı sorulunca (binek, tarife, damga, ceza, harç…) asıl konunun yanına "tebliğ çıkmadan kesin söylenmez" kuralı da gelir. Kesinleşenler (asgari ücret, SGK, e-Arşiv) ve anahtarı zaten bu maddede olanlar hariç
+          when: (n) => (/ 2027 /.test(n) && / (sinir|siniri\w*|sinirlar\w*|haddi\w*|hadler\w*|tavan\w*|dilim\w*|tarife\w*|harci|harclar\w*|usulsuzluk) /.test(n) && !/ (sgk|prim|asgari ucret|kidem|e arsiv|fatura|demirbas|dogrudan gider|maas|beklenti|butce|hedef|kariyer)/.test(n) ? 5 : 0),
           strip: '2026: fatura ve doğrudan gider sınırı 12.000 TL · YDO %27,83 · 2027 hadleri tebliğle kesinleşir',
           text: 'Yıllık hadler: 2026\'da fatura düzenleme (VUK md. 232) ve doğrudan gider yazma (VUK md. 313) sınırı 12.000 TL\'dir. Hadler her yıl yeniden değerleme oranıyla artar; 2026 oranı %27,83\'tür (599 sıra no.lu VUK Tebliği, RG 24.11.2026). 2027 tutarları Resmî Gazete\'deki yıl sonu tebliğleriyle kesinleşir; tebliğ çıkmadan hesaplanan rakam kesin had gibi söylenmez.',
           keys: [['vuk had', 10], ['yillik had', 10], ['fatura duzenleme sinir', 14], ['fatura duzenleme had', 14], ['fatura kesme sinir', 14], ['dogrudan gider', 8], ['demirbas sinir', 10], ['demirbas had', 10]] },
@@ -1124,14 +1128,16 @@
       defaultParts: 'ana',
       parts: [
         { group: 'ana', id: 'brut_net',
+          // "İmalatta SGK işveren teşviki kaç puan?": puanlar bu maddededir
+          when: (n) => (/ (imalat|uretim|uretic|sanayi|manufactur)/.test(n) && / (sgk|prim|primi\w*|sigorta|social security) /.test(n) && / (tesvik|puan|indirim|destek|incentive|discount)/.test(n) ? 13 : 0),
           strip: 'Net = brüt − SGK %14 − işsizlik %1 − GV − damga ‰7,59 · İşveren %23,75; Hazine desteğiyle %21,75, imalatta %18,75',
           mustCodes: ['335', '360', '361'],
-          text: 'Brütten nete: brüt ücretten SGK işçi payı %14 ve işsizlik %1 düşülür, kalan matraha artan oranlı gelir vergisi (GVK md. 103), brüt ücrete binde 7,59 damga vergisi uygulanır; asgari ücrete isabet eden vergi istisnadır. İşveren payı %21,75 SGK + %2 işsizlik = %23,75\'tir (7566 sayılı Kanun, RG 19.12.2025). Hazine teşviki (5510 md. 81/ı): primini süresinde ödeyen özel sektörde 2 puan (yük %21,75), imalatta 31.12.2027\'ye kadar 5 puan (%18,75; 12145 sayılı CK, RG 24.12.2026). 2026 prim tavanı asgari ücretin 9 katıdır (297.270 TL). Kayıt 770 (B) / 335 + 360 + 361 (A). Netten brüte aynı hesap tersine çözülür.',
+          text: 'Brütten nete: brüt ücretten SGK işçi payı %14 ve işsizlik %1 düşülür, kalan matraha artan oranlı gelir vergisi (GVK md. 103; 2027 dilimleri yıl sonu tebliğiyle kesinleşir), brüt ücrete binde 7,59 damga vergisi uygulanır; asgari ücrete isabet eden vergi istisnadır. İşveren payı %21,75 SGK + %2 işsizlik = %23,75\'tir (7566 sayılı Kanun, RG 19.12.2025). Hazine teşviki (5510 md. 81/ı): primini süresinde ödeyen özel sektörde 2 puan (yük %21,75), imalatta 31.12.2027\'ye kadar 5 puan (%18,75; 12145 sayılı CK, RG 24.12.2026). 2026 prim tavanı asgari ücretin 9 katıdır (297.270 TL), 2027\'de 386.694 TL olur. Kayıt 770 (B) / 335 + 360 + 361 (A). Netten brüte aynı hesap tersine çözülür.',
           keys: [['brutten net', 11], ['netten brut', 11], ['brut net', 9], ['net maas', 9], ['sgk prim oran', 11], ['prim orani', 8], ['sgk tavan', 9], ['isveren maliyet', 9], ['isveren pay', 8], ['gross to net', 10], ['sgk tesvik', 9], ['prim tesvik', 13], ['prim indirim', 13], ['5 puan sgk', 13], ['5 puanlik sgk', 13]] },
         { group: 'detay', id: 'asgari_ucret',
-          strip: 'Asgari ücret 2026: net 28.075,50 / brüt 33.030 · 2027: net 36.521,10 / brüt 42.966 (RG kararıyla kesinleşir)',
+          strip: 'Asgari ücret 2026: net 28.075,50 / brüt 33.030 · 2027: net 36.521,10 / brüt 42.966 (RG 25.12.2026) · tavan 9 kat',
           mustCodes: ['335', '361'],
-          text: 'Asgari ücret: 2026\'da brüt 33.030 TL, net 28.075,50 TL. 1.1.2027\'den itibaren net 36.521,10 TL olarak açıklandı (Bakanlık, 22.12.2026), artış yaklaşık %30\'dur. Buna karşılık gelen brüt 42.966 TL, Asgari Ücret Tespit Komisyonu kararının Resmî Gazete\'de yayımıyla kesinleşir. Net = brüt − SGK işçi payı %14 − işsizlik %1; gelir ve damga vergisi istisnadır. 2027 işveren maliyeti teşviksiz %23,75 ile yaklaşık 53.170 TL\'dir. 2027\'de prim tavanı da 9 kat üzerinden yenilenir. Kayıt 770/720 (B) / 335 + 361 (A).',
+          text: 'Asgari ücret: 2026\'da brüt 33.030 TL, net 28.075,50 TL. 1.1.2027\'den itibaren brüt 42.966 TL, net 36.521,10 TL\'dir (Asgari Ücret Tespit Komisyonu Kararı, RG 25.12.2026/33471); artış yaklaşık %30\'dur. Net = brüt − SGK işçi payı %14 − işsizlik %1; gelir ve damga vergisi istisnadır. 2027 işveren maliyeti teşviksiz %23,75 ile yaklaşık 53.170 TL, prim tavanı 9 katı olan 386.694 TL\'dir. İşverene 2.270 TL destek yalnızca Komisyonun önerisidir; yasal düzenlemeyle kesinleşir, o güne kadar maliyetten düşülmez. Kayıt 770/720 (B) / 335 + 361 (A).',
           keys: [['asgari ucret', 14], ['minimum wage', 14]] },
         { group: 'detay', id: 'fazla_mesai',
           strip: '45 saat üstü × 1,5 · Saat ücreti = brüt / 225 · Yılda en çok 270 saat, onay · Hafta tatili ve bayram ayrıca',
@@ -1178,9 +1184,22 @@
           text: 'Karşılıklar (TMS 37): geçmiş olaydan doğan mevcut yükümlülük varsa, kaynak çıkışı muhtemelse (%50\'den fazla) ve tutar güvenilir ölçülebiliyorsa karşılık ayrılır: 654 (B) / 379 veya 479 (A). Avukat görüşüyle kaybı muhtemel dava buna örnektir; olasılık düşükse şarta bağlı yükümlülük olarak dipnotta açıklanır. VUK\'ta dava karşılığı kesinleşip ödenene kadar KKEG\'dir (950/951), TFRS\'de ertelenmiş vergi varlığı doğurur.',
           keys: [['tms 37', 11], ['ias 37', 11], ['dava karsilig', 11], ['karsiliklar ne zaman', 9], ['sarta bagli', 10], ['contingent liab', 10], ['479$', 6]] },
         { group: 'detay', id: 'tfrs9',
-          strip: 'TFRS 9: 3 aşama (12 aylık → ömür boyu) · Ticari alacakta basitleştirilmiş karşılık matrisi · VUK yalnız 323',
-          text: 'Beklenen kredi zararı (TFRS 9): zarar gerçekleşmeden ileriye dönük karşılık ayrılır. Genel modelde 3 aşama vardır: riski artmayan alacakta 12 aylık, riski önemli artan ve temerrütteki alacakta ömür boyu zarar. Ticari alacakta basitleştirilmiş yaklaşımla yaşlandırma dilimlerine göre karşılık matrisi kullanılır. VUK\'ta yalnızca md. 323 şartındaki (dava/icra) karşılık gider yazılır; fark geçici farktır ve ertelenmiş vergi doğurur.',
-          keys: [['tfrs 9', 11], ['ifrs 9', 11], ['beklenen kredi', 12], ['beklenen zarar', 10], ['expected credit loss', 12], ['karsilik matris', 10]] },
+          strip: 'TFRS 9: 12 aylık → ömür boyu, ticari alacakta matris · VUK 323: dava/icra, 128 · 654 (B) / 129 (A) · Fark: ertelenmiş vergi',
+          mustCodes: ['128', '654', '129'],
+          text: 'Beklenen kredi zararı (TFRS 9): zarar gerçekleşmeden ileriye dönük karşılık ayrılır. Riski artmayan alacakta 12 aylık, riski önemli artan ve temerrütteki alacakta ömür boyu zarar hesaplanır; ticari alacakta basitleştirilmiş yaklaşımla yaşlandırma dilimi × zarar oranı matrisi kullanılır (ör. 1.000.000 TL × %2 = 20.000 TL). VUK md. 323 karşılığı ise dava veya icra ister: alacak 120\'den 128 Şüpheli Ticari Alacaklar\'a (B) alınır, davanın açıldığı yılda 654 Karşılık Giderleri (B) / 129 Şüpheli Ticari Alacaklar Karşılığı (A) yazılır. TFRS karşılığının VUK\'u aşan kısmı vergide KKEG\'dir (950/951) ve indirilebilir geçici farktır: 20.000 × %25 = 5.000 TL ertelenmiş vergi varlığı.',
+          keys: [['tfrs 9$', 11], ['ifrs 9$', 11], ['ufrs 9$', 11], ['beklenen kredi', 12], ['beklenen zarar', 10], ['expected credit loss', 12], ['ecl$', 11], ['karsilik matris', 10]] },
+        { group: 'detay', id: 'tfrs18',
+          // "Yönetime finansal tablo sunumu yaptınız mı?" deneyim sorusudur; bu madde ancak standart ya da değişiklik sorulunca açılır
+          when: (n) => (/ finansal tablo\w* sunum/.test(n) && / (tfrs|ufrs|ifrs|tms|standart\w*|degis\w*|2027) /.test(n) ? 12 : 0),
+          strip: 'TFRS 18 (1.1.2027): esas faaliyet · yatırım · finansman bölümleri → esas faaliyet kârı, finansman ve vergi öncesi kâr',
+          text: 'TFRS 18 (RG 08.05.2025; 1.1.2027 ve sonrasında başlayan dönemler) TMS 1\'in yerini alır: net kârı değil sunumunu değiştirir, önceki dönem de aynı düzenle verilir. Gelir ve giderler esas faaliyet, yatırım, finansman, vergi ve durdurulan faaliyet bölümlerine ayrılır; zorunlu iki yeni ara toplam esas faaliyet kârı ile finansman ve vergi öncesi kârdır. Mevduat faizi ve iştirak payı yatırıma, kredi faizi finansmana, diğer bölümlere girmeyen kalem esas faaliyete yazılır. Düzeltilmiş FAVÖK gibi yönetimin tanımladığı performans ölçütleri tek dipnotta hesabı, mutabakatı ve vergi etkisiyle açıklanır. TDHP kaydı değişmez: 642 Faiz Gelirleri ve 780 Finansman Giderleri gibi hesaplar bu bölümlere eşleştirilir.',
+          keys: [['tfrs 18$', 12], ['ifrs 18$', 12], ['ufrs 18$', 12], ['tms 1$', 9], ['ias 1$', 9], ['yonetimin tanimladigi performans olcut', 11], ['esas faaliyet kari', 9], ['finansman ve vergi oncesi kar', 11], ['finansal tablolarin sunulus', 10], ['finansal tablolarda sunum', 10], ['management defined performance', 12], ['mpm$', 9], ['mpms$', 9], ['presentation of financial statement', 10]] },
+        { group: 'detay', id: 'tms10',
+          when: (n) => (/ (iflas|konkordato|yangin|dava)\w* /.test(n) && / (31 aralik|bilanco|donem sonu|yil sonu)/.test(n) && / (sonra|ocak|subat|duzelt)\w* /.test(n) ? 12 : 0),
+          strip: 'TMS 10: durum 31 Aralık\'ta vardıysa kayda al (654/129, 379, 158) · Sonradan doğduysa yalnız dipnot · Kâr payı borç yazılmaz',
+          mustCodes: ['654', '129'],
+          text: 'Raporlama döneminden sonraki olaylar (TMS 10): bilanço tarihi ile tabloların yayım için onaylandığı gün arasındaki olaylar ikiye ayrılır. Düzeltme gerektiren olay 31 Aralık\'ta var olan durumu kanıtlar ve o yılın kaydına yansıtılır: müşterinin iflası (654 B / 129 A), sonuçlanan dava (654 B / 379 A), maliyetinin altında satılan stok (654 B / 158 A), bulunan hata. Düzeltme gerektirmeyen olay sonradan doğar: yangın, kur veya piyasa değeri düşüşü, sonradan ilan edilen kâr payı; kaydedilmez, önemliyse niteliği ve tahmini tutarı dipnotta açıklanır. Süreklilik varsayımı bozulduysa tablolar bu esasla hazırlanmaz. VUK\'ta karşılık yine kendi yılının şartına bağlıdır: ocakta açılan dava önceki yıla gider yazdırmaz.',
+          keys: [['tms 10$', 12], ['ias 10$', 12], ['raporlama doneminden sonra', 12], ['raporlama tarihinden sonra', 12], ['bilanco tarihinden sonra', 12], ['bilanco gununden sonra', 11], ['duzeltme gerektiren olay', 12], ['duzeltme gerektirmeyen', 12], ['subsequent event', 12], ['events after the reporting', 12], ['after the balance sheet date', 11], ['adjusting event', 12]] },
         { group: 'detay', id: 'konsolidasyon',
           strip: 'TFRS 10 kontrol → tam konsolidasyon · Eliminasyon: 120/320, 600/620, stokta kalan kâr · TMS 28 özkaynak yöntemi',
           text: 'Konsolidasyon (TFRS 10): kontrol edilen bağlı ortaklık tam konsolide edilir; aynı politika ve tarihle hazırlanan tablolar satır satır toplanır. Yatırım tutarı ile özkaynak karşılıklı silinir, grup içi alacak-borç (120/320), satış-maliyet (600/620), kâr payı ve stokta kalan gerçekleşmemiş kâr elimine edilir; kontrol gücü olmayan pay ve şerefiye (TFRS 3) ayrıca gösterilir. Önemli etki (%20-50) varsa özkaynak yöntemi (TMS 28) uygulanır; grup içi bakiyeler kapanıştan önce mutabık kılınır.',
@@ -1373,7 +1392,7 @@
     block: b,
     rules: compileKeys(b.keys),
     parts: (b.parts || []).map((p) => ({ part: p, rules: compileKeys(p.keys), when: p.when })),
-    notes: (b.notes || []).map((x) => ({ note: x, rules: compileKeys(x.keys) }))
+    notes: (b.notes || []).map((x) => ({ note: x, rules: compileKeys(x.keys), when: x.when }))
   }));
 
   // Aynı ara metin, kesin metin, tür tespiti ve referans seçimi ortak puanı kullanır.
@@ -1405,6 +1424,8 @@
       }
       for (const x of notes) {
         const s = scoreRules(x.rules, n);
+        const ek = x.when ? x.when(n) : 0;
+        if (ek) { s.score += ek; s.strong = true; }
         if (s.score > 0) { score += s.score; strong = strong || s.strong; hitNotes.push(x.note); noteScores[x.note.id] = s; }
       }
       // Yalnızca not eşleştiyse (ör. sadece "enflasyon") bloğun ana içeriği eklenmez
@@ -1720,7 +1741,7 @@
       if (imp && !exp) ranked = ranked.filter((x) => x.id !== 'ihracat_detay');
     }
     // İK sorusu bordro/ceza konusu değildir: "Fazla mesaiye kalır mısınız?", "İşten çıkış sebebiniz?", "Ekipte uzlaşmayı nasıl sağlarsın?"
-    if (/ (kalir mi|kalabilir mi|kalmaya|calisir mi|calisabilir mi|calismaya|uygun mu|sorun olur|esnek|sebeb\w*|sebep\w*|neden|nicin|cikarildi\w*|cikariliyor\w*|why|willing|are you)/.test(n) && !/ (hesapla|kayit|kaydi|vergi|prim|stopaj|tazminat|ucret|calculate|tax)/.test(n)) {
+    if (/ (kalir mi|kalabilir mi|kalmaya|calisir mi|calisabilir mi|calismaya|fazla mesai yap(?:ar|abilir) mi|work overtime|do you mind|uygun mu|sorun olur|esnek|sebeb\w*|sebep\w*|neden|nicin|cikarildi\w*|cikariliyor\w*|why|willing|are you)/.test(n) && !/ (hesapla|kayit|kaydi|vergi|prim|stopaj|tazminat|ucret|calculate|tax)/.test(n)) {
       ranked = ranked.filter((x) => x.id !== 'bordro_detay' && x.id !== 'bordro_muhsgk');
     }
     if (/ (ekip|takim|arkadas|meslektas|catisma|anlasmazlik|team|colleague|conflict)/.test(n) && !/ (vergi|ceza|tarhiyat|tax)/.test(n)) {
@@ -1912,6 +1933,9 @@
     [/GÇB/, 'GÇB = customs export declaration'], [/ihraç kayıtlı/i, 'ihraç kayıtlı satış = sale with export registration'],
     [/terkin/i, 'terkin = cancellation of deferred VAT'], [/Şüpheli/i, 'şüpheli alacak = doubtful receivable'],
     [/Reeskont/i, 'reeskont = discounting of notes'], [/Damga/i, 'Damga Vergisi = Stamp Tax (stamp duty)'],
+    [/beklenen kredi zararı/i, 'beklenen kredi zararı = expected credit loss (ECL)'], [/esas faaliyet kârı/i, 'esas faaliyet kârı = operating profit'], [/yönetimin tanımladığı performans/i, 'yönetimin tanımladığı performans ölçütleri = management-defined performance measures (MPMs)'],
+    [/raporlama döneminden sonraki/i, 'raporlama döneminden sonraki olaylar = events after the reporting period'], [/iade yükümlülüğü/i, 'iade yükümlülüğü = refund liability'], [/dönem kesimi/i, 'dönem kesimi = cut-off'],
+    [/ertelenmiş vergi/i, 'ertelenmiş vergi varlığı / yükümlülüğü = deferred tax asset / liability'], [/geçici fark/i, 'geçici fark = temporary difference'],
     [/kıdem tazminatı/i, 'kıdem tazminatı = severance pay'], [/mutabakat/i, 'mutabakat = reconciliation'],
     [/Tek Düzen|TDHP/i, 'Tek Düzen Hesap Planı = Uniform Chart of Accounts'], [/mizan/i, 'mizan = trial balance'], [/tahakkuk/i, 'tahakkuk = accrual'],
     [/BA-BS/, 'BA-BS = Form Ba/Bs (abolished purchase/sales reporting)'], [/Defter-Beyan/i, 'Defter-Beyan Sistemi = Ledger-Declaration System']
@@ -2259,30 +2283,125 @@
   }
 
   /*
-   * Beyanname motorunun oran/had tablosu (renderer/beyanname_motoru.js). Yukarıdaki bloklarla aynı kuralların sayısal hâli:
-   * tek kaynak burasıdır, test metinle sayıyı karşılaştırır. İstemlere GİRMEZ (canlı cevaba token eklemez).
+   * Oran ve hadler: beyanname motoru, fatura fişi ve bordro hesabının tek kaynağı. Yukarıdaki bloklarla aynı kuralların sayısal hâlidir
+   * (test metinle sayıyı karşılaştırır). İstemlere GİRMEZ (canlı cevaba token eklemez).
+   * Her değer KENDİ geçerlilik aralığı ve kesinleşme durumuyla durur; "hangi yıl" diye tek bir bayrak yoktur:
+   *   { deger, yil, baslangic, bitis, durum: 'kesin' | 'bekliyor', kaynak }
+   *   - Değer, işlemin TARİHİNE göre hadBul(anahtar, tarih) ile seçilir. bitis null: değiştirilene kadar geçerli.
+   *   - 'bekliyor': tutar Resmî Gazete'de yayımlanmadı. deger her zaman null'dır; yeniden değerleme oranıyla tahmin yazılmaz,
+   *     o tutara bağlı fiş ve beyanname kilitli kalır.
+   *   - Tebliğ çıkınca yalnız ilgili 'bekliyor' kaydına deger ve kaynak yazılır, durum 'kesin' olur; eski yılın kaydı silinmez.
+   *   - Tablo 1.1.2026'dan başlar: daha eski tarih için kayıt yoktur, hadBul null döner.
    */
+  const HAD_KONTROL = '2026-12-26'; // tablonun Resmî Gazete ile son karşılaştırıldığı gün
+  const dondur = (x) => { if (x && typeof x === 'object' && !Object.isFrozen(x)) { Object.values(x).forEach(dondur); Object.freeze(x); } return x; };
+  const kesin = (deger, kaynak, baslangic, bitis = null) => ({ deger, yil: Number(baslangic.slice(0, 4)), baslangic, bitis, durum: 'kesin', kaynak });
+  const surekli = (deger, kaynak) => kesin(deger, kaynak, '2026-01-01');
+  const y26 = (deger, kaynak) => kesin(deger, kaynak, '2026-01-01', '2026-12-31');
+  const y27 = (deger, kaynak) => kesin(deger, kaynak, '2027-01-01', '2027-12-31');
+  const bekle27 = (kaynak, ek = {}) => ({ deger: null, yil: 2027, baslangic: '2027-01-01', bitis: '2027-12-31', durum: 'bekliyor', kaynak, ...ek });
+  const had = (ad, birim, ...kayit) => ({ ad, birim, kayit });
+  const HADLER = dondur({
+    // Asgari ücret ve SGK
+    'ucret.brut': had('Brüt asgari ücret (aylık)', 'TL', y26(33030, 'Asgari Ücret Tespit Komisyonu Kararı'), y27(42966, 'Asgari Ücret Tespit Komisyonu Kararı 2026/1 (RG 25.12.2026/33471)')),
+    'ucret.net': had('Net asgari ücret (aylık)', 'TL', y26(28075.50, 'Asgari Ücret Tespit Komisyonu Kararı'), y27(36521.10, 'Asgari Ücret Tespit Komisyonu Kararı 2026/1 (RG 25.12.2026/33471)')),
+    'ucret.destek': had('Asgari ücret desteği', 'TL', bekle27('Komisyonun önerisi 2.270 TL; yasal düzenleme çıkmadan hesaba katılmaz', { oneri: 2270 })),
+    'sgk.tavan': had('SGK prime esas kazanç tavanı (aylık)', 'TL', y26(297270, '5510 md. 82: asgari ücretin 9 katı'), y27(386694, '5510 md. 82: asgari ücretin 9 katı')),
+    'sgk.imalatPuan': had('İmalatta SGK işveren indirimi', 'puan', kesin(5, '5510 geçici md. 108 (12145 s. CK, RG 24.12.2026/33470)', '2026-01-01', '2027-12-31')),
+    'sgk.genelPuan': had('Diğer sektörlerde SGK işveren indirimi', 'puan', surekli(2, '5510 md. 81/ı')),
+    // Gelir ve kurumlar vergisi
+    'gv.tarife': had('Gelir vergisi tarifesi (ücret dışı)', 'dilim', y26([[0, 15], [190000, 20], [400000, 27], [1000000, 35], [5300000, 40]], 'GVK md. 103 (332 S.No. GVK GT)'), bekle27('Gelir Vergisi Genel Tebliği')),
+    'gv.tarifeUcret': had('Gelir vergisi tarifesi (ücret)', 'dilim', y26([[0, 15], [190000, 20], [400000, 27], [1500000, 35], [5300000, 40]], 'GVK md. 103 (332 S.No. GVK GT)'), bekle27('Gelir Vergisi Genel Tebliği')),
+    'gv.gecici': had('Geçici vergi (şahıs)', '%', surekli(15, 'GVK mük. md. 120')),
+    'kv.genel': had('Kurumlar vergisi, genel oran', '%', surekli(25, 'KVK md. 32')),
+    'kv.finans': had('Kurumlar vergisi, finans kurumları', '%', surekli(30, 'KVK md. 32')),
+    'kv.asgari': had('Yurt içi asgari kurumlar vergisi', '%', surekli(10, 'KVK md. 32/C')),
+    'kv.ihracatPuan': had('İhracat kazancında indirim', 'puan', surekli(5, 'KVK md. 32/7')),
+    'kv.uretim': had('Uygun üretim kazancında kurumlar vergisi', 'kural',
+      y26({ puan: 1, zirai: false }, 'KVK md. 32/8: yalnız sanayi sicil belgeli üretimde 1 puan indirim'),
+      kesin({ oran: 12.5, zirai: true, haric: ['kıymetli maden rafinerisi', 'petrol rafinerisi', 'tütün mamulü üreticisi', 'alkollü içki üreticisi'] }, 'KVK md. 32/8 (7582 md. 8; 7599 md. 11, RG 10.12.2026/33456)', '2027-01-01')),
+    'kv.tamamlayici': had('Asgari tamamlayıcı kurumlar vergisi', '%', surekli(15, 'KVK ek md. 1-11')),
+    'stopaj.kira': had('Kira stopajı', '%', surekli(20, 'GVK md. 94/5-a')),
+    'stopaj.smk': had('Serbest meslek stopajı', '%', surekli(20, 'GVK md. 94/2-b')),
+    'stopaj.yillaraSari': had('Yıllara sari işte stopaj', '%', surekli(5, 'GVK md. 94/3')),
+    'stopaj.karPayi': had('Kâr payı stopajı', '%', surekli(15, 'GVK md. 94/6 (9286 s. CK)')),
+    // Gider kısıtları
+    'binek.kira': had('Binek araç aylık kira gider sınırı (KDV hariç)', 'TL', y26(46000, 'GVK md. 40/1 (332 S.No. GVK GT)'), bekle27('Gelir Vergisi Genel Tebliği')),
+    'binek.vergi': had('Binek araçta ÖTV + KDV gider sınırı', 'TL', y26(1200000, 'GVK md. 40/1 (332 S.No. GVK GT)'), bekle27('Gelir Vergisi Genel Tebliği')),
+    'binek.amortisman': had('Binek araç amortisman sınırı (vergiler hariç)', 'TL', y26(1380000, 'GVK md. 40/7 (332 S.No. GVK GT)'), bekle27('Gelir Vergisi Genel Tebliği')),
+    'binek.amortismanVergili': had('Binek araç amortisman sınırı (ÖTV + KDV dahil)', 'TL', y26(2600000, 'GVK md. 40/7 (332 S.No. GVK GT)'), bekle27('Gelir Vergisi Genel Tebliği')),
+    'binek.kkeg': had('Binek araç giderinde KKEG payı', '%', surekli(30, 'GVK md. 40/5')),
+    'kkeg.finansman': had('Finansman gider kısıtlaması', '%', surekli(10, 'KVK md. 11/1-i, GVK md. 41/9')),
+    // VUK
+    'vuk.fatura': had('Fatura düzenleme sınırı', 'TL', y26(12000, 'VUK md. 232 (588 S.No. VUK GT)'), bekle27('Vergi Usul Kanunu Genel Tebliği')),
+    'vuk.demirbas': had('Demirbaşta doğrudan gider sınırı', 'TL', y26(12000, 'VUK md. 313 (588 S.No. VUK GT)'), bekle27('Vergi Usul Kanunu Genel Tebliği')),
+    'vuk.usulsuzluk': had('Faturada asgari özel usulsüzlük cezası', 'TL', y26(17000, 'VUK md. 353 (588 S.No. VUK GT)'), bekle27('Vergi Usul Kanunu Genel Tebliği')),
+    'vuk.tevsik': had('Tahsilat ve ödemede banka zorunluluğu sınırı', 'TL', surekli(30000, '459 S.No. VUK GT (575 ile değişik)')),
+    'vuk.earsiv': had('Basit usul ve işletme hesabında kâğıt fatura sınırı', 'TL', y26(3000, '589 S.No. VUK GT (RG 31.12.2025/33124 5. Mük.)'), kesin(0, '589 S.No. VUK GT: tutarına bakılmaksızın e-Arşiv', '2027-01-01')),
+    'vuk.enflasyon': had('VUK enflasyon düzeltmesi', 'kural', kesin('uygulanmıyor', 'VUK geçici md. 37 (7571 md. 34, RG 25.12.2025/33118); işlenmiş altın-gümüş ve TMS 29 ayrı', '2026-01-01', '2027-12-31')),
+    'vuk.ydo': had('Yeniden değerleme oranı', '%', y26(27.83, '599 S.No. VUK GT (RG 24.11.2026/33440)')),
+    'harc.tarife': had('Harç tarifeleri', 'tarife', y26('98 Seri No.lu tebliğ tarifesi', 'Harçlar Kanunu Genel Tebliği (Seri No: 98)'), bekle27('Harçlar Kanunu Genel Tebliği')),
+    // KDV
+    'kdv.oranlar': had('KDV oranları', '%', surekli([20, 10, 1], 'KDVK md. 28 (7346 s. CK)')),
+    'kdv.sorumlu': had('Sorumlu sıfatıyla KDV, genel oran', '%', surekli(20, 'KDVK md. 9, 28')),
+    'kdv.hasilat': had('Hasılat esaslı KDV, şehir içi yolcu taşıma', '%', surekli(1.5, 'KDVK md. 38 (718 s. CK)')),
+    'kdv.tevkifatAlt': had('Kısmi KDV tevkifatı alt sınırı (KDV dahil)', 'TL', y26(12000, 'KDVGUT I/C-2.1.3 (VUK 232 haddi)'), bekle27('Vergi Usul Kanunu Genel Tebliği')),
+    'kdv.iadeAlt': had('İndirimli oranda KDV iadesi alt sınırı', 'TL', y26(164000, 'KDVK md. 29/2 (56 Seri No.lu KDVGUT değişikliği)'), bekle27('59 Seri No.lu KDVGUT değişikliği taslak hâlinde')),
+    // Damga ve diğer vergiler
+    'damga.sozlesme': had('Damga vergisi, sözleşme', 'binde', surekli(9.48, '488 s.K. (1) sayılı tablo I/A-1')),
+    'damga.kira': had('Damga vergisi, kira sözleşmesi', 'binde', surekli(1.89, '488 s.K. (1) sayılı tablo I/A-2')),
+    'damga.ucret': had('Damga vergisi, ücret', 'binde', surekli(7.59, '488 s.K. (1) sayılı tablo IV/1-b')),
+    'damga.ust': had('Kâğıt başına damga vergisi üst sınırı', 'TL', y26(29115961.10, '488 s.K. md. 14 (71 Seri No.lu DVK GT)'), bekle27('Damga Vergisi Kanunu Genel Tebliği')),
+    'konaklama': had('Konaklama vergisi', '%', kesin(1, '6802 md. 34 (12059 s. CK)', '2026-01-01', '2027-12-31')),
+    'dhv': had('Dijital hizmet vergisi', '%', y26(5, '7194 md. 5 (10767 s. CK, RG 25.12.2025/33118)'), kesin(2.5, '7194 md. 5 (10767 s. CK, RG 25.12.2025/33118)', '2027-01-01')),
+    'turizm': had('Turizm payı', 'binde', surekli({ konaklama: 7.5, yeme: 7.5, deniz: 7.5, acente: 0.75 }, '7183 s.K. md. 6')),
+    'bsmv': had('BSMV, genel oran', '%', surekli(5, '6802 md. 33')),
+    'etv': had('Elektrik ve havagazı tüketim vergisi', '%', surekli({ sanayi: 1, diger: 5 }, '2464 md. 38')),
+    'oiv': had('Özel iletişim vergisi', '%', surekli(10, '6802 md. 39')),
+    'sov': had('Şans oyunları vergisi', '%', surekli({ bahis: 5, at: 7, diger: 10 }, '5602 md. 6 (8003 s. CK)')),
+    'dkv': had('Değerli konut vergisi dilimleri', 'dilim', y26([[17711000, 3], [26567000, 6], [35425000, 10]], '1319 md. 42-49'), bekle27('Emlak Vergisi Kanunu Genel Tebliği')),
+    'viv': had('Veraset ve intikal vergisi istisna ve dilimleri', 'dilim', y26({ dilim: [3000000, 7000000, 15000000, 30000000], veraset: [1, 3, 5, 7, 10], ivazsiz: [10, 15, 20, 25, 30], cocukEs: 2907136, tekEs: 5817845, ivazsizIstisna: 66935 }, '7338 s.K. (57 S.No. GT)'), bekle27('Veraset ve İntikal Vergisi Kanunu Genel Tebliği')),
+    // Dış ticaret
+    'ibkb.satis': had('İhracat bedelinin Merkez Bankası\'na satışı', '%', kesin(35, 'İhracat Genelgesi geçici md. 4 (31.01.2027 dahil)', '2026-01-01', '2027-01-31'))
+  });
+  // Verilen günde (YYYY-AA-GG) geçerli kayıt. Tabloda o gün için kayıt yoksa null
+  function hadBul(anahtar, tarih) {
+    const h = HADLER[anahtar]; if (!h) throw new Error(`Tanımsız had: ${anahtar}`);
+    const t = String(tarih || ''); if (!/^\d{4}-\d{2}-\d{2}$/.test(t)) return null;
+    const k = h.kayit.find((x) => t >= x.baslangic && (!x.bitis || t <= x.bitis)); return k ? { ...k, anahtar, ad: h.ad, birim: h.birim } : null;
+  }
+  // Yalnız kesinleşmiş değer; bekleyen ya da tanımsız dönemde null
+  const hadDegeri = (anahtar, tarih) => { const h = hadBul(anahtar, tarih); return h && h.durum === 'kesin' ? h.deger : null; };
+  /*
+   * Bir yılın durumu (arayüz ve rapor): kesin → o yıla özgü kesinleşenler, suren → tarihi değişmeden sürenler, bekliyor → yayımlanmayanlar.
+   * Yıl içinde biten kural (ör. İBKB 31.01.2027) bitis alanıyla gelir.
+   */
+  function hadDurumu(yil) {
+    const bas = `${yil}-01-01`; const son = `${yil}-12-31`; const s = { yil: Number(yil), kesin: [], suren: [], bekliyor: [] };
+    Object.entries(HADLER).forEach(([anahtar, h]) => h.kayit.filter((k) => k.baslangic <= son && (!k.bitis || k.bitis >= bas)).forEach((k) => {
+      const x = { ...k, anahtar, ad: h.ad, birim: h.birim }; (k.durum !== 'kesin' ? s.bekliyor : k.baslangic >= bas || k.bitis ? s.kesin : s.suren).push(x);
+    }));
+    return s;
+  }
+  // Bir günün oranları tek nesnede (BEYAN biçimi). Kesinleşmemiş ya da kaydı olmayan değer null'dır; kullanan yer önce kilitler
+  function oranSeti(tarih) {
+    const d = (k) => hadDegeri(k, tarih); const u = d('kv.uretim') || {};
+    return Object.freeze({
+      tarih, kdvOran: d('kdv.oranlar'), sorumluKdv: d('kdv.sorumlu'), kdvHasilat: d('kdv.hasilat'),
+      kv: d('kv.genel'), kvFinans: d('kv.finans'), kvAsgari: d('kv.asgari'), ihracatPuan: d('kv.ihracatPuan'), uretimPuan: u.puan || null, uretimOran: u.oran || null, uretimHaric: u.haric || null,
+      geciciSahis: d('gv.gecici'), gvDiger: d('gv.tarife'), stopajKira: d('stopaj.kira'), stopajSmk: d('stopaj.smk'), yillaraSari: d('stopaj.yillaraSari'), stopajKar: d('stopaj.karPayi'),
+      binekKkeg: d('binek.kkeg'), finansmanKkeg: d('kkeg.finansman'), damga: Object.freeze({ sozlesme: d('damga.sozlesme'), kira: d('damga.kira'), ucret: d('damga.ucret'), ust: d('damga.ust') }),
+      konaklama: d('konaklama'), turizm: d('turizm'), bsmv: d('bsmv'), etv: d('etv'), atv: d('kv.tamamlayici'), dhv: d('dhv'), oiv: d('oiv'), sov: d('sov'), dkv: d('dkv'), viv: d('viv')
+    });
+  }
+  // 2026 görünümü ve beyan günleri. Dönemi 2026 olmayan hesap bunu KULLANMAZ: oranSeti(tarih) ya da hadBul(anahtar, tarih) ile seçer
   const BEYAN = Object.freeze({
-    yil: 2026,
-    kdvOran: [20, 10, 1], sorumluKdv: 20,
-    kv: 25, kvFinans: 30, kvAsgari: 10, ihracatPuan: 5, uretimPuan: 1, uretimOran2027: 12.5,       // KVK 32, 32/7-8, 32/C
-    geciciSahis: 15, gvDiger: [[0, 15], [190000, 20], [400000, 27], [1000000, 35], [5300000, 40]],  // GVK mük. 120, md. 103 (332 S.No. GT, ücret dışı)
-    stopajKira: 20, stopajSmk: 20, yillaraSari: 5,                                                  // GVK 94
-    binekKkeg: 30, finansmanKkeg: 10,                                                               // GVK 40/5, KVK 11/1-i
-    damga: { sozlesme: 9.48, kira: 1.89, ucret: 7.59, ust: 29115961.10 },                           // binde; 488 s.K. (71 S.No. GT)
-    konaklama: 1, konaklamaBitis: '2027-12-31',
-    turizm: { konaklama: 7.5, yeme: 7.5, deniz: 7.5, acente: 0.75 },                                // binde; 7183 s.K. md. 6
-    bsmv: 5,
-    etv: { sanayi: 1, diger: 5 },                                                                   // 2464 md. 38
-    stopajKar: 15, kdvHasilat: 1.5, atv: 15,                                                         // GVK 94/6 (CB kararı), KDVK 38 (718 s. Karar), KVK Ek md. 1-11
-    dhv: { 2026: 5, 2027: 2.5 }, oiv: 10,                                                           // 10767 s. Karar; 6802 md. 39
-    sov: { bahis: 5, at: 7, diger: 10 },                                                            // 5602 md. 6 (8003 s. Karar)
-    dkv: [[17711000, 3], [26567000, 6], [35425000, 10]],                                            // binde; 1319 md. 42-49 (2026 had ve dilimleri)
-    viv: { dilim: [3000000, 7000000, 15000000, 30000000], veraset: [1, 3, 5, 7, 10], ivazsiz: [10, 15, 20, 25, 30], cocukEs: 2907136, tekEs: 5817845, ivazsizIstisna: 66935 }, // 7338 (57 S.No. GT)
-    gun: { kdv1: 28, kdv2: 25, kdv3: 28, kdv4: 28, muhsgk: 26, damga: 26, konaklama: 26, gecici: 17, bsmv: 15, oiv: 15, kkdf: 15, otv: 15, otv1: [25, 10], sov: 20, etv: 20, dkv: 20, damgaMunferit: 15 }
+    ...oranSeti('2026-12-31'), yil: 2026, uretimOran2027: hadDegeri('kv.uretim', '2027-01-01').oran, konaklamaBitis: hadBul('konaklama', '2027-01-01').bitis,
+    dhv: Object.freeze({ 2026: hadDegeri('dhv', '2026-01-01'), 2027: hadDegeri('dhv', '2027-01-01') }),
+    gun: Object.freeze({ kdv1: 28, kdv2: 25, kdv3: 28, kdv4: 28, muhsgk: 26, damga: 26, konaklama: 26, gecici: 17, bsmv: 15, oiv: 15, kkdf: 15, otv: 15, otv1: [25, 10], sov: 20, etv: 20, dkv: 20, damgaMunferit: 15 })
   });
 
-  return { VERSION, VERIFIED_AT, BLOCKS, EXPIRING, BEYAN, MIN_SCORE, norm, scoreBlocks, clearAnalysis, setSektorKaynak, selectAccountingContext, formatReference,
+  return { VERSION, VERIFIED_AT, BLOCKS, EXPIRING, HADLER, HAD_KONTROL, hadBul, hadDegeri, hadDurumu, oranSeti, BEYAN, MIN_SCORE, norm, scoreBlocks, clearAnalysis, setSektorKaynak, selectAccountingContext, formatReference,
     needsLiveCheck, checkFreshness, isAccountingFollowUp, isTechnicalQuestion, isShortReference, isWideReference, stripTrailingFiller, PROMPT_RULES,
     glossaryFor, missingCodes, checkSpokenCodes, quickJournalStrip, extractTdhpCodes, setCorrections, blockFullText,
     requiredCodeGroups, codeGroupSatisfied, codeGroupLabel, forbidRulesFor, findForbidden,

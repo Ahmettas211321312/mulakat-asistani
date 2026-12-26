@@ -131,6 +131,8 @@
     'denetim_tfrs:denetim_teknik': ['Denetim yaklaşımı', 'Denetimde önemlilik ve kanıt nasıl belirlenir?', 'İç kontrol sistemini nasıl kurarsın?', 'Hangi şirketler bağımsız denetime tabidir?'],
     'denetim_tfrs:tms37': ['Karşılıklar (TMS 37)', 'Dava karşılığı nasıl ayrılır?', 'Ertelenmiş vergi nasıl hesaplanır?', 'Şarta bağlı yükümlülük nedir?'],
     'denetim_tfrs:tfrs9': ['Beklenen kredi zararı', 'TFRS 9 beklenen kredi zararı nasıl hesaplanır?', 'Şüpheli alacak karşılığı nasıl ayrılır?', 'Ertelenmiş vergi nasıl hesaplanır?'],
+    'denetim_tfrs:tfrs18': ['Finansal tablo sunumu (TFRS 18)', 'TFRS 18 kâr veya zarar tablosunda neyi değiştirdi?', 'Esas faaliyet kârı nasıl hesaplanır?', 'TFRS ile VUK arasındaki temel farklar nelerdir?'],
+    'denetim_tfrs:tms10': ['Raporlama sonrası olaylar (TMS 10)', 'TMS 10 raporlama döneminden sonraki olayları nasıl ele alır?', 'Dava karşılığı nasıl ayrılır?', 'TFRS 9 beklenen kredi zararı nasıl hesaplanır?'],
     'denetim_tfrs:konsolidasyon': ['Konsolidasyon', 'Konsolidasyon nasıl yapılır?', 'Yabancı bağlı ortaklıkta çevrim farkı nereye yazılır?', 'Transfer fiyatlandırması nedir?'],
     'denetim_tfrs:tms21': ['Kur etkileri (TMS 21)', 'TMS 21 kur farklarını nasıl ele alır?', 'Konsolidasyon nasıl yapılır?', 'Kur değerlemesini nasıl yaparsın?'],
     'maliyet_butce:maliyet_yontem': ['Maliyet muhasebesi', 'Maliyet yöntemleri nelerdir?', 'Başabaş noktası nasıl hesaplanır?', '7/A seçeneğinde üretim maliyeti nasıl yansıtılır?'],

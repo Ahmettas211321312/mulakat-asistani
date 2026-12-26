@@ -4,14 +4,17 @@
  * 2) Buradaki kod rakamları yeniden hesaplar, belgeyle karşılaştırır, fişi sabit kurallarla kurar.
  * 3) Kilit: Toplam Borç === Toplam Alacak (kuruş tam sayı), TDHP kod–ad eşleşmesi, yasak mevzuat ifadesi, belge toplamıyla uyum.
  * Kritik bir rakam okunamadıysa ya da tutmuyorsa fiş ÜRETİLMEZ; hangi tutarın net olmadığı tek tek döner.
+ * 4) Yıla bağlı sınır BELGENİN TARİHİNE göre tr_muhasebe_2026.js → HADLER'den gelir. Yılın haddi Resmî Gazete'de kesinleşmediyse o sınıra
+ *    bağlı fiş üretilmez (binek kirası) ya da karşılaştırma yapılmaz; önceki yılın tutarı veya tahmin kullanılmaz.
+ * 5) 2 No.lu KDV ödenene kadar 192'de bekler; 191'e yalnız belge bazında ödeme tarihi girilince alınır (ayrı fiş).
  * Electron ana süreci de fişi ekrana doldurmadan önce aynı kilitten (fisKilidi) geçirir.
  * ============================================================ */
 (function (root, factory) {
   const node = typeof module === 'object' && module.exports;
-  const api = factory(node ? require('./tr_muhasebe_2026.js') : root.TR_MUHASEBE_2026, node ? require('./finans.js') : root.FINANS);
+  const api = factory(node ? require('./tr_muhasebe_2026.js') : root.TR_MUHASEBE_2026, node ? require('./finans.js') : root.FINANS, node ? require('./hesap.js') : root.HESAP);
   if (node) module.exports = api;
   else root.FATURA = api;
-}(typeof self !== 'undefined' ? self : this, function (M, FIN) {
+}(typeof self !== 'undefined' ? self : this, function (M, FIN, HES) {
   'use strict';
   const { r2, tarih, iso } = FIN;
   const FOLD = { 'ç': 'c', 'ğ': 'g', 'ı': 'i', 'ö': 'o', 'ş': 's', 'ü': 'u', 'â': 'a', 'î': 'i', 'û': 'u' };
@@ -19,8 +22,14 @@
   const para = (x) => Number(x).toLocaleString('tr-TR', { minimumFractionDigits: 2, maximumFractionDigits: 2 });
   const kurus = (x) => Math.round(r2(x) * 100);
 
-  /* ---------- 2026 kuralları (metinleri tr_muhasebe_2026.js ile aynı olmak zorunda; test karşılaştırır) ---------- */
-  const HAD = { binekKira: 46000, binekVergi: 1200000, dogrudanGider: 12000, tevkifatAlt: 12000, nakit: 30000 };
+  /* ---------- Yıla bağlı sınırlar ----------
+   * hadAl(anahtar, gün): o günün KESİNLEŞMİŞ tutarı; kayıt yoksa ya da Resmî Gazete'de bekliyorsa null. HAD yalnız 2026 görünümüdür (test metinlerle karşılaştırır),
+   * tarihi okunamayan belgede uyarı metinleri için kullanılır; hesap buna dayanmaz. */
+  const hadAl = (anahtar, gun) => (gun ? M.hadDegeri(anahtar, gun) : null); const D26 = (anahtar) => hadAl(anahtar, '2026-12-31');
+  const HAD = Object.freeze({ binekKira: D26('binek.kira'), binekVergi: D26('binek.vergi'), dogrudanGider: D26('vuk.demirbas'), tevkifatAlt: D26('kdv.tevkifatAlt'), nakit: D26('vuk.tevsik') });
+  const tamTL = (x) => x.toLocaleString('tr-TR', { maximumFractionDigits: 2 }); const yilOf = (t) => String(t || '').slice(0, 4);
+  // Metni yılın tutarını içeren kural: var_(tutar, yıl) yalnız had kesinleşmişse kullanılır, yoksa rakamsız metin döner
+  const yilli = (anahtar, var_, yok) => (t) => { const v = hadAl(anahtar, t); return v === null ? yok(yilOf(t)) : var_(tamTL(v), yilOf(t)); };
   const TEVKIFAT = [2, 3, 4, 5, 7, 9, 10];                 // KDVGUT I/C-2.1.3: …/10; 6/10 ve 8/10 yok, 10/10 tam tevkifat
   const ORAN_GECIS = Date.UTC(2023, 6, 10);                // %18→%20, %8→%10 (7346 s. CK)
   const STOPAJ = [1, 2, 4, 5, 10, 15, 17, 20, 22];
@@ -33,7 +42,7 @@
   const TUR = {
     mal_alis: T('Alış: ticari mal', 'alis', '153', [INDIRIM], ['kdv1']),
     hammadde_alis: T('Alış: ilk madde ve malzeme', 'alis', '150', [INDIRIM], ['kdv1']),
-    demirbas_alis: T('Alış: demirbaş', 'alis', '255', [INDIRIM, 'VUK md. 313: 2026\'da 12.000 TL\'yi aşmayan demirbaş doğrudan gider yazılabilir.'], ['kdv1']),
+    demirbas_alis: T('Alış: demirbaş', 'alis', '255', [INDIRIM, yilli('vuk.demirbas', (v, y) => `VUK md. 313: ${y} yılında ${v} TL'yi aşmayan demirbaş doğrudan gider yazılabilir; iktisadi ve teknik bütünlük varsa toplam tutara bakılır.`, () => 'VUK md. 313: yılın haddini aşmayan demirbaş doğrudan gider yazılabilir; iktisadi ve teknik bütünlük varsa toplam tutara bakılır.')], ['kdv1'], { hesapSec: ['255', '770'] }),
     makine_alis: T('Alış: makine ve cihaz', 'alis', '253', [INDIRIM], ['kdv1']),
     tasit_alis: T('Alış: ticari araç', 'alis', '254', [INDIRIM], ['kdv1']),
     yazilim_alis: T('Alış: yazılım lisansı', 'alis', '260', [INDIRIM], ['kdv1']),
@@ -42,18 +51,18 @@
     uretim_gider: T('Gider / hizmet: üretim', 'alis', '730', [INDIRIM], ['kdv1']),
     hizmet_maliyet: T('Gider / hizmet: hizmet üretim maliyeti', 'alis', '740', [INDIRIM], ['kdv1']),
     binek_gider: T('Binek araç gideri (yakıt, bakım, sigorta)', 'alis', '770', ['GVK md. 40/5: binek araç giderinin %30\'u KKEG\'dir.', 'KDVK md. 30/d: KKEG\'ye isabet eden %30 KDV indirilmez; 770 KKEG alt hesabına yazılır, 950/951 nazımda izlenir.'], ['binek_gider_kisiti'], { soz: 'Binek araç giderinin yüzde 30\'u KKEG olduğu için bu kısmın KDV\'sini de indirmem.' }),
-    binek_kira: T('Binek araç kirası', 'alis', '770', ['GVK md. 40/1: 2026\'da araç başına aylık 46.000 TL\'yi (KDV hariç) aşan kira KKEG\'dir.', 'KDVK md. 30/d: aşan kısmın KDV\'si indirilmez.'], ['binek_gider_kisiti'], { soz: 'Binek araç kirasında aylık 46.000 lirayı aşan kısım KKEG\'dir.' }),
-    binek_alis: T('Binek araç alımı', 'alis', '254', ['KDVK md. 30/b: binek otomobil alışında KDV indirilmez; ÖTV gibi maliyete ya da gidere alınır.', 'ÖTV+KDV gider yazılırsa 2026 üst sınırı 1.200.000 TL\'dir (GVK md. 40/1).'], ['binek_gider_kisiti'], { soz: 'Binek otomobil alışında KDV\'yi indirmem, maliyete alırım.' }),
+    binek_kira: T('Binek araç kirası', 'alis', '770', [yilli('binek.kira', (v, y) => `GVK md. 40/1: ${y} yılında araç başına aylık ${v} TL'yi (KDV hariç) aşan kira KKEG'dir.`, () => 'GVK md. 40/1: araç başına aylık sınırı aşan kira KKEG\'dir.'), 'KDVK md. 30/d: aşan kısmın KDV\'si indirilmez.'], ['binek_gider_kisiti'], { soz: yilli('binek.kira', (v) => `Binek araç kirasında aylık ${v} lirayı aşan kısım KKEG'dir.`, () => '') }),
+    binek_alis: T('Binek araç alımı', 'alis', '254', ['KDVK md. 30/b: binek otomobil alışında KDV indirilmez; ÖTV gibi maliyete ya da gidere alınır.', yilli('binek.vergi', (v, y) => `ÖTV+KDV gider yazılırsa ${y} üst sınırı ${v} TL'dir (GVK md. 40/1).`, () => 'ÖTV+KDV gider yazılırsa yılın üst sınırı uygulanır (GVK md. 40/1).')], ['binek_gider_kisiti'], { soz: 'Binek otomobil alışında KDV\'yi indirmem, maliyete alırım.' }),
     smm: T('Serbest meslek makbuzu', 'alis', '770', ['GVK md. 94/2-b: brüt ücretten %20 stopaj kesilir; 360\'a yazılır, izleyen ayın 26\'sında MUHSGK ile beyan edilir.', INDIRIM], ['diger_hesap_vergiler:parts:kira_sm_stopaj'], { soz: 'Stopajı brüt ücret üzerinden keserim.' }),
     kira: T('İşyeri kirası (gerçek kişiden)', 'alis', '770', ['GVK md. 94/5-a: brüt kiradan %20 stopaj kesilir; 360\'a yazılır, izleyen ayın 26\'sında MUHSGK ile beyan edilir.'], ['diger_hesap_vergiler:parts:kira_sm_stopaj'], { kdvsiz: true, soz: 'Stopajı brüt kira üzerinden keserim.' }),
     ithalat: T('İthalat: yurt dışı mal faturası', 'alis', '159', ['Mal bedeli ithalat dosyasında (159) toplanır; mal depoya girince 153 (B) / 159 (A) devredilir.', 'İthalde KDV gümrükte ödenir ve 191\'de indirilir (KDVK md. 21, 29); yurt dışı faturasında KDV olmaz.'], ['ithalat_detay', 'dis_ticaret'], { kdvsiz: true, soz: 'KDV faturada değil, gümrükte ödenir.' }),
     ithalat_gumruk: T('İthalat: gümrük vergisi ve KDV', 'alis', '159', ['Gümrük vergisi ve KKDF ithalat dosyasında (159) maliyete, gümrükte ödenen KDV 191\'e alınır (KDVK md. 21, 29).'], ['ithalat_detay', 'dis_ticaret'], { sabit: '102', soz: 'Gümrük vergisi maliyete girer, KDV\'yi indiririm.' }),
-    yurtdisi_hizmet: T('Yurt dışından hizmet alımı', 'alis', '770', ['KDVK md. 9: KDV sorumlu sıfatıyla 2 No.lu beyanla ödenir, ödendikten sonra indirilir.', 'Gayrimaddi hak, serbest meslek ve internet reklamında KVK md. 30 stopajı ayrıca kontrol edilir.'], ['kdv2_tevkifat', 'ithalat_detay:parts:hizmet_ithalati'], { kdvsiz: true, soz: 'KDV\'yi sorumlu sıfatıyla 2 numaralı beyanla öderim.' }),
-    alis_iade: T('Alıştan iade (iade faturasını biz kestik)', 'satis', '153', ['KDVK md. 35: iade edilen malın KDV\'si düzeltilir; iade faturasındaki KDV 391\'e yazılır.'], ['kdv1'], { sabit: '320' }),
+    yurtdisi_hizmet: T('Yurt dışından hizmet alımı', 'alis', '770', ['KDVK md. 9: KDV sorumlu sıfatıyla 2 No.lu beyanla ödenir, ödendikten sonra indirilir.', 'Gayrimaddi hak, serbest meslek ve internet reklamında KVK md. 30 stopajı ayrıca kontrol edilir.'], ['kdv2_tevkifat', 'ithalat_detay:parts:hizmet_ithalati'], { kdvsiz: true, hesapSec: ['770', '760', '740', '730', '260'], soz: 'KDV\'yi sorumlu sıfatıyla 2 numaralı beyanla öderim.' }),
+    alis_iade: T('Alıştan iade (iade faturasını biz kestik)', 'satis', '153', ['KDVK md. 35: iade edilen malın KDV\'si düzeltilir; iade faturasındaki KDV 391\'e yazılır.'], ['kdv1'], { karsi: 'alis', hesapSec: ['153', '150', '157', '255', '253', '254', '260', '770', '760', '730', '740'] }),
     satis: T('Satış faturası', 'satis', '600', ['KDVK md. 10: vergi, teslim veya hizmetle; önce fatura kesilirse faturayla doğar.', 'Maliyet kaydı (621/153) stok kartındaki tutarla ayrıca yapılır.'], ['kdv1']),
     ihracat: T('İhracat faturası', 'satis', '601', ['KDVK md. 11/1-a: ihracat KDV\'den istisnadır.', 'Hasılat fiili ihracat (GÇB kapanış) tarihindeki TCMB döviz alış kuruyla yazılır.'], ['ihracat_detay', 'dis_ticaret:parts:ihracat'], { kdvsiz: true, soz: 'İhracat KDV\'den istisna olduğu için KDV yazmam.' }),
     ihrac_kayitli: T('İhraç kayıtlı satış', 'satis', '600', ['KDVK md. 11/1-c: KDV hesaplanır, tahsil edilmez; tecil edilir, ihracat 3 ayda gerçekleşince terkin olur.'], ['dis_ticaret:parts:ihrac_kayitli'], { soz: 'KDV\'yi hesaplarım ama müşteriden tahsil etmem.' }),
-    satis_iade: T('Satıştan iade (iade faturasını müşteri kesti)', 'alis', '610', ['KDVK md. 35: iade alınan malın KDV\'si 191\'de indirim konusu yapılır.', 'Mal stoka dönerse 153 (B) / 621 (A) maliyet kaydı ayrıca yapılır.'], ['kdv1'], { sabit: '120' })
+    satis_iade: T('Satıştan iade (iade faturasını müşteri kesti)', 'alis', '610', ['KDVK md. 35: iade alınan malın KDV\'si 191\'de indirim konusu yapılır.', 'Mal stoka dönerse 153 (B) / 621 (A) maliyet kaydı ayrıca yapılır.'], ['kdv1'], { karsi: 'satis', hesapSec: ['610', '611', '612'] })
   };
   const KARSI = { alis: { 320: 'Satıcılar (veresiye)', 102: 'Banka', 100: 'Kasa (nakit)', 309: 'Şirket kredi kartı' }, satis: { 120: 'Alıcılar (veresiye)', 102: 'Banka', 100: 'Kasa (nakit)', 108: 'POS' } };
 
@@ -162,10 +171,11 @@
   const KRITIK = new Set(['matrah', 'kdv_orani', 'kdv_tutari', 'brut', 'toplam', 'odenecek', 'tevkifat', 'stopaj', 'kur', 'para_birimi', 'diger']);
   const DIGER = [['oiv', /ozel iletisim|^o\.?i\.?v/], ['konaklama', /konaklama/], ['otv', /ozel tuketim|^o\.?t\.?v/], ['kkdf', /kkdf|kaynak kullanim/], ['gumruk', /gumruk|ilave gumruk|^i?gv\b|telafi|dampin/], ['gider', /bsmv|banka ve sigorta|damga|btv|havagazi|enerji fonu|trt|cevre|geri kazanim|gekap|telsiz|haberlesme|kargo|posta/]];
 
-  // secim: { tur, karsi, adet } — kullanıcının kart üzerindeki seçimleri modelin önerisinin önüne geçer
+  // secim: { tur, karsi, hesap, adet, butun, kdvOran, kdv2Odeme } — kullanıcının kart üzerindeki seçimleri modelin önerisinin önüne geçer.
+  // S.girdi: bu fişte seçilebilenler [{ k, ad, tur: 'sec' | 'sayi' | 'tarih', v, liste?, ipucu? }]; kart bunları çizer
   function isle(b, secim = {}) {
-    const S = { tamam: false, hatalar: [], uyarilar: [], kanit: [], satirlar: [], hesap: [], dayanak: [], okuma: '', borc: 0, alacak: 0, belge: b };
-    const hata = (alan, mesaj) => { if (!S.hatalar.some((x) => x.mesaj === mesaj)) S.hatalar.push({ alan, ad: ALAN[alan] || alan, mesaj }); };
+    const S = { tamam: false, hatalar: [], uyarilar: [], kanit: [], satirlar: [], hesap: [], dayanak: [], girdi: [], fisTarih: {}, okuma: '', borc: 0, alacak: 0, belge: b };
+    const hata = (alan, mesaj, ek = {}) => { if (!S.hatalar.some((x) => x.mesaj === mesaj)) S.hatalar.push({ alan, ad: ALAN[alan] || alan, mesaj, ...ek }); };
     const uyar = (m) => { if (!S.uyarilar.includes(m)) S.uyarilar.push(m); };
     if (!b || !b.var) { hata('belge', 'Bu görüntüde okunabilir bir fatura ya da belge bulunamadı.'); return S; }
     const id = TUR[secim.tur] ? secim.tur : b.tur; const tr = TUR[id];
@@ -174,7 +184,10 @@
     if (!b.turKesin && !TUR[secim.tur]) uyar(`Tür varsayıldı: ${tr.ad}${b.turNeden ? ` (${b.turNeden})` : ''}. Yanlışsa aşağıdan değiştir.`);
     b.okunamayan.filter((x) => KRITIK.has(x.alan)).forEach((x) => hata(x.alan, `${ALAN[x.alan]}: ${x.neden.replace(/[.\s]+$/, '')}.`));
     const okunmaz = S.hatalar.length; // okunamayan alan fişi durdurur; kalan rakamlar yine sınanır ki bütün sorunlar tek seferde görünsün
-    if (!b.tarih) uyar('Belge tarihi okunamadı; fişe tarihi elle yaz.'); else if (b.tarih.slice(0, 4) !== '2026') uyar(`Belge ${b.tarih.slice(0, 4)} tarihli; sınırlar 2026 tutarlarıyla kontrol edildi.`);
+    if (!b.tarih) uyar('Belge tarihi okunamadı; fişe tarihi elle yaz.'); else {
+      const h = ['vuk.demirbas', 'binek.kira', 'binek.vergi', 'kdv.tevkifatAlt'].map((k) => M.hadBul(k, b.tarih)); const y = yilOf(b.tarih);
+      if (h.some((x) => !x)) uyar(`Belge ${y} tarihli: had tablosu 1.1.2026'dan başlar, yıla bağlı sınırlar karşılaştırılmadı.`); else if (h.some((x) => x.durum !== 'kesin')) uyar(`Belge ${y} tarihli: demirbaş, binek ve tevkifat sınırları Resmî Gazete'de henüz kesinleşmedi; bu fişte yıla bağlı sınır karşılaştırılmadı.`);
+    }
     const doviz = b.pb !== 'TRY'; const P = doviz ? ` ${b.pb}` : ' TL'; const Y = (x) => para(x) + P;
     const tol = Math.min(1, 0.02 + 0.01 * Math.max(5, b.kdv.length)); const esit = (x, y, t = tol) => Math.abs(r2(x - y)) <= t + 1e-9;
 
@@ -263,8 +276,22 @@
     return bitir();
   }
 
+  /* 2 No.lu KDV ödenmeden indirilemez (KDVK md. 9, 29/1). Belge bazında ödeme tarihi girilince: süresinde ödendiyse belgenin ayındaki,
+   * geç ödendiyse ödemenin yapıldığı aydaki KDV-1'de indirilir. { tarih, not } ya da { hata } döner; tarih girilmemişse null. */
+  function kdv2Odeme(belge, ham, bugun) {
+    if (!String(ham || '').trim()) return null; const t = tarih(String(ham).trim()); if (!t) return { hata: 'KDV-2 ödeme tarihi GG.AA.YYYY biçiminde olmalı.' }; if (!belge) return { hata: 'Belge tarihi okunmadan KDV-2\'nin dönemi bulunamaz; önce belge tarihini gir.' };
+    const o = iso(t); const [y, a] = belge.split('-').map(Number); const izl = iso(new Date(Date.UTC(y, a, 1))); const aySon = (yy, aa) => iso(new Date(Date.UTC(yy, aa, 0))); const gun = (x) => x.split('-').reverse().join('.');
+    if (o < izl) return { hata: `KDV-2 ödemesi ${gun(o)} olamaz: 2 No.lu beyanname belgenin ayını izleyen ay verilir (en erken ${gun(izl)}).` }; if (o > (bugun || iso(new Date(Date.now() + 3 * 3600000)))) return { hata: `KDV-2 ödeme tarihi ${gun(o)} ileri bir gün: ödeme yapılmadan indirim kaydı yazılmaz.` };
+    const son = iso(HES.nextBusinessDay(new Date(Date.UTC(y, a, 25)))); const zamaninda = o <= son; const [oy, oa] = o.split('-').map(Number);
+    return zamaninda ? { tarih: aySon(y, a), not: `KDV-2 ${gun(o)} tarihinde ödendi; ${String(a).padStart(2, '0')}.${y} KDV-1'inde indirilir` } : { tarih: o, not: `KDV-2 geç ödendi (${gun(o)}, son gün ${gun(son)}); ${String(oa).padStart(2, '0')}.${oy} KDV-1'inde indirilir` };
+  }
+
   /* ---------- Fiş kurucu: her tutar "Hesaplama" sayfasındaki bir hücredir (Excel formülü taşır) ---------- */
   function fisKur({ S, b, id, tr, secim, kdv, taban, kdvT, dis, tev, pay, sto, stoO, kur, kurusFark, uyar, hata, vd }) {
+    const yil = yilOf(b.tarih); const lim = (k) => hadAl(k, b.tarih); const metni = (x) => (typeof x === 'function' ? x(b.tarih) : x || '');
+    const hs = tr.hesapSec && tr.hesapSec.includes(secim.hesap) ? secim.hesap : tr.hesap; if (tr.hesapSec) S.girdi.push({ k: 'hesap', ad: id === 'alis_iade' ? 'İade edilen hesap' : id === 'satis_iade' ? 'İade / indirim hesabı' : 'Hesap', tur: 'sec', v: hs, liste: tr.hesapSec.map((k) => [k, `${k} ${resmiAd(k)}`]) });
+    let soz = metni(tr.soz); let dayanak = tr.dayanak.map(metni);
+    const adetAl = (ust_) => Math.min(ust_, Math.max(1, Math.round(Number(secim.adet) || 1)));
     const H = S.hesap; const SAYFA = 'Hesaplama'; const ref = (x) => x.ref.replace(/^.*!/, '').replace(/\$/g, '');
     const h = (ad, v, f = '', t = 'tl', kaynak = '') => { const x = { ad, v: t === 'tl' ? r2(v) : v, f, t, kaynak: kaynak || (f ? 'hesap' : 'belge'), ref: `'${SAYFA}'!$B$${H.length + 2}` }; H.push(x); return x; };
     const rows = []; let no = '1'; const yaz = (ba, kod, ek, x, not = '') => { if (x && kurus(x.v) > 0) rows.push({ fis: no, kod, ad: resmiAd(kod) + (ek ? ` – ${ek}` : ''), borc: ba === 'B' ? x.v : 0, alacak: ba === 'A' ? x.v : 0, not, f: x.ref }); };
@@ -278,7 +305,7 @@
     const dl = dis.map((x) => ({ ...x, x: tl(x.ad, x.t) }));
     let TV = null; if (tev) { const o = h('Tevkifat oranı', pay / 10, '', 'yuzde'); TV = tl('Tevkif edilen KDV', tev, !K && r2(kdvT * pay / 10) === r2(tev) ? `ROUND(${ref(KD)}*${ref(o)},2)` : ''); }
     let ST = null; if (sto) { const o = h('Stopaj oranı', stoO / 100, '', 'yuzde'); ST = tl('Stopaj', sto, !K && r2(taban * stoO / 100) === r2(sto) ? `ROUND(${ref(M0)}*${ref(o)},2)` : ''); }
-    const y = tr.yon; const oto = b.fis ? { nakit: '100', kredi_karti: y === 'alis' ? '309' : '108', banka: '102' }[b.odeme] || '100' : ''; const karsi = tr.sabit || (KARSI[y][secim.karsi] ? secim.karsi : KARSI[y][oto] ? oto : y === 'alis' ? '320' : '120'); S.karsi = karsi; S.karsiSabit = !!tr.sabit;
+    const y = tr.yon; const kg = tr.karsi || y; const oto = b.fis ? { nakit: '100', kredi_karti: kg === 'alis' ? '309' : '108', banka: '102' }[b.odeme] || '100' : ''; const karsi = tr.sabit || (KARSI[kg][secim.karsi] ? secim.karsi : KARSI[kg][oto] ? oto : kg === 'alis' ? '320' : '120'); S.karsi = karsi; S.karsiSabit = !!tr.sabit; S.karsiSecenek = tr.sabit ? null : KARSI[kg];
     if (b.fis && !tr.sabit && !secim.karsi && !/nakit|kredi_karti|banka/.test(b.odeme)) uyar('Ödeme şekli fişte okunmadı; Kasa varsayıldı, yanlışsa karşı hesabı değiştir.');
     const cariNot = [y === 'alis' ? b.satici : b.alici, fxNot].filter(Boolean).join(' · ');
     // Karşı hesap: borç/alacak farkından bulunur; belgenin toplamıyla kuruş farkı 649/659'a gider
@@ -292,6 +319,8 @@
     const digerGider = (hs) => dl.filter((x) => x.tip !== 'oiv').forEach((x) => yaz('B', hs, x.ad, x.x)); let kkeg = [];
     const oiv = (hs) => dl.filter((x) => x.tip === 'oiv').forEach((x) => { yaz('B', hs, 'KKEG (ÖİV)', x.x, '6802 md. 39'); kkeg.push(x.x); });
     let cari = null;
+    // 2 No.lu KDV ödenene kadar 192'de bekler (191'e yazılsaydı ödenmeden indirilmiş olurdu)
+    const KDV2 = 'ödeme bekleyen 2 No.lu KDV'; let bek = null; const bekleyen = (x) => { bek = x; yaz('B', '192', KDV2, x, 'KDVK md. 9, 29/1: ödenmeden 191\'e alınmaz'); };
 
     if (y === 'satis' && dl.some((x) => x.tip !== 'konaklama') && id === 'satis') { hata('diger', `Satış faturasındaki "${dl.find((x) => x.tip !== 'konaklama').ad}" için otomatik kayıt yok; elle kontrol et.`); return; }
     if (id === 'binek_gider') {
@@ -300,29 +329,49 @@
       if (KD) { const kk = h('KKEG KDV payı', r2(KD.v * KKEG), `ROUND(${ref(KD)}*${ref(kO)},2)`); const ik = h('İndirilecek KDV', r2(KD.v - kk.v), cikar(KD, [kk])); yaz('B', tr.hesap, 'KKEG (indirilemeyen KDV)', kk, 'KDVK md. 30/d'); yaz('B', '191', `%${100 - KKEG * 100} payı`, ik); kkeg.push(kk); }
       digerGider(tr.hesap); oiv(tr.hesap);
     } else if (id === 'binek_kira') {
-      const adet = Math.min(120, Math.max(1, Math.round(Number(secim.adet) || 1))); S.adet = adet; const tv = h('Kira üst sınırı (46.000 TL × araç × ay)', HAD.binekKira * adet, '', 'tl', 'kural'); const as = h('Sınırı aşan kira (KKEG)', r2(Math.max(0, M0.v - tv.v)), `ROUND(MAX(0,${ref(M0)}-${ref(tv)}),2)`); const ic = h('Kabul edilen kira', r2(M0.v - as.v), cikar(M0, [as]));
+      const kayit = b.tarih ? M.hadBul('binek.kira', b.tarih) : null; const sn = lim('binek.kira');
+      if (sn === null) { // yılın sınırı bilinmeden KKEG ayrılamaz: önceki yılın tutarı ya da yeniden değerleme tahmini kullanılmaz
+        if (!b.tarih) hata('tarih', 'Belge tarihi okunamadı: binek araç kira sınırı yıla göre değişir. Tarihi gir, sonra yeniden hesapla.');
+        else hata('tarih', kayit ? `${yil} binek araç kira sınırı Resmî Gazete'de henüz kesinleşmedi (beklenen: ${kayit.kaynak}). Önceki yılın sınırı ya da tahmin uygulanmadı; KKEG hesaplanmadı, fiş üretilmedi.` : `${yil} binek araç kira sınırı uygulamada yok (tablo 1.1.2026'dan başlar). KKEG hesaplanmadı, fiş üretilmedi.`, { had: true });
+        return;
+      }
+      const adet = adetAl(120); S.adet = adet; S.girdi.push({ k: 'adet', ad: 'Araç sayısı × ay', tur: 'sayi', v: adet, ust: 120 }); const tv = h(`Kira üst sınırı (${tamTL(sn)} TL × araç × ay)`, sn * adet, '', 'tl', 'kural'); const as = h('Sınırı aşan kira (KKEG)', r2(Math.max(0, M0.v - tv.v)), `ROUND(MAX(0,${ref(M0)}-${ref(tv)}),2)`); const ic = h('Kabul edilen kira', r2(M0.v - as.v), cikar(M0, [as]));
       if (as.v && !secim.adet) uyar(`Kira ${para(M0.v)} TL: 1 araç ve 1 ay varsayıldı, ${para(as.v)} TL KKEG. Faturada birden çok araç ya da ay varsa sayısını gir.`);
       yaz('B', tr.hesap, 'binek araç kirası', ic); yaz('B', tr.hesap, 'KKEG (kira sınırını aşan)', as, 'GVK md. 40/1'); if (as.v) kkeg.push(as);
       if (KD) { const kk = h('Aşan kısmın KDV\'si', M0.v ? r2(KD.v * as.v / M0.v) : 0, `ROUND(${ref(KD)}*${ref(as)}/${ref(M0)},2)`); const ik = h('İndirilecek KDV', r2(KD.v - kk.v), cikar(KD, [kk])); yaz('B', tr.hesap, 'KKEG (indirilemeyen KDV)', kk, 'KDVK md. 30/d'); yaz('B', '191', '', ik); if (kk.v) kkeg.push(kk); }
       digerGider(tr.hesap);
     } else if (id === 'binek_alis') {
-      const mal = [M0, KD, ...dl.map((x) => x.x)].filter(Boolean); const c = h('Aracın maliyeti (vergiler dahil)', mal.reduce((t, x) => t + x.v, 0), topla(mal)); yaz('B', '254', 'binek otomobil', c, 'KDVK md. 30/b'); uyar('ÖTV ve KDV istenirse doğrudan gider yazılabilir (2026 toplam sınırı 1.200.000 TL); bu fişte maliyete alındı.');
+      const mal = [M0, KD, ...dl.map((x) => x.x)].filter(Boolean); const c = h('Aracın maliyeti (vergiler dahil)', mal.reduce((t, x) => t + x.v, 0), topla(mal)); yaz('B', '254', 'binek otomobil', c, 'KDVK md. 30/b'); const vs = lim('binek.vergi'); uyar(`ÖTV ve KDV istenirse doğrudan gider yazılabilir (${vs === null ? 'yılın üst sınırına kadar' : `${yil} toplam sınırı ${tamTL(vs)} TL`}); bu fişte maliyete alındı.`);
     } else if (id === 'ithalat') {
       yaz('B', '159', 'ithalat dosyası', M0, fxNot); digerGider('159');
     } else if (id === 'ithalat_gumruk') {
       dl.forEach((x) => yaz('B', '159', `ithalat dosyası, ${x.ad}`, x.x)); kdvYaz('B', '191', () => 'gümrükte ödenen');
       const t = h('Gümrükte ödenen toplam', rows.reduce((a, x) => a + x.borc, 0), topla([...dl.map((x) => x.x), ...kt])); yaz('A', '102', 'gümrük ödemesi', t); cari = t;
     } else if (id === 'yurtdisi_hizmet') {
-      const o = h('Sorumlu sıfatıyla KDV oranı', M.BEYAN.sorumluKdv / 100, '', 'yuzde', 'kural'); const k = h('Sorumlu sıfatıyla KDV (2 No.lu)', r2(M0.v * M.BEYAN.sorumluKdv / 100), `ROUND(${ref(M0)}*${ref(o)},2)`);
-      yaz('B', tr.hesap, 'yurt dışı hizmet', M0, fxNot); yaz('B', '191', '2 No.lu beyanla ödenince indirilir', k, 'KDVK md. 9'); yaz('A', '360', 'sorumlu sıfatıyla KDV', k, 'İzleyen ayın 25\'i'); digerGider(tr.hesap);
+      // Oran hizmetin tabi olduğu orandır (çoğunlukla genel oran); 10.07.2023'ten önceki belgede %18 / %8
+      const ol = b.tarih && Date.parse(b.tarih) < ORAN_GECIS ? [18, 8, 0] : [M.BEYAN.sorumluKdv, 10, 0]; const kO = /^\d+$/.test(String(secim.kdvOran || '')) && ol.includes(Number(secim.kdvOran)) ? Number(secim.kdvOran) : ol[0];
+      S.girdi.push({ k: 'kdvOran', ad: 'Hizmetin KDV oranı', tur: 'sec', v: String(kO), liste: ol.map((x) => [String(x), x ? `%${x}` : 'KDV yok (yurt dışında faydalanılan ya da istisna)']) });
+      yaz('B', hs, 'yurt dışı hizmet', M0, fxNot); digerGider(hs);
+      if (kO) { const o = h('Sorumlu sıfatıyla KDV oranı', kO / 100, '', 'yuzde', 'kural'); const k = h('Sorumlu sıfatıyla KDV (2 No.lu)', r2(M0.v * kO / 100), `ROUND(${ref(M0)}*${ref(o)},2)`); bekleyen(k); yaz('A', '360', 'sorumlu sıfatıyla KDV', k, 'KDV-2: izleyen ayın 25\'i'); } else { uyar('Sorumlu sıfatıyla KDV hesaplanmadı: hizmetten yurt dışında faydalanıldığını ya da istisnayı belgele.'); soz = ''; dayanak = ['KDVK md. 6/b: hizmetten Türkiye\'de faydalanılmıyorsa KDV doğmaz; Türkiye\'de faydalanılan hizmette 2 No.lu beyan gerekir.', ...dayanak.slice(1)]; }
+      if (ST) yaz('A', '360', `dar mükellef stopajı (%${stoO})`, ST, 'KVK md. 30; MUHSGK: izleyen ayın 26\'sı');
     } else if (y === 'alis') { // mal, gider, serbest meslek makbuzu, kira, satıştan iade
-      yaz('B', tr.hesap, '', M0, b.aciklama); digerGider(tr.hesap); oiv(tr.hesap);
-      if (TV && KD) { const ik = h('Satıcıya ödenen KDV', r2(KD.v - TV.v), cikar(KD, [TV])); yaz('B', '191', '', ik); yaz('B', '191', 'sorumlu sıfatıyla, ödenince indirilir', TV, 'KDVK md. 9'); yaz('A', '360', `sorumlu sıfatıyla KDV (${pay}/10)`, TV, 'KDV-2: izleyen ayın 25\'i'); } else kdvYaz('B', '191');
+      if (id === 'satis_iade' && hs !== '610') dayanak = ['KDVK md. 35: matrahı azaltan iskonto ve indirimin KDV\'si 191\'de indirim konusu yapılır.'];
+      if (id === 'demirbas_alis') { // VUK md. 313: had birim değerle karşılaştırılır; iktisadi ve teknik bütünlük varsa toplamla
+        const sn = lim('vuk.demirbas'); const n = adetAl(100000); const butun = secim.butun !== 'hayir'; const olcu = n > 1 && !butun ? r2(M0.v / n) : M0.v; const olcuAd = n > 1 ? (butun ? 'Toplam tutar (bütünlük var)' : 'Birim tutar') : 'Tutar';
+        S.girdi.push({ k: 'adet', ad: 'Adet (eşit fiyatlı)', tur: 'sayi', v: n, ust: 100000, ipucu: 'Birden çok bağımsız demirbaşsa gir: bütünlük yoksa sınır birim tutarla karşılaştırılır' }); if (n > 1) S.girdi.push({ k: 'butun', ad: 'İktisadi ve teknik bütünlük', tur: 'sec', v: butun ? 'evet' : 'hayir', liste: [['evet', 'Var: toplam tutara bakılır'], ['hayir', 'Yok: birim tutara bakılır']] });
+        if (hs === '770' && sn === null) hata('tur', `${yil || 'Belge yılının'} doğrudan gider sınırı ${yil ? 'kesinleşmediği' : 'bilinmediği'} için demirbaş 770'e yazılamaz; hesabı 255 seç.`, { had: true }); else if (hs === '770' && olcu > sn) hata('tur', `Demirbaş doğrudan gider yazılamaz: ${olcuAd.toLocaleLowerCase('tr-TR')} ${para(olcu)} TL, ${yil} sınırı ${tamTL(sn)} TL (VUK md. 313). Hesabı 255 seç.`);
+        else if (hs === '255' && sn !== null && olcu <= sn) uyar(`${olcuAd} ${para(olcu)} TL, ${yil} sınırını (${tamTL(sn)} TL) aşmıyor: istersen 255 yerine doğrudan 770'e gider yazabilirsin (VUK md. 313).`);
+        if (S.hatalar.length) return;
+      }
+      yaz('B', hs, '', M0, b.aciklama); digerGider(hs); oiv(hs);
+      if (TV && KD) { // satıştan iadede 2 No.lu beyan doğmaz: yalnız satıcının beyan ettiği kısım düzeltilir
+        const ik = h(id === 'satis_iade' ? 'Düzeltilecek KDV (tevkifat dışı kısım)' : 'Satıcıya ödenen KDV', r2(KD.v - TV.v), cikar(KD, [TV])); yaz('B', '191', '', ik);
+        if (id !== 'satis_iade') { bekleyen(TV); yaz('A', '360', `sorumlu sıfatıyla KDV (${pay}/10)`, TV, 'KDV-2: izleyen ayın 25\'i'); }
+      } else kdvYaz('B', '191');
       if (ST) yaz('A', '360', `gelir vergisi stopajı (%${stoO})`, ST, 'MUHSGK: izleyen ayın 26\'sı');
-      if (id === 'demirbas_alis' && M0.v <= HAD.dogrudanGider) uyar('Tutar 12.000 TL\'yi aşmıyor: istersen 255 yerine doğrudan 770\'e gider yazabilirsin (VUK md. 313).');
     } else if (id === 'alis_iade') {
-      yaz('A', '153', 'alıştan iade', M0); kdvYaz('A', '391', () => 'alıştan iade');
-      const t = h('Satıcıdan düşülecek', r2(M0.v + (KD ? KD.v : 0)), topla([M0, KD])); yaz('B', '320', '', t, b.alici); cari = t; uyar('Mal 153\'ten çıkarıldı; iade edilen gider ya da demirbaşsa hesabı değiştir.');
+      const kp = TV && KD ? h('Düzeltilecek KDV (tevkifat dışı kısım)', r2(KD.v - TV.v), cikar(KD, [TV])) : KD; yaz('A', hs, 'alıştan iade', M0); if (TV) yaz('A', '391', 'alıştan iade', kp); else kdvYaz('A', '391', () => 'alıştan iade');
+      const t = h('Satıcıdan düşülecek', r2(M0.v + (kp ? kp.v : 0)), topla([M0, kp])); yaz('B', karsi, '', t, b.alici); cari = t; if (!secim.hesap) uyar(`Mal ${hs}'ten çıkarıldı; iade edilen gider, stok ya da demirbaşın hesabını "İade edilen hesap"tan seç.`);
     } else if (id === 'ihrac_kayitli') {
       yaz('A', '600', 'ihraç kayıtlı', M0); kdvYaz('A', '391'); if (KD) yaz('B', '192', 'tecil edilebilir', KD, 'KDVK md. 11/1-c');
     } else { // satış, ihracat
@@ -331,29 +380,35 @@
     }
     if (!cari) cari = kapat();
     if (kkeg.length) { no = '2'; const t = h('KKEG toplamı (nazım)', kkeg.reduce((a, x) => a + x.v, 0), topla(kkeg)); yaz('B', '950', '', t); yaz('A', '951', '', t); }
+    if (bek) { // indirim ancak belge bazında ödeme teyidiyle, ayrı fişte
+      S.girdi.push({ k: 'kdv2Odeme', ad: 'KDV-2 ödeme tarihi (GG.AA.YYYY)', tur: 'tarih', v: String(secim.kdv2Odeme || ''), ipucu: 'Boşken KDV 192\'de bekler; ödeme tarihi girilince 191\'e alma fişi çıkar' }); const o = kdv2Odeme(b.tarih, secim.kdv2Odeme, secim.bugun);
+      if (o && o.hata) uyar(`${o.hata} KDV 192'de bırakıldı.`); else if (o) { no = '3'; yaz('B', '191', '2 No.lu KDV ödendi', bek, o.not); yaz('A', '192', KDV2, bek, 'KDV-1 mahsup fişinde 192 zaten kapandıysa bu fişi kaydetme'); S.fisTarih[3] = o.tarih; }
+    }
 
     // Son kontroller: belgenin ödenecek tutarı ile karşı hesap, sonra kilit
-    const beklenen = K || ['ithalat_gumruk', 'yurtdisi_hizmet', 'ihrac_kayitli'].includes(id) ? null : r2(vd - tev - sto + kurusFark);
+    const beklenen = K || ['ithalat_gumruk', 'ihrac_kayitli'].includes(id) ? null : r2(vd - tev - sto + kurusFark);
     if (beklenen !== null && kurus(beklenen) !== kurus(cari.v)) hata('toplam', `Fişteki ${S.karsi} tutarı ${para(cari.v)} TL, belgeye göre ${para(beklenen)} TL olmalı.`);
-    if (S.karsi === '100' && cari.v > HAD.nakit) uyar('30.000 TL\'yi aşan ödeme ve tahsilat banka üzerinden yapılmalı (VUK 459 S.No. GT); Kasa yerine Banka seçmen gerekebilir.');
-    if (tev && vd * (kur || 1) <= HAD.tevkifatAlt) uyar('KDV dahil tutar 12.000 TL\'yi aşmıyorsa kısmi tevkifat uygulanmaz (2026); belgeyi kontrol et.');
+    const nk = b.tarih ? lim('vuk.tevsik') : HAD.nakit; const ta = b.tarih ? lim('kdv.tevkifatAlt') : HAD.tevkifatAlt;
+    if (S.karsi === '100' && nk && cari.v > nk) uyar(`${tamTL(nk)} TL'yi aşan ödeme ve tahsilat banka üzerinden yapılmalı (VUK 459 S.No. GT); Kasa yerine Banka seçmen gerekebilir.`);
+    if (tev && ta && vd * (kur || 1) <= ta) uyar(`KDV dahil tutar ${tamTL(ta)} TL'yi aşmıyorsa kısmi tevkifat uygulanmaz (${yil || '2026'}); belgeyi kontrol et.`);
     if (id === 'ihracat' && dis.length) uyar('İhracat faturasındaki ek kalemler hasılata dahil edilmedi; kontrol et.');
-    S.dayanak = [...tr.dayanak, ...(tev && y === 'alis' ? ['KDVK md. 9: tevkif edilen KDV\'yi alıcı 2 No.lu beyanla (izleyen ayın 25\'i) öder; ödendikten sonra indirir.'] : tev ? ['KDVK md. 9: tevkif edilen KDV\'yi alıcı beyan eder; satıcı yalnız kalan KDV\'yi 391\'e yazar.'] : []), ...(dl.some((x) => x.tip === 'oiv') && y === 'alis' ? ['6802 md. 39: özel iletişim vergisi gider yazılamaz (KKEG), KDV matrahına girmez.'] : [])];
+    const iade = id === 'satis_iade' || id === 'alis_iade'; const BEKLER = 'KDVK md. 29/1: ödenene kadar 192\'de bekler; süresinde ödenirse belgenin ayındaki, geç ödenirse ödemenin yapıldığı aydaki KDV-1\'de indirilir.';
+    S.dayanak = [...dayanak, ...(tev && iade ? ['KDVGUT I/C-2.1.4.1: tevkifatlı malın iadesinde yalnız tevkifata tabi tutulmayan KDV düzeltilir; 2 No.lu beyanla ödenen kısım düzeltilmez.'] : tev && y === 'alis' ? ['KDVK md. 9: tevkif edilen KDV\'yi alıcı 2 No.lu beyanla (izleyen ayın 25\'i) öder; ödendikten sonra indirir.', BEKLER] : tev ? ['KDVK md. 9: tevkif edilen KDV\'yi alıcı beyan eder; satıcı yalnız kalan KDV\'yi 391\'e yazar.'] : bek ? [BEKLER] : []), ...(dl.some((x) => x.tip === 'oiv') && y === 'alis' ? ['6802 md. 39: özel iletişim vergisi gider yazılamaz (KKEG), KDV matrahına girmez.'] : [])];
     // Okuma sırası: önce borç, sonra alacak. Satışta 120 başta, alışta 320 360'tan önce
     const sira = (x) => Number(x.fis) * 1e4 + (x.borc > 0 ? 0 : 5e3) + ((y === 'satis') === (x.borc > 0) ? Number(x.kod) : 0); rows.sort((p, q) => sira(p) - sira(q));
-    const kilit = fisKilidi(rows, { metin: [...S.dayanak, tr.soz || '', ...rows.map((x) => `${x.kod} ${x.ad}`)].join('\n'), blok: tr.blok });
+    const kilit = fisKilidi(rows, { metin: [...S.dayanak, soz, ...rows.map((x) => `${x.kod} ${x.ad}`)].join('\n'), blok: tr.blok });
     kilit.hatalar.forEach((m) => hata('belge', m));
     if (S.hatalar.length) return;
-    S.satirlar = kilit.satirlar.map((x, i) => ({ ...x, f: rows[i].f })); S.borc = kilit.borc; S.alacak = kilit.alacak; S.cari = cari.v; S.guclu = !!b.elle || S.kanit.length >= 2; S.okuma = okumaMetni(S, tr, tev); S.tamam = true;
+    S.satirlar = kilit.satirlar.map((x, i) => ({ ...x, f: rows[i].f })); S.borc = kilit.borc; S.alacak = kilit.alacak; S.cari = cari.v; S.guclu = !!b.elle || S.kanit.length >= 2; S.okuma = okumaMetni(S, soz, iade ? 0 : tev); S.tamam = true;
   }
 
   /* ---------- Sesli okunacak metin: kısa cümleler, "hesap kodu + ad + tutar" ---------- */
   const lira = (x) => { const [t, k] = r2(x).toFixed(2).split('.'); return [Number(t) || k === '00' ? `${Number(t).toLocaleString('tr-TR')} lira` : '', k === '00' ? '' : `${Number(k)} kuruş`].filter(Boolean).join(' '); };
-  function okumaMetni(S, tr, tev = 0) {
+  function okumaMetni(S, soz, tev = 0) {
     const ana = S.satirlar.filter((x) => x.fis === '1'); const c = (z) => { const m = new Map(); ana.filter((x) => x[z] > 0).forEach((x) => { const e = / – (KKEG)/.exec(x.ad); const ad = `${x.kod} ${resmiAd(x.kod)}${e ? ' (KKEG)' : ''}`; m.set(ad, r2((m.get(ad) || 0) + x[z])); }); return [...m].map(([a, t]) => `${a} hesabına ${lira(t)}`); };
     const bag = (l) => (l.length > 1 ? `${l.slice(0, -1).join(', ')} ve ${l[l.length - 1]}` : l[0]); const nz = S.satirlar.find((x) => x.kod === '950');
     const t = r2(ana.reduce((a, x) => a + x.borc, 0));
-    return [`${bag(c('borc'))} borç yazarım.`, `${bag(c('alacak'))} alacak yazarım.`, nz ? `KKEG'yi nazımda 950 borç, 951 alacak ${lira(nz.borc)} izlerim.` : '', tr.soz || '', tev ? (S.yon === 'alis' ? 'Tevkif edilen KDV\'yi 2 numaralı beyanla öderim, ödeyince indiririm.' : 'Tevkif edilen KDV\'yi alıcı beyan eder.') : '', `Borç ve alacak toplamı ${lira(t)}, fiş denk.`].filter(Boolean).join(' ');
+    return [`${bag(c('borc'))} borç yazarım.`, `${bag(c('alacak'))} alacak yazarım.`, nz ? `KKEG'yi nazımda 950 borç, 951 alacak ${lira(nz.borc)} izlerim.` : '', soz, tev ? (S.yon === 'alis' ? 'Tevkif edilen KDV\'yi 2 numaralı beyanla öderim, ödeyince indiririm.' : 'Tevkif edilen KDV\'yi alıcı beyan eder.') : '', S.fisTarih[3] ? 'KDV-2 ödendiği için 192\'de bekleyen KDV\'yi 191\'e alırım.' : '', `Borç ve alacak toplamı ${lira(t)}, fiş denk.`].filter(Boolean).join(' ');
   }
 
   /* ---------- İki okumayı karşılaştırma ---------- */
@@ -361,7 +416,8 @@
   const goster = (v) => String(v).split('|').map((x) => (x === 'null' || x === '' ? 'yok' : Number.isFinite(Number(x)) ? para(Number(x)) : x)).join(' / ');
   function farklar(a, b) { const x = alanlar(a); const y = alanlar(b); return Object.keys(x).filter((k) => k !== 'tur' && String(x[k]) !== String(y[k]) && !(String(x[k]).replace(/null|\|/g, '') === '' && ['brut', 'odenecek', 'toplam'].includes(k)) && !(String(y[k]).replace(/null|\|/g, '') === '' && ['brut', 'odenecek', 'toplam'].includes(k))).map((k) => ({ alan: k, ad: ALAN[k], mesaj: `${ALAN[k]}: iki okumada farklı çıktı (${goster(x[k])} · ${goster(y[k])}).` })); }
   // İkinci okuma yalnız ilk okuma tutmadıysa ya da yeterince denklikle sınanamadıysa yapılır
-  const ikinciGerek = (s) => !s.tamam || !s.guclu;
+  // (had: fişi durduran yalnız kesinleşmemiş yıl sınırıdır; yeniden okumak sonucu değiştirmez, istek harcanmaz)
+  const ikinciGerek = (s) => !(s.hatalar.length && s.hatalar.every((x) => x.had)) && (!s.tamam || !s.guclu);
   function uzlastir(a, b, secim = {}) {
     const x = isle(a, secim); if (!b) return x; const y = isle(b, secim);
     if (!secim.tur && a.tur !== b.tur && TUR[a.tur] && TUR[b.tur]) [x, y].forEach((s) => s.uyarilar.unshift(`Tür iki okumada farklı yorumlandı: ${TUR[a.tur].ad} / ${TUR[b.tur].ad}. Doğru olanı aşağıdan seç.`));
@@ -393,9 +449,9 @@
 
   /* ---------- Excel: Hesaplama + formülle bağlı Yevmiye + Hesap Özeti ---------- */
   function excelSayfalari(S, XY) {
-    const s = XY.yevmiyeSayfalari(S.satirlar); s[0].satirlar.forEach((r, i) => { const x = S.satirlar[i]; r[x.borc ? 3 : 4] = { v: x.borc || x.alacak, f: x.f }; });
+    const s = XY.yevmiyeSayfalari(S.satirlar.map((x) => (S.fisTarih[x.fis] ? { ...x, not: `Fiş tarihi ${S.fisTarih[x.fis].split('-').reverse().join('.')} · ${x.not}` } : x))); s[0].satirlar.forEach((r, i) => { const x = S.satirlar[i]; r[x.borc ? 3 : 4] = { v: x.borc || x.alacak, f: x.f }; });
     const b = S.belge; const bilgi = [['Kayıt türü', S.turAd], ['Belge no', b.no], ['Tarih', b.tarih ? b.tarih.split('-').reverse().join('.') : ''], ['Satıcı', b.satici], ['Alıcı', b.alici], ['Açıklama', b.aciklama], ...S.dayanak.map((d, i) => [i ? '' : 'Dayanak', d])].filter((x) => x[1]);
-    return [s[0], { ad: 'Hesaplama', sutunlar: [{ ad: 'Kalem', tur: 'metin' }, { ad: 'Değer', tur: 'tl' }, { ad: 'Kaynak', tur: 'metin' }], satirlar: S.hesap.map((x) => [x.ad, { v: x.v, t: x.t, ...(x.f ? { f: x.f } : {}) }, { belge: b.elle ? 'Belge (elle düzeltildi)' : 'Belgeden okundu', turemis: 'Diğer rakamlardan bulundu', hesap: 'Formül', kural: '2026 kuralı' }[x.kaynak]]) }, s[1], { ad: 'Belge', sutunlar: [{ ad: 'Alan', tur: 'metin' }, { ad: 'Bilgi', tur: 'metin' }], satirlar: bilgi }];
+    return [s[0], { ad: 'Hesaplama', sutunlar: [{ ad: 'Kalem', tur: 'metin' }, { ad: 'Değer', tur: 'tl' }, { ad: 'Kaynak', tur: 'metin' }], satirlar: S.hesap.map((x) => [x.ad, { v: x.v, t: x.t, ...(x.f ? { f: x.f } : {}) }, { belge: b.elle ? 'Belge (elle düzeltildi)' : 'Belgeden okundu', turemis: 'Diğer rakamlardan bulundu', hesap: 'Formül', kural: yilOf(b.tarih) ? `${yilOf(b.tarih)} kuralı` : 'Mevzuat' }[x.kaynak]]) }, s[1], { ad: 'Belge', sutunlar: [{ ad: 'Alan', tur: 'metin' }, { ad: 'Bilgi', tur: 'metin' }], satirlar: bilgi }];
   }
 
   /* ---------- Gemini isteği ---------- */
