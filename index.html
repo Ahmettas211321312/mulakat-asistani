@@ -251,6 +251,8 @@
     .fis-tablo .st-tablo td:first-child { font-weight: 700; color: #bae6fd; }
     .fis-dayanak { font-size: 11.5px; line-height: 1.45; color: #cbd5e1; user-select: text; }
     .st-form input.fis-kotu { border-color: #ef4444; background: #2a0f12; }
+    .xml-tablo td { vertical-align: middle; } .xml-tablo td:last-child { white-space: nowrap; } .xml-tablo td button { margin-right: 4px; } .xml-tablo td:nth-child(3) { min-width: 130px; }
+    .xml-tablo tr.xml-red td:first-child { color: #fca5a5; font-weight: 700; } .xml-tablo tr.xml-bekle td:first-child { color: #fbbf24; font-weight: 600; }
     .grafik-baslik { font-size: 11.5px; font-weight: 600; color: #e2e8f0; }
     .grafik svg { display: block; } .grafik [tabindex]:focus { outline: none; stroke: #e2e8f0; stroke-width: 1.5; }
     .grafik-gosterge { display: flex; flex-wrap: wrap; gap: 4px; margin: 4px 0; } .grafik-gosterge button { display: inline-flex; align-items: center; gap: 5px; color: #cbd5e1; background: transparent; }
@@ -261,6 +263,9 @@
     .by-grup { font-size: 10.5px; color: #94a3b8; margin: 8px 0 4px; } .by-cip { display: flex; flex-wrap: wrap; gap: 4px; }
     .by-cip button { font-size: 11px; background: #1e293b; color: #e2e8f0; border: 1px solid #334155; } .by-cip button[aria-pressed="true"] { background: #075985; border-color: #38bdf8; color: #fff; }
     .by-kilit { border-left-color: #f59e0b; } .by-hazir { border-left-color: #22c55e; }
+    #donemAraclar { display: flex; flex-direction: column; gap: 7px; } #donemAraclar > details > div { display: flex; flex-direction: column; gap: 7px; margin-top: 5px; } #donemAraclar textarea { width: 100%; }
+    .ds-bulgu { border-left: 3px solid #f59e0b; background: #16233a; border-radius: 5px; padding: 6px 8px; font-size: 12px; line-height: 1.45; color: #e2e8f0; user-select: text; } .ds-bulgu.hata { border-left-color: #ef4444; }
+    .ds-bulgu b { display: block; font-size: 11px; color: #fbbf24; } .ds-bulgu.hata b { color: #fca5a5; } .ds-bulgu small { display: block; font-size: 11px; color: #94a3b8; margin-top: 2px; } .ds-bulgu button { margin-top: 4px; }
     .by-eksik input, .by-eksik select, .by-eksik textarea { border-color: #f59e0b; }
     .st-form label small { font-size: 9.5px; color: #64748b; line-height: 1.3; } #beyanDurum.by-hata { color: #fca5a5; } .st-form .by-oneri { align-self: flex-start; font-size: 10.5px; padding: 2px 6px; background: #1e293b; color: #7dd3fc; border: 1px solid #334155; }
     #beyanYazdir { display: none; }
@@ -403,6 +408,7 @@
         <button id="provaPlanBtn" style="flex:1;" title="İlandaki şartları CV'n ve prova puanlarınla karşılaştırır, gün gün çalışma planı çıkarır">İlan Planı</button>
       </div>
       <div id="provaResult" class="prova-result"></div>
+      <div id="vakaKutu" class="st-kart" style="display:none;"></div>
       <div id="planBox">
         <div class="row">
           <span id="planHead"></span>
@@ -426,6 +432,12 @@
       <div class="row">
         <button id="faturaBtn" class="teal" title="Aktif ekranı yakalar (uygulama görüntüye girmez), belgeyi okur, rakamları yeniden hesaplar ve denk yevmiye fişi çıkarır. Sesle: Ctrl+Shift+R, &quot;ekrandaki faturayı işle&quot;">Ekrandaki Faturayı / Belgeyi Kaydet</button>
         <button id="faturaDur" class="warn" style="display:none;">Durdur</button>
+      </div>
+      <div class="row">
+        <button id="xmlBtn" class="teal" title="UBL-TR 1.2 e-Fatura, e-Arşiv ve e-SMM dosyaları bu cihazda okunur; yapay zekâya ya da internete gönderilmez. Birden çok dosya seçilebilir">e-Fatura / e-Arşiv XML Yükle</button>
+        <select id="xmlYon" title="Belgenin yönü. Firmanın VKN’si yazılıysa ya da yüklenen bütün belgelerde aynı firma varsa kendiliğinden bulunur"><option value="">Yön: belgeden bul</option><option value="alis">Gelen (alış)</option><option value="satis">Giden (satış)</option></select>
+        <input id="xmlFirma" type="text" inputmode="numeric" maxlength="14" autocomplete="off" placeholder="Firmanın VKN’si (isteğe bağlı)" title="Yalnız alış/satış yönünü bulmak için kullanılır, kaydedilmez" style="flex:1; min-width:150px;">
+        <input id="xmlDosya" type="file" accept=".xml,text/xml,application/xml" multiple style="display:none;">
       </div>
       <div class="row">
         <button id="studyoKirp" class="purple" title="Ekrandan alan sürükleyerek seç (Ctrl+Shift+S)">Alan Kırp</button>
@@ -460,6 +472,7 @@
         <button id="studyoDosyaBtn" class="teal">Dosya Seç (.xlsx / .csv)</button>
         <input id="studyoDosya" type="file" accept=".xlsx,.csv,.txt,.tsv" style="display:none;">
       </details>
+      <div id="xmlListe"></div>
       <div id="studyoSonuc"></div>
     </div>
 
@@ -482,6 +495,7 @@
         <label>Sektör<select id="beyanSektor"><option value="">Otomatik</option></select></label>
       </div>
       <details id="beyanKatalog" open><summary>Beyanname kataloğu</summary><div id="beyanKatalogIc"></div></details>
+      <div id="donemAraclar"></div>
       <div id="beyanDurum" class="hint" aria-live="polite"></div>
       <div class="row st-dugme" id="beyanCikti" style="display:none;">
         <button id="beyanXlsx" class="teal">Çalışma Kâğıdı (.xlsx)</button>
@@ -699,11 +713,18 @@
   <script src="renderer/grafik.js"></script>
   <script src="renderer/xlsx_yaz.js"></script>
   <script src="renderer/studyo.js"></script>
+  <script src="renderer/ubl.js"></script>
   <script src="renderer/fatura.js"></script>
   <script src="renderer/fatura_akis.js"></script>
   <script src="renderer/rehber_ayar.js"></script>
   <script src="renderer/uyandirma.js"></script>
   <script src="renderer/beyanname_motoru.js"></script>
+  <script src="renderer/kdv2_mutabakat.js"></script>
+  <script src="renderer/kapanis.js"></script>
+  <script src="renderer/vuk_tfrs.js"></script>
   <script src="renderer/beyanname.js"></script>
+  <script src="renderer/donem_sonu.js"></script>
+  <script src="renderer/vaka.js"></script>
+  <script src="renderer/vaka_akis.js"></script>
 </body>
 </html>

@@ -22,7 +22,7 @@
     const cip = s.replace(/"[^"]*"/g, '""').replace(/'[^']*'!/g, '');
     const adlar = cip.match(/[A-Za-z_][\w.]*(?=\s*\()/g) || [];
     if (!adlar.every((a) => IZINLI.has(a.toUpperCase().replace(/^_XLFN\./, '')))) return '';
-    return s.replace(/(^|[^.\w])XLOOKUP(?=\s*\()/gi, '$1_xlfn.XLOOKUP');
+    return s.replace(/(^|[^.\w])(XLOOKUP|DAYS)(?=\s*\()/gi, (h, a, b) => `${a}_xlfn.${b.toUpperCase()}`); // dosyada bu adla saklanır; öneksiz yazılırsa Excel #AD? gösterir
   }
   const harf = (n) => { let s = ''; for (let k = n; k > 0; k = Math.floor((k - 1) / 26)) s = String.fromCharCode(65 + (k - 1) % 26) + s; return s; };
   const sayfaAdi = (ad, var_) => { const t = String(ad || 'Sayfa').replace(/[\\/?*[\]:']/g, ' ').replace(/\s+/g, ' ').trim().slice(0, 28) || 'Sayfa'; let s = t; for (let i = 2; var_.has(s.toLowerCase()); i++) s = `${t.slice(0, 25)} ${i}`; var_.add(s.toLowerCase()); return s; };
