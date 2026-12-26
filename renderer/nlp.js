@@ -68,8 +68,27 @@
     'great', 'got it', 'good to know', 'makes sense', 'that makes sense', 'sounds good', 'all right', 'alright', 'perfect',
     'right', 'sure', 'yes', 'yeah', 'yep', 'no', 'nope', 'cool', 'nice', 'i see', 'mhm', 'uh huh', 'exactly', 'absolutely',
     'wonderful', 'awesome', 'excellent', 'interesting', 'fair enough', 'bye', 'see you', 'um', 'uh', 'so'
-  ].join('|');
-  const NOISE_RE = new RegExp(`^(?:(?:${NOISE_ALTS})[\\s,.!?…]*)+$`, 'i');
+  ];
+  const NOISE_START_RE = new RegExp(`^(?:${NOISE_ALTS.join('|')})`);
+  const NOISE_GAP_RE = /[\s,.!?…]*/y;
+  const NOISE_BY_CHAR = {}; // ilk harfe göre
+  for (const a of NOISE_ALTS) (NOISE_BY_CHAR[a[0]] = NOISE_BY_CHAR[a[0]] || []).push(a);
+  // Metin (küçük harf) yalnız dolgu sözlerinden ve noktalamadan mı oluşuyor? Söz başından söz başına ilerler ve her başa bir kez bakar:
+  // süre, metnin uzunluğuyla doğru orantılıdır (geri izleyen tek desen "eee hmm eee…" dizisinde üstel uzuyordu).
+  function onlyNoise(t) {
+    if (!NOISE_START_RE.test(t)) return false; // soruların çoğu burada, tek bakışta elenir
+    const starts = new Set([0]); // gezilirken büyür
+    for (const at of starts) {
+      for (const a of NOISE_BY_CHAR[t[at]] || []) {
+        if (!t.startsWith(a, at)) continue;
+        NOISE_GAP_RE.lastIndex = at + a.length;
+        NOISE_GAP_RE.test(t);
+        if (NOISE_GAP_RE.lastIndex === t.length) return true;
+        starts.add(NOISE_GAP_RE.lastIndex);
+      }
+    }
+    return false;
+  }
 
   const AUDIO_CHECK_RE = /(sesim geliyor mu|sesim net mi|sesim iyi mi|beni duyabiliyor mus|beni duyuyor mus|beni duyabiliyor mu|ekranımı görebiliyor mus|ekranımı görüyor mus|ekranım görünüyor mu|görüntüm geliyor mu|kameram açık mı|can you hear me|can you see my screen|can you see me|is my audio|are you able to hear|am i audible|is my screen visible)/i;
 
@@ -83,7 +102,7 @@
     if (shortQuestion(text)) return false;
     const t = lower(text).trim();
     if (!t || t.replace(/[^a-zçğıöşü0-9]/gi, '').length < 5) return true;
-    if (NOISE_RE.test(t) || SMALLTALK_RE.test(t)) return true;
+    if (onlyNoise(t) || SMALLTALK_RE.test(t)) return true;
     return AUDIO_CHECK_RE.test(t) && countWords(t) <= 9;
   }
 
@@ -475,9 +494,9 @@
     const t = lower(text).trim();
     if (!t) return false;
     const stripped = t.replace(/[?.!…,]+/g, ' ').replace(/\s+/g, ' ').trim();
-    if (!stripped || NOISE_RE.test(stripped)) return false;          // "Peki", "Okay great"
+    if (!stripped || onlyNoise(stripped)) return false;              // "Peki", "Okay great"
     const rem = stripped.replace(FOLLOWUP_START_RE, '').trim();
-    if (rem && NOISE_RE.test(rem)) return false;                     // "Ya anladım", "And okay"
+    if (rem && onlyNoise(rem)) return false;                         // "Ya anladım", "And okay"
     const wc = countWords(t);
     const endsQ = /\?\s*$/.test(t);
     if (wc > 5 || (wc > 3 && !endsQ)) return false;

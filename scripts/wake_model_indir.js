@@ -24,6 +24,7 @@ const OZET = {
 const ozet = (buf) => crypto.createHash('sha256').update(buf).digest('hex');
 
 /* ---------- bzip2 ---------- */
+const EN_COK_ACIK = 100 * 1024 * 1024; // açılan arşiv sınırı (gerçek model arşivi açılınca ~19 MB)
 function bz2Ac(girdi) {
   let konum = 0; let tut = 0; let bit = 0;
   const al = (n) => { // n ≤ 24
@@ -31,8 +32,8 @@ function bz2Ac(girdi) {
     bit -= n; const v = (tut >>> bit) & ((1 << n) - 1); tut &= (1 << bit) - 1; return v;
   };
   if (al(8) !== 0x42 || al(8) !== 0x5a || al(8) !== 0x68) throw new Error('Dosya .tar.bz2 değil.');
-  const sinir = (al(8) - 0x30) * 100000;
-  const cikti = []; const tt = new Uint32Array(sinir);
+  const sinir = (al(8) - 0x30) * 100000; if (!(sinir >= 100000 && sinir <= 900000)) throw new Error('Dosya .tar.bz2 değil.');
+  const cikti = []; let acik = 0; const tt = new Uint32Array(sinir);
   for (;;) {
     const im = [al(24), al(24)]; al(16); al(16); // blok imi ve denetim toplamı (bütünlük SHA-256 ile denetlenir)
     if (im[0] === 0x177245 && im[1] === 0x385090) break;
@@ -54,15 +55,17 @@ function bz2Ac(girdi) {
     }
     const liste = simge.slice(); const sayac = new Uint32Array(256); let n = 0; let tekrar = 0; let carpan = 1; let agac = null; let kalan = 0; let sec = 0;
     for (;;) {
-      if (!kalan) { agac = agaclar[secim[sec++]]; kalan = 50; } kalan--;
+      if (!kalan) { agac = agaclar[secim[sec++]]; if (!agac) throw new Error('Arşiv bozuk.'); kalan = 50; } kalan--;
       let uz = 1; let k = al(1); while (k > agac.son[uz]) { if (++uz > 20) throw new Error('Arşiv bozuk.'); k = (k << 1) | al(1); }
       const s = agac.sira[k + agac.fark[uz]];
-      if (s < 2) { tekrar += carpan << s; carpan <<= 1; continue; }
+      // Tekrar sayısı ikili basamaklarla gelir (RUNA/RUNB). Her basamakta blokta kalan yerle karşılaştırılır: 32 bit işaretli taşma (eksi sayı, sonsuz döngü) oluşamaz
+      if (s < 2) { tekrar += carpan * (s + 1); carpan *= 2; if (tekrar > sinir - n) throw new Error('Arşiv bozuk.'); continue; }
       if (tekrar) { const b = liste[0]; sayac[b] += tekrar; while (tekrar--) tt[n++] = b; tekrar = 0; carpan = 1; }
       if (s === alfabe - 1) break;
+      if (n >= sinir) throw new Error('Arşiv bozuk.');
       const b = liste.splice(s - 1, 1)[0]; liste.unshift(b); sayac[b]++; tt[n++] = b;
     }
-    if (n > sinir || bas >= n) throw new Error('Arşiv bozuk.');
+    if (bas >= n) throw new Error('Arşiv bozuk.');
     let toplam = 0; const yer = new Uint32Array(256); for (let i = 0; i < 256; i++) { yer[i] = toplam; toplam += sayac[i]; }
     for (let i = 0; i < n; i++) tt[yer[tt[i] & 255]++] |= i << 8;
     // Burrows–Wheeler geri dönüşümü ve son tekrar çözümü (4 eş bayttan sonra gelen bayt, ek tekrar sayısıdır)
@@ -73,6 +76,7 @@ function bz2Ac(girdi) {
       if (es === 4) { o.fill(once, m, m + b); m += b; es = 0; once = -1; continue; }
       es = b === once ? es + 1 : 1; once = b; o[m++] = b;
     }
+    acik += m; if (acik > EN_COK_ACIK) throw new Error('Arşiv beklenenden büyük.');
     cikti.push(o.subarray(0, m));
   }
   return Buffer.concat(cikti);
@@ -84,8 +88,10 @@ function tarAl(tar, adlar) {
   for (let k = 0; k + 512 <= tar.length;) {
     const metin = (a, b) => tar.toString('utf8', k + a, k + b).split('\0')[0];
     const ad = uzun || metin(0, 100); const tur = metin(156, 157); if (!ad) break;
-    const boy = parseInt(metin(124, 136).trim() || '0', 8); const icerik = tar.subarray(k + 512, k + 512 + boy);
-    k += 512 + Math.ceil(boy / 512) * 512;
+    const yazi = metin(124, 136).trim(); const boy = /^[0-7]*$/.test(yazi) ? parseInt(yazi || '0', 8) : -1; const sonraki = k + 512 + Math.ceil(boy / 512) * 512;
+    if (!Number.isSafeInteger(boy) || boy < 0 || k + 512 + boy > tar.length || sonraki <= k) throw new Error('Arşiv bozuk.'); // imleç her kayıtta ileri gider
+    const icerik = tar.subarray(k + 512, k + 512 + boy);
+    k = sonraki;
     uzun = tur === 'L' ? icerik.toString('utf8').split('\0')[0] : ''; // 100 karakteri aşan ad, dosyadan önceki ayrı kayıtta gelir
     if (uzun) continue;
     const yol = ad.split('/');

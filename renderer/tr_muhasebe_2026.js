@@ -1464,9 +1464,23 @@
     return CORRECTIONS.length;
   }
 
+  // Sert sınırlar: birbirini büyüten kurallar ("aaa" → "bbb bbb", "bbb" → "aaa aaa"…) metni katlayarak uzatamasın
+  const FIX_MAX_CHARS = 4000; // düzeltilmiş bölümün en çok uzunluğu (en uzun özgün bölüm ~700 karakter)
+  const FIX_BUDGET = 200000;  // bir bölüm için taranacak toplam karakter
+
   function fix(blockId, text) {
     let t = String(text || '');
-    for (const c of CORRECTIONS) if (c.block === blockId && t.includes(c.eski)) t = t.split(c.eski).join(c.yeni);
+    let budget = FIX_BUDGET;
+    for (const c of CORRECTIONS) {
+      if (c.block !== blockId) continue;
+      budget -= t.length;
+      if (budget < 0) break;
+      let hits = 0;
+      for (let i = t.indexOf(c.eski); i >= 0; i = t.indexOf(c.eski, i + c.eski.length)) hits++;
+      const size = t.length + hits * (c.yeni.length - c.eski.length);
+      if (!hits || (size > t.length && size > FIX_MAX_CHARS)) continue; // sınırı aşacak kural atlanır
+      t = t.split(c.eski).join(c.yeni);
+    }
     return t;
   }
 

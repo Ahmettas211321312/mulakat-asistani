@@ -122,6 +122,8 @@ function siteBul(ham) {
 }
 const AC = 'ac|acar misin|acabilir misin|acsana|aciver|acin|acalim';
 const GIT = `${AC}|git|gir|gidelim|girelim|gider misin|girer misin|bak|bakalim|bakar misin`;
+const UZANTI = 'com|net|org|gov|edu|tr|io|ai|app|dev|info|biz|co|eu|de|uk';
+const ADRES_RE = new RegExp(`^([a-z0-9][a-z0-9-]*(?:\\.[a-z0-9-]+)*\\.(?:${UZANTI})(?:\\.tr)?)(?:'?[a-z]{1,3})?$`);
 const AC_RE = new RegExp(`^${TARAYICI}(.{1,60}?) (?:${GIT}|(goster|goster misin))$`);
 const SITESI = new RegExp(`^${TARAYICI}(.{2,60}?)(?:'[a-z]{1,4})?(?: (?:web|internet|resmi))* (?:sitesi|sitesini|sitesine) (?:${GIT})$`, 'd');
 function siteAc(komut) {
@@ -129,11 +131,25 @@ function siteAc(komut) {
   const s = siteBul(m[2]); if (m[3]) return s && s.goster ? { url: s.url, tarayici: m[1] || '' } : null; // "göster" ekranda işaretlemedir; yalnız "kurları göster" sayfa açar
   if (s) return { url: s.url, tarayici: m[1] || '' };
   // Alan adı söylendiyse: "trendyol.com'u aç", "trendyol nokta com aç"
-  const a = m[2].replace(/^www\./, '').match(/^([a-z0-9][a-z0-9-]*(?:\.[a-z0-9-]+)*\.(?:com|net|org|gov|edu|tr|io|ai|app|dev|info|biz|co|eu|de|uk)(?:\.tr)?)(?:'?[a-z]{1,3})?$/);
+  const a = m[2].replace(/^www\./, '').match(ADRES_RE);
   if (a) return { url: `https://${a[1]}`, tarayici: m[1] || '' };
   // "Vakıfbank sitesini aç": adresi bilinmeyen site tahmin edilmez (sahte adres riski), Google'da aranır
   const b = SITESI.exec(h); if (!b) return null; const ad = ham.slice(...b.indices[2]).trim(); const k = katla(ad);
   return ISARET.test(k) || SIRA.test(k) || /^(?:resmi|web|internet|kendi)$/.test(k) ? null : { url: SITE[0].ara + encodeURIComponent(ad), tarayici: b[1] || '' };
+}
+
+// Kullanıcının bu sözle andığı alan adları (www. hariç, TAM ad): adını söylediği sözlük siteleri ve açıkça yazdığı/söylediği adresler.
+// Modelin ürettiği adres yalnız bunlardan biriyse onaysız açılır; "arabayı aç" ara.com'u, "Trendyol'u aç" trendyol.evil.com'u andırmaz.
+const alan = (url) => new URL(url).hostname.replace(/^www\./, '');
+const AD_EKI = [...EKLER, 'da', 'de', 'ta', 'te', 'dan', 'den', 'tan', 'ten'];
+const YAZILAN = new RegExp(`^(?:https?://)?(?:www\\.)?((?:[a-z0-9-]+\\.)+(?:${UZANTI}))(?![a-z0-9.-])`);
+function anilanAlanlar(komut) {
+  const h = katla(String(komut || '').slice(0, 600)).replace(/\s+/g, ' '); const n = ` ${h.replace(/[^a-z0-9]+/g, ' ').trim()} `;
+  const gecer = (ad, tam) => ad.length >= 3 && (tam ? [''] : AD_EKI).some((e) => n.includes(` ${ad}${e} `));
+  const l = new Set(TUM_AD.filter(([ad, s]) => gecer(ad, s.tam)).map(([, s]) => alan(s.url)));
+  Object.entries(PROGRAM_SITESI).forEach(([ad, url]) => { if (gecer(ad)) l.add(alan(url)); });
+  h.replace(/ nokta /g, '.').split(/[\s"(<]+/).forEach((x) => { const a = !x.includes('@') && YAZILAN.exec(x.replace(/[.!?,;:]+$/, '')); if (a) l.add(a[1]); }); // e-posta adresi site sayılmaz
+  return l;
 }
 
 /* ---------- Pencere, sekme, ses, kaydırma, kısayol: tam cümle eşleşmesi ---------- */
@@ -249,4 +265,4 @@ function belgeKomutu(komut) {
   return { yon, doldur, excel: !doldur && / (?:excel|xlsx)[a-z]* (?:(?:e|a|ye|ya|olarak|dosyasi|dosyasina|tablosu) )*(?:aktar|at|indir|cikar|kaydet|ver|don|donustur|al)/.test(m) };
 }
 
-module.exports = { SITE, PROGRAM_SITESI, katla, coz, arama, siteAc, siteBul, belgeKomutu };
+module.exports = { SITE, PROGRAM_SITESI, katla, coz, arama, siteAc, siteBul, anilanAlanlar, belgeKomutu };

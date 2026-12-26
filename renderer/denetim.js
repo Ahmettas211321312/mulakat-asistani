@@ -36,13 +36,13 @@
     if (h || row.length) { row.push(h); out.push(row); }
     return out.filter((r) => r.some((x) => x.trim()));
   }
-  // Excel CSV'yi açınca formül çalıştırmasın diye =,+,-,@ ile başlayan METİN hücrelerine ' eklenir
+  // Excel CSV'yi açınca formül çalıştırmasın diye (baştaki boşluk ve görünmeyen karakterler sayılmadan) =,+,-,@ ile başlayan METİN hücrelerine ' eklenir
   function csvYaz(sutunlar, satirlar) {
     const f = (v) => {
       const x = v && typeof v === 'object' ? v.v : v;
       if (typeof x === 'number') return String(r2(x * 1e4) / 1e4).replace('.', ',');
       let s = bos(x) ? '' : String(x);
-      if (/^[=+\-@\t]/.test(s)) s = `'${s}`;
+      if (/^(?:\t|[\s\p{Cc}\p{Cf}]*[=+\-@＝＋－＠])/u.test(s)) s = `'${s}`;
       return /[;"\n\r]/.test(s) ? `"${s.replace(/"/g, '""')}"` : s;
     };
     return '\uFEFF' + [sutunlar.map((x) => f(x.ad || x)), ...satirlar.map((r) => r.map(f))].map((r) => r.join(';')).join('\r\n');
@@ -72,7 +72,7 @@
   const BORC_PASIF = new Set(['302', '308', '322', '337', '371', '402', '408', '422', '437', '501', '503', '580', '591']);
   const IKI_YONLU = new Set(['131', '178', '197', '397', '498', '690', '691', '692', '697', '698']);
   function beklenenYon(kod) {
-    const k = String(kod).replace(/\D.*$/, '').slice(0, 3);
+    const k = /^\d{0,3}/.exec(String(kod))[0];
     if (k.length < 3 || IKI_YONLU.has(k)) return '';
     const g = k[0];
     if (g === '1' || g === '2') return ALACAK_AKTIF.has(k) ? 'A' : 'B';
@@ -82,18 +82,28 @@
     return '';
   }
 
+  const EN_COK_SATIR = 50000;
+  // Alt hesabı da listede olan üst hesaplar (100 → 100.01; 1 ve 10 → 100). Her kod yalnız kendi öneklerine bakar; kod çifti taranmaz.
+  function ustHesaplar(kodlar) {
+    const hep = new Set(kodlar); const ust = new Set();
+    hep.forEach((k) => { for (let i = 1; i < k.length && i <= 64; i++) if (/[\s.\-/]/.test(k[i]) || (i <= 2 && /^\d+$/.test(k.slice(0, i)))) { const o = k.slice(0, i); if (hep.has(o)) ust.add(o); } });
+    return ust;
+  }
+
   function denetle(ham, dosya = '') {
-    const satirlar = (ham || []).filter((r) => Array.isArray(r) && r.some((x) => !bos(x)));
+    const satirlar = []; const sira = []; // sira: satırın dosyadaki yeri
+    (ham || []).forEach((r, i) => { if (Array.isArray(r) && r.some((x) => !bos(x))) { satirlar.push(r); sira.push(i + 1); } });
     const b = basliklar(satirlar);
     if (!b) throw new Error('Başlık satırı bulunamadı. İlk satırlarda "Hesap Kodu, Borç, Alacak" ya da "Tarih, Tutar" gibi başlıklar olmalı.');
     const m = b.m; const v = (r, k) => (m[k] === undefined ? null : r[m[k]]);
     const ba = m.borc !== undefined && m.alacak !== undefined;
     if (!ba && m.tutar === undefined) throw new Error('Borç/Alacak ya da Tutar sütunu bulunamadı.');
     const tur = ba && m.kod !== undefined && m.tarih === undefined && m.fis === undefined ? 'mizan' : m.bakiye !== undefined && m.kod === undefined ? 'ekstre' : 'muavin';
+    if (satirlar.length - b.i - 1 > EN_COK_SATIR) throw new Error('En çok 50.000 satır denetlenir; dosyayı böl.');
     const bulgu = []; const ekle = (sat, onem, tip, mesaj) => bulgu.push({ satir: sat, onem, tip, mesaj });
     const kay = []; let toplamSatiri = 0;
-    satirlar.slice(b.i + 1).forEach((r) => {
-      const no = ham.indexOf(r) + 1;
+    satirlar.slice(b.i + 1).forEach((r, i) => {
+      const no = sira[b.i + 1 + i];
       if (r.some((x) => /^(genel |ara |yekun )?(toplam|yekun)/.test(fold(x)) && fold(x).length < 25) && !/\d/.test(String(v(r, 'kod') === null ? '' : v(r, 'kod')))) { toplamSatiri++; return; }
       const say = (k) => { const x = v(r, k); if (bos(x)) return 0; const n = sayi(x); if (Number.isNaN(n)) { ekle(no, 'hata', 'Sayı okunamadı', `${k === 'borc' ? 'Borç' : k === 'alacak' ? 'Alacak' : k}: "${String(x).slice(0, 30)}"`); return 0; } return n; };
       const x = { no, r, kod: bos(v(r, 'kod')) ? '' : String(v(r, 'kod')).trim(), ad: bos(v(r, 'ad')) ? '' : String(v(r, 'ad')).trim(), fis: bos(v(r, 'fis')) ? '' : String(v(r, 'fis')).trim(), aciklama: bos(v(r, 'aciklama')) ? '' : String(v(r, 'aciklama')).trim(), tarih: '', isaret: [] };
@@ -108,13 +118,11 @@
       kay.push(x);
     });
     if (!kay.length) throw new Error('Başlığın altında veri satırı yok.');
-    if (kay.length > 50000) throw new Error('En çok 50.000 satır denetlenir; dosyayı böl.');
 
     // Mizanda üst hesap (100) ile alt hesabı (100.01) birlikte varsa yalnız en alt kırılım toplanır → çift sayım olmaz
     let yaprak = kay;
     if (tur === 'mizan') {
-      const kodlar = kay.map((x) => x.kod).filter(Boolean).sort(); const ust = new Set();
-      kodlar.forEach((k, i) => { for (let j = i + 1; j < kodlar.length && kodlar[j].startsWith(k); j++) if (kodlar[j] !== k && (/[\s.\-/]/.test(kodlar[j][k.length]) || /^\d{1,2}$/.test(k))) { ust.add(k); break; } });
+      const ust = ustHesaplar(kay.map((x) => x.kod));
       yaprak = kay.filter((x) => !ust.has(x.kod));
       kay.forEach((x) => { x.ust = ust.has(x.kod); });
     }

@@ -11,7 +11,8 @@
 }(typeof self !== 'undefined' ? self : this, function () {
   'use strict';
   const BICIM = { tl: '#,##0.00 "TL"', sayi: '#,##0.00', tam: '#,##0', yuzde: '0.00%', yuzde4: '0.0000%', katsayi: '0.000000', tarih: 'dd.mm.yyyy', metin: '@' };
-  const MAX = { sayfa: 48, acik: 400 * 1024 * 1024, satir: 60000, sutun: 40, gorsel: 6, dosya: 15 * 1024 * 1024 };
+  // birlesim: bir sayfada exceljs'e bırakılan en çok birleştirme (fazlası sadeSayfa'da çözülür)
+  const MAX = { sayfa: 48, acik: 400 * 1024 * 1024, satir: 60000, sutun: 40, birlesim: 1000, gorsel: 6, dosya: 15 * 1024 * 1024 };
   // Modelden gelen formül de buradan geçer: yalnız hesaplama işlevleri; dış bağlantı, DDE, makro, WEBSERVICE/HYPERLINK yok
   const IZINLI = new Set('SUM AVERAGE IF SUMIFS SUMIF COUNTIFS COUNTIF COUNT COUNTA XLOOKUP VLOOKUP INDEX MATCH IRR NPV XIRR XNPV PMT IPMT PPMT PV FV RATE NPER SLN DB DDB SYD ROUND ROUNDUP ROUNDDOWN ABS MAX MIN AND OR NOT IFERROR SUMPRODUCT EDATE EOMONTH DATEDIF DATE YEAR MONTH DAY DAYS TEXT POWER SQRT MEDIAN STDEV INT MOD LARGE SMALL RANK SUBTOTAL'.split(' '));
   function formulTemiz(f) {
@@ -94,33 +95,55 @@
   }
 
   /*
-   * exceljs, openpyxl/ERP çıktısındaki çizim, grafik, resim, yorum ve tablo bağlarını çözemeyip bütün dosyayı reddedebilir.
-   * Yalnız o durumda: bellek içinde, hücre verisi dışındaki parçalar atılmış bir kopya kurulur. Asıl dosyaya dokunulmaz.
+   * exceljs dosyanın aslını değil, bellekte kurulan sade bir kopyasını okur: yalnız hücre verisi, biçim ve birleştirmeler kalır. Asıl dosyaya dokunulmaz.
+   *  - openpyxl/ERP çıktısındaki çözülemeyen çizim, grafik, yorum ve tablo bağları okumayı engellemez
+   *  - küçük dosyada dev alan tanımlayan parçalar (tam sütun doğrulama, sütun genişliği, ad tanımı) kopyaya hiç girmez; açılan bayt ve birleştirme alanı sınırlıdır
    */
   const KALIR = /^(\[Content_Types\]\.xml|_rels\/\.rels|xl\/workbook\.xml|xl\/_rels\/workbook\.xml\.rels|xl\/styles\.xml|xl\/sharedStrings\.xml|xl\/theme\/[^/]+\.xml|xl\/worksheets\/[^/]+\.xml)$/i;
-  const SUS = /<((?:\w+:)?(?:drawing|legacyDrawing|legacyDrawingHF|picture|tableParts|hyperlinks|oleObjects|controls|extLst))(?=[\s/>])[^>]*?(?:\/>|>[\s\S]*?<\/\1\s*>)/g;
-  let crcT = null;
-  function crc32(u) { if (!crcT) crcT = Array.from({ length: 256 }, (_, n) => { let c = n; for (let k = 0; k < 8; k++) c = c & 1 ? 0xEDB88320 ^ (c >>> 1) : c >>> 1; return c >>> 0; }); let c = 0xFFFFFFFF; for (let i = 0; i < u.length; i++) c = crcT[(c ^ u[i]) & 255] ^ (c >>> 8); return (c ^ 0xFFFFFFFF) >>> 0; }
+  // İlk <ad …>…</ad> bölümü; yoksa ya da kendini kapatıyorsa boş
+  const bolum = (x, ad) => { const a = x.search(new RegExp(`<${ad}[\\s>]`)); const b = a < 0 ? -1 : x.indexOf(`</${ad}`, a); return b < 0 ? '' : `${x.slice(a, b)}</${ad}>`; };
+  const adTanimsiz = (x) => { const a = x.search(/<definedNames[\s>]/); const b = x.lastIndexOf('</definedNames'); return a >= 0 && b > a ? x.slice(0, a) + x.slice(x.indexOf('>', b) + 1) : x; };
+  const sutunNo = (h) => [...h].reduce((n, c) => n * 26 + c.charCodeAt(0) - 64, 0);
+  // Birleştirilmiş alanlar [üst, sol, alt, sağ]; okunan pencereye (satır × sütun sınırı) kırpılır
+  function birlesimler(x) {
+    return [...bolum(x, 'mergeCells').matchAll(/<mergeCell\s([^<>]*)>/g)].map((t) => /\bref\s*=\s*["']([A-Z]{1,3})(\d{1,7}):([A-Z]{1,3})(\d{1,7})["']/.exec(t[1])).filter(Boolean)
+      .map(([, a, b, c, d]) => [Math.min(b, d), Math.min(sutunNo(a), sutunNo(c)), Math.min(MAX.satir, Math.max(b, d)), Math.min(MAX.sutun, Math.max(sutunNo(a), sutunNo(c)))]).filter(([u, s, a, g]) => u > 0 && a >= u && g >= s);
+  }
+  // Birleştirmenin sol üst dışındaki (örtülü) hücrelerini atar
+  function ortuluAt(veri, l) {
+    const satir = new Map(); l.forEach(([u, s, a, g]) => { for (let i = u; i <= a; i++) { if (!satir.has(i)) satir.set(i, []); satir.get(i).push([s, g, i === u]); } });
+    const son = veri.lastIndexOf('</c>') + 4; // bu yere kadar her hücrenin kapanışı vardır: desen boşuna ileri taramaz
+    return veri.slice(0, son).replace(/<c\s[^>]*?(?:\/>|>[\s\S]*?<\/c>)/g, (h) => { const m = /\sr=["']([A-Z]{1,3})(\d{1,7})["']/.exec(h); const k = m && sutunNo(m[1]); return m && (satir.get(Number(m[2])) || []).some(([s, g, ilk]) => k >= s && k <= g && !(ilk && k === s)) ? '' : h; }) + veri.slice(son);
+  }
+  // Çalışma sayfası → yalnız hücreler ve birleştirmeler. exceljs birleştirmedeki her hücre için nesne kurar ve her birleştirmeyi öncekilerin hepsiyle
+  // karşılaştırır (40.000 birleştirme ≈ 2 dk); çok ya da büyük birleştirmede örtülü hücreler burada atılır, birleştirme hiç verilmez
+  function sadeSayfa(x, butce) {
+    const l = birlesimler(x); let veri = bolum(x, 'sheetData'); const alan = l.reduce((t, [u, s, a, g]) => t + (a - u + 1) * (g - s + 1), 0); butce.alan += alan;
+    if (butce.alan > MAX.satir * MAX.sutun) throw Object.assign(new Error('Excel dosyasında birleştirilmiş hücre alanı çok büyük; birleştirmeleri kaldırıp yeniden kaydet.'), { acik: true });
+    const cok = l.length > MAX.birlesim || alan > MAX.satir; if (cok) veri = ortuluAt(veri, l);
+    return `<worksheet>${veri || '<sheetData/>'}${l.length && !cok ? `<mergeCells>${l.map(([u, s, a, g]) => `<mergeCell ref="${harf(s)}${u}:${harf(g)}${a}"/>`).join('')}</mergeCells>` : ''}</worksheet>`;
+  }
   async function ac(ham, yontem, kalan) { // boyut başlıktaki beyana değil, gerçekten açılan bayta göre sınırlanır
-    if (yontem === 0) return ham; if (yontem !== 8) throw new Error('sıkıştırma');
+    if (yontem === 0) { if (ham.length > kalan) throw new Error('boyut'); return ham; } if (yontem !== 8) throw new Error('sıkıştırma');
     const r = new Blob([ham]).stream().pipeThrough(new DecompressionStream('deflate-raw')).getReader(); const l = []; let n = 0;
     for (;;) { const { done, value } = await r.read(); if (done) break; n += value.length; if (n > kalan) { r.cancel().catch(() => {}); throw new Error('boyut'); } l.push(value); }
     const o = new Uint8Array(n); let p = 0; l.forEach((x) => { o.set(x, p); p += x.length; }); return o;
   }
   async function sadeKopya(u) {
     const d = new DataView(u.buffer, u.byteOffset, u.byteLength); let e = u.length - 22; while (e >= 0 && d.getUint32(e, true) !== 0x06054b50) e--;
-    const oku_ = new TextDecoder(); const yaz_ = new TextEncoder(); const giris = []; let p = d.getUint32(e + 16, true); let kalan = MAX.acik;
+    const oku_ = new TextDecoder(); const yaz_ = new TextEncoder(); const giris = []; let p = d.getUint32(e + 16, true); let kalan = MAX.acik; const butce = { alan: 0 };
     for (let i = d.getUint16(e + 10, true); i > 0; i--) {
       if (d.getUint32(p, true) !== 0x02014b50) throw new Error('dizin'); const nl = d.getUint16(p + 28, true); const ad = oku_.decode(u.subarray(p + 46, p + 46 + nl)).replace(/^\//, ''); const yer = d.getUint32(p + 42, true);
       if (KALIR.test(ad)) {
         const bas = yer + 30 + d.getUint16(yer + 26, true) + d.getUint16(yer + 28, true); let v = await ac(u.subarray(bas, bas + d.getUint32(p + 20, true)), d.getUint16(p + 10, true), kalan); kalan -= v.length;
-        if (/^xl\/worksheets\//i.test(ad)) v = yaz_.encode(oku_.decode(v).replace(SUS, ''));
-        giris.push({ ad: yaz_.encode(ad), v, crc: crc32(v) });
+        if (/^xl\/worksheets\//i.test(ad)) v = yaz_.encode(sadeSayfa(oku_.decode(v), butce)); else if (/^xl\/workbook\.xml$/i.test(ad)) v = yaz_.encode(adTanimsiz(oku_.decode(v)));
+        giris.push({ ad: yaz_.encode(ad), v });
       }
       p += 46 + nl + d.getUint16(p + 30, true) + d.getUint16(p + 32, true);
     }
-    const o = new Uint8Array(giris.reduce((t, x) => t + 76 + 2 * x.ad.length + x.v.length, 22)); const w = new DataView(o.buffer); let k = 0;
-    const ortak = (q, x) => { w.setUint16(q, 20, true); w.setUint16(q + 2, 0x0800, true); w.setUint16(q + 8, 0x21, true); w.setUint32(q + 10, x.crc, true); w.setUint32(q + 14, x.v.length, true); w.setUint32(q + 18, x.v.length, true); w.setUint16(q + 22, x.ad.length, true); }; // sıkıştırmasız (stored)
+    const boy = giris.reduce((t, x) => t + 76 + 2 * x.ad.length + x.v.length, 22); if (boy > MAX.acik) throw new Error('boyut');
+    const o = new Uint8Array(boy); const w = new DataView(o.buffer); let k = 0;
+    const ortak = (q, x) => { w.setUint16(q, 20, true); w.setUint16(q + 2, 0x0800, true); w.setUint16(q + 8, 0x21, true); w.setUint32(q + 14, x.v.length, true); w.setUint32(q + 18, x.v.length, true); w.setUint16(q + 22, x.ad.length, true); }; // sıkıştırmasız (stored); CRC yazılmaz, okuyan (JSZip) bakmaz
     giris.forEach((x) => { x.yer = k; w.setUint32(k, 0x04034b50, true); ortak(k + 4, x); o.set(x.ad, k + 30); o.set(x.v, k + 30 + x.ad.length); k += 30 + x.ad.length + x.v.length; }); const dizin = k;
     giris.forEach((x) => { w.setUint32(k, 0x02014b50, true); w.setUint16(k + 4, 20, true); ortak(k + 6, x); w.setUint32(k + 42, x.yer, true); o.set(x.ad, k + 46); k += 46 + x.ad.length; });
     w.setUint32(k, 0x06054b50, true); w.setUint16(k + 8, giris.length, true); w.setUint16(k + 10, giris.length, true); w.setUint32(k + 12, k - dizin, true); w.setUint32(k + 16, dizin, true); return o;
@@ -132,14 +155,13 @@
     if (u.length > MAX.dosya) throw new Error('Dosya 15 MB sınırını aşıyor.');
     if (!(u[0] === 0x50 && u[1] === 0x4b)) throw new Error('Bu dosya .xlsx değil. Eski .xls ise Excel\'de .xlsx ya da .csv olarak kaydet.');
     if (acikBoyut(u) > MAX.acik) throw new Error('Excel dosyası açılınca çok büyüyor; yalnız mizan sayfasını yeni dosyaya kaydet.');
-    let wb = new ExcelJS.Workbook();
-    try {
-      try { await wb.xlsx.load(u.buffer.slice(u.byteOffset, u.byteOffset + u.byteLength)); } catch { const s = await sadeKopya(u); wb = new ExcelJS.Workbook(); await wb.xlsx.load(s.buffer); }
-    } catch { throw new Error('Excel dosyası açılamadı (bozuk ya da parolalı olabilir).'); }
+    const wb = new ExcelJS.Workbook();
+    try { await wb.xlsx.load((await sadeKopya(u)).buffer); } catch (e) { throw e && e.acik ? e : new Error('Excel dosyası açılamadı (bozuk ya da parolalı olabilir).'); }
     const duz = (v) => { if (v === null || v === undefined) return null; if (typeof v !== 'object' || v instanceof Date) return v; if ('result' in v || 'formula' in v || 'sharedFormula' in v) return duz(v.result); if (v.richText) return v.richText.map((x) => x.text).join(''); if (v.text !== undefined) return duz(v.text); return null; };
     return wb.worksheets.filter((w) => w.rowCount).map((w) => {
-      const satirlar = []; const n = Math.min(MAX.sutun, w.columnCount);
-      w.eachRow({ includeEmpty: true }, (r, i) => { if (i > MAX.satir) return; const d = []; for (let k = 1; k <= n; k++) { const h = r.getCell(k); d.push(h.isMerged && h.master !== h ? null : duz(h.value)); } satirlar.push(d); });
+      // Yalnız okunacak satırlar gezilir: tek hücresi son satırda (ya da geçersiz bir satır numarasında) olan sayfa boş satır üretmesin
+      const satirlar = []; const son = Math.min(MAX.satir, w.rowCount); let n = 0; for (let i = 1; i <= son; i++) { const r = w.findRow(i); if (r && r.hasValues) n = Math.max(n, r.cellCount); } n = Math.min(MAX.sutun, n);
+      for (let i = 1; i <= son; i++) { const r = w.findRow(i); const d = []; for (let k = 1; k <= n; k++) { const h = r && r.findCell(k); d.push(!h || (h.isMerged && h.master !== h) ? null : duz(h.value)); } satirlar.push(d); }
       return { ad: w.name, satirlar, ...(w.rowCount > MAX.satir ? { kesik: w.rowCount } : {}) };
     });
   }

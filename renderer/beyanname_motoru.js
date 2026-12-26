@@ -21,11 +21,18 @@
   const bos = (v) => v === null || v === undefined || String(v).trim() === '';
   const TL = (n) => `${r2(n).toLocaleString('tr-TR', { minimumFractionDigits: 2, maximumFractionDigits: 2 })} TL`;
   const KURUS = 1; // yuvarlama toleransı (TL)
+  // Sert sınırlar: bozuk ya da kasıtlı hazırlanmış dosya uygulamayı kilitlemesin
+  const HUCRE_SINIR = 500; const KOD_SINIR = 64; const EN_COK_HESAP = 100000;
+  const kisa = (x) => (typeof x === 'string' && x.length > HUCRE_SINIR ? x.slice(0, HUCRE_SINIR) : x);
+  const sonSil = (s, re) => { let i = s.length; while (i > 0 && re.test(s[i - 1])) i--; return s.slice(0, i); }; // sondan geriye tek geçiş
+  // Hesap kodu hücresi: rakamla başlar, parçaları tek ayraç böler (120.01.001, 120.A01). Desenler her karakteri bir kez okur; uzun hücre desene girmez
+  const KOD_RAKAM = /^\d+(?:[.\- ]\d+)*$/; const KOD_HARFLI = /^\d\w*(?:[.\- /]\w+)*$/;
+  const kodMu = (x, re) => { const t = bos(x) ? '' : String(x).trim(); return t.length <= KOD_SINIR && re.test(t); };
 
   /* ============================ 1) Mizan / muavin okuma ============================ */
   // .txt raporu: ayraç yoksa bütün satırlarda boş kalan sütun aralıklarından (≥ 2 boşluk) bölünür
   function metinOku(metin) {
-    const t = String(metin || '').replace(/^\uFEFF/, '').replace(/\f/g, '\n'); const l = t.split(/\r?\n/).map((x) => x.replace(/\s+$/, ''));
+    const t = String(metin || '').replace(/^\uFEFF/, '').replace(/\f/g, '\n'); const l = t.split(/\r?\n/).map((x) => x.trimEnd());
     const d = l.filter((x) => x.trim()); if (!d.length) throw new Error('Dosya boş.');
     if (d.filter((x) => /[;\t|]/.test(x)).length > d.length / 2 || (d.length > 1 && d.slice(0, 20).every((x) => x.split(',').length > 2 && !/\s{3,}/.test(x)))) return D.csvOku(t);
     const b = l.findIndex((x) => /borc/.test(fold(x)) && /alacak/.test(fold(x))); if (b < 0) return D.csvOku(t);
@@ -53,24 +60,27 @@
       if (p >= 2 && (!iyi || p > iyi.p)) iyi = { i, m, p };
     });
     if (iyi && iyi.m.kod === undefined && iyi.m.tarih === undefined) { // "Kod" başlığı üst satırda kalmış iki satırlı raporlar
-      const v = satirlar.slice(iyi.i + 1, iyi.i + 60); const say = (k) => v.filter((r) => /^\d{1,3}([.\- ]?\d+)*$/.test(String(r[k] === null || r[k] === undefined ? '' : r[k]).trim())).length;
+      const v = satirlar.slice(iyi.i + 1, iyi.i + 60); const say = (k) => v.filter((r) => kodMu(r[k], KOD_RAKAM)).length;
       const k = [0, 1, 2].find((x) => x !== iyi.m.b && x !== iyi.m.a && say(x) > v.length * 0.6); if (k !== undefined) { iyi.m.kod = k; if (iyi.m.ad === undefined && iyi.m.b !== k + 1) iyi.m.ad = k + 1; }
     }
     return iyi;
   }
   // Birleştirilmiş hücreli raporlarda başlık ile veri bir sütun kayabilir: eşlenen sütun boş, komşusu sayı doluysa komşuya geçilir
   function kaymaDuzelt(m, govde) {
-    const d = govde.slice(0, 300); const kodMu = (x) => /^\d{1,3}([.\- /]?\w+)*$/.test(String(bos(x) ? '' : x).trim()); const sayiMi = (x) => !bos(x) && !(x instanceof Date) && !Number.isNaN(sayi(x)); const say = (k, f) => d.filter((r) => f(r[k])).length; const dolu = new Set(Object.values(m)); let kaydi = false;
-    ['kod', 'b', 'a', 'bb', 'ab', 'bak'].forEach((a) => { if (m[a] === undefined) return; const f = a === 'kod' ? kodMu : sayiMi; if (say(m[a], f)) return; const k = [m[a] + 1, m[a] - 1].find((x) => x >= 0 && !dolu.has(x) && say(x, f) > 0); if (k !== undefined) { dolu.delete(m[a]); dolu.add(k); m[a] = k; kaydi = true; } });
+    const d = govde.slice(0, 300); const sayiMi = (x) => !bos(x) && !(x instanceof Date) && !Number.isNaN(sayi(x)); const say = (k, f) => d.filter((r) => f(r[k])).length; const dolu = new Set(Object.values(m)); let kaydi = false;
+    ['kod', 'b', 'a', 'bb', 'ab', 'bak'].forEach((a) => { if (m[a] === undefined) return; const f = a === 'kod' ? (x) => kodMu(x, KOD_HARFLI) : sayiMi; if (say(m[a], f)) return; const k = [m[a] + 1, m[a] - 1].find((x) => x >= 0 && !dolu.has(x) && say(x, f) > 0); if (k !== undefined) { dolu.delete(m[a]); dolu.add(k); m[a] = k; kaydi = true; } });
     return kaydi;
   }
-  const kodSade = (x) => String(x === null || x === undefined ? '' : x).trim().replace(/\s*[-/ ]\s*/g, '.').replace(/\.+$/, '');
+  const kodSade = (x) => sonSil(String(x === null || x === undefined ? '' : x).trim().slice(0, HUCRE_SINIR).replace(/\s*[-/ ]\s*/g, '.'), /\./);
+  // Muavinde hesap başlığı: "120.01 ABC Ltd" ya da "Hesap: 120.01 ABC Ltd". Desen yalnız baştaki kodu okur, kalan metin hesap adıdır
+  const HESAP_BASI = /^(?:hesap\s*(?:(?:kodu|no)\s*)?(?:[:=]\s*)?)?(\d{3}(?:[.\-/ ]\d+)*)\s*(?:[-:]\s*)?/i;
+  function hesapBasligi(metin) { const x = HESAP_BASI.exec(metin); const ad = x && metin.slice(x[0].length); return !x || /[\n\r\u2028\u2029]/.test(ad) ? null : { kod: kodSade(x[1]), ad: sonSil(ad, /[\d.,\s]/).trim() }; }
 
   function oku(satirlar, ad = '') {
-    const s = (satirlar || []).filter((r) => Array.isArray(r) && r.some((x) => !bos(x))); const h = sutunBul(s);
+    const s = (satirlar || []).filter((r) => Array.isArray(r) && r.some((x) => !bos(x))).map((r) => (r.some((x) => kisa(x) !== x) ? r.map(kisa) : r)); const h = sutunBul(s);
     if (!h) throw new Error('Sütunlar eşleştirilemedi. Başlıklarda "Hesap Kodu", "Borç" ve "Alacak" (muavinde ayrıca "Tarih") bulunmalı.');
     const m = h.m; const uyari = []; const val = (r, k) => (m[k] === undefined ? null : r[m[k]]); let okunmayan = 0;
-    const num = (r, k) => { const x = val(r, k); if (bos(x)) return 0; if (/\s*\((B|A)\)$/i.test(String(x))) { const n = sayi(String(x).replace(/\s*\((B|A)\)$/i, '')); return Number.isNaN(n) ? (okunmayan++, 0) : /\(A\)$/i.test(x) ? -n : n; } const n = sayi(x); if (Number.isNaN(n)) { okunmayan++; return 0; } return n; };
+    const num = (r, k) => { const x = val(r, k); if (bos(x)) return 0; if (/\((B|A)\)$/i.test(String(x))) { const n = sayi(String(x).replace(/\((B|A)\)$/i, '')); return Number.isNaN(n) ? (okunmayan++, 0) : /\(A\)$/i.test(x) ? -n : n; } const n = sayi(x); if (Number.isNaN(n)) { okunmayan++; return 0; } return n; };
     const muavin = m.tarih !== undefined; const govde = s.slice(h.i + 1); if (kaymaDuzelt(m, govde)) uyari.push('Başlıklar veri sütunlarından kaymış; en yakın dolu sütun kullanıldı. Toplamları kontrol et.');
     if (m.kod !== undefined && govde.some((r) => typeof r[m.kod] === 'number' && !Number.isInteger(r[m.kod]))) uyari.push('Hesap kodları Excel\'de sayı olarak duruyor: 120.10 ile 120.1 ayırt edilemez. Kod sütununu metin yapıp yeniden dışa aktar.');
     if (muavin) {
@@ -79,8 +89,8 @@
         const td = val(r, 'tarih'); const d = td instanceof Date ? td : tarih(String(bos(td) ? '' : td).trim().split(/[ T]/)[0]); const metin = r.map((x) => (x instanceof Date ? '' : bos(x) ? '' : String(x).trim())).filter(Boolean).join(' ');
         if (/^(genel |ara |ay |gunluk )?(toplam|yekun)|nakl?i yekun|sayfa toplam/.test(fold(metin))) return;
         if (!d) { // hesap başlığı: "120.01 ABC Ltd" ya da "Hesap: 120.01 ABC Ltd"
-          const x = metin.match(/^(?:hesap\s*(?:kodu|no)?\s*[:=]?\s*)?(\d{3}(?:[.\-/ ]\d+)*|\d{6,12})\s*[-:]?\s*(.*)$/i); const tut = m.b !== undefined && !bos(val(r, 'b')) && !Number.isNaN(sayi(val(r, 'b')));
-          if (x && !(m.kod !== undefined && tut)) { akt = { kod: kodSade(x[1]), ad: x[2].replace(/[\d.,\s]+$/, '').trim() }; if (!/devir|devreden/.test(fold(metin))) return; }
+          const x = hesapBasligi(metin); const tut = m.b !== undefined && !bos(val(r, 'b')) && !Number.isNaN(sayi(val(r, 'b')));
+          if (x && !(m.kod !== undefined && tut)) { akt = x; if (!/devir|devreden/.test(fold(metin))) return; }
           if (!/devir|devreden|acilis/.test(fold(metin))) { if (m.kod === undefined || bos(val(r, 'kod'))) return; }
         }
         const kod = m.kod !== undefined && !bos(val(r, 'kod')) ? kodSade(val(r, 'kod')) : akt && akt.kod; if (!kod || !/^\d{3}/.test(kod)) return;
@@ -100,11 +110,15 @@
       if (m.b === undefined) { b = Math.max(0, bak); a = Math.max(0, -bak); }
       bak = r2(bak); const x = ham.get(kod); if (x && x.ad === adH && x.b === r2(b) && x.a === r2(a) && x.bak === bak && (b || a || bak)) { ayni++; return; } if (x) tekrar++; ham.set(kod, x ? { ...x, b: r2(x.b + b), a: r2(x.a + a), bak: r2(x.bak + bak) } : { kod, ad: adH, b: r2(b), a: r2(a), bak });
     });
+    if (ham.size > EN_COK_HESAP) throw new Error('En çok 100.000 hesap okunur; dosyayı böl.');
     const l = [...ham.values()].sort((x, y) => (x.kod < y.kod ? -1 : 1)); if (!l.length) throw new Error('Mizanda hesap satırı bulunamadı.');
     // Üst hesaplar (1, 10, 120) alt kırılımla birlikte gelirse yalnız en alt düzey toplanır
     const ust = new Set(); l.forEach((x, i) => { const y = l[i + 1]; if (x.kod.length < 3 || (y && y.kod.startsWith(x.kod) && (x.kod.length === 3 || y.kod[x.kod.length] === '.'))) ust.add(x.kod); });
     const hesaplar = l.filter((x) => !ust.has(x.kod)); if (!hesaplar.length) throw new Error('Mizanda ana hesap düzeyi (100, 120...) yok; daha ayrıntılı mizan al.');
-    l.filter((x) => ust.has(x.kod) && x.kod.length >= 3).forEach((x) => { const t = r2(hesaplar.filter((y) => y.kod.startsWith(x.kod)).reduce((n, y) => n + y.bak, 0)); if (Math.abs(t - x.bak) > KURUS) uyari.push(`${x.kod} ana hesabı ${TL(x.bak)}, alt hesap toplamı ${TL(t)}: eksik alt hesap olabilir.`); });
+    // Kod sırasında bir üst hesabın altları hemen ardından gelir: açık üst hesaplar yığında tutulur, kapanan toplamını bir üstüne devreder (tek geçiş)
+    const alt = new Map(); const acik = []; const kapat = () => { const n = alt.get(acik.pop()); if (acik.length) { const u = acik[acik.length - 1]; alt.set(u, alt.get(u) + n); } };
+    l.forEach((y) => { while (acik.length && !y.kod.startsWith(acik[acik.length - 1])) kapat(); if (ust.has(y.kod)) { acik.push(y.kod); alt.set(y.kod, 0); } else if (acik.length) { const u = acik[acik.length - 1]; alt.set(u, alt.get(u) + y.bak); } }); while (acik.length) kapat();
+    l.filter((x) => ust.has(x.kod) && x.kod.length >= 3).forEach((x) => { const t = r2(alt.get(x.kod)); if (Math.abs(t - x.bak) > KURUS) uyari.push(`${x.kod} ana hesabı ${TL(x.bak)}, alt hesap toplamı ${TL(t)}: eksik alt hesap olabilir.`); });
     if (ayni) uyari.push(`${ayni} satır birebir tekrar ettiği için bir kez sayıldı (sayfa başı/alt toplam tekrarı).`); if (tekrar) uyari.push(`${tekrar} tekrar eden hesap kodu birleştirildi.`); if (okunmayan) uyari.push(`${okunmayan} hücredeki sayı okunamadı ve 0 sayıldı.`);
     return { tur: 'mizan', ad, hesaplar, uyari };
   }
