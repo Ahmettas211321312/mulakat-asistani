@@ -238,6 +238,7 @@ const KAL = (typeof window !== 'undefined' && window.KALITE) || (typeof require 
 const _HAZIR = (typeof window !== 'undefined' && window.HAZIR) || (typeof require === 'function' ? require('./hazir.js') : null);
 function provaPool() {
   const pool = KAL ? KAL.GOLD.filter(g => g.konu !== 'Enerji Sektörü' || window.KIMLIK?.enerjiMi?.()) : [];
+  if (typeof window !== 'undefined' && window.VAKALAR) pool.push(...window.VAKALAR.liste()); // gerçek fişten anonim vakalar (yalnız bu oturum)
   if (typeof fixedProfileAllowed !== 'function' || !fixedProfileAllowed()) return pool;
   const hz = _HAZIR;
   if (hz?.isDeliDeli(activeCompanyKey)) pool.push(...hz.LIST);
@@ -285,6 +286,7 @@ function provaPick(topic) {
 }
 
 function provaReference(g) {
+  if (g && g.vaka) return g.vaka.referans; // cevap + denk yevmiye kaydı + takip soruları
   if (g && g.cevap) {
     if (!fixedProfileAllowed() || !provaPool().some(x => x.id === g.id)) return '';
     return kilitle(g.cevap, { q: g.q, isEn: !!g.en });
@@ -356,6 +358,7 @@ function provaRenderResult(g, text) {
   if (r.badSentences) lines.push(fmt.short ? '• Cümle sayısı: kısa konuda 2-3 vurucu cümle kur.' : '• Cümle sayısı: 4 vurucu cümle hedefle (tanım → kod → tarih → risk).');
   if (r.words && r.words < fmt.minHint) lines.push(fmt.short ? '• Cevap kısa: 2-3 cümlede kuralı, dönemi ve sonucunu söyle.' : '• Cevap kısa: 65-85 kelimede 4 cümleyle tanım → kod → tarih → risk sırasını dene.');
   else if (r.long) lines.push(`• Cevap uzun: ${fmt.range} kelimede kal; tekrar eden cümleyi at.`);
+  if (g.vaka) lines.push(`<b>Takip:</b> ${escapeText(g.vaka[g.vaka.dil].takip.join(' · '))}`);
   renkliYaz(res, lines.join('\n'));
   return r;
 }
@@ -397,8 +400,17 @@ if (_hasDOM) (() => {
     $('planBox').style.display = 'none';
     $('provaPlanBtn').classList.remove('auto-on');
     topics();
+    window.vakaGoster?.(null);
   };
   topics();
+  // Kartlardaki "Provaya Ekle" ile kurulan vaka: panel açılır, konu seçilir, soru ekrana gelir
+  window.provaAc = (g) => {
+    if (panel.style.display !== 'flex') { closePanels(); panel.style.display = 'flex'; provaBtn.classList.add('auto-on'); provaUpdateStats(); }
+    topics();
+    topicSel.value = g.konu;
+    soruYaz(g);
+    qEl.scrollIntoView({ block: 'nearest' });
+  };
 
   provaBtn.onclick = () => {
     const open = panel.style.display === 'flex';
@@ -413,9 +425,7 @@ if (_hasDOM) (() => {
     if (!open) { topics(); provaUpdateStats(); if (!provaCurrent) $('provaNextBtn').click(); }
   };
 
-  $('provaNextBtn').onclick = () => {
-    const g = provaPick(topicSel.value);
-    if (!g) return;
+  function soruYaz(g) {
     provaCurrent = g;
     provaLastId = g.id;
     qEl.textContent = `[${g.konu}] ${g.q}`;
@@ -423,6 +433,11 @@ if (_hasDOM) (() => {
     res.textContent = '';
     $('provaRefBtn').textContent = 'Referansı Göster';
     ans.focus();
+    window.vakaGoster?.(g);
+  }
+  $('provaNextBtn').onclick = () => {
+    const g = provaPick(topicSel.value);
+    if (g) soruYaz(g);
   };
 
   const synth = window.speechSynthesis;
@@ -522,6 +537,7 @@ if (_hasDOM) (() => {
       $('provaAnswer').value = '';
       $('provaResult').textContent = '';
       $('provaRefBtn').textContent = 'Referansı Göster';
+      window.vakaGoster?.(g);
       $('provaAnswer').focus();
       $('provaQ').scrollIntoView({ block: 'nearest' });
       return;

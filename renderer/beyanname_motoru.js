@@ -100,7 +100,7 @@
         const kod = m.kod !== undefined && !bos(val(r, 'kod')) ? kodSade(val(r, 'kod')) : akt && akt.kod; if (!kod || !/^\d{3}/.test(kod)) return;
         const t = d && !Number.isNaN(d.getTime()) ? iso(d) : ''; if (t && !yil) yil = t.slice(0, 4);
         hatali(r, 'fis', 'ad'); const b = r2(num(r, 'b')); const a = r2(num(r, 'a')); if (!b && !a) return;
-        har.push({ t, fis: bos(val(r, 'fis')) ? '' : String(val(r, 'fis')).trim(), kod, ad: m.ad !== undefined && !bos(val(r, 'ad')) ? String(val(r, 'ad')).trim() : (akt && akt.kod === kod && akt.ad) || '', b, a });
+        har.push({ t, fis: bos(val(r, 'fis')) ? '' : String(val(r, 'fis')).trim(), kod, ad: m.ad !== undefined && !bos(val(r, 'ad')) ? String(val(r, 'ad')).trim() : (akt && akt.kod === kod && akt.ad) || '', b, a, ...(!d && /devir|devreden|acilis/.test(fold(metin)) ? { acilis: true } : {}) });
       });
       yokHata(); if (!har.length) throw new Error('Muavinde hareket satırı bulunamadı.'); if (har.length > 200000) throw new Error('En çok 200.000 hareket okunur; dosyayı böl.');
       har.forEach((x) => { if (!x.t) x.t = `${yil || B26.yil}-01-01`; }); if (okunmayan) uyari.push(`${okunmayan} hücredeki sayı okunamadı ve 0 sayıldı.`);
@@ -147,22 +147,22 @@
 
   /* ============================ 2) Mizan sağlığı ============================ */
   function saglik(veri, p) {
-    const H = erisim(veri, p); const s = []; const ek = (d, ad, m) => s.push({ durum: d, ad, mesaj: m }); const b = r2(H.liste.reduce((t, x) => t + x.b, 0)); const a = r2(H.liste.reduce((t, x) => t + x.a, 0)); const f = r2(H.liste.reduce((t, x) => t + x.bak, 0));
-    if (Math.abs(r2(b - a)) >= 0.01 || Math.abs(f) >= 0.01) ek('hata', 'Borç ≠ Alacak', `Borç ${TL(b)}, alacak ${TL(a)}, fark ${TL(b - a)}${Math.abs(f - r2(b - a)) >= 0.01 ? `; bakiye farkı ${TL(f)}` : ''}. Beyannameden önce düzelt.`); else ek('tamam', 'Borç = Alacak', TL(b));
+    const H = erisim(veri, p); const s = []; const ek = (d, ad, m, v) => s.push({ durum: d, ad, mesaj: m, ...(v ? { vaka: v } : {}) }); /* vaka: { tip, kod, tutar } → Prova'ya eklenebilen bulgu */ const b = r2(H.liste.reduce((t, x) => t + x.b, 0)); const a = r2(H.liste.reduce((t, x) => t + x.a, 0)); const f = r2(H.liste.reduce((t, x) => t + x.bak, 0));
+    if (Math.abs(r2(b - a)) >= 0.01 || Math.abs(f) >= 0.01) ek('hata', 'Borç ≠ Alacak', `Borç ${TL(b)}, alacak ${TL(a)}, fark ${TL(b - a)}${Math.abs(f - r2(b - a)) >= 0.01 ? `; bakiye farkı ${TL(f)}` : ''}. Beyannameden önce düzelt.`, { tip: 'denge', tutar: Math.abs(r2(b - a)) || Math.abs(f) }); else ek('tamam', 'Borç = Alacak', TL(b));
     veri.uyari.forEach((x) => ek('uyari', 'Dosya', x));
     const ters = H.liste.filter((x) => { const e = { 131: 'B', 331: 'A' }[x.kod.slice(0, 3)] || D.beklenenYon(x.kod); return e && Math.abs(x.bak) > 0.01 && (x.bak > 0 ? 'B' : 'A') !== e; }); const ozel = { 100: 'kasa alacak bakiye veremez: kayıt dışı tahsilat ya da eksik kayıt sorusu doğar', 102: 'banka eksiye düşmüş: kredili hesapsa 300\'e aktar', 120: 'müşteri alacaklı: avanssa 340\'a aktar', 320: 'satıcı borçlu: avanssa 159\'a aktar', 131: 'ortak alacaklı: 331\'e aktar', 331: 'ortak borçlu: 131\'e aktar, adat hesapla' };
-    ters.slice(0, 40).forEach((x) => ek(/^(100|102|120|320|131|331)/.test(x.kod) ? 'hata' : 'uyari', 'Ters bakiye', `${x.kod} ${x.ad} ${TL(Math.abs(x.bak))} ${x.bak > 0 ? 'borç' : 'alacak'}${ozel[x.kod.slice(0, 3)] ? ` — ${ozel[x.kod.slice(0, 3)]}` : ''}.`)); if (ters.length > 40) ek('uyari', 'Ters bakiye', `${ters.length - 40} hesap daha var; Excel dosyasındaki mizan sayfasına bak.`);
+    ters.slice(0, 40).forEach((x) => ek(/^(100|102|120|320|131|331)/.test(x.kod) ? 'hata' : 'uyari', 'Ters bakiye', `${x.kod} ${x.ad} ${TL(Math.abs(x.bak))} ${x.bak > 0 ? 'borç' : 'alacak'}${ozel[x.kod.slice(0, 3)] ? ` — ${ozel[x.kod.slice(0, 3)]}` : ''}.`, ozel[x.kod.slice(0, 3)] ? { tip: 'ters', kod: x.kod.slice(0, 3), tutar: Math.abs(x.bak) } : null)); if (ters.length > 40) ek('uyari', 'Ters bakiye', `${ters.length - 40} hesap daha var; Excel dosyasındaki mizan sayfasına bak.`);
     const aktif = H.bak(['1', '2']); const kasa = H.bak('100'); const o131 = H.sec('131').filter((x) => x.bak > 0).reduce((t, x) => t + x.bak, 0); const o331 = -H.bak('331'); const oz = -H.bak('5');
-    if (kasa > 100000 && aktif > 0 && kasa / aktif > 0.05) ek('uyari', 'Kasa riski', `Kasa ${TL(kasa)}, aktifin %${(kasa / aktif * 100).toLocaleString('tr-TR', { maximumFractionDigits: 1 })}'i. Fiilen yoksa 131'e alınıp adat hesaplanır (KVK 13).`);
-    if (o131 > 0) ek('uyari', 'Adat riski (131)', `Ortaklardan alacak ${TL(o131)}: TCMB avans oranıyla adat faizi 131 (B) / 642 + 391 (A), %20 KDV.`);
-    if (o331 > 0 && oz > 0 && o331 > 3 * oz) ek('uyari', 'Örtülü sermaye riski (331)', `Ortaklara borç ${TL(o331)}, mizandaki öz kaynağın 3 katını aşıyor (KVK 12; dönem başı öz sermaye esas alınır).`);
+    if (kasa > 100000 && aktif > 0 && kasa / aktif > 0.05) ek('uyari', 'Kasa riski', `Kasa ${TL(kasa)}, aktifin %${(kasa / aktif * 100).toLocaleString('tr-TR', { maximumFractionDigits: 1 })}'i. Fiilen yoksa 131'e alınıp adat hesaplanır (KVK 13).`, { tip: 'kasa', kod: '100', tutar: kasa });
+    if (o131 > 0) ek('uyari', 'Adat riski (131)', `Ortaklardan alacak ${TL(o131)}: TCMB avans oranıyla adat faizi 131 (B) / 642 + 391 (A), %20 KDV.`, { tip: 'adat', kod: '131', tutar: o131 });
+    if (o331 > 0 && oz > 0 && o331 > 3 * oz) ek('uyari', 'Örtülü sermaye riski (331)', `Ortaklara borç ${TL(o331)}, mizandaki öz kaynağın 3 katını aşıyor (KVK 12; dönem başı öz sermaye esas alınır).`, { tip: 'ortulu', kod: '331', tutar: o331 });
     const k190 = H.bak('190'); const k191 = H.bak('191'); const k391 = -H.bak('391');
     if (k190 < -0.01) ek('hata', 'KDV (190)', '190 alacak bakiye veriyor.'); if (k191 < -0.01) ek('hata', 'KDV (191)', '191 alacak bakiye veriyor: fazla indirim ya da hatalı mahsup.'); if (k391 < -0.01) ek('hata', 'KDV (391)', '391 borç bakiye veriyor.');
-    const o360 = H.sec('360').filter((x) => tur360(x) === 'kdv1' && x.bak < 0).reduce((t, x) => t - x.bak, 0); if (k190 > 0.01 && o360 > 0.01 && k391 < 0.01) ek('hata', 'KDV 190 ↔ 360', `Hem devreden (${TL(k190)}) hem ödenecek KDV (${TL(o360)}) var; aynı dönemde ikisi birden olmaz.`);
+    const o360 = H.sec('360').filter((x) => tur360(x) === 'kdv1' && x.bak < 0).reduce((t, x) => t - x.bak, 0); if (k190 > 0.01 && o360 > 0.01 && k391 < 0.01) ek('hata', 'KDV 190 ↔ 360', `Hem devreden (${TL(k190)}) hem ödenecek KDV (${TL(o360)}) var; aynı dönemde ikisi birden olmaz.`, { tip: 'kdv190', kod: '190', tutar: Math.min(k190, o360) });
     if (k391 > 0.01 && H.bak(['600', '601', '602']) > -0.01) ek('uyari', 'KDV ↔ satış', '391 var ama 600/601/602 boş: sabit kıymet satışı ya da avans faturası olabilir.');
     if (/[^\s]/.test(H.sec('391').map((x) => x.ad).join('')) && H.sec(['391', '191']).some((x) => /%\s*(18|8)\b/.test(x.ad) && x.bak)) ek('uyari', 'Eski KDV oranı', '%18 / %8 adlı alt hesapta bakiye var; oran 10.07.2023\'ten beri %20 / %10.');
-    if (H.bak('197') || H.bak('397')) ek('uyari', 'Sayım farkı', '197/397 dönem sonunda kapatılmalı.');
-    if (H.bak('153') > 0 && H.bak('600') < 0 && !H.bak(['620', '621', '622', '623'])) ek('uyari', 'SMM yok', 'Satış var ama 621 yok: kâr olduğundan yüksek çıkar.');
+    if (H.bak('197') || H.bak('397')) ek('uyari', 'Sayım farkı', '197/397 dönem sonunda kapatılmalı.', { tip: 'sayim', kod: H.bak('197') ? '197' : '397', tutar: Math.abs(H.bak('197') || H.bak('397')) });
+    if (H.bak('153') > 0 && H.bak('600') < 0 && !H.bak(['620', '621', '622', '623'])) ek('uyari', 'SMM yok', 'Satış var ama 621 yok: kâr olduğundan yüksek çıkar.', { tip: 'smm', kod: '621', tutar: H.bak('153') });
     return s;
   }
   // Muavinden adat: Σ günlük bakiye (131 borç, kasa) → faiz = adat × oran / 36.500
@@ -591,5 +591,6 @@
     return { ad: `Beyanname ${s.p.yil}-${String(s.p.ay).padStart(2, '0')}`, sayfalar: say };
   }
 
-  return { ORAN: B26, metinOku, sutunBul, oku, erisim, saglik, adat, tur360, sektorBul, aktifler, hazirla, excelBelge, hadMetni, hadSure, tarifeDiger, dkvHesap, vivHesap, fis, MOTOR, KATALOG, BOS, SEKTOR_EK };
+  const bekleyenKdv2 = (ad) => SARTLI.test(fold(ad)); // hesap adı ödeme bekleyen / sorumlu sıfatıyla KDV'yi mi gösteriyor
+  return { ORAN: B26, bekleyenKdv2, metinOku, sutunBul, oku, erisim, saglik, adat, tur360, sektorBul, aktifler, hazirla, excelBelge, hadMetni, hadSure, tarifeDiger, dkvHesap, vivHesap, fis, MOTOR, KATALOG, BOS, SEKTOR_EK };
 }));

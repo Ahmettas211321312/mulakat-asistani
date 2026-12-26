@@ -129,6 +129,9 @@
     const kutu = Array.isArray(j.kutu) && j.kutu.length === 4 && j.kutu.every((v) => Number.isFinite(v) && v >= 0 && v <= 1000) && j.kutu[2] > j.kutu[0] && j.kutu[3] > j.kutu[1] ? j.kutu : null;
     const pb = metin(j.paraBirimi, 12).toUpperCase(); const t = dolu(j.tarih) ? tarih(metin(j.tarih, 12)) : null;
     let pay = null; if (dolu(tv.oran)) { pay = payOku(tv.oran); if (pay === null) bozuk.push({ alan: 'tevkifat', neden: `"${metin(tv.oran, 20)}" oran olarak okunamadı` }); }
+    // XML'den gelen kısmi ya da birden çok oranlı tevkifat: her kalem kendi KDV'siyle sınanır (ubl.js → json)
+    const kalem = (Array.isArray(tv.kalem) ? tv.kalem : []).slice(0, 20).map(n).map((x) => ({ kod: metin(x.kod, 8), pay: payOku(x.oran), taban: S(x.kdv, 'tevkifat'), t: S(x.tutar, 'tevkifat') })); if (kalem.some((x) => x.pay === null || x.taban === null || x.t === null)) bozuk.push({ alan: 'tevkifat', neden: 'tevkifat kaleminde oran, KDV ya da tutar eksik' });
+    const kim = n(j.kimlik); const satirN = Math.round(Number(j.satirSayisi) || 0);
     const kur = dolu(j.kur) ? kurOku(j.kur) : null; if (dolu(j.kur) && !(kur > 0)) bozuk.push({ alan: 'kur', neden: `"${metin(j.kur, 20)}" kur olarak okunamadı` });
     const b = {
       var: j.belgeVar !== false && !(j.belgeVar === undefined && !satir.length && !dolu(j.toplam) && !dolu(j.brut)), kutu,
@@ -138,9 +141,10 @@
       pb: TL.test(pb) ? 'TRY' : pb.replace(/^\$$/, 'USD').replace(/^€$/, 'EUR').replace(/^£$/, 'GBP').replace(/[^A-Z]/g, '').slice(0, 3) || 'TRY', kur: kur > 0 ? kur : null, tlToplam: S(j.tlToplam, 'toplam'),
       kdv: satir.map((x) => ({ m: S(x.matrah, 'matrah'), o: O(x.oran, 'kdv_orani'), t: S(x.tutar, 'kdv_tutari') })), kdvYok: j.kdvYok === true, kdvYokNeden: metin(j.kdvYokNeden, 100),
       brut: S(j.brut, 'brut'), kalemToplami: S(j.kalemToplami, 'diger'), iskonto: S(j.iskonto, 'diger'),
-      tevkifat: { pay, t: S(tv.tutar, 'tevkifat') }, stopaj: { o: O(st.oran, 'stopaj'), t: S(st.tutar, 'stopaj') },
+      tevkifat: { pay, t: S(tv.tutar, 'tevkifat'), ...(kalem.length ? { kalem } : {}) }, stopaj: { o: O(st.oran, 'stopaj'), t: S(st.tutar, 'stopaj') },
       diger: diger.map((x) => ({ ad: metin(x.ad, 60), t: S(x.tutar, 'diger') })), toplam: S(j.toplam, 'toplam'), odenecek: S(j.odenecek, 'odenecek'), yaziyla: metin(j.yaziyla, 200),
-      okunamayan: (Array.isArray(j.okunamayan) ? j.okunamayan : []).slice(0, 12).map((x) => (typeof x === 'string' ? { alan: x, neden: '' } : n(x))).filter((x) => dolu(x.alan)).map((x) => ({ alan: alanCoz(x.alan), neden: metin(x.neden, 120) || 'net okunmuyor', ham: metin(x.alan, 40) }))
+      okunamayan: (Array.isArray(j.okunamayan) ? j.okunamayan : []).slice(0, 12).map((x) => (typeof x === 'string' ? { alan: x, neden: '' } : n(x))).filter((x) => dolu(x.alan)).map((x) => ({ alan: alanCoz(x.alan), neden: metin(x.neden, 120) || 'net okunmuyor', ham: metin(x.alan, 40) })),
+      ...(satirN > 10 ? { satir: Math.min(5000, satirN) } : {}), ...(dolu(kim.ettn) || dolu(kim.saticiVkn) ? { kimlik: { ettn: metin(kim.ettn, 40), saticiVkn: metin(kim.saticiVkn, 11), aliciVkn: metin(kim.aliciVkn, 11), tevkifatKod: metin(kim.tevkifatKod, 60) } } : {})
     };
     bozuk.forEach((x) => b.okunamayan.push(x));
     return b;
@@ -189,7 +193,8 @@
       if (h.some((x) => !x)) uyar(`Belge ${y} tarihli: had tablosu 1.1.2026'dan başlar, yıla bağlı sınırlar karşılaştırılmadı.`); else if (h.some((x) => x.durum !== 'kesin')) uyar(`Belge ${y} tarihli: demirbaş, binek ve tevkifat sınırları Resmî Gazete'de henüz kesinleşmedi; bu fişte yıla bağlı sınır karşılaştırılmadı.`);
     }
     const doviz = b.pb !== 'TRY'; const P = doviz ? ` ${b.pb}` : ' TL'; const Y = (x) => para(x) + P;
-    const tol = Math.min(1, 0.02 + 0.01 * Math.max(5, b.kdv.length)); const esit = (x, y, t = tol) => Math.abs(r2(x - y)) <= t + 1e-9;
+    // Kuruş payı: XML'de her satırın KDV'si ayrı yuvarlanır; satırlar tek tek tuttuysa (b.satir) toplamdaki pay satır başına yarım kuruştur
+    const tol = Math.min(1, 0.02 + 0.01 * Math.max(5, b.kdv.length, (b.satir || 0) / 2)); const esit = (x, y, t = tol) => Math.abs(r2(x - y)) <= t + 1e-9;
 
     /* 1) KDV satırları: matrah × oran = KDV */
     const eski = b.tarih && Date.parse(b.tarih) < ORAN_GECIS; const gecerli = eski ? [0, 1, 8, 18] : [0, 1, 10, 20];
@@ -233,8 +238,12 @@
     if (taban !== null && !(taban > 0) && id !== 'ithalat_gumruk') hata('matrah', 'Vergisiz tutar sıfır ya da okunamadı.');
 
     /* 3) Tevkifat ve stopaj */
-    let tev = 0; let pay = b.tevkifat.pay;
-    if (pay || b.tevkifat.t) {
+    let tev = 0; let pay = b.tevkifat.pay; const kalem = b.tevkifat.kalem || [];
+    if (kalem.length) { // kısmi ya da birden çok oran: tevkifata tabi KDV kalem kalem verilir
+      if (!(kdvT > 0)) hata('tevkifat', 'Belgede tevkifat var ama KDV tutarı yok.');
+      kalem.forEach((x) => { const ad = `Tevkifat${x.kod ? ` (kod ${x.kod})` : ''}`; if (!TEVKIFAT.includes(x.pay)) hata('tevkifat', `${ad} oranı ${para(x.pay || 0).replace(/,00$/, '')}/10 mevzuatta yok (2, 3, 4, 5, 7, 9 ve tam tevkifat 10/10).`); else if (!esit(r2(x.taban * x.pay / 10), x.t)) hata('tevkifat', `${ad}: belgede ${Y(x.t)}, ${para(x.taban)} × ${x.pay}/10 = ${Y(r2(x.taban * x.pay / 10))}.`); else S.kanit.push(`${para(x.taban)} × ${x.pay}/10 = ${para(x.t)}`); });
+      const kt = r2(kalem.reduce((t, x) => t + (x.taban || 0), 0)); tev = r2(kalem.reduce((t, x) => t + (x.t || 0), 0)); if (kt > kdvT + tol) hata('tevkifat', `Tevkifata tabi KDV ${Y(kt)}, belgedeki KDV'yi (${Y(kdvT)}) aşıyor.`); if (b.tevkifat.t !== null && !esit(tev, b.tevkifat.t)) hata('tevkifat', `Tevkifat kalemlerinin toplamı ${Y(tev)}, belgede ${Y(b.tevkifat.t)}.`);
+    } else if (pay || b.tevkifat.t) {
       if (!pay && kdvT > 0) { const y = b.tevkifat.t / kdvT * 10; const p = TEVKIFAT.find((x) => esit(r2(kdvT * x / 10), b.tevkifat.t)); if (p) { pay = p; S.kanit.push(`Tevkifat / KDV = ${p}/10`); } else hata('tevkifat', `Tevkifat oranı okunamadı: ${Y(b.tevkifat.t)} / ${Y(kdvT)} = ${para(y)}/10, geçerli bir orana denk gelmiyor.`); }
       if (pay) {
         if (!TEVKIFAT.includes(pay)) hata('tevkifat', `Tevkifat oranı ${para(pay).replace(/,00$/, '')}/10 mevzuatta yok (2, 3, 4, 5, 7, 9 ve tam tevkifat 10/10).`);
@@ -272,7 +281,7 @@
     if (S.hatalar.length) return bitir();
     if (!tr.kdvsiz && kdv.length && kdvT === 0) uyar('Belgede KDV %0; istisna gerekçesini kontrol et.');
 
-    fisKur({ S, b, id, tr, secim, kdv: tr.kdvsiz ? [] : kdv.filter((x) => x.m), taban, kdvT, dis, tev, pay, sto, stoO, kur: doviz ? kur : 0, kurusFark, uyar, hata, vd });
+    fisKur({ S, b, id, tr, secim, kdv: tr.kdvsiz ? [] : kdv.filter((x) => x.m), taban, kdvT, dis, tev, pay, kalem, sto, stoO, kur: doviz ? kur : 0, kurusFark, uyar, hata, vd });
     return bitir();
   }
 
@@ -287,7 +296,7 @@
   }
 
   /* ---------- Fiş kurucu: her tutar "Hesaplama" sayfasındaki bir hücredir (Excel formülü taşır) ---------- */
-  function fisKur({ S, b, id, tr, secim, kdv, taban, kdvT, dis, tev, pay, sto, stoO, kur, kurusFark, uyar, hata, vd }) {
+  function fisKur({ S, b, id, tr, secim, kdv, taban, kdvT, dis, tev, pay, kalem, sto, stoO, kur, kurusFark, uyar, hata, vd }) {
     const yil = yilOf(b.tarih); const lim = (k) => hadAl(k, b.tarih); const metni = (x) => (typeof x === 'function' ? x(b.tarih) : x || '');
     const hs = tr.hesapSec && tr.hesapSec.includes(secim.hesap) ? secim.hesap : tr.hesap; if (tr.hesapSec) S.girdi.push({ k: 'hesap', ad: id === 'alis_iade' ? 'İade edilen hesap' : id === 'satis_iade' ? 'İade / indirim hesabı' : 'Hesap', tur: 'sec', v: hs, liste: tr.hesapSec.map((k) => [k, `${k} ${resmiAd(k)}`]) });
     let soz = metni(tr.soz); let dayanak = tr.dayanak.map(metni);
@@ -303,7 +312,8 @@
     const M0 = satir.length === 1 ? satir[0].m : satir.length ? h('Toplam matrah', satir.reduce((t, x) => t + x.m.v, 0), topla(satir.map((x) => x.m))) : id === 'ithalat_gumruk' ? null : tl(id === 'smm' ? 'Brüt ücret' : id === 'kira' ? 'Brüt kira' : 'Vergisiz tutar', taban);
     const kt = satir.map((x) => x.t).filter(Boolean); const KD = kt.length === 1 ? kt[0] : kt.length ? h('Toplam KDV', kt.reduce((t, x) => t + x.v, 0), topla(kt)) : null;
     const dl = dis.map((x) => ({ ...x, x: tl(x.ad, x.t) }));
-    let TV = null; if (tev) { const o = h('Tevkifat oranı', pay / 10, '', 'yuzde'); TV = tl('Tevkif edilen KDV', tev, !K && r2(kdvT * pay / 10) === r2(tev) ? `ROUND(${ref(KD)}*${ref(o)},2)` : ''); }
+    let TV = null; const payAd = kalem.length ? [...new Set(kalem.map((x) => `${x.pay}/10`))].join(', ') : `${pay}/10`;
+    if (kalem.length) { const l = kalem.map((x) => { const e = `${x.kod ? ` kod ${x.kod}` : ''} (${x.pay}/10)`; const m = tl(`Tevkifata tabi KDV${e}`, x.taban); const o = h(`Tevkifat oranı${e}`, x.pay / 10, '', 'yuzde'); return tl(`Tevkif edilen KDV${e}`, x.t, !K && r2(x.taban * x.pay / 10) === r2(x.t) ? `ROUND(${ref(m)}*${ref(o)},2)` : ''); }); TV = l.length > 1 ? h('Tevkif edilen KDV toplamı', l.reduce((t, x) => t + x.v, 0), topla(l)) : l[0]; } else if (tev) { const o = h('Tevkifat oranı', pay / 10, '', 'yuzde'); TV = tl('Tevkif edilen KDV', tev, !K && r2(kdvT * pay / 10) === r2(tev) ? `ROUND(${ref(KD)}*${ref(o)},2)` : ''); }
     let ST = null; if (sto) { const o = h('Stopaj oranı', stoO / 100, '', 'yuzde'); ST = tl('Stopaj', sto, !K && r2(taban * stoO / 100) === r2(sto) ? `ROUND(${ref(M0)}*${ref(o)},2)` : ''); }
     const y = tr.yon; const kg = tr.karsi || y; const oto = b.fis ? { nakit: '100', kredi_karti: kg === 'alis' ? '309' : '108', banka: '102' }[b.odeme] || '100' : ''; const karsi = tr.sabit || (KARSI[kg][secim.karsi] ? secim.karsi : KARSI[kg][oto] ? oto : kg === 'alis' ? '320' : '120'); S.karsi = karsi; S.karsiSabit = !!tr.sabit; S.karsiSecenek = tr.sabit ? null : KARSI[kg];
     if (b.fis && !tr.sabit && !secim.karsi && !/nakit|kredi_karti|banka/.test(b.odeme)) uyar('Ödeme şekli fişte okunmadı; Kasa varsayıldı, yanlışsa karşı hesabı değiştir.');
@@ -366,7 +376,7 @@
       yaz('B', hs, '', M0, b.aciklama); digerGider(hs); oiv(hs);
       if (TV && KD) { // satıştan iadede 2 No.lu beyan doğmaz: yalnız satıcının beyan ettiği kısım düzeltilir
         const ik = h(id === 'satis_iade' ? 'Düzeltilecek KDV (tevkifat dışı kısım)' : 'Satıcıya ödenen KDV', r2(KD.v - TV.v), cikar(KD, [TV])); yaz('B', '191', '', ik);
-        if (id !== 'satis_iade') { bekleyen(TV); yaz('A', '360', `sorumlu sıfatıyla KDV (${pay}/10)`, TV, 'KDV-2: izleyen ayın 25\'i'); }
+        if (id !== 'satis_iade') { bekleyen(TV); yaz('A', '360', `sorumlu sıfatıyla KDV (${payAd})`, TV, 'KDV-2: izleyen ayın 25\'i'); }
       } else kdvYaz('B', '191');
       if (ST) yaz('A', '360', `gelir vergisi stopajı (%${stoO})`, ST, 'MUHSGK: izleyen ayın 26\'sı');
     } else if (id === 'alis_iade') {
@@ -375,13 +385,14 @@
     } else if (id === 'ihrac_kayitli') {
       yaz('A', '600', 'ihraç kayıtlı', M0); kdvYaz('A', '391'); if (KD) yaz('B', '192', 'tecil edilebilir', KD, 'KDVK md. 11/1-c');
     } else { // satış, ihracat
-      yaz('A', tr.hesap, '', M0, b.aciklama); if (TV && KD) { const ik = h('Hesaplanan KDV (tevkifat sonrası)', r2(KD.v - TV.v), cikar(KD, [TV])); yaz('A', '391', `tevkifat sonrası (${pay}/10 alıcıda)`, ik, 'KDVK md. 9'); } else kdvYaz('A', '391');
+      yaz('A', tr.hesap, '', M0, b.aciklama); if (TV && KD) { const ik = h('Hesaplanan KDV (tevkifat sonrası)', r2(KD.v - TV.v), cikar(KD, [TV])); yaz('A', '391', `tevkifat sonrası (${payAd} alıcıda)`, ik, 'KDVK md. 9'); } else kdvYaz('A', '391');
       dl.forEach((x) => yaz('A', '360', 'konaklama vergisi', x.x, '6802 md. 34')); if (ST) yaz('B', '193', `kesilen stopaj (%${stoO})`, ST);
     }
     if (!cari) cari = kapat();
     if (kkeg.length) { no = '2'; const t = h('KKEG toplamı (nazım)', kkeg.reduce((a, x) => a + x.v, 0), topla(kkeg)); yaz('B', '950', '', t); yaz('A', '951', '', t); }
     if (bek) { // indirim ancak belge bazında ödeme teyidiyle, ayrı fişte
       S.girdi.push({ k: 'kdv2Odeme', ad: 'KDV-2 ödeme tarihi (GG.AA.YYYY)', tur: 'tarih', v: String(secim.kdv2Odeme || ''), ipucu: 'Boşken KDV 192\'de bekler; ödeme tarihi girilince 191\'e alma fişi çıkar' }); const o = kdv2Odeme(b.tarih, secim.kdv2Odeme, secim.bugun);
+      S.kdv2 = { tur: id === 'yurtdisi_hizmet' ? 'hizmet' : 'tevkifat', tutar: bek.v, tarih: b.tarih, no: b.no, taraf: b.satici, odeme: o && !o.hata ? iso(tarih(String(secim.kdv2Odeme).trim())) : '' }; // KDV-2 mutabakatı bu kaydı okur
       if (o && o.hata) uyar(`${o.hata} KDV 192'de bırakıldı.`); else if (o) { no = '3'; yaz('B', '191', '2 No.lu KDV ödendi', bek, o.not); yaz('A', '192', KDV2, bek, 'KDV-1 mahsup fişinde 192 zaten kapandıysa bu fişi kaydetme'); S.fisTarih[3] = o.tarih; }
     }
 
@@ -399,6 +410,9 @@
     const kilit = fisKilidi(rows, { metin: [...S.dayanak, soz, ...rows.map((x) => `${x.kod} ${x.ad}`)].join('\n'), blok: tr.blok });
     kilit.hatalar.forEach((m) => hata('belge', m));
     if (S.hatalar.length) return;
+    // Prova vakası yalnız bu yapıdan kurulur (vaka.js): ad, numara, açıklama ve kuruşlu tutar taşınmaz
+    const buyuk = (l, k) => [...l].sort((p, q) => q[k] - p[k])[0]; const anaO = buyuk(kdv.map((x) => ({ o: x.o, m: x.m })), 'm'); const anaT = kalem.length ? buyuk(kalem, 't') : { pay, kod: ((b.kimlik && b.kimlik.tevkifatKod) || '').split(',')[0].trim() };
+    S.vaka = { taban: M0 ? M0.v : satir.length ? satir[0].m.v : cari.v, oran: anaO ? anaO.o : 0, pay: tev ? anaT.pay : 0, kod: tev ? anaT.kod : '', sto: sto ? stoO : 0, oiv: dl.some((x) => x.tip === 'oiv') && y === 'alis', hesap: hs, karsi, pb: b.pb, kur: kur || 1, kdvOran: String((S.girdi.find((x) => x.k === 'kdvOran') || {}).v || '') };
     S.satirlar = kilit.satirlar.map((x, i) => ({ ...x, f: rows[i].f })); S.borc = kilit.borc; S.alacak = kilit.alacak; S.cari = cari.v; S.guclu = !!b.elle || S.kanit.length >= 2; S.okuma = okumaMetni(S, soz, iade ? 0 : tev); S.tamam = true;
   }
 
@@ -444,6 +458,7 @@
       if (k === 'pb') y.pb = TL.test(s) ? 'TRY' : s.toUpperCase().replace(/[^A-Z]/g, '').slice(0, 3) || 'TRY'; else if (k === 'tarih') { const t = tarih(s); if (s && !t) throw new Error('Tarih GG.AA.YYYY biçiminde olmalı.'); y.tarih = t ? iso(t) : ''; } else { if (s && (v === null || v < 0)) throw new Error(`${a.ad}: "${s.slice(0, 20)}" sayı değil.`); const [p, i, z] = k.split('.'); if (p === 'kdv') y.kdv[Number(i)][z] = s ? v : null; else if (i) y[p][i] = s ? v : null; else y[p] = s ? v : null; }
       degisen.add(a.alan);
     });
+    if (degisen.has('tevkifat')) delete y.tevkifat.kalem;
     y.kdv = y.kdv.filter((x) => x.m !== null || x.o !== null || x.t !== null); y.kdvYok = !!kdvYok; if (y.kdvYok) y.kdv = []; y.okunamayan = y.okunamayan.filter((x) => !degisen.has(x.alan)); y.var = true; y.elle = true; if (degisen.size) y.yaziyla = ''; return y;
   }
 

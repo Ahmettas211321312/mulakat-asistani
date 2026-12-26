@@ -8,6 +8,7 @@
   const goster = (v, t) => (v === null || v === undefined ? 'EKSİK' : typeof v !== 'number' ? v : t === 'yuzde' ? `%${(v * 100).toLocaleString('tr-TR', { maximumFractionDigits: 2 })}` : t === 'katsayi' ? v.toLocaleString('tr-TR', { maximumFractionDigits: 6 }) : TL(v));
   const durum = (m, kotu) => { $('beyanDurum').textContent = m; $('beyanDurum').classList.toggle('by-hata', !!kotu); };
   let veri = null; let giris = {}; let ek = []; let haric = []; let son = null; let acik = new Set(); let surum = 0;
+  const dinleyen = []; const haber = (olay) => dinleyen.forEach((f) => f(olay)); // donem_sonu.js: 'dosya' | 'degisti' (önceki dosyanın yerine geçti) | 'temizle' | 'donem'
 
   /* ---------- Panel ---------- */
   function kapat() { panel.style.display = 'none'; btn.classList.remove('auto-on'); }
@@ -40,14 +41,15 @@
       else { const ss = await bridge.invoke('xlsx-read', u); const uy = ss.map((s) => ({ s, h: M.sutunBul(s.satirlar) })).filter((x) => x.h).sort((p, q) => q.h.p - p.h.p || q.s.satirlar.length - p.s.satirlar.length)[0]; if (uy && uy.s.kesik) throw new Error(`Sayfada ${uy.s.kesik.toLocaleString('tr-TR')} satır var, sınır 60.000: eksik okumamak için dosyayı böl ya da .csv ver.`); if (!uy) throw new Error('Hiçbir sayfada "Hesap Kodu, Borç, Alacak" başlıkları bulunamadı.'); v = M.oku(uy.s.satirlar, f.name); }
       if (no !== surum) return;
       // Yeni mizan önceki dosyanın elle girilmiş tutarlarını veya ek beyannamelerini devralmasın. İlk mizandan önce katalogdan seçilenler durur
+      const olay = veri ? 'degisti' : 'dosya';
       if (veri) { giris = {}; ek = []; acik.clear(); }
       veri = v; haric = []; son = null;
       $('beyanYazdir').textContent = ''; $('beyanKatalog').open = false; if (v.tur === 'muavin') { const t = v.hareketler.map((x) => x.t).sort().pop(); if (t && ['2026', '2027'].includes(t.slice(0, 4))) { $('beyanYil').value = t.slice(0, 4); $('beyanAy').value = String(Number(t.slice(5, 7))); } }
-      hesapla();
+      hesapla(); haber(olay);
     } catch (err) { if (no === surum) { showToast(`Okunamadı: ${hata(err)}`, 'err'); durum(`⚠ ${f.name} okunamadı: ${hata(err)}${veri ? ' Ekrandaki taslak önceki dosyaya ait.' : ''}`, true); } } finally { b.disabled = false; } // bildirim kapanınca neden okunmadığı panelde kalır
   });
-  $('beyanTemizle').addEventListener('click', () => { surum++; veri = null; giris = {}; ek = []; haric = []; son = null; acik = new Set(); cipYenile(); kok.textContent = ''; $('beyanYazdir').textContent = ''; durum(''); $('beyanCikti').style.display = 'none'; });
-  ['beyanAy', 'beyanYil', 'beyanTur', 'beyanKapsam', 'beyanSektor'].forEach((id) => $(id).addEventListener('change', () => { if (['beyanAy', 'beyanYil', 'beyanTur', 'beyanKapsam'].includes(id)) giris = {}; hesapla(); })); // dönem değişince eski dönemin elle girilen tutarları taşınmaz
+  $('beyanTemizle').addEventListener('click', () => { surum++; veri = null; giris = {}; ek = []; haric = []; son = null; acik = new Set(); cipYenile(); kok.textContent = ''; $('beyanYazdir').textContent = ''; durum(''); $('beyanCikti').style.display = 'none'; haber('temizle'); });
+  ['beyanAy', 'beyanYil', 'beyanTur', 'beyanKapsam', 'beyanSektor'].forEach((id) => $(id).addEventListener('change', () => { if (['beyanAy', 'beyanYil', 'beyanTur', 'beyanKapsam'].includes(id)) giris = {}; hesapla(); haber('donem'); })); // dönem değişince eski dönemin elle girilen tutarları taşınmaz
 
   /* ---------- Çizim ---------- */
   function tablo(bas, sat, sayisal) { const w = el('div', 'st-tablo'); w.tabIndex = 0; const t = el('table'); const h = el('thead'); const r = el('tr'); bas.forEach((x, i) => r.appendChild(el('th', sayisal.includes(i) ? 'sayi' : '', x))); h.appendChild(r); t.appendChild(h); const b = el('tbody'); sat.forEach((s) => { const y = el('tr', s.top ? 'top' : ''); s.h.forEach((x, i) => y.appendChild(el('td', sayisal.includes(i) ? 'sayi' : String(x).length > 18 ? 'uzun' : '', x))); b.appendChild(y); }); t.appendChild(b); w.appendChild(t); return w; }
@@ -90,19 +92,23 @@
     const k = el('div', 'st-kart'); k.appendChild(ust(`${h.yil} oran ve hadleri`)); const t = hadTablo(h); k.appendChild(rozet(true, `${h.kesin.length} kural kesinleşti`)); if (h.bekliyor.length) k.appendChild(rozet(false, hadMesaj(h)));
     k.appendChild(bolum('had-kesin', `Kesinleşen ${h.yil} kuralları (${h.kesin.length})`, [t.kesin])); if (h.bekliyor.length) k.appendChild(bolum('had-bekliyor', `Resmî Gazete'de bekleyen ${h.yil} hadleri (${h.bekliyor.length})`, [t.bekliyor])); k.appendChild(el('div', 'hint', window.HESAP.PLAN_NOTU.tr)); return k;
   }
+  // Mizan bulguları maskelenip yuvarlanarak Prova'ya soru olarak eklenebilir (vaka_akis.js)
+  function vakaSatiri(l) { const v = l.filter((x) => x.vaka).slice(0, 8); if (!window.vakaDugme || !v.length) return null; const r = el('div', 'row st-dugme'); v.forEach((x) => r.appendChild(window.vakaDugme(() => ({ tur: 'mizan', vaka: x.vaka }), `Provaya ekle: ${x.vaka.tip === 'ters' ? `${x.vaka.kod} ters bakiye` : x.ad}`))); return r; }
   function hesapla() {
     if (!veri && !ek.length) { son = null; kok.textContent = ''; durum(''); $('beyanCikti').style.display = 'none'; cipYenile(); return; } const ad = window.SEKTOR.bul;
     try { son = M.hazirla(veri, { sektor: $('beyanSektor').value, tur: $('beyanTur').value, yil: $('beyanYil').value, ay: $('beyanAy').value, kapsam: $('beyanKapsam').value }, giris, ek, haric); } catch (e) { son = null; kok.textContent = ''; $('beyanCikti').style.display = 'none'; durum(hata(e), true); cipYenile(); return; } cipYenile();
     const y = panel.scrollTop; kok.textContent = ''; const s = son.p.sektor && ad(son.p.sektor); durum(!veri ? 'Mizan yüklenmedi: elle girilen bilgilerle taslak. KDV-1, geçici ve yıllık vergi için mizan gerekir.' : `${veri.ad} · ${veri.tur === 'muavin' ? `muavin, ${veri.hareketler.length} hareket` : `mizan, ${veri.hesaplar.length} hesap`} · sektör: ${s ? s.ad : 'belirlenemedi, listeden seç'}`); $('beyanCikti').style.display = '';
     if (son.gelecekYil) kok.appendChild(hadKart(son.hadler));
-    if (veri) { const sk = el('div', 'st-kart'); const hs = son.saglik.filter((x) => x.durum === 'hata').length; const us = son.saglik.filter((x) => x.durum === 'uyari').length; sk.appendChild(ust('Mizan sağlığı')); sk.appendChild(rozet(!hs && !us, hs || us ? `${hs} hata, ${us} uyarı` : 'Sorun bulunmadı')); sk.appendChild(bolum('saglik', 'Ayrıntı', [tablo(['Durum', 'Kontrol', 'Açıklama'], son.saglik.map((x) => ({ h: [{ hata: '⚠ Hata', uyari: 'Uyarı', tamam: '✓' }[x.durum], x.ad, x.mesaj] })), [])], hs > 0));
+    if (veri) { const sk = el('div', 'st-kart'); const hs = son.saglik.filter((x) => x.durum === 'hata').length; const us = son.saglik.filter((x) => x.durum === 'uyari').length; sk.appendChild(ust('Mizan sağlığı')); sk.appendChild(rozet(!hs && !us, hs || us ? `${hs} hata, ${us} uyarı` : 'Sorun bulunmadı')); sk.appendChild(bolum('saglik', 'Ayrıntı', [tablo(['Durum', 'Kontrol', 'Açıklama'], son.saglik.map((x) => ({ h: [{ hata: '⚠ Hata', uyari: 'Uyarı', tamam: '✓' }[x.durum], x.ad, x.mesaj] })), []), vakaSatiri(son.saglik)], hs > 0));
     if (veri.tur === 'muavin') { const p = son.p; const a = M.adat(veri, '131', `${p.yil}-01-01`, new Date(Date.UTC(p.yil, p.ay, 0)).toISOString().slice(0, 10)); if (a) sk.appendChild(el('div', 'hint', `131 adat toplamı (Σ günlük bakiye): ${TL(a)}. Faiz = adat × TCMB avans oranı / 36.500; üzerine %20 KDV.`)); } kok.appendChild(sk); }
     son.beyan.forEach((b) => kok.appendChild(beyanKart(b))); if (!son.capraz.length) { panel.scrollTop = y; return; } const c = el('div', 'st-kart'); const f = son.capraz.filter((x) => x.durum === 'hata').length; c.appendChild(ust('Çapraz kontrol raporu')); c.appendChild(rozet(!f, f ? `${f} fark var` : 'Hesaplanabilen kontrollerde fark yok')); c.appendChild(bolum('capraz', 'Ayrıntı', [TB.capraz(son.capraz)], true)); kok.appendChild(c); panel.scrollTop = y;
   }
 
   /* ---------- Çıktı ---------- */
   async function indir(b, f, ok) { b.disabled = true; try { const ad = await f(); if (ad) showToast(`${bridge.mobil ? 'İndirilenler’e' : 'Masaüstüne'} kaydedildi: ${ad}`, 'ok'); else if (ok) showToast(ok, 'info'); } catch (e) { showToast(`Kaydedilemedi: ${hata(e)}`, 'err'); } finally { b.disabled = false; } }
-  $('beyanXlsx').addEventListener('click', (e) => { if (son) indir(e.currentTarget, () => bridge.invoke('xlsx-write', M.excelBelge(son, XY))); });
+  // Çalışma kâğıdına dönem sonu araçlarının sayfaları da eklenir: KDV-2 Mutabakat, Kapanış Fişleri…
+  $('beyanXlsx').addEventListener('click', (e) => { if (!son) return; const b = M.excelBelge(son, XY); try { if (window.DONEM_SONU) b.sayfalar = [...b.sayfalar, ...window.DONEM_SONU.sayfalar()].slice(0, XY.MAX.sayfa); } catch (x) { showToast(`Dönem sonu sayfaları eklenemedi: ${hata(x)}`, 'err'); } indir(e.currentTarget, () => bridge.invoke('xlsx-write', b)); });
+  window.BEYAN_ARAC = { el, dugme, tablo, TB, rozet, ust, TL, gun, hata, indir, veri: () => veri, p: () => ({ yil: Number($('beyanYil').value), ay: Number($('beyanAy').value), kapsam: $('beyanKapsam').value }), dinle: (f) => dinleyen.push(f) };
   function rapor() {
     const r = $('beyanYazdir'); r.textContent = ''; const p = son.p; r.appendChild(el('h1', '', `Beyanname Taslak Raporu — ${$('beyanAy').selectedOptions[0].textContent} ${p.yil}`)); r.appendChild(el('div', 'not', `Kaynak: ${veri ? veri.ad : 'elle giriş (mizansız)'} · ${new Date().toLocaleString('tr-TR')} · Taslaktır, resmi beyanname yerine geçmez.`)); const T = (x) => x.firstChild;
     if (son.gelecekYil) { if (son.hadler.bekliyor.length) r.appendChild(el('div', 'not', `UYARI: ${hadMesaj(son.hadler)} Liste raporun sonunda.`)); r.appendChild(el('div', 'not', window.HESAP.PLAN_NOTU.tr)); }
