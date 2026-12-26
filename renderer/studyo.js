@@ -316,6 +316,7 @@ if (typeof document !== 'undefined' && typeof store !== 'undefined' && document.
       else { const ss = await bridge.invoke('xlsx-read', u); const uy = ss.map((s) => ({ s, b: DEN.basliklar(s.satirlar) })).filter((x) => x.b).sort((p, q) => q.b.p - p.b.p || q.s.satirlar.length - p.s.satirlar.length)[0]; if (uy && uy.s.kesik) showToast('Sayfa 60.000 satırı aşıyor; yalnız ilk 60.000 satır denetlendi.', 'info'); if (!uy) throw new Error('Hiçbir sayfada tanınan başlık yok (Hesap Kodu, Borç, Alacak, Tarih, Tutar...).'); satirlar = uy.s.satirlar; }
       const r = DEN.denetle(satirlar, f.name); const k = kart(`Denetim: ${f.name}`); ozetCiz(k, r.ozet);
       if (r.denk !== null) rozet(k, r.denk, r.denk ? 'Borç = Alacak' : `Borç − Alacak farkı ${goster(r.fark, 'tl')} TL`);
+      if (r.sonucsuz) rozet(k, false, `${r.sonucsuz} hücrede formülün sonucu dosyada yok ya da hatalı: 0 sayılmadı. Excel'de açıp kaydet, sonra yeniden denetle`);
       const ciddi = r.bulgular.filter((x) => x.onem !== 'bilgi').length; rozet(k, !ciddi, ciddi ? `${ciddi} bulgu` : 'Mükerrer, ters bakiye veya eksik alan bulunmadı');
       const g = GR.ciz(r.grafik); if (g) k.appendChild(g); if (r.bulgular.length) k.appendChild(tabloCiz(r.tablolar[1]));
       r.notlar.forEach((n) => k.appendChild(el('div', 'hint', n))); indirmeler(k, `Denetim ${f.name.replace(/\.\w+$/, '')}`, r.tablolar); k.scrollIntoView({ block: 'nearest' });

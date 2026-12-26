@@ -66,7 +66,8 @@ if (typeof document !== 'undefined' && typeof store !== 'undefined' && window.FA
   function excel(s, b = {}) { return U.indir('xlsx-write', { ad: dosyaAd(s), sayfalar: F.excelSayfalari(s, XY) }, b); }
   async function doldur(s, b = {}) {
     b.disabled = true;
-    try { await bridge.invoke('fis-ekran', { tarih: s.belge.tarih, satirlar: s.satirlar.map(({ fis, kod, ad, borc, alacak, not }) => ({ fis, kod, ad, borc, alacak, not })) }); } catch (e) { showToast(`Ekranda gösterilemedi: ${U.hataMetni(e)}`, 'err'); } finally { b.disabled = false; }
+    // KDV-2 ödeme fişi başka tarihlidir: ekrandaki fişe karışmasın diye gönderilmez
+    try { await bridge.invoke('fis-ekran', { tarih: s.belge.tarih, satirlar: s.satirlar.filter((x) => !s.fisTarih[x.fis]).map(({ fis, kod, ad, borc, alacak, not }) => ({ fis, kod, ad, borc, alacak, not })) }); } catch (e) { showToast(`Ekranda gösterilemedi: ${U.hataMetni(e)}`, 'err'); } finally { b.disabled = false; }
   }
 
   /* ---------- Yevmiye fişi kartı ---------- */
@@ -78,7 +79,8 @@ if (typeof document !== 'undefined' && typeof store !== 'undefined' && window.FA
     const bilgi = [[b.satici, b.alici].filter(Boolean).join(' → '), b.no, b.tarih && b.tarih.split('-').reverse().join('.'), b.pb && b.pb !== 'TRY' ? `${b.pb}${b.kur ? ` × ${b.kur.toLocaleString('tr-TR', { maximumFractionDigits: 4 })}` : ''}` : ''].filter(Boolean).join(' · '); if (bilgi) ekle(el('div', 'hint', bilgi));
     if (s.tamam) {
       ekle(el('div', 'fis-oku', s.okuma));
-      [...new Set(s.satirlar.map((x) => x.fis))].forEach((n) => ekle(U.tabloCiz({ ad: n === '1' ? 'Yevmiye fişi' : 'Nazım kayıt (KKEG)', sutunlar: [{ ad: 'Hesap Kodu', tur: 'metin' }, { ad: 'Hesap Adı', tur: 'metin' }, { ad: 'Borç', tur: 'tl' }, { ad: 'Alacak', tur: 'tl' }], satirlar: s.satirlar.filter((x) => x.fis === n).map((x) => [x.kod, x.ad, x.borc || null, x.alacak || null]), toplam: [2, 3] })).classList.add('fis-tablo'));
+      [...new Set(s.satirlar.map((x) => x.fis))].forEach((n) => ekle(U.tabloCiz({ ad: n === '1' ? 'Yevmiye fişi' : n === '2' ? 'Nazım kayıt (KKEG)' : `KDV-2 ödendi: indirim fişi, ${s.fisTarih[n].split('-').reverse().join('.')}`, sutunlar: [{ ad: 'Hesap Kodu', tur: 'metin' }, { ad: 'Hesap Adı', tur: 'metin' }, { ad: 'Borç', tur: 'tl' }, { ad: 'Alacak', tur: 'tl' }], satirlar: s.satirlar.filter((x) => x.fis === n).map((x) => [x.kod, x.ad, x.borc || null, x.alacak || null]), toplam: [2, 3] })).classList.add('fis-tablo'));
+      s.satirlar.filter((x) => s.fisTarih[x.fis] && x.not).forEach((x) => ekle(el('div', 'hint', `${x.kod}: ${x.not}`)));
       U.rozet(k, true, `Toplam Borç = Toplam Alacak: ${F.para(s.borc)} TL`); if (s.kanit.length) U.rozet(k, true, `Belgeyle tutuyor: ${s.kanit.join(' · ')}`);
       const d = ekle(el('div', 'fis-dayanak')); s.dayanak.forEach((x) => d.appendChild(el('div', '', x)));
     } else {
@@ -91,9 +93,13 @@ if (typeof document !== 'undefined' && typeof store !== 'undefined' && window.FA
     const yeniden = (degisen) => sonucKarti(F.isle(b, { ...secim, ...degisen }), { ...secim, ...degisen }, k); const f = ekle(el('div', 'st-form'));
     const alan = (ad, i) => { const l = el('label'); l.appendChild(el('span', '', ad)); l.appendChild(i); f.appendChild(l); return i; };
     const tur = el('select'); if (!s.tur) secenek(tur, '', 'Seç...', ''); [['alis', 'Alış / gider'], ['satis', 'Satış']].forEach(([y, ad]) => { const g = el('optgroup'); g.label = ad; Object.entries(F.TUR).filter(([, x]) => x.yon === y).forEach(([id, x]) => secenek(g, id, x.ad, s.tur)); tur.appendChild(g); });
-    alan('Kayıt türü', tur).addEventListener('change', () => { if (tur.value) yeniden({ tur: tur.value, karsi: '' }); });
-    if (s.tamam && !s.karsiSabit) { const ks = el('select'); Object.entries(F.KARSI[s.yon]).forEach(([kod, ad]) => secenek(ks, kod, `${kod} ${ad}`, s.karsi)); alan('Karşı hesap', ks).addEventListener('change', () => yeniden({ karsi: ks.value })); }
-    if (s.tur === 'binek_kira') { const a = el('input'); a.type = 'number'; a.min = '1'; a.max = '120'; a.value = String(secim.adet || 1); alan('Araç sayısı × ay', a).addEventListener('change', () => yeniden({ adet: a.value })); }
+    alan('Kayıt türü', tur).addEventListener('change', () => { if (tur.value) yeniden({ tur: tur.value, karsi: '', hesap: '', adet: '', butun: '', kdvOran: '', kdv2Odeme: '' }); });
+    if (s.tamam && s.karsiSecenek) { const ks = el('select'); Object.entries(s.karsiSecenek).forEach(([kod, ad]) => secenek(ks, kod, `${kod} ${ad}`, s.karsi)); alan('Karşı hesap', ks).addEventListener('change', () => yeniden({ karsi: ks.value })); }
+    // Fişin kendi seçimleri (hesap, KDV oranı, adet, KDV-2 ödeme tarihi): hangilerinin sorulacağını fatura.js belirler
+    s.girdi.forEach((x) => {
+      const i = el(x.tur === 'sec' ? 'select' : 'input'); if (x.tur === 'sec') x.liste.forEach(([v, ad]) => secenek(i, v, ad, x.v)); else { i.type = x.tur === 'sayi' ? 'number' : 'text'; if (x.tur === 'sayi') { i.min = '1'; i.max = String(x.ust); } else i.placeholder = 'gg.aa.yyyy'; i.value = String(x.v); }
+      if (x.ipucu) i.title = x.ipucu; alan(x.ad, i).addEventListener('change', () => yeniden({ [x.k]: i.value })); if (x.ipucu && x.tur === 'tarih') f.lastElementChild.appendChild(el('small', '', x.ipucu));
+    });
 
     // Belge alanları: okunamayan rakam elle girilir, aynı kilitten yeniden geçer
     const d = ekle(el('details')); d.open = !s.tamam; d.appendChild(el('summary', '', s.tamam ? 'Belgeden okunanlar (düzelt)' : 'Doğru rakamı gir ve yeniden hesapla')); const df = el('div', 'st-form'); d.appendChild(df); const giris = {}; const kotu = new Set(s.hatalar.map((x) => x.alan));

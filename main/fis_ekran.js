@@ -40,10 +40,12 @@ function yerCoz(ham) {
 /* ---------- Tablo: sekmeyle ayrılmış metin ---------- */
 // Kuruşlu tutar "=1000050/100" olarak gider: Excel'in ondalık ayırıcısı (virgül/nokta) rakamı bozamaz
 const excelTutar = (x) => (!x ? '' : Number.isInteger(x) ? String(x) : `=${Math.round(x * 100)}/100`);
-const duz = (s) => String(s || '').replace(/[\t\r\n]+/g, ' ').replace(/^[=+\-@]+/, '').trim();
+// Metin hücresi: sekme, satır sonu ve denetim karakterleri boşluğa iner; ardından baştaki boşluk, görünmeyen karakter, tırnak ve formül işaretleri
+// birlikte ayıklanır ("- =1+1", "  =CMD", "\"=1+1\""). Tırnak da ayıklanır: Excel yapıştırırken tırnağı kendisi kaldırır ve altındaki "=" çalışır.
+const duz = (s) => String(s || '').replace(/[\p{Cc}\u2028\u2029]+/gu, ' ').replace(/^[\s\p{Cf}"=+\-@＝＋－＠]+/u, '').trim();
 function tablo(fis, sutunlar, baslikEkle) {
-  const ayri = sutunlar.includes('aciklama'); const [t] = [fis.tarih ? fis.tarih.split('-').reverse().join('.') : ''];
-  const hucre = (x, s) => { const [ad, ...ek] = x.ad.split(' – '); return { kod: x.kod, ad: duz(ayri ? ad : x.ad), aciklama: duz([ek.join(' – '), x.not].filter(Boolean).join(' · ')), borc: excelTutar(x.borc), alacak: excelTutar(x.alacak), tarih: t, fis: x.fis, bos: '' }[s]; };
+  const ayri = sutunlar.includes('aciklama'); const t = duz(fis.tarih && fis.tarih.split('-').reverse().join('.'));
+  const hucre = (x, s) => { const [ad, ...ek] = x.ad.split(' – '); return { kod: duz(x.kod), ad: duz(ayri ? ad : x.ad), aciklama: duz([ek.join(' – '), x.not].filter(Boolean).join(' · ')), borc: excelTutar(x.borc), alacak: excelTutar(x.alacak), tarih: t, fis: duz(x.fis), bos: '' }[s]; };
   return [...(baslikEkle ? [sutunlar.map((s) => BASLIK[s] || '')] : []), ...fis.satirlar.map((x) => sutunlar.map((s) => hucre(x, s)))].map((r) => r.join('\t')).join('\r\n');
 }
 const birlestir = (l) => [Math.min(...l.map((k) => k[0])), Math.min(...l.map((k) => k[1])), Math.max(...l.map((k) => k[2])), Math.max(...l.map((k) => k[3]))];

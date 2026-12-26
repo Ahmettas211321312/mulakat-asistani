@@ -2,27 +2,31 @@
  * Copilot PRO — Finans şablonları (yalnızca Ekran & Finans Stüdyosu; canlı mülakat hattı kullanmaz)
  * Saf işlevler: girdi → özet + tablo + grafik. Her tablo hücresi { v: değer, f: Excel formülü } taşıyabilir;
  * indirilen .xlsx dosyasında sabit sayı yerine bu formüller yazılır ve Excel yeniden hesaplar.
- * 2026 tutarları tek yerde: ORAN (kaynaklar yanında). Yıl değişince yalnızca burası güncellenir.
+ * Yıla bağlı tutarlar tek kaynaktan gelir: tr_muhasebe_2026.js → HADLER (tarihli ve kesinleşme durumlu). yilOran(yıl) o yılın KESİNLEŞMİŞ
+ * tutarlarını verir; Resmî Gazete'de yayımlanmayan tutar null'dır ve ona bağlı şablon hesap yapmaz (önceki yıl ya da tahmin kullanılmaz).
  * ============================================================ */
 (function (root, factory) {
-  const api = factory();
+  const api = factory(typeof module === 'object' && module.exports ? require('./tr_muhasebe_2026.js') : root.TR_MUHASEBE_2026);
   if (typeof module === 'object' && module.exports) module.exports = api;
   else root.FINANS = api;
-}(typeof self !== 'undefined' ? self : this, function () {
+}(typeof self !== 'undefined' ? self : this, function (MUH) {
   'use strict';
 
-  const ORAN = {
-    yil: 2026,
-    gvUcret: [[0, 0.15], [190000, 0.20], [400000, 0.27], [1500000, 0.35], [5300000, 0.40]], // 332 S.No. GVK GT, ücret tarifesi
-    damga: 0.00759,
-    asgariBrut: 33030, asgariMatrah: 28075.5, asgariDamga: 250.70,
-    sgkTavan: 297270,                                                                         // asgari ücretin 9 katı
-    sgkIsci: 0.14, issizlikIsci: 0.01, sgkIsveren: 0.2175, issizlikIsveren: 0.02,             // 7566 s.K. sonrası
-    kidemTavan: [['2026-01-01', '2026-06-30', 64948.77], ['2026-07-01', '2026-12-31', 73729.87]],
-    binekVergisiz: 1380000, binekVergili: 2600000                                             // GVK md. 40/7
-  };
-
   const r2 = (x) => { const y = Math.round((Math.abs(x) + 1e-9) * 100) / 100; return x < 0 ? -y : y; };
+
+  function yilOran(yil) {
+    const d = (k) => MUH.hadDegeri(k, `${yil}-01-01`); const tarife = d('gv.tarifeUcret'); const brut = d('ucret.brut'); const damga = Math.round(d('damga.ucret') * 100) / 1e5;
+    return {
+      yil, gvUcret: tarife && tarife.map(([alt, oran]) => [alt, oran / 100]), damga,
+      asgariBrut: brut, asgariMatrah: d('ucret.net'), asgariDamga: brut === null ? null : r2(brut * damga), // asgari ücretin matrahı (brüt − %15) netine eşittir: vergisi istisna
+      sgkTavan: d('sgk.tavan'), binekVergisiz: d('binek.amortisman'), binekVergili: d('binek.amortismanVergili') // GVK md. 40/7
+    };
+  }
+  const ORAN = {
+    ...yilOran(2026),
+    sgkIsci: 0.14, issizlikIsci: 0.01, sgkIsveren: 0.2175, issizlikIsveren: 0.02,             // 7566 s.K. sonrası
+    kidemTavan: [['2026-01-01', '2026-06-30', 64948.77], ['2026-07-01', '2026-12-31', 73729.87]]
+  };
 
   // Türkçe sayı: "1.234,56" · "1.234" → 1234 · "3.5" → 3,5 · "%4" · "(120)" → -120. Okunamazsa NaN
   function sayi(raw) {
@@ -39,6 +43,9 @@
     else if (/^\d*\.\d+$/.test(s)) n = Number('0' + s);
     return neg ? -n : n;
   }
+  // Değeri olmayan Excel hücresi: sonucu dosyaya kaydedilmemiş formül (xlsx_yaz.js işaretler) ya da hata değeri (Türkçe Excel'in CSV'si dahil). 0 sayılamaz
+  const HATA_HUCRE = /^\s*#(?:FORMÜL SONUCU YOK|NULL!|DIV\/0!|VALUE!|REF!|NAME\?|NUM!|N\/A|SPILL!|CALC!|FIELD!|BLOCKED!|CONNECT!|UNKNOWN!|GETTING_DATA|BOŞ!|SAYI\/0!|DEĞER!|BAŞV!|AD\?|SAYI!|YOK|##+)\s*$/;
+  const hataHucre = (x) => typeof x === 'string' && x.length < 60 && HATA_HUCRE.test(x);
 
   /* ---------- Tarih (UTC; saat dilimi kayması yok) ---------- */
   function tarih(s) {
@@ -59,13 +66,16 @@
     return new Date(Date.UTC(y, m, Math.min(d.getUTCDate(), son)));
   }
 
-  function gelirVergisi(matrah) {
+  function gelirVergisi(matrah, T = ORAN.gvUcret) {
     let v = 0;
-    ORAN.gvUcret.forEach(([alt, oran], i) => { if (matrah > alt) v += (matrah - alt) * (oran - (i ? ORAN.gvUcret[i - 1][1] : 0)); });
+    T.forEach(([alt, oran], i) => { if (matrah > alt) v += (matrah - alt) * (oran - (i ? T[i - 1][1] : 0)); });
     return v;
   }
   // Aynı tarifenin Excel karşılığı (x: hücre ya da ifade)
-  const gvF = (x) => ORAN.gvUcret.map(([alt, oran], i) => (i ? `MAX(0,${x}-${alt})*${r2(oran - ORAN.gvUcret[i - 1][1])}` : `(${x})*${oran}`)).join('+');
+  const gvF = (x, T = ORAN.gvUcret) => T.map(([alt, oran], i) => (i ? `MAX(0,${x}-${alt})*${r2(oran - T[i - 1][1])}` : `(${x})*${oran}`)).join('+');
+  // Yılın tutarı neden yok: Resmî Gazete'de bekliyor ya da tabloda hiç yok
+  const hadYok = (anahtar, yil) => { const h = MUH.hadBul(anahtar, `${yil}-01-01`); return h ? `Resmî Gazete'de henüz kesinleşmedi (beklenen: ${h.kaynak})` : 'uygulamada yok (tablo 1.1.2026\'dan başlar)'; };
+  const paraTL = (x) => `${x.toLocaleString('tr-TR', { minimumFractionDigits: 2, maximumFractionDigits: 2 })} TL`;
 
   /* ---------- Ortak kurucular ---------- */
   const c = (v, f, t) => ({ v, ...(f ? { f } : {}), ...(t ? { t } : {}) });
@@ -122,7 +132,8 @@
     const n = Math.round(p.omur); const ay = Math.round(p.ay);
     gerek(n <= 50 && ay <= 12, 'Faydalı ömür en çok 50 yıl, alım ayı 1-12 olmalı.');
     const binek = p.binek === 'vergisiz' || p.binek === 'vergili';
-    const tavan = p.binek === 'vergisiz' ? ORAN.binekVergisiz : p.binek === 'vergili' ? ORAN.binekVergili : p.bedel;
+    const yil = Number(p.yil) || ORAN.yil; const Y = yilOran(yil); const tavan = p.binek === 'vergisiz' ? Y.binekVergisiz : p.binek === 'vergili' ? Y.binekVergili : p.bedel;
+    gerek(tavan !== null, `${yil} binek araç amortisman sınırı ${hadYok('binek.amortisman', yil)}. KKEG hesaplanmadı; önceki yılın sınırı ya da tahmin kullanılmadı.`);
     const azalan = p.yontem === 'azalan';
     const oran = azalan ? Math.min(0.5, 2 / n) : 1 / n;
     const kist = binek ? (12 - ay + 1) / 12 : 1;
@@ -155,7 +166,7 @@
       grafik: { tur: 'sutun', baslik: 'Yıllara göre amortisman (TL)', etiketler: satirlar.map((x) => `${x[0]}. yıl`), seriler: [{ ad: 'Amortisman', degerler: satirlar.map((x) => x[2].v) }] },
       notlar: [
         azalan ? 'Azalan bakiyeler (VUK mük. 315): normal oranın 2 katı, en çok %50; kalan değer son yılda itfa edilir.' : 'Normal amortisman (VUK md. 315): eşit paylı.',
-        binek ? `Binek otoda kıst uygulanır (VUK md. 320); ilk yıl ayrılmayan kısım son yılda itfa edilir. ${ORAN.yil} tavanı ${binekYazi(tavan)} (GVK md. 40/7), aşan kısım KKEG.` : 'Binek dışında kıst yoktur; yılın hangi ayında alınırsa alınsın tam yıl ayrılır (VUK). TFRS\'de kullanıma hazır olduğu tarihten başlar.',
+        binek ? `Binek otoda kıst uygulanır (VUK md. 320); ilk yıl ayrılmayan kısım son yılda itfa edilir. ${yil} tavanı ${binekYazi(tavan)} (GVK md. 40/7), aşan kısım KKEG.` : 'Binek dışında kıst yoktur; yılın hangi ayında alınırsa alınsın tam yıl ayrılır (VUK). TFRS\'de kullanıma hazır olduğu tarihten başlar.',
         'Kayıt: 730/760/770 (B) / 257 veya 268 (A).'
       ]
     };
@@ -244,13 +255,14 @@
     poz(p, 'giydirilmis', 'Giydirilmiş brüt ücret'); poz(p, 'ciplak', 'Çıplak brüt ücret'); poz(p, 'mesai', 'Fazla mesai saati', true); poz(p, 'kumulatif', 'Kümülatif vergi matrahı', true);
     const tavan = Number.isFinite(p.tavan) && p.tavan > 0 ? p.tavan : kidemTavani(cik);
     gerek(tavan, `Bu tarihin kıdem tavanı uygulamada yok (yalnız ${ORAN.yil}); tavanı elle gir.`);
+    const cy = cik.getUTCFullYear(); const T = yilOran(cy).gvUcret; gerek(T, `${cy} ücret tarifesi (GVK md. 103) ${hadYok('gv.tarifeUcret', cy)}: ihbar tazminatının gelir vergisi hesaplanamaz, önceki yılın tarifesi kullanılmadı.`);
     const bit = gunEkle(cik, 1); // son gün dahil
     let y = 0; while (ayEkle(gir, 12 * (y + 1)) <= bit) y++;
     const artik = gunFark(ayEkle(gir, 12 * y), bit);
     const hafta = bit < ayEkle(gir, 6) ? 2 : bit < ayEkle(gir, 18) ? 4 : bit <= ayEkle(gir, 36) ? 6 : 8;
     const esas = Math.min(p.giydirilmis, tavan);
     const kb = y >= 1 ? r2(esas * (y + artik / 365)) : 0; const kd = r2(kb * ORAN.damga);
-    const ib = r2(p.giydirilmis / 30 * 7 * hafta); const ig = r2(gelirVergisi(p.kumulatif + ib) - gelirVergisi(p.kumulatif)); const idv = r2(ib * ORAN.damga);
+    const ib = r2(p.giydirilmis / 30 * 7 * hafta); const ig = r2(gelirVergisi(p.kumulatif + ib, T) - gelirVergisi(p.kumulatif, T)); const idv = r2(ib * ORAN.damga);
     const fm = r2(p.ciplak / 225 * 1.5 * p.mesai);
     const B = (n) => `$B$${n}`;
     const g = girdiler([
@@ -263,7 +275,7 @@
       ['Kıdem tazminatı (net)', c(r2(kb - kd), `${B(12)}-${B(13)}`, 'tl')],                         // 14
       ['İhbar süresi (hafta)', c(hafta, `IF(${B(3)}+1<EDATE(${B(2)},6),2,IF(${B(3)}+1<EDATE(${B(2)},18),4,IF(${B(3)}+1<=EDATE(${B(2)},36),6,8)))`, 'tam')], // 15
       ['İhbar tazminatı (brüt)', c(ib, `ROUND(${B(4)}/30*7*${B(15)},2)`, 'tl')],                   // 16
-      ['İhbar gelir vergisi', c(ig, `ROUND((${gvF(`(${B(7)}+${B(16)})`)})-(${gvF(B(7))}),2)`, 'tl')], // 17
+      ['İhbar gelir vergisi', c(ig, `ROUND((${gvF(`(${B(7)}+${B(16)})`, T)})-(${gvF(B(7), T)}),2)`, 'tl')], // 17
       ['İhbar damga vergisi', c(idv, `ROUND(${B(16)}*${ORAN.damga},2)`, 'tl')],                    // 18
       ['İhbar tazminatı (net)', c(r2(ib - ig - idv), `${B(16)}-${B(17)}-${B(18)}`, 'tl')],          // 19
       ['Fazla mesai (brüt, %50 zamlı)', c(fm, `ROUND(${B(5)}/225*1.5*${B(8)},2)`, 'tl')]            // 20
@@ -280,25 +292,27 @@
   /* ---------- 6) Brütten nete bordro ---------- */
   function bordro(p) {
     poz(p, 'brut', 'Aylık brüt ücret');
-    gerek(p.brut >= ORAN.asgariBrut, `${ORAN.yil} brüt asgari ücret ${ORAN.asgariBrut.toLocaleString('tr-TR')} TL; altında tam ay bordro yapılamaz.`);
+    const yil = Number(p.yil) || ORAN.yil; const Y = yilOran(yil); const T = Y.gvUcret;
+    gerek(T, `${yil} ücret tarifesi (GVK md. 103) ${hadYok('gv.tarifeUcret', yil)}: bordro hesaplanmadı, önceki yılın tarifesi kullanılmadı.${Y.asgariBrut ? ` Kesinleşenler: brüt asgari ücret ${paraTL(Y.asgariBrut)}, net ${paraTL(Y.asgariMatrah)}, SGK tavanı ${paraTL(Y.sgkTavan)}.` : ''}`);
+    gerek(p.brut >= Y.asgariBrut, `${yil} brüt asgari ücret ${Y.asgariBrut.toLocaleString('tr-TR')} TL; altında tam ay bordro yapılamaz.`);
     const indirim = p.tesvik === 'imalat' ? 0.05 : p.tesvik === 'genel' ? 0.02 : 0;
     const isv = r2(ORAN.sgkIsveren * 10000 - indirim * 10000) / 10000;
-    const g = girdiler([['Aylık brüt ücret', p.brut, 'tl', 'B'], ['SGK tavanı', ORAN.sgkTavan, 'tl', 'T'], ['İşveren SGK oranı (teşvik sonrası)', isv, 'yuzde', 'I']]);
+    const g = girdiler([['Aylık brüt ücret', p.brut, 'tl', 'B'], ['SGK tavanı', Y.sgkTavan, 'tl', 'T'], ['İşveren SGK oranı (teşvik sonrası)', isv, 'yuzde', 'I']]);
     const R = g.ref; const AY = ['Ocak', 'Şubat', 'Mart', 'Nisan', 'Mayıs', 'Haziran', 'Temmuz', 'Ağustos', 'Eylül', 'Ekim', 'Kasım', 'Aralık'];
-    const sm = Math.min(p.brut, ORAN.sgkTavan);
+    const sm = Math.min(p.brut, Y.sgkTavan);
     let kum = 0;
     const satirlar = AY.map((ay, i) => {
       const s = i + 2;
       const sgk = r2(sm * ORAN.sgkIsci); const iss = r2(sm * ORAN.issizlikIsci); const mat = r2(p.brut - sgk - iss);
       const once = kum; kum = r2(kum + mat);
-      const gv = r2(gelirVergisi(kum) - gelirVergisi(once));
-      const ist = Math.min(gv, r2(gelirVergisi(ORAN.asgariMatrah * (i + 1)) - gelirVergisi(ORAN.asgariMatrah * i)));
-      const kes = r2(gv - ist); const dv = r2(Math.max(0, p.brut * ORAN.damga - ORAN.asgariDamga));
+      const gv = r2(gelirVergisi(kum, T) - gelirVergisi(once, T));
+      const ist = Math.min(gv, r2(gelirVergisi(Y.asgariMatrah * (i + 1), T) - gelirVergisi(Y.asgariMatrah * i, T)));
+      const kes = r2(gv - ist); const dv = r2(Math.max(0, p.brut * Y.damga - Y.asgariDamga));
       const net = r2(p.brut - sgk - iss - kes - dv); const is1 = r2(sm * isv); const is2 = r2(sm * ORAN.issizlikIsveren);
       return [ay, c(p.brut, R.B), c(sgk, `ROUND(MIN(B${s},${R.T})*${ORAN.sgkIsci},2)`), c(iss, `ROUND(MIN(B${s},${R.T})*${ORAN.issizlikIsci},2)`), c(mat, `B${s}-C${s}-D${s}`),
-        c(kum, `SUM(E$2:E${s})`), c(gv, `ROUND((${gvF(`F${s}`)})-(${i ? gvF(`F${s - 1}`) : '0'}),2)`),
-        c(ist, `MIN(G${s},ROUND((${gvF(`(${ORAN.asgariMatrah}*${i + 1})`)})-(${gvF(`(${ORAN.asgariMatrah}*${i})`)}),2))`), c(kes, `G${s}-H${s}`),
-        c(dv, `ROUND(MAX(0,B${s}*${ORAN.damga}-${ORAN.asgariDamga}),2)`), c(net, `B${s}-C${s}-D${s}-I${s}-J${s}`),
+        c(kum, `SUM(E$2:E${s})`), c(gv, `ROUND((${gvF(`F${s}`, T)})-(${i ? gvF(`F${s - 1}`, T) : '0'}),2)`),
+        c(ist, `MIN(G${s},ROUND((${gvF(`(${Y.asgariMatrah}*${i + 1})`, T)})-(${gvF(`(${Y.asgariMatrah}*${i})`, T)}),2))`), c(kes, `G${s}-H${s}`),
+        c(dv, `ROUND(MAX(0,B${s}*${Y.damga}-${Y.asgariDamga}),2)`), c(net, `B${s}-C${s}-D${s}-I${s}-J${s}`),
         c(is1, `ROUND(MIN(B${s},${R.T})*${R.I},2)`), c(is2, `ROUND(MIN(B${s},${R.T})*${ORAN.issizlikIsveren},2)`), c(r2(p.brut + is1 + is2), `B${s}+L${s}+M${s}`)];
     });
     const ty = (k) => r2(satirlar.reduce((t, x) => t + x[k].v, 0));
@@ -306,7 +320,7 @@
       ozet: [oz('Ocak net', satirlar[0][10].v), oz('Aralık net', satirlar[11][10].v), oz('Yıllık net', ty(10)), oz('Yıllık işveren maliyeti', ty(13)), oz('Yıllık kesilen gelir vergisi', ty(8))],
       tablolar: [g.sayfa, { ad: 'Bordro', sutunlar: [col('Ay', 'metin'), col('Brüt'), col('SGK İşçi %14'), col('İşsizlik İşçi %1'), col('GV Matrahı'), col('Kümülatif Matrah'), col('Hesaplanan GV'), col('Asgari Ücret İstisnası'), col('Kesilen GV'), col('Damga Vergisi'), col('Net Ücret'), col('SGK İşveren'), col('İşsizlik İşveren %2'), col('Toplam Maliyet')], satirlar, toplam: [1, 2, 3, 4, 6, 7, 8, 9, 10, 11, 12, 13] }],
       grafik: { tur: 'cizgi', baslik: 'Aylara göre net ücret (TL)', etiketler: AY.map((a) => a.slice(0, 3)), seriler: [{ ad: 'Net ücret', degerler: satirlar.map((x) => x[10].v) }] },
-      notlar: [`${ORAN.yil} parametreleri: ücret tarifesi 332 S.No. GVK GT, SGK tavanı ${ORAN.sgkTavan.toLocaleString('tr-TR')} TL.`, 'BES, engellilik indirimi, yemek/yol ve özel sigorta dahil değildir.', 'Kayıt: 770 (B) / 335 + 360 + 361 (A).']
+      notlar: [`${yil} parametreleri: ücret tarifesi ${MUH.hadBul('gv.tarifeUcret', `${yil}-01-01`).kaynak}, SGK tavanı ${Y.sgkTavan.toLocaleString('tr-TR')} TL.`, 'BES, engellilik indirimi, yemek/yol ve özel sigorta dahil değildir.', 'Kayıt: 770 (B) / 335 + 360 + 361 (A).']
     };
   }
 
@@ -398,13 +412,14 @@
 
   const S = (k, ad, v, tur = 'sayi') => ({ k, ad, v, tur });
   const sec = (k, ad, v, secenek) => ({ k, ad, v, tur: 'sec', secenek });
+  const YIL = [['2026', '2026'], ['2027', '2027']];
   const SABLONLAR = [
     { id: 'kredi', ad: 'Kredi / Anüite itfa', hesapla: kredi, alanlar: [S('anapara', 'Anapara (TL)', '1.000.000'), S('faiz', 'Aylık faiz (%)', '3,5'), S('vade', 'Vade (ay)', '12'), S('kkdf', 'KKDF (%)', '0'), S('bsmv', 'BSMV (%)', '5')] },
-    { id: 'amortisman', ad: 'Amortisman', hesapla: amortisman, alanlar: [S('bedel', 'İktisap bedeli (TL)', '500.000'), S('omur', 'Faydalı ömür (yıl)', '5'), sec('yontem', 'Yöntem', 'normal', [['normal', 'Normal'], ['azalan', 'Azalan bakiyeler']]), S('ay', 'Alım ayı (1-12)', '1'), sec('binek', 'Binek oto', 'hayir', [['hayir', 'Hayır'], ['vergisiz', 'Evet, ÖTV+KDV gider yazıldı'], ['vergili', 'Evet, ÖTV+KDV maliyette']])] },
+    { id: 'amortisman', ad: 'Amortisman', hesapla: amortisman, alanlar: [S('bedel', 'İktisap bedeli (TL)', '500.000'), S('omur', 'Faydalı ömür (yıl)', '5'), sec('yontem', 'Yöntem', 'normal', [['normal', 'Normal'], ['azalan', 'Azalan bakiyeler']]), S('ay', 'Alım ayı (1-12)', '1'), sec('binek', 'Binek oto', 'hayir', [['hayir', 'Hayır'], ['vergisiz', 'Evet, ÖTV+KDV gider yazıldı'], ['vergili', 'Evet, ÖTV+KDV maliyette']]), sec('yil', 'Alım yılı (binek sınırı)', '2026', YIL)] },
     { id: 'yatirim', ad: 'NBD / İVO', hesapla: yatirim, alanlar: [S('oran', 'Dönemsel iskonto oranı (%)', '30'), { k: 'akislar', ad: 'Nakit akışları (; ile ayır)', v: '-1.000.000; 450.000; 600.000; 750.000', tur: 'uzun' }] },
     { id: 'basabas', ad: 'Başabaş / Katkı payı', hesapla: basabas, alanlar: [S('sabit', 'Sabit gider (TL)', '600.000'), S('fiyat', 'Birim fiyat (TL)', '250'), S('degisken', 'Birim değişken gider (TL)', '130'), S('hedef', 'Hedef kâr (TL)', '120.000'), S('adet', 'Beklenen adet', '7.000')] },
     { id: 'kidem', ad: 'Kıdem / İhbar / Fazla mesai', hesapla: kidem, alanlar: [S('giris', 'İşe giriş', '2021-03-15', 'tarih'), S('cikis', 'Son çalışma günü', '2026-11-30', 'tarih'), S('giydirilmis', 'Giydirilmiş brüt (TL)', '65.000'), S('ciplak', 'Çıplak brüt (TL)', '55.000'), S('kumulatif', 'Kümülatif GV matrahı (TL)', '0'), S('mesai', 'Fazla mesai (saat)', '0'), S('tavan', 'Kıdem tavanı (boş: 2026 otomatik)', '')] },
-    { id: 'bordro', ad: 'Brütten nete bordro', hesapla: bordro, alanlar: [S('brut', 'Aylık brüt (TL)', '60.000'), sec('tesvik', 'İşveren teşviki', 'genel', [['yok', 'Yok'], ['genel', '2 puan'], ['imalat', 'İmalat 5 puan']])] },
+    { id: 'bordro', ad: 'Brütten nete bordro', hesapla: bordro, alanlar: [sec('yil', 'Yıl', '2026', YIL), S('brut', 'Aylık brüt (TL)', '60.000'), sec('tesvik', 'İşveren teşviki', 'genel', [['yok', 'Yok'], ['genel', '2 puan'], ['imalat', 'İmalat 5 puan']])] },
     { id: 'tfrs16', ad: 'TFRS 16 kiralama', hesapla: tfrs16, alanlar: [S('odeme', 'Aylık kira (TL)', '50.000'), S('ay', 'Süre (ay)', '36'), S('faiz', 'Yıllık borçlanma oranı (%)', '40'), sec('zaman', 'Ödeme zamanı', 'sonu', [['sonu', 'Ay sonu'], ['basi', 'Ay başı']]), S('maliyet', 'Başlangıç maliyeti (TL)', '0')] },
     { id: 'kur', ad: 'Kur değerleme', hesapla: kur, alanlar: [S('doviz', 'Döviz tutarı', '10.000'), S('kayitli', 'Kayıtlı kur', '40,00'), S('deger', 'Değerleme kuru', '42,50'), sec('yon', 'Yön', 'alacak', [['alacak', 'Alacak'], ['borc', 'Borç']])] },
     { id: 'reeskont', ad: 'Reeskont', hesapla: reeskont, alanlar: [S('nominal', 'Senet tutarı (TL)', '100.000'), S('faiz', 'TCMB oranı (%)', ''), S('gun', 'Vadeye kalan gün', '90'), sec('yon', 'Senet', 'alacak', [['alacak', 'Alacak senedi'], ['borc', 'Borç senedi']])] },
@@ -421,5 +436,5 @@
     return { id, ad: s.ad, ...r };
   }
 
-  return { ORAN, SABLONLAR, calistir, sayi, r2, tarih, iso, ayEkle, gunFark, gelirVergisi, nbd, ivo };
+  return { ORAN, yilOran, SABLONLAR, calistir, sayi, hataHucre, r2, tarih, iso, ayEkle, gunFark, gelirVergisi, nbd, ivo };
 }));

@@ -6,6 +6,7 @@
   const dugme = (m, c, f) => { const b = el('button', c, m); b.type = 'button'; b.addEventListener('click', f); return b; }; const hata = (e) => stripIpcPrefix(e && e.message ? e.message : e);
   const TL = (v) => v.toLocaleString('tr-TR', { minimumFractionDigits: 2, maximumFractionDigits: 2 }); const gun = (d) => (d ? d.split('-').reverse().join('.') : '');
   const goster = (v, t) => (v === null || v === undefined ? 'EKSİK' : typeof v !== 'number' ? v : t === 'yuzde' ? `%${(v * 100).toLocaleString('tr-TR', { maximumFractionDigits: 2 })}` : t === 'katsayi' ? v.toLocaleString('tr-TR', { maximumFractionDigits: 6 }) : TL(v));
+  const durum = (m, kotu) => { $('beyanDurum').textContent = m; $('beyanDurum').classList.toggle('by-hata', !!kotu); };
   let veri = null; let giris = {}; let ek = []; let haric = []; let son = null; let acik = new Set(); let surum = 0;
 
   /* ---------- Panel ---------- */
@@ -43,9 +44,9 @@
       veri = v; haric = []; son = null;
       $('beyanYazdir').textContent = ''; $('beyanKatalog').open = false; if (v.tur === 'muavin') { const t = v.hareketler.map((x) => x.t).sort().pop(); if (t && ['2026', '2027'].includes(t.slice(0, 4))) { $('beyanYil').value = t.slice(0, 4); $('beyanAy').value = String(Number(t.slice(5, 7))); } }
       hesapla();
-    } catch (err) { if (no === surum) showToast(`Okunamadı: ${hata(err)}`, 'err'); } finally { b.disabled = false; }
+    } catch (err) { if (no === surum) { showToast(`Okunamadı: ${hata(err)}`, 'err'); durum(`⚠ ${f.name} okunamadı: ${hata(err)}${veri ? ' Ekrandaki taslak önceki dosyaya ait.' : ''}`, true); } } finally { b.disabled = false; } // bildirim kapanınca neden okunmadığı panelde kalır
   });
-  $('beyanTemizle').addEventListener('click', () => { surum++; veri = null; giris = {}; ek = []; haric = []; son = null; acik = new Set(); cipYenile(); kok.textContent = ''; $('beyanYazdir').textContent = ''; $('beyanDurum').textContent = ''; $('beyanCikti').style.display = 'none'; });
+  $('beyanTemizle').addEventListener('click', () => { surum++; veri = null; giris = {}; ek = []; haric = []; son = null; acik = new Set(); cipYenile(); kok.textContent = ''; $('beyanYazdir').textContent = ''; durum(''); $('beyanCikti').style.display = 'none'; });
   ['beyanAy', 'beyanYil', 'beyanTur', 'beyanKapsam', 'beyanSektor'].forEach((id) => $(id).addEventListener('change', () => { if (['beyanAy', 'beyanYil', 'beyanTur', 'beyanKapsam'].includes(id)) giris = {}; hesapla(); })); // dönem değişince eski dönemin elle girilen tutarları taşınmaz
 
   /* ---------- Çizim ---------- */
@@ -67,6 +68,7 @@
       const l = el('label', `${a.tur === 'uzun' ? 'genis ' : ''}${a.eksik && a.zorunlu ? 'by-eksik' : ''}`); l.appendChild(el('span', '', `${a.ad}${a.zorunlu ? ' *' : ''}`)); let i;
       if (a.tur === 'sec') { i = el('select'); [['', 'Seç...'], ...a.secenek].forEach(([v, m]) => { const o = el('option', '', m); o.value = v; i.appendChild(o); }); } else if (a.tur === 'uzun') { i = el('textarea'); i.rows = 3; } else { i = el('input'); i.type = 'text'; i.inputMode = a.tur === 'tarih' ? 'text' : 'decimal'; if (a.tur === 'tarih') i.placeholder = 'gg.aa.yyyy'; }
       i.value = giris[a.k] || ''; i.dataset.k = a.k; i.addEventListener('change', () => { giris[a.k] = i.value; setTimeout(() => { const s = document.activeElement && document.activeElement.dataset ? document.activeElement.dataset.k : ''; hesapla(); if (s) { const y = [...kok.querySelectorAll('[data-k]')].find((x) => x.dataset.k === s); if (y) y.focus({ preventScroll: true }); } }, 0); }); l.appendChild(i); if (a.ipucu) l.appendChild(el('small', '', a.ipucu)); f.appendChild(l);
+      if (typeof a.oneri === 'number' && a.eksik) l.appendChild(dugme(`Öneriyi yaz: ${TL(a.oneri)}`, 'by-oneri', (e) => { e.preventDefault(); giris[a.k] = TL(a.oneri); hesapla(); })); // kullanıcı basmadan alan dolmaz
     }); return f;
   }
   const sonGun = (b) => b.sure.metin || gun(b.sure.son);
@@ -78,11 +80,21 @@
     if (!b.gerekmez) { if (b.satirlar.length) k.appendChild(bolum(`${b.id}-t`, 'Taslak tablo', [TB.satir(b)], !b.kilitli)); k.appendChild(bolum(`${b.id}-r`, 'BDP / e-Beyanname doldurma rehberi', [TB.rehber(b), el('div', 'hint', 'e-Beyan ekranında kulakçık adı biraz farklı olabilir. "EKSİK" yazan satırı doldurmadan onaylama.')])); }
     if (b.fisler.length) k.appendChild(bolum(`${b.id}-f`, `Yevmiye fişleri (${b.fisler.length})`, b.fisler.flatMap((f) => [el('div', 'st-alt', `${f.ad}${f.tarih ? ` · ${gun(f.tarih)}` : ''}`), TB.fis(f, true), ...f.satirlar.filter((x) => x.not).map((x) => el('div', 'hint', `${x.kod}: ${x.not}`))]))); b.notlar.forEach((x) => k.appendChild(el('div', 'hint', x))); return k;
   }
+  // Yılın kesinleşen kuralları ile Resmî Gazete'de bekleyen hadleri ayrı tablolardadır; bekleyen için rakam gösterilmez
+  const hadTablo = (h) => ({
+    kesin: tablo(['Kural', 'Değer', 'Geçerlilik', 'Kaynak'], h.kesin.map((x) => ({ h: [x.ad, M.hadMetni(x), M.hadSure(x), x.kaynak] })), []),
+    bekliyor: tablo(['Had', 'Durum', 'Beklenen düzenleme'], h.bekliyor.map((x) => ({ h: [x.ad, 'Bekliyor', x.kaynak] })), [])
+  });
+  const hadMesaj = (h) => `${h.yil} için ${h.bekliyor.length} had Resmî Gazete'de henüz kesinleşmedi: tahmin yazılmaz, bunlara bağlı tahakkuk ve fiş kilitli kalır.`;
+  function hadKart(h) {
+    const k = el('div', 'st-kart'); k.appendChild(ust(`${h.yil} oran ve hadleri`)); const t = hadTablo(h); k.appendChild(rozet(true, `${h.kesin.length} kural kesinleşti`)); if (h.bekliyor.length) k.appendChild(rozet(false, hadMesaj(h)));
+    k.appendChild(bolum('had-kesin', `Kesinleşen ${h.yil} kuralları (${h.kesin.length})`, [t.kesin])); if (h.bekliyor.length) k.appendChild(bolum('had-bekliyor', `Resmî Gazete'de bekleyen ${h.yil} hadleri (${h.bekliyor.length})`, [t.bekliyor])); k.appendChild(el('div', 'hint', window.HESAP.PLAN_NOTU.tr)); return k;
+  }
   function hesapla() {
-    if (!veri && !ek.length) { son = null; kok.textContent = ''; $('beyanDurum').textContent = ''; $('beyanCikti').style.display = 'none'; cipYenile(); return; } const ad = window.SEKTOR.bul;
-    try { son = M.hazirla(veri, { sektor: $('beyanSektor').value, tur: $('beyanTur').value, yil: $('beyanYil').value, ay: $('beyanAy').value, kapsam: $('beyanKapsam').value }, giris, ek, haric); } catch (e) { son = null; kok.textContent = ''; $('beyanCikti').style.display = 'none'; $('beyanDurum').textContent = hata(e); cipYenile(); return; } cipYenile();
-    const y = panel.scrollTop; kok.textContent = ''; const s = son.p.sektor && ad(son.p.sektor); $('beyanDurum').textContent = !veri ? 'Mizan yüklenmedi: elle girilen bilgilerle taslak. KDV-1, geçici ve yıllık vergi için mizan gerekir.' : `${veri.ad} · ${veri.tur === 'muavin' ? `muavin, ${veri.hareketler.length} hareket` : `mizan, ${veri.hesaplar.length} hesap`} · sektör: ${s ? s.ad : 'belirlenemedi, listeden seç'}`; $('beyanCikti').style.display = '';
-    if (son.gelecekYil) kok.appendChild(rozet(false, '2027 had ve oranları kesinleşmedi; taslak 2026 oranlarıyla. Tebliğler yayımlanıp uygulama güncellenmeden beyan etme.'));
+    if (!veri && !ek.length) { son = null; kok.textContent = ''; durum(''); $('beyanCikti').style.display = 'none'; cipYenile(); return; } const ad = window.SEKTOR.bul;
+    try { son = M.hazirla(veri, { sektor: $('beyanSektor').value, tur: $('beyanTur').value, yil: $('beyanYil').value, ay: $('beyanAy').value, kapsam: $('beyanKapsam').value }, giris, ek, haric); } catch (e) { son = null; kok.textContent = ''; $('beyanCikti').style.display = 'none'; durum(hata(e), true); cipYenile(); return; } cipYenile();
+    const y = panel.scrollTop; kok.textContent = ''; const s = son.p.sektor && ad(son.p.sektor); durum(!veri ? 'Mizan yüklenmedi: elle girilen bilgilerle taslak. KDV-1, geçici ve yıllık vergi için mizan gerekir.' : `${veri.ad} · ${veri.tur === 'muavin' ? `muavin, ${veri.hareketler.length} hareket` : `mizan, ${veri.hesaplar.length} hesap`} · sektör: ${s ? s.ad : 'belirlenemedi, listeden seç'}`); $('beyanCikti').style.display = '';
+    if (son.gelecekYil) kok.appendChild(hadKart(son.hadler));
     if (veri) { const sk = el('div', 'st-kart'); const hs = son.saglik.filter((x) => x.durum === 'hata').length; const us = son.saglik.filter((x) => x.durum === 'uyari').length; sk.appendChild(ust('Mizan sağlığı')); sk.appendChild(rozet(!hs && !us, hs || us ? `${hs} hata, ${us} uyarı` : 'Sorun bulunmadı')); sk.appendChild(bolum('saglik', 'Ayrıntı', [tablo(['Durum', 'Kontrol', 'Açıklama'], son.saglik.map((x) => ({ h: [{ hata: '⚠ Hata', uyari: 'Uyarı', tamam: '✓' }[x.durum], x.ad, x.mesaj] })), [])], hs > 0));
     if (veri.tur === 'muavin') { const p = son.p; const a = M.adat(veri, '131', `${p.yil}-01-01`, new Date(Date.UTC(p.yil, p.ay, 0)).toISOString().slice(0, 10)); if (a) sk.appendChild(el('div', 'hint', `131 adat toplamı (Σ günlük bakiye): ${TL(a)}. Faiz = adat × TCMB avans oranı / 36.500; üzerine %20 KDV.`)); } kok.appendChild(sk); }
     son.beyan.forEach((b) => kok.appendChild(beyanKart(b))); if (!son.capraz.length) { panel.scrollTop = y; return; } const c = el('div', 'st-kart'); const f = son.capraz.filter((x) => x.durum === 'hata').length; c.appendChild(ust('Çapraz kontrol raporu')); c.appendChild(rozet(!f, f ? `${f} fark var` : 'Hesaplanabilen kontrollerde fark yok')); c.appendChild(bolum('capraz', 'Ayrıntı', [TB.capraz(son.capraz)], true)); kok.appendChild(c); panel.scrollTop = y;
@@ -92,9 +104,11 @@
   async function indir(b, f, ok) { b.disabled = true; try { const ad = await f(); if (ad) showToast(`${bridge.mobil ? 'İndirilenler’e' : 'Masaüstüne'} kaydedildi: ${ad}`, 'ok'); else if (ok) showToast(ok, 'info'); } catch (e) { showToast(`Kaydedilemedi: ${hata(e)}`, 'err'); } finally { b.disabled = false; } }
   $('beyanXlsx').addEventListener('click', (e) => { if (son) indir(e.currentTarget, () => bridge.invoke('xlsx-write', M.excelBelge(son, XY))); });
   function rapor() {
-    const r = $('beyanYazdir'); r.textContent = ''; const p = son.p; r.appendChild(el('h1', '', `Beyanname Taslak Raporu — ${$('beyanAy').selectedOptions[0].textContent} ${p.yil}`)); r.appendChild(el('div', 'not', `Kaynak: ${veri ? veri.ad : 'elle giriş (mizansız)'} · ${new Date().toLocaleString('tr-TR')} · Taslaktır, resmi beyanname yerine geçmez.`)); if (son.gelecekYil) r.appendChild(el('div', 'not', 'UYARI: 2027 oranları kesinleşmedi; 2026 oranlarıyla hesaplandı.'));
-    const T = (x) => x.firstChild; r.appendChild(el('h2', '', 'Özet')); r.appendChild(T(tablo(['Beyanname', 'Son gün', 'Durum', 'Tutar (TL)'], son.beyan.filter((b) => !b.gerekmez).map((b) => ({ h: [b.ad, sonGun(b), b.kilitli ? `Kilitli: ${b.kilit.join('; ')}` : b.sonuc ? b.sonuc.ad : 'Tutar yok', b.sonuc ? TL(b.sonuc.v) : ''] })), [3]))); if (veri) r.appendChild(el('h2', '', 'Mizan sağlığı')); son.saglik.forEach((x) => r.appendChild(el('div', '', `${{ hata: 'HATA', uyari: 'Uyarı', tamam: 'Tamam' }[x.durum]} — ${x.ad}: ${x.mesaj}`)));
+    const r = $('beyanYazdir'); r.textContent = ''; const p = son.p; r.appendChild(el('h1', '', `Beyanname Taslak Raporu — ${$('beyanAy').selectedOptions[0].textContent} ${p.yil}`)); r.appendChild(el('div', 'not', `Kaynak: ${veri ? veri.ad : 'elle giriş (mizansız)'} · ${new Date().toLocaleString('tr-TR')} · Taslaktır, resmi beyanname yerine geçmez.`)); const T = (x) => x.firstChild;
+    if (son.gelecekYil) { if (son.hadler.bekliyor.length) r.appendChild(el('div', 'not', `UYARI: ${hadMesaj(son.hadler)} Liste raporun sonunda.`)); r.appendChild(el('div', 'not', window.HESAP.PLAN_NOTU.tr)); }
+    r.appendChild(el('h2', '', 'Özet')); r.appendChild(T(tablo(['Beyanname', 'Son gün', 'Durum', 'Tutar (TL)'], son.beyan.filter((b) => !b.gerekmez).map((b) => ({ h: [b.ad, sonGun(b), b.kilitli ? `Kilitli: ${b.kilit.join('; ')}` : b.sonuc ? b.sonuc.ad : 'Tutar yok', b.sonuc ? TL(b.sonuc.v) : ''] })), [3]))); if (veri) r.appendChild(el('h2', '', 'Mizan sağlığı')); son.saglik.forEach((x) => r.appendChild(el('div', '', `${{ hata: 'HATA', uyari: 'Uyarı', tamam: 'Tamam' }[x.durum]} — ${x.ad}: ${x.mesaj}`)));
     son.beyan.filter((b) => !b.gerekmez).forEach((b) => { r.appendChild(el('h2', '', b.ad)); b.uyarilar.forEach((x) => r.appendChild(el('div', 'not', `Uyarı: ${x}`))); if (b.satirlar.length) r.appendChild(T(TB.satir(b))); r.appendChild(el('h3', '', 'Doldurma rehberi')); r.appendChild(T(TB.rehber(b))); b.fisler.forEach((f) => { r.appendChild(el('h3', '', `Fiş: ${f.ad} ${gun(f.tarih)}`)); const t = T(TB.fis(f)); t.className = 'fis'; r.appendChild(t); }); }); if (son.capraz.length) { r.appendChild(el('h2', '', 'Çapraz kontrol')); r.appendChild(T(TB.capraz(son.capraz))); }
+    if (son.gelecekYil) { const h = son.hadler; const t = hadTablo(h); r.appendChild(el('h2', '', `Kesinleşen ${h.yil} kuralları`)); r.appendChild(T(t.kesin)); if (h.bekliyor.length) { r.appendChild(el('h2', '', `Resmî Gazete'de bekleyen ${h.yil} hadleri`)); r.appendChild(T(t.bekliyor)); } }
   }
   $('beyanPdf').addEventListener('click', (e) => { if (son) { rapor(); indir(e.currentTarget, () => bridge.invoke('rapor-pdf', `Beyanname Raporu ${son.p.yil}-${String(son.p.ay).padStart(2, '0')}`), 'Yazdırma ekranından "PDF olarak kaydet"i seç.'); } });
 })();

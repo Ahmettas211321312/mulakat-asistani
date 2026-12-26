@@ -10,6 +10,8 @@ const {
 const fs = require('fs');
 const fsp = fs.promises;
 const path = require('path');
+const dns = require('dns');
+const { Readable } = require('stream');
 const webtext = require('./webtext');
 
 // Arka planda / pencere örtülüyken zamanlayıcıların yavaşlamasını engelle (endpointing & fallback doğruluğu için kritik)
@@ -912,7 +914,8 @@ safeOn('net-warm', (e, force) => {
  * - Ayrı, çerezsiz oturum + gerçek tarayıcı User-Agent'ı (CORS yok)
  * - 1. aşama: gerçekçi Chrome başlıklarıyla fetch + görünür metin, meta/og açıklaması, JSON-LD
  * - 2. aşama: 403/503/meydan okuma ya da metin azsa (SPA/Wix/React) gizli, izole BrowserWindow (≤ 8 sn)
- * - SSRF: fetch yönlendirmeleri, gizli pencere gezinmeleri VE alt kaynak istekleri yerel/özel adreslere gidemez
+ * - SSRF: her istek (yönlendirmenin her adımı, gizli pencere belgesi, alt kaynaklar) bağlantı kurulmadan önce hem yazılışına
+ *   hem de çözümlenen bütün IP'lerine göre denetlenir; yerel/özel adrese gidemez
  * - Bot/giriş duvarı algılanırsa çökmeden "blocked" döner
  * - Toplam süre sınırlı; hiçbir durumda istisna fırlatmaz
  * ============================================================ */
@@ -935,7 +938,38 @@ function getFetchSession() {
       cb({ cancel: !ok });
     });
   } catch {}
+  // Yazılışı masum bir ad da yerel ağa çözülebilir: aynı istekler bağlantıdan önce, bu oturumun kendi çözümleyicisiyle bir kez daha denetlenir
+  const web = { urls: ['http://*/*', 'https://*/*'] };
+  try {
+    fetchSession.webRequest.onBeforeSendHeaders(web, (details, cb) => {
+      const lookup = async (host) => (await fetchSession.resolveHost(host)).endpoints;
+      webtext.resolvesPublic(details.url, lookup).then((ok) => cb({ cancel: !ok }), () => cb({ cancel: true }));
+    });
+    // Ad iki sorgu arasında yerel adrese çevrildiyse (DNS rebinding) gerçek bağlantı adresi ele verir: yanıt okunmadan kesilir.
+    // Vekil sunucu (proxy) kullanılıyorsa ip onun adresidir, karşılaştırılmaz.
+    fetchSession.webRequest.onHeadersReceived(web, (details, cb) => {
+      if (!details.ip || webtext.isPublicAddress(details.ip)) { cb({}); return; }
+      fetchSession.resolveProxy(details.url).then((p) => cb({ cancel: /^\s*DIRECT/i.test(p) }), () => cb({ cancel: true }));
+    });
+  } catch {}
   return fetchSession;
+}
+
+const MAX_REDIRECTS = 10;
+const lookupAll = (host) => dns.promises.lookup(host, { all: true });
+
+// Tek istek. Yönlendirme İZLENMEZ, hedefi { redirect } olarak döner; çağıran her adımı bağlantıdan önce denetler.
+// (ses.fetch, redirect: 'manual' iken hedefi bildirmeden hata verdiği için net.request kullanılır.)
+function requestOnce(url, init) {
+  return new Promise((resolve, reject) => {
+    const req = net.request({ method: init.method, url, session: getFetchSession(), redirect: init.redirect, credentials: 'include' });
+    for (const [k, v] of Object.entries(init.headers)) req.setHeader(k, v);
+    init.signal.addEventListener('abort', () => { try { req.abort(); } catch {} }, { once: true });
+    req.on('redirect', (status, method, target) => resolve({ redirect: target }));
+    req.on('response', (r) => resolve({ status: r.statusCode, url, headers: { get: (k) => String(r.headers[k] || '') }, body: Readable.toWeb(r) }));
+    req.on('error', reject);
+    req.end();
+  });
 }
 
 async function fetchPage(url, timeoutMs = 8000, outerSignal = null) {
@@ -947,11 +981,16 @@ async function fetchPage(url, timeoutMs = 8000, outerSignal = null) {
     else outerSignal.addEventListener('abort', onOuter, { once: true });
   }
   const timer = setTimeout(() => ctrl.abort(), timeoutMs);
+  const expired = new Promise((_, reject) => {
+    const stop = () => reject(new Error('Sayfa zamanında yanıt vermedi.'));
+    if (ctrl.signal.aborted) stop(); else ctrl.signal.addEventListener('abort', stop, { once: true });
+  });
+  expired.catch(() => {});
+  const inTime = (p) => Promise.race([p, expired]);
   try {
-    const ses = getFetchSession();
     const init = {
       method: 'GET',
-      redirect: 'follow',
+      redirect: 'manual',
       signal: ctrl.signal,
       headers: {
         'User-Agent': BROWSER_UA,
@@ -960,34 +999,32 @@ async function fetchPage(url, timeoutMs = 8000, outerSignal = null) {
         'Upgrade-Insecure-Requests': '1'
       }
     };
-    const res = typeof ses.fetch === 'function' ? await ses.fetch(url, init) : await fetch(url, init);
-    if (!webtext.isSafePublicUrl(res.url || url)) {
-      try { if (res.body && res.body.cancel) res.body.cancel(); } catch {}
-      throw new Error('Yerel ağ adresine yönlendirme engellendi.');
+    let res = null;
+    for (let next = url, hop = 0; next; hop++) {
+      if (hop > MAX_REDIRECTS) throw new Error('Çok fazla yönlendirme.');
+      if (!(await inTime(webtext.resolvesPublic(next, lookupAll)))) throw new Error('Adres çözümlenemedi ya da yerel ağa çıkıyor.');
+      res = await inTime(requestOnce(next, init));
+      next = res.redirect ? new URL(res.redirect, next).href : '';
     }
-    const ct = (res.headers && res.headers.get && res.headers.get('content-type')) || '';
-    let bytes = new Uint8Array(0);
-    if (res.body && typeof res.body.getReader === 'function') {
-      const reader = res.body.getReader();
-      const chunks = [];
-      let total = 0;
-      while (true) {
-        const { done, value } = await reader.read();
-        if (done) break;
-        chunks.push(value);
-        total += value.length;
-        if (total > MAX_PAGE_BYTES) { reader.cancel().catch(() => {}); break; }
-      }
-      bytes = Buffer.concat(chunks.map((c) => Buffer.from(c)));
-    } else {
-      bytes = new Uint8Array(await res.arrayBuffer());
+    if (!webtext.isSafePublicUrl(res.url || url)) throw new Error('Yerel ağ adresine yönlendirme engellendi.');
+    const ct = res.headers.get('content-type');
+    const reader = res.body.getReader();
+    const chunks = [];
+    let total = 0;
+    while (total <= MAX_PAGE_BYTES) {
+      const { done, value } = await inTime(reader.read());
+      if (done) break;
+      chunks.push(value);
+      total += value.length;
     }
+    const bytes = Buffer.concat(chunks);
     const headText = Buffer.from(bytes.slice(0, 4096)).toString('latin1');
     let html;
     try { html = new TextDecoder(webtext.charsetFrom(ct, headText)).decode(bytes); } catch { html = new TextDecoder('utf-8').decode(bytes); }
     return { status: res.status, url: res.url || url, html, contentType: ct };
   } finally {
     clearTimeout(timer);
+    ctrl.abort(); // yarıda bırakılan indirme (boyut sınırı, hata) arkada sürmesin; biten istekte etkisizdir
     if (outerSignal) outerSignal.removeEventListener('abort', onOuter);
   }
 }

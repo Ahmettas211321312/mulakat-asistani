@@ -142,7 +142,7 @@
         },
         {
           id: 'bulut', ad: 'Yurt dışından bulut/yazılım hizmeti alımı', alanlar: [['bedel', 'Hizmet bedeli (TL)', 50000], KDV],
-          fis: (p) => [[1, 'B', '770', 'Genel Yönetim Giderleri', p.bedel], [1, 'B', '191', 'İndirilecek KDV', y(p.bedel, p.kdv)], [1, 'A', '320', 'Satıcılar', p.bedel, 'Gayrimaddi hak/serbest meslek ise KVK 30 stopajını ayrıca değerlendir'], [1, 'A', '360', 'Ödenecek Vergi ve Fonlar (KDV-2)', y(p.bedel, p.kdv), 'KDVK md. 9 sorumlu sıfatıyla']]
+          fis: (p) => [[1, 'B', '770', 'Genel Yönetim Giderleri', p.bedel], [1, 'B', '192', 'Diğer KDV – ödeme bekleyen 2 No.lu KDV', y(p.bedel, p.kdv), 'KDV-2 ödenince 191\'e alınır (KDVK md. 29/1)'], [1, 'A', '320', 'Satıcılar', p.bedel, 'Gayrimaddi hak/serbest meslek ise KVK 30 stopajını ayrıca değerlendir'], [1, 'A', '360', 'Ödenecek Vergi ve Fonlar (KDV-2)', y(p.bedel, p.kdv), 'KDVK md. 9 sorumlu sıfatıyla']]
         }
       ]
     },
@@ -265,7 +265,7 @@
         },
         {
           id: 'taseron', ad: 'Alt taşıyıcıdan navlun alımı', alanlar: [['navlun', 'Navlun (KDV hariç)', 40000], KDV, ['tevkifat', 'KDV tevkifatı (…/10)', 2]],
-          fis: (p) => { const k = y(p.navlun, p.kdv); const t = r2(k * p.tevkifat / 10); return [[1, 'B', '740', 'Hizmet Üretim Maliyeti – Navlun', p.navlun], [1, 'B', '191', 'İndirilecek KDV', k], [1, 'A', '360', 'Ödenecek Vergi ve Fonlar (KDV-2)', t], [1, 'A', '320', 'Satıcılar', p.navlun + k - t]]; }
+          fis: (p) => { const k = y(p.navlun, p.kdv); const t = r2(k * p.tevkifat / 10); return [[1, 'B', '740', 'Hizmet Üretim Maliyeti – Navlun', p.navlun], [1, 'B', '191', 'İndirilecek KDV', r2(k - t)], [1, 'B', '192', 'Diğer KDV – ödeme bekleyen 2 No.lu KDV', t, 'KDV-2 ödenince 191\'e alınır (KDVK md. 29/1)'], [1, 'A', '360', 'Ödenecek Vergi ve Fonlar (KDV-2)', t], [1, 'A', '320', 'Satıcılar', p.navlun + k - t]]; }
         },
         {
           id: 'uluslararasi', ad: 'Uluslararası taşıma (KDV istisna)', alanlar: [['doviz', 'Navlun (döviz)', 3000], ['kur', 'Kur', 42]],

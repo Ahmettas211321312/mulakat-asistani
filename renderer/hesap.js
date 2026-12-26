@@ -583,6 +583,13 @@
     }
     return out;
   }
+  /* 2027 beyan ve ödeme günleri VUK md. 18'e göre hesaplanmış PLANLAMA tarihleridir (kanuni gün tatile rastlarsa izleyen ilk iş günü).
+   * GİB'in sirkülerle verdiği özel uzatmalar burada yoktur; beyan etmeden önce gib.gov.tr'den ayrıca doğrulanır.
+   * tr: beyanname ekranı ve raporu; kartTr / kartEn: takvim kartının sonuna eklenen kısa hâli. Canlı isteme (prompt) eklenmez. */
+  const PLAN_NOTU = Object.freeze({
+    tr: '2027 beyan ve ödeme günleri VUK md. 18\'e göre hesaplanan planlama tarihleridir; GİB\'in özel uzatmasını ayrıca doğrula.',
+    kartTr: ' Planlama tarihidir; GİB özel uzatmasını ayrıca doğrula.', kartEn: ' Planning date; check separately for a special GİB extension.'
+  });
   const HALF_DAYS = new Set(['2026-03-19', '2026-05-26', '2026-10-28', '2027-03-08', '2027-05-15', '2027-10-28']);
   const CAL_YEARS = [2026, 2027];
   const MONTHS_TR = ['ocak', 'subat', 'mart', 'nisan', 'mayis', 'haziran', 'temmuz', 'agustos', 'eylul', 'ekim', 'kasim', 'aralik'];
@@ -697,7 +704,7 @@
     return {
       type: type.id, period, raw: ymd(raw), final: ymd(final), shifted, notes, reasons, finalSpoken,
       prompt: (isEn ? '[CALENDAR — computed by the app; definitive]\n' : '[TAKVİM — uygulama hesapladı; kesin]\n') + line + '\n' + rule,
-      card: '📅 ' + line
+      card: '📅 ' + line + (final.getUTCFullYear() >= 2027 ? PLAN_NOTU[isEn ? 'kartEn' : 'kartTr'] : '')
     };
   }
 
@@ -735,5 +742,5 @@
   const FIGURE_RE = / (oran|orani|oranlari|yuzde|%|tutar|tutari|kac|kac tl|ne kadar|had|haddi|esik|esigi|sinir|siniri|limit|limiti|tavan|tavani|taban|tabani|ne zaman|son gun|son gunu|kacinda|tarih|tarihi|vade|rate|rates|amount|how much|how many|threshold|cap|ceiling|limit|deadline|due date|when is) /;
   function isFigureQuestion(question) { return FIGURE_RE.test(nq(question).replace(/%(\S)/g, '% $1')); }
 
-  return { parseNum, extractMoney, extractPercents, sozRakam, compute, deadlineFor, nextBusinessDay, isFigureQuestion, checkDeadlineAnswer, HOLIDAYS, HALF_DAYS };
+  return { parseNum, extractMoney, extractPercents, sozRakam, compute, deadlineFor, nextBusinessDay, isFigureQuestion, checkDeadlineAnswer, HOLIDAYS, HALF_DAYS, PLAN_NOTU };
 }));

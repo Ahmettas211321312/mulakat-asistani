@@ -210,7 +210,7 @@ test('İthalat sorusu → yalnız ithalat parçası (İBKB/601 yok)', () => {
   has(t, ['191', '159', '153']);
   lacks(t, ['İBKB', '601', 'İhraç kayıtlı']);
 });
-test('İhraç kayıtlı satış sorusu → 90 gün + GÇB + terkin', () => has(ref('İhraç kayıtlı satışta süre ne kadar?'), ['90 gün içinde GÇB', 'terkin']));
+test('İhraç kayıtlı satış sorusu → 3 takvim ayı + GÇB + terkin', () => { const t = ref('İhraç kayıtlı satışta süre ne kadar?'); has(t, ['teslim tarihini takip eden ay başından itibaren 3 ay içinde GÇB', 'terkin']); lacks(t, ['90 gün']); });
 test('Genel dış ticaret sorusu → tüm parçalar', () => has(ref('Dış ticaret süreçlerini anlatır mısın?'), ['İthalat', 'Mal ihracatı', 'İhraç kayıtlı', 'KDV iadesi']));
 test('KDV-2 kapsamı: kısmi/yurt dışı hizmet ayrımı, 770/740/153 borç ayağı, ödeme şartlı 191/198 ve şerit', () => {
   const k = ref('KDV-2 nedir?');

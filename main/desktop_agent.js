@@ -104,12 +104,12 @@ function urlKontrol(ham) {
   if (u.protocol !== 'https:' || u.username || u.password || (u.port && u.port !== '443') || !webtext.isSafePublicUrl(u.href)) return null;
   return u;
 }
-// Ekrandaki bir yazı modeli kandırıp adres açtıramasın: kendiliğinden yalnız bilinen ana sayfa ya da kullanıcının söylediği site açılır
+// Ekrandaki bir yazı modeli kandırıp adres açtıramasın: kendiliğinden yalnız bilinen site ya da kullanıcının andığı sitenin ana sayfası açılır.
+// Alan adı her iki durumda da TAM eşleşir; benzeyen ya da onu içeren ad (trendyol.evil.com) onay kapısına düşer.
 function urlOtomatik(u, komut) {
   if (u.search || u.hash) return false;
-  if (BILINEN_HOST.has(u.hostname)) return true;
-  const ad = u.hostname.replace(/^www\./, '').split('.')[0];
-  return u.pathname === '/' && ad.length >= 3 && nk(komut).replace(/ /g, '').includes(fold(ad).replace(/[^a-z0-9]/g, ''));
+  if (BILINEN_HOST.has(u.hostname)) return u.hostname !== 'www.google.com' || u.pathname === '/'; // google.com/amp/s/... başka siteye götürür
+  return u.pathname === '/' && SES_KOMUT.anilanAlanlar(komut).has(u.hostname.replace(/^www\./, ''));
 }
 // Kullanıcının açıkça söylediği arama: site adı ve aranan her sözcük komutta geçmeli. Ekrandaki bir yazı kendi sözcüğünü aratamaz
 const ARAMA_YERI = { 'www.google.com': ['/search', 'q', / (google\w*|internet\w*|web\w*|net\w*) /], 'www.youtube.com': ['/results', 'search_query', / (youtube\w*|yutup\w*|video\w*) /], 'x.com': ['/search', 'q', / (twitter\w*|tivitir\w*|x) /], 'www.linkedin.com': ['/search/results/all/', 'keywords', / linked ?in\w* /] };
