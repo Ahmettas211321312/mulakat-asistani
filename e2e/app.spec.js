@@ -308,14 +308,19 @@ test('Masraf: sesle açılan panelde yüklenen fişin kırmızı uyarısı ve de
   await test.step('Karma fiş: kırmızı uyarı, bölünmüş ve denk yevmiye, .xlsx', async () => {
     await yukle('fis-1.png');
     await expect(kart).toContainText('Bu gider mahsuplaştırılamaz'); await expect(kart).toContainText('Karma fiş bölündü: 550,00 TL gider ve KDV, 240,00 TL KKEG');
-    const satirlar = await kart.locator('.fis-tablo tbody tr').evaluateAll((l) => l.map((r) => [...r.cells].map((c) => c.textContent)).filter((r) => /^\d{3}$/.test(r[0])).map((r) => [r[0], r[2], r[3]]));
-    expect(satirlar).toEqual([['770', '500,00', ''], ['191', '50,00', ''], ['689', '200,00', ''], ['689', '40,00', ''], ['335', '', '790,00'], ['950', '240,00', ''], ['951', '', '240,00']]);
+    const satirlar = await kart.locator('.fis-tablo tbody tr').evaluateAll((l) => l.map((r) => [...r.cells].map((c) => c.textContent)).filter((r) => /^\d{3}(?:\.\d{2})?$/.test(r[0])).map((r) => [r[0], r[2], r[3]]));
+    expect(satirlar).toEqual([['770.01', '500,00', ''], ['191.10', '50,00', ''], ['689', '200,00', ''], ['689', '40,00', ''], ['335', '', '790,00'], ['950', '240,00', ''], ['951', '', '240,00'], ['335', '790,00', ''], ['102', '', '790,00']]);
+    await expect(kart).toContainText('2. Kayıt: Personele Ödeme Yevmiyesi');
     await kart.getByText('Masraf Yevmiyesi (.xlsx)').click(); await expect(bildirim).toContainText('.xlsx');
     const masaustu = await app.evaluate(({ app: a }) => a.getPath('desktop')); expect(path.relative(profil, masaustu)).not.toMatch(/^\.\./); expect(fs.readdirSync(masaustu).filter((x) => /\.xlsx$/.test(x))).toHaveLength(1);
     await kart.getByText('Fişi Onayla').click(); await expect(kart).toContainText('Onaylandı');
   });
   await test.step('POS slipi onaylanamaz, aynı fiş ikinci kez mükerrerdir', async () => {
     await yukle('slip.png'); await expect(kart).toContainText('POS slipi yalnız ödemeyi gösterir'); await expect(kart.getByText('Fişi Onayla')).toBeDisabled(); await expect(kart.locator('.fis-tablo')).toHaveCount(0);
+    const anahtar = kart.getByLabel('Belgesiz harcamayı %100 KKEG olarak çalışana öde'); await expect(kart).toContainText('Bu gider mahsuplaştırılamaz (mali belge değil, KDV indirilemez)');
+    await anahtar.click(); await expect(bildirim).toContainText('önce onaylayan yöneticinin adını yaz'); await expect(anahtar).not.toBeChecked(); // adsız açılmaz
+    await kart.getByLabel('Belgesiz ödemeyi onaylayan yönetici').fill('Zeynep Arslan'); await anahtar.click(); await expect(kart.locator('.fis-tablo')).toHaveCount(3); await expect(kart).toContainText('KKEG (belgesiz harcama)400,00');
+    await anahtar.click(); await expect(kart.locator('.fis-tablo')).toHaveCount(0);
     await yukle('fis-1-tekrar.png'); await expect(kart).toContainText('Mükerrer fiş: aynı belge numarası M-1'); await expect(kart.getByText('Fişi Onayla')).toBeDisabled();
   });
   await test.step('Pano ve şirket yalıtımı', async () => {
