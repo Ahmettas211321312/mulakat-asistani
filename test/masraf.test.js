@@ -492,3 +492,15 @@ test('PR7-5: ödeme hesabı yazılı olmayan eski fişe ve dosyaya 102 ödeme ka
   const l = [fis(OTEL(), OK)]; const d0 = eskiDosya(dosya(null)); const on = A.dosyaOnayla(d0, bag(l, { dosyalar: [d0] }).dosya(d0)); const k = A.dosyaKapat(on, bag(l, { dosyalar: [on] })); const v = V.clean('masraf', { 'Kaya Tekstil': { fisler: k.fisler.map(eskiFis), dosyalar: [k.dosya] } })['Kaya Tekstil']; const D = A.baglam(v, { bugun: BUGUN }).dosya(v.dosyalar[0]); assert.deepEqual([D.tamam, D.uyusmazlik, D.odeme, bakiye(D.satirlar, '335')], [true, [], [], -4400]); assert.match(D.bilgi.join(), /ödeme hesabı yazılı değil/);
   const h = panelAc({ seed: { masraf: { Genel: kayit('Genel', [c]) } } }); h.el('masrafBtn').click(); h.dugme('masrafIcerik', 'İncele').click(); assert.doesNotMatch(kart(h).textContent, /102Bankalar/); const i = alan(kart(h), 'Personele ödeme hesabı'); assert.deepEqual([i.value, i.disabled], ['', true]); bas(h, 'Yevmiyeyi Kopyala'); assert.doesNotMatch(h.giden('clipboard-write').at(-1)[1], /102\t|Personele Ödeme/);
 });
+
+/* ================= Taksi belgesinde köprü / otoyol geçişi ================= */
+test('Taksi fişindeki köprü geçişi ulaşımdır: tamamı 770.02, 689 ve 950/951 yok; formdan seçilen kategori ezilmez', () => {
+  const j = (ek = {}, ilk = 'ulasim') => okc([['YOLCULUK BEDELİ', ilk, '20', '600,00'], ['KÖPRÜ GEÇİŞ ÜCRETİ', 'binek_bakim_otopark', '0', '95,00']], { satici: 'Ticari Taksi', toplamKdv: '100,00', toplam: '695,00', ...ek });
+  const s = denetle(j()); assert.deepEqual([kod(s, '770.02'), kod(s, '770'), kod(s, '191'), kod(s, '689'), kod(s, '950'), kod(s, '951', 'alacak'), kod(s, '335', 'alacak')], [595, 595, 100, 0, 0, 0, 695]); assert.ok(s.tamam && s.temiz); dengeli(s.satirlar);
+  const kat = (x) => coz(x).kalemler[1].kat; for (const x of [j({ satici: 'Ali Yılmaz' }), j({ satici: 'BİTAKSİ' }, 'diger'), j({ satici: 'X', belgeAdi: 'Yolcu Taşıma Faturası' }, 'diger'), j({ satici: 'X', ibareler: ['TAKSİMETRE FİŞİ'] }, 'diger')]) assert.equal(kat(x), 'ulasim'); assert.equal(kat(j({ satici: 'Taksim Oto', ibareler: ['2. TAKSİT'] }, 'diger')), 'binek_bakim_otopark');
+  const b = coz(j()); const d = A.duzelt(b, { ...b, toplam: '695', toplamKdv: '100', kalemler: b.kalemler.map((x, i) => ({ ad: x.ad, kat: i ? 'binek_bakim_otopark' : x.kat, o: String(x.o), t: String(x.t) })) }); assert.equal(d.kalemler[1].kat, 'binek_bakim_otopark'); assert.match(A.SISTEM, /geçiş ücretine ulasim yaz/);
+});
+
+test('Bağımsız HGS / köprü fişi binek araç gideri kalır: %70 gider, %30 KKEG ve 950/951', () => {
+  for (const ad of ['HGS GEÇİŞ ÜCRETİ', 'KÖPRÜ GEÇİŞ ÜCRETİ']) { const s = denetle(okc([[ad, 'binek_bakim_otopark', '0', '100,00']], { satici: 'Karayolları Genel Müdürlüğü', toplam: '100,00' })); assert.deepEqual(satir(s), [['1', '770.04', 70, 0], ['1', '689', 30, 0], ['1', '335', 0, 100], ['2', '950', 30, 0], ['2', '951', 0, 30]], ad); }
+});

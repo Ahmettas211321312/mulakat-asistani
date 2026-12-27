@@ -97,6 +97,13 @@
     const m = new Map(); const poset = l.filter((x) => !x.vergi && POSET.test(fold(x.ad))); if (!poset.length) return l; l.forEach((x) => { if (!x.vergi && x.t > 0 && kategori(x.kat) && !poset.includes(x)) m.set(x.kat, (m.get(x.kat) || 0) + kr(x.t)); });
     const [ana] = [...m].sort((p, q) => q[1] - p[1]); if (ana) poset.forEach((x) => { x.kat = ana[0]; }); return l;
   }
+  /* Taksi / yolcu taşıma belgesindeki köprü, tünel ve otoyol geçişi yolculuk bedelinin parçasıdır: şirketin binek aracının gideri olmadığından GVK md. 40/5 uygulanmaz.
+   * Gösterge satıcıda, belge adında, ibarede ya da geçiş dışındaki bir kalemdedir (Taksim ve taksit taksi değildir). Yalnız okumada çalışır; formdan seçilen kategoriye dokunmaz */
+  const TAKSI = /\b(?:bi|i)?taksi(?:metre\w*|ci\w*|si|ler\w*)?\b|\btaxi\b|\buber\b|yolcu tasi(?:ma|ti)/; const YOL_GECIS = /^(?!.*(?:otopark|ceza)).*(?:\bkopru|\btunel|\botoyol|\bgecis|\b[ho]gs\b)/; const YOL_KAT = new Set(['binek_bakim_otopark', 'ticari_arac', 'diger', '']);
+  function taksiGecis(l, ...baslik) {
+    const gecis = l.filter((x) => YOL_GECIS.test(fold(x.ad))); if (!gecis.length) return;
+    if (baslik.some((x) => TAKSI.test(fold(x))) || l.some((x) => !gecis.includes(x) && (x.kat === 'ulasim' || TAKSI.test(fold(x.ad))))) gecis.forEach((x) => { if (YOL_KAT.has(x.kat)) x.kat = 'ulasim'; });
+  }
   function turBul(ham, ad) {
     if (Object.hasOwn(TUR, String(ham))) return ham; const n = fold(`${metin(ham, 40)} ${metin(ad, 60)}`);
     if (/slip/.test(n)) return 'pos_slip'; if (/bilgi fis|adisyon|hesap pusula|proforma|siparis/.test(n)) return 'bilgi_fisi'; if (/fatura/.test(n)) return 'e_arsiv_fatura'; if (/okc|yazar ?kasa|perakende/.test(n)) return 'okc_fisi'; return 'diger';
@@ -112,7 +119,7 @@
     vh.forEach((x) => { const ad = metin(x.ad, 60) || 'Diğer vergi'; const n = fold(ad); kalemler.push({ ad, kat: OIV.test(n) ? 'oiv' : MTV.test(n) ? 'mtv' : /konaklama/.test(n) ? 'konaklama' : '', o: null, t: S(x.tutar, 'kalem', ad), vergi: true }); });
     const toplam = S(j.toplam, 'toplam', 'Genel toplam'); const d = dolu(j.tarih) ? tarih(metin(j.tarih, 12)) : null; if (dolu(j.tarih) && !d) bozuk('tarih', `"${metin(j.tarih, 12)}" tarih olarak okunamadı`);
     const no = (x) => { const v = String(x || '').replace(/\D/g, ''); return v.length === 10 || v.length === 11 ? v : ''; }; const turAd = metin(j.belgeAdi, 60);
-    if (!kalemler.length && toplam !== null) kalemler.push({ ad: turAd || 'Harcama', kat: kategoriBul(turAd, j.kategori), o: null, t: toplam }); marketDuzelt(kalemler, metin(j.satici)); posetBagla(kalemler);
+    if (!kalemler.length && toplam !== null) kalemler.push({ ad: turAd || 'Harcama', kat: kategoriBul(turAd, j.kategori), o: null, t: toplam }); marketDuzelt(kalemler, metin(j.satici)); taksiGecis(kalemler, metin(j.satici), turAd, ...dizi(j.ibareler, 6).map((x) => metin(x, 60))); posetBagla(kalemler);
     dizi(j.okunamayan, 12).forEach((x) => { const y = typeof x === 'string' ? { alan: x } : nesne(x); if (dolu(y.alan)) { const n = fold(y.alan); bozuk(/toplam/.test(n) ? 'toplam' : /kdv|oran/.test(n) ? 'kdv' : /tarih/.test(n) ? 'tarih' : /tutar|kalem|fiyat/.test(n) ? 'kalem' : /vkn|tckn|vergi no|kimlik/.test(n) ? 'vkn' : 'diger', `${metin(y.alan, 30)}: ${metin(y.neden, 80) || 'net okunmuyor'}`); } });
     return {
       tur: turBul(j.belgeTuru, j.belgeAdi), turAd, ibare: metin(dizi(j.ibareler, 6).map((x) => metin(x, 60)).filter(Boolean).join(' · '), 200), tarih: d ? iso(d) : '', saat: /^\d{1,2}[:.]\d{2}/.test(metin(j.saat, 8)) ? metin(j.saat, 5).replace('.', ':') : '',
@@ -492,7 +499,8 @@ ALANLAR
 - ibareler: "MALİ DEĞERİ YOKTUR", "BİLGİ FİŞİ", "FATURAYA DÖNÜŞTÜRÜLECEK", "İPTAL" gibi ibareler, yazdığı gibi. gun: araç kiralama günü, gece: konaklama gecesi.
 kategori, her kalem için biri:
 yemek restoran, kafe, paket yemek, hemen yenecek hazır yiyecek, alkolsüz içecek · konaklama otel · ulasim taksi, otobüs, tren, uçak, metro · binek_yakit akaryakıt, araç şarjı · binek_bakim_otopark otopark, köprü ve otoyol geçişi, yıkama, bakım, lastik · binek_kira araç kiralama · ticari_arac kamyonet, panelvan, kamyon gideri · kirtasiye kâğıt, kalem, toner · kargo kargo, kurye, posta · temsil_agirlama müşteri ağırlama, çiçek, hediye · diger bunlara uymayan iş gideri · alkol_tutun bira, şarap, rakı, sigara · ceza trafik cezası, idari para cezası · kisisel giyim, kozmetik, kişisel bakım, oyuncak, ev eşyası; süpermarketten alınan kiloluk çiğ et, tavuk, balık, sebze, bakliyat ve öbür ev alışverişi (yemek DEĞİL)
-Alışveriş poşetine fişteki asıl ürünlerin kategorisini yaz.`;
+Alışveriş poşetine fişteki asıl ürünlerin kategorisini yaz.
+Taksi ya da yolcu taşıma belgesindeki (taksimetre, BiTaksi, Uber) köprü, tünel, otoyol ve geçiş ücretine ulasim yaz; tek başına HGS/OGS, köprü ya da otoyol fişi binek_bakim_otopark kalır.`;
   // o: { gorseller:[{ mime, data }], dusunme, medya }
   function istekKur(o) {
     return {
