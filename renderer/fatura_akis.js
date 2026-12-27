@@ -122,6 +122,8 @@ if (typeof document !== 'undefined' && typeof store !== 'undefined' && window.FA
     // Belge alanları: okunamayan rakam elle girilir, aynı kilitten yeniden geçer
     const d = ekle(el('details')); d.open = !s.tamam; d.appendChild(el('summary', '', s.tamam ? 'Belgeden okunanlar (düzelt)' : 'Doğru rakamı gir ve yeniden hesapla')); const df = el('div', 'st-form'); d.appendChild(df); const giris = {}; const kotu = new Set(s.hatalar.map((x) => x.alan));
     F.formAlanlari(b).forEach((x) => { const l = el('label'); l.appendChild(el('span', '', x.ad)); const i = el('input'); i.type = 'text'; i.value = x.v; if (!s.tamam && kotu.has(x.alan)) i.className = 'fis-kotu'; giris[x.k] = i; l.appendChild(i); df.appendChild(l); });
+    // Belgede yalnız vergi/ödeme kuru varsa kullanıcı onaylamadan TL'ye çevrilmez
+    const ka = !s.tamam && kotu.has('kur') && !b.kur && kyt && kyt.u && kyt.u.kurAday; if (ka) d.appendChild(dugme(`${ka.ad[0].toLocaleUpperCase('tr-TR')}${ka.ad.slice(1)} ${ka.v.toLocaleString('tr-TR', { maximumFractionDigits: 6 })}: doğru, bununla hesapla`, 'purple', () => { kyt.not.unshift(`Kur, belgedeki ${ka.ad} alanından senin onayınla alındı.`); const y = F.duzelt(b, { kur: String(ka.v).replace('.', ',') }); sonucKarti(F.isle(y, secim), secim, k, kyt); }));
     const yl = el('label', 'chk'); const yok = el('input'); yok.type = 'checkbox'; yok.checked = b.kdvYok; yl.append(yok, ' Belgede KDV yok'); d.appendChild(yl);
     d.appendChild(dugme('Düzelt ve Yeniden Hesapla', 'teal', () => { try { const y = F.duzelt(b, Object.fromEntries(Object.entries(giris).map(([a, i]) => [a, i.value])), yok.checked); sonucKarti(F.isle(y, secim), secim, k, kyt); } catch (e) { showToast(e.message, 'err'); } }));
 
@@ -172,7 +174,7 @@ if (typeof document !== 'undefined' && typeof store !== 'undefined' && window.FA
           if (d.size > X.MAX.bayt) throw new Error('XML dosyası 5 MB sınırını aşıyor.');
           X.oku(new Uint8Array(await d.arrayBuffer())).forEach((u) => {
             const m = defter.bak(u); if (m) { red({ u, mukerrer: true, neden: m.neden, kayit: m.kayit }); return; } if (kayitlar.length >= EN_COK) throw new Error(`Bir oturumda en çok ${EN_COK} belge işlenir; listeyi temizleyip devam et.`);
-            const k = { id: ++sira, kaynak: 'XML', dosya: ad, u, secim: {}, s: null, kart: null, not: [...u.uyari] }; const e = ayniNo(u.no, u.tarih); if (e && !e.u) { k.not.unshift('Bu belge ekrandan da okunmuştu: XML kaydı geçerli sayıldı, fişi bir kez kaydet.'); kayitlar.splice(kayitlar.indexOf(e), 1); } defter.ekle(u, k); kayitlar.push(k); yeni.push(k);
+            const k = { id: ++sira, kaynak: 'XML', dosya: ad, u, secim: {}, s: null, kart: null, not: u.uyari.filter((x) => !u.kotu.some((y) => y.alan === 'kimlik') || !/VKN\/TCKN (?:okunamadı|kontrol)|^ETTN yok/.test(x)) }; /* kimlik hatası kartta zaten kilit olarak yazar */ const e = ayniNo(u.no, u.tarih); if (e && !e.u) { k.not.unshift('Bu belge ekrandan da okunmuştu: XML kaydı geçerli sayıldı, fişi bir kez kaydet.'); kayitlar.splice(kayitlar.indexOf(e), 1); } defter.ekle(u, k); kayitlar.push(k); yeni.push(k);
           });
         } catch (e) { red({ hata: U.hataMetni(e) }); }
         if (i % 4 === 3) await new Promise((r) => { setTimeout(r, 0); }); // çok dosyada pencere donmasın
