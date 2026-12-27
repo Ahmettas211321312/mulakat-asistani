@@ -22,7 +22,7 @@
   const cipler = new Map();
   M.KATALOG.forEach((g) => {
     $('beyanKatalogIc').appendChild(el('div', 'by-grup', g.grup)); const s = el('div', 'by-cip');
-    g.kalem.forEach((k) => { const b = dugme(k.ad, '', () => { if (son && son.beyan.some((x) => x.id === k.id)) { ek = ek.filter((x) => x !== k.id); if (!haric.includes(k.id)) haric.push(k.id); } else { haric = haric.filter((x) => x !== k.id); ek.push(k.id); acik.add(k.id); } hesapla(); }); b.setAttribute('aria-pressed', 'false'); cipler.set(k.id, b); s.appendChild(b); }); $('beyanKatalogIc').appendChild(s);
+    g.kalem.forEach((k) => { const b = dugme(k.ad, '', () => { if (son && son.beyan.some((x) => x.id === k.id)) { ek = ek.filter((x) => x !== k.id); if (!haric.includes(k.id)) haric.push(k.id); } else { haric = haric.filter((x) => x !== k.id); ek.push(k.id); acik.add(k.id); } hesapla(); }); b.setAttribute('aria-pressed', 'false'); b.dataset.beyan = k.id; cipler.set(k.id, b); s.appendChild(b); }); $('beyanKatalogIc').appendChild(s);
   });
   const cipYenile = () => cipler.forEach((b, id) => b.setAttribute('aria-pressed', String(!!son && son.beyan.some((x) => x.id === id))));
   // Bildirimin dönemi cihazın saat diliminden bağımsız, Türkiye saatine göre seçilir.
@@ -75,7 +75,7 @@
   }
   const sonGun = (b) => b.sure.metin || gun(b.sure.son);
   function beyanKart(b) {
-    const k = el('div', `st-kart ${b.kilitli ? 'by-kilit' : 'by-hazir'}`); const u = el('div', 'st-ust'); u.appendChild(el('b', '', b.ad)); u.appendChild(el('span', '', `Son gün ${sonGun(b)}`)); k.appendChild(u);
+    const k = el('div', `st-kart ${b.kilitli ? 'by-kilit' : 'by-hazir'}`); k.dataset.beyan = b.id; const u = el('div', 'st-ust'); u.appendChild(el('b', '', b.ad)); u.appendChild(el('span', '', `Son gün ${sonGun(b)}`)); k.appendChild(u);
     if (b.gerekmez) k.appendChild(rozet(true, 'Mizana göre gerekmiyor')); else if (b.kilitli) k.appendChild(rozet(false, `Kilitli — ${b.kilit.length} eksik/hata: ${b.kilit.slice(0, 3).join(' · ')}${b.kilit.length > 3 ? ' …' : ''}`)); else k.appendChild(rozet(true, b.sonuc ? `${b.sonuc.ad}: ${TL(b.sonuc.v)} TL` : b.id === 'notlar' ? 'Bilgi listesi' : 'Ödenecek tutar yok'));
     b.uyarilar.forEach((x) => k.appendChild(rozet(false, x)));
     if (b.alanlar.length) { const bosS = b.alanlar.filter((a) => a.eksik && a.zorunlu && a.tur === 'sayi'); const n = b.alanlar.filter((a) => a.eksik && a.zorunlu).length; k.appendChild(bolum(b.id, `Eksik Bilgi Girişi${n ? ` (${n} zorunlu alan boş)` : ' ✓'}`, [form(b), bosS.length > 1 ? dugme(`Boş ${bosS.length} tutar bende yok (0 yaz)`, '', () => { bosS.forEach((a) => { giris[a.k] = '0'; }); hesapla(); }) : null])); }

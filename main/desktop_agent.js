@@ -245,6 +245,9 @@ function kisayolKomut(komut, kendi) {
   const m = String(komut).trim().replace(/[.!?]+$/, '').match(/^(.{1,60}?)\s+(?:aç|açar mısın|açsana|ac|başlat|çalıştır)$/iu); if (!m || !(kendi || []).length) return null;
   const n = [nk(m[1]).trim(), ...adBicimleri(m[1])]; const x = kendi.find((k) => n.includes(nk(k.ad).trim())); return x ? planCoz({ adimlar: [{ eylem: 'open_app', ad: x.ad }] }) : null;
 }
+const bilinenUygulama = (ad) => adBicimleri(ad).some((x) => TAKMA[x] || YERLESIK[x]);
+// Sözün yerel sözlükte KESİN bir masaüstü karşılığı var mı? "X aç" yalnız bilinen bir programsa sayılır ("göz temasını aç" program değildir)
+function masaustuSozu(komut) { const p = hizliKomut(komut) || yerelKomut(komut); return !!p && !p.adimlar.some((a) => a.eylem === 'open_app' && !bilinenUygulama(a.ad)); }
 function yerelKomut(komut) {
   const n = nk(komut); const p = (adimlar) => planCoz({ adimlar });
   if (/ (ve|sonra|ardindan) /.test(n)) return null;
@@ -258,8 +261,7 @@ function yerelKomut(komut) {
   if (site) return p([{ eylem: 'open_url', url: BILINEN_SITE[site], tarayici: (m[1] || '').toLowerCase() }]);
   if (m[1]) return null;
   if (/ (klasoru|klasorunu) $/.test(` ${ad} `) || KLASOR[ad]) return p([{ eylem: 'open_folder', klasor: ad.replace(/ (klasoru|klasorunu)$/, '') }]);
-  const bilinen = adBicimleri(ad).some((x) => TAKMA[x] || YERLESIK[x]);
-  return !bilinen && / (hata|dosya|tablo|sekme|menu|dugme|buton|fatura|rapor|sayfa|mizan|ekstre|bu|su|bunu|sunu|ilk|son|yeni)\w{0,4} /.test(` ${ad} `) ? null : p([{ eylem: 'open_app', ad: m[2].trim() }]);
+  return !bilinenUygulama(ad) && / (hata|dosya|tablo|sekme|menu|dugme|buton|fatura|rapor|sayfa|mizan|ekstre|bu|su|bunu|sunu|ilk|son|yeni)\w{0,4} /.test(` ${ad} `) ? null : p([{ eylem: 'open_app', ad: m[2].trim() }]);
 }
 // Yalnız tek başına söylenirse onaydır: "bunu onayla" gibi bir cümle onay sayılmaz
 function onayMi(s) { return /^ (onayla|onayliyorum|onaylandi|evet onayla|tamam onayla|uygula) $/.test(nk(s)); }
@@ -430,4 +432,4 @@ function ozet(plan) {
   return l.length <= 3 ? l : [l[0], l[1], l.slice(2).join(' → ')]; // hiçbir adım gizlenmez
 }
 
-module.exports = { EYLEMLER, MAX_ADIM, planCoz, sinifla, kapi, komutYasak, hedefKontrol, kutuDip, kutuPiksel, tusCoz, uygulamaCoz, kisayollariOku, baslatMenusu, pathtaBul, klasorCoz, urlKontrol, yerelKomut, hizliKomut, kisayolKomut, belgeKomutu: SES_KOMUT.belgeKomutu, programSitesi: (ad) => adBicimleri(ad).map((n) => SES_KOMUT.PROGRAM_SITESI[n]).find(Boolean) || '', onayMi, devamMi, iptalMi, PROFILLER, profilBul, istem, istekKur, planIste, yardimciBaslat, yardimciHata, yardimciYolu, yurut, ozet, BILINEN_SITE };
+module.exports = { EYLEMLER, MAX_ADIM, planCoz, sinifla, kapi, komutYasak, hedefKontrol, kutuDip, kutuPiksel, tusCoz, uygulamaCoz, kisayollariOku, baslatMenusu, pathtaBul, klasorCoz, urlKontrol, yerelKomut, hizliKomut, masaustuSozu, kisayolKomut, belgeKomutu: SES_KOMUT.belgeKomutu, programSitesi: (ad) => adBicimleri(ad).map((n) => SES_KOMUT.PROGRAM_SITESI[n]).find(Boolean) || '', onayMi, devamMi, iptalMi, PROFILLER, profilBul, istem, istekKur, planIste, yardimciBaslat, yardimciHata, yardimciYolu, yurut, ozet, BILINEN_SITE };

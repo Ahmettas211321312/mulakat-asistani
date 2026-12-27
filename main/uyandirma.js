@@ -137,10 +137,10 @@ function olustur({ fork, uyandi, bildir = () => {}, kok = path.join(__dirname, '
     return { durum: 'nobet', mesaj: '' };
   }
 
-  // Tek tetikleme noktası: nöbetteki motor ve Dinle açıkken aday kanalı
-  function tetikle() {
+  // Tek tetikleme noktası: nöbetteki motor ve Dinle açıkken aday kanalı (soz: "Hey Copilot"tan sonra aynı nefeste söylenen masaüstü komutu)
+  function tetikle(soz = '') {
     const t = Date.now();
-    if (t - son < TEKRAR_MS || !uyandi()) return false; // uyandi: rehber açılamadıysa ya da iş üstündeyse false, nöbet sürer
+    if (t - son < TEKRAR_MS || !uyandi(soz)) return false; // uyandi: rehber açılamadıysa ya da iş üstündeyse false, nöbet sürer
     son = t;
     nobette = false; // arayüz, rehber işini bitirince nöbeti yeniden başlatır
     return true;

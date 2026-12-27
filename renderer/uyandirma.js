@@ -19,6 +19,8 @@
   return {
     soylendi: (s) => ICINDE.test(String(s || '')),
     adGecti: (s) => AD.test(String(s || '')),
+    // "KDV nedir? Hey Copilot, hızı yavaşa al" → { once: 'KDV nedir?', sonra: 'hızı yavaşa al' } | null (söz yok)
+    ayir: (s) => { const m = ICINDE.exec(String(s || '')); return m && { once: m.input.slice(0, m.index).trim(), sonra: m.input.slice(m.index + m[0].length).replace(/^[\s"“”'‘’,.!?:;-]+/, '').trim() }; },
     at: (s) => String(s || '').replace(BASTA, '') // "Hey Copilot, Excel'i aç" → "Excel'i aç"
   };
 }));
@@ -118,8 +120,8 @@
     }
     if (kesin) adayTetik = false;
   };
-  // Görüşmecinin sesi hoparlörden mikrofona sızdıysa tetiklenmez
-  const gorusmeciDedi = () => [latestInterimText, pendingTranscript, ...recentFinals.interviewer.filter((x) => Date.now() - x.ts < 6000).map((x) => x.tokens.join(' '))].some(UYANDIRMA.adGecti);
+  // Görüşmecinin sesi hoparlörden mikrofona sızdıysa tetiklenmez (sesli komutlar da buna bakar: renderer/sesli_komut.js)
+  const gorusmeciDedi = window.uyandirmaSizdi = () => [latestInterimText, pendingTranscript, ...recentFinals.interviewer.filter((x) => Date.now() - x.ts < 6000).map((x) => x.tokens.join(' '))].some(UYANDIRMA.adGecti);
 
   bridge.on('uyandirma-olay', (o) => {
     if (!o) return;

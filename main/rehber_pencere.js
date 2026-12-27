@@ -4,7 +4,8 @@
  * Canlı mülakat hattından ayrıdır: kendi penceresi, kendi ses soketi, kendi Gemini isteği vardır.
  * Durumlar: kapali → dinliyor → dusunuyor → (onizleme → yurutuyor) → bitti.  Esc her durumda kapali'ya döner.
  * d: { electron:{BrowserWindow,ipcMain,screen,desktopCapturer,globalShortcut,shell,app,clipboard}, kok, istek(url,init), ayar(), korumali(), dilKurali(), spawnFn?,
- *      belge?(istek): "ekrandaki faturayı işle" komutunu ana pencereye devreder, anaPencere?(gizle), serit?(): açık Göz Teması şeridinin yeri,
+ *      belge?(istek): "ekrandaki faturayı işle" komutunu ana pencereye devreder, uygulama?(soz): Copilot PRO'nun kendi komutunu ana pencereye devreder,
+ *      anaPencere?(gizle), serit?(): açık Göz Teması şeridinin yeri,
  *      degisti?(durum): "Hey Copilot" nöbeti rehber çalışırken susar }
  * ============================================================ */
 const path = require('path');
@@ -13,6 +14,7 @@ const { spawn } = require('child_process');
 const A = require('./desktop_agent.js');
 const FIS = require('./fis_ekran.js');
 const { at: uyandirmayiAt } = require('../renderer/uyandirma.js');
+const UYG = require('../renderer/sesli_komut.js');
 
 const API = 'https://generativelanguage.googleapis.com/v1beta/models/';
 const TARAYICI = { chrome: ['Google\\Chrome\\Application\\chrome.exe'], edge: ['Microsoft\\Edge\\Application\\msedge.exe'], firefox: ['Mozilla Firefox\\firefox.exe'] };
@@ -21,7 +23,7 @@ const bekle = (ms) => new Promise((r) => setTimeout(r, ms));
 function olustur(d) {
   const { BrowserWindow, ipcMain, screen, desktopCapturer, globalShortcut, shell, app } = d.electron;
   const win32 = d.win32 !== undefined ? d.win32 : process.platform === 'win32';
-  let w = null; let durum = 'kapali'; let nesil = 0; let ekran = null; let aktif = null; let yar = null; let ctrl = null; let bekleyen = null; let kare = null; let uygListe = null; let fokusSoz = Promise.resolve(); let fis = null; let fisSira = 0; let uyandirildi = false;
+  let w = null; let durum = 'kapali'; let nesil = 0; let ekran = null; let aktif = null; let yar = null; let ctrl = null; let bekleyen = null; let kare = null; let uygListe = null; let fokusSoz = Promise.resolve(); let fis = null; let fisSira = 0; let uyandirildi = false; let hazirSoz = '';
   const canli = () => !!w && !w.isDestroyed();
   const yolla = (o) => { if (canli()) w.webContents.send('rehber-durum', o); };
   const durumAl = (yeni) => { if (yeni === durum) return; durum = yeni; if (d.degisti) d.degisti(yeni); };
@@ -64,14 +66,20 @@ function olustur(d) {
     w.loadFile(path.join(d.kok, 'rehber.html')).catch(() => kapat());
     return true;
   }
-  // "Hey Copilot": kapalıysa açılır, sonuç ekranındaysa yeni komut dinler; iş üstündeyken dokunulmaz. Söz gelmezse kendiliğinden kapanır
-  function uyan() {
-    if (!canli()) { ac(); uyandirildi = true; return true; }
+  // "Hey Copilot": kapalıysa açılır, sonuç ekranındaysa yeni komut dinler; iş üstündeyken dokunulmaz. Söz gelmezse kendiliğinden kapanır.
+  // soz: Dinle açıkken aynı nefeste söylenen komut. Yerel sözlükte varsa beklemeden çalışır; ekrana bakmayı gerektirecekse çubuk açılıp yeniden dinler
+  function uyan(soz = '') {
+    if (soz && (UYG.coz(soz) || {}).hata && typeof d.uygulama === 'function' && !yerelMi(soz)) { d.uygulama(soz); return true; } // zincirin anlaşılmayan parçasını ana pencere söyler
+    const hazir = soz && yerelMi(soz) ? soz : '';
+    if (!canli()) { ac(); uyandirildi = true; hazirSoz = hazir; return true; }
     if (durum !== 'bitti') return false;
-    nesil++; gec('dinliyor', { cizim: [], uyandirma: true }); return true;
+    nesil++; uyandirildi = true; gec('dinliyor', { cizim: [], uyandirma: true }); if (hazir) komut(hazir); return true;
   }
+  const yerelMi = (s) => !!(A.kisayolKomut(s, A.kisayollariOku(d.ayar().rehberKisayollar)) || A.belgeKomutu(s) || A.hizliKomut(s) || A.yerelKomut(s));
+  // Komut ana pencerede çalıştıysa aynı sözü bekleyen çubuk kapanır
+  function birak() { if (canli() && uyandirildi && durum === 'dinliyor') kapat(); }
   function kapat() {
-    const fisVardi = !!fis; fis = null; nesil++; uyandirildi = false; durumAl('kapali'); bekleyen = null; kare = null;
+    const fisVardi = !!fis; fis = null; nesil++; uyandirildi = false; hazirSoz = ''; durumAl('kapali'); bekleyen = null; kare = null;
     if (ctrl) { ctrl.abort(); ctrl = null; }
     if (yar) { yar.oldur(); yar = null; } // yürüyen tuş/fare işlemi de anında kesilir
     try { globalShortcut.unregister('Escape'); } catch { /* yoksay */ }
@@ -164,11 +172,19 @@ function olustur(d) {
   }
 
   /* ---------- Komut akışı ---------- */
+  // Copilot PRO'nun kendi düğmelerine ait söz ("hızı yavaşa al", "ayarları aç") ana pencerede çalışır ve çubuk kapanır; masaüstü sözlüğü ve model denenmez.
+  // Kullanıcının kendi kısayol adı ve "ekrandaki faturayı işle" ailesi önce gelir
+  function uygulamaya(s) {
+    if (typeof d.uygulama !== 'function' || A.kisayolKomut(s, A.kisayollariOku(d.ayar().rehberKisayollar)) || A.belgeKomutu(s)) return false;
+    if (!UYG.uygulamanin(s, { masaustu: A.masaustuSozu, uyandirildi, serit: typeof d.serit === 'function' && !!d.serit() })) return false;
+    kapat(); d.uygulama(s); return true;
+  }
   async function komut(ham) {
     const s = uyandirmayiAt(String(ham || '').replace(/\s+/g, ' ').trim()).slice(0, 500); // "Hey Copilot, Excel'i aç" → "Excel'i aç"
     if (!s || !canli()) return;
     if (durum === 'onizleme') { if (A.onayMi(s) || (bekleyen && bekleyen.devam && A.devamMi(s))) return onayla(bekleyen && bekleyen.no); if (A.iptalMi(s)) return kapat(); return; }
     if (durum === 'dusunuyor' || durum === 'yurutuyor') { if (A.iptalMi(s)) kapat(); return; }
+    if (uygulamaya(s)) return;
     if (A.iptalMi(s)) return kapat();
     if (A.onayMi(s)) return;
     const no = nesil; const gecerli = () => no === nesil && canli();
@@ -253,13 +269,13 @@ function olustur(d) {
   }
 
   /* ---------- IPC: yalnız rehber penceresinden ---------- */
-  ipcMain.on('rehber-hazir', (e) => { if (benim(e)) { const a = d.ayar(); yolla({ durum, basla: true, dgKey: String(a.dgKey || ''), altDolu: altDolu(), ...(fis ? { sessiz: true } : {}), ...(uyandirildi ? { uyandirma: true } : {}) }); if (fis) fisGoster(); } });
+  ipcMain.on('rehber-hazir', (e) => { if (benim(e)) { const a = d.ayar(); const soz = hazirSoz; hazirSoz = ''; yolla({ durum, basla: true, dgKey: String(a.dgKey || ''), altDolu: altDolu(), ...(fis || soz ? { sessiz: true } : {}), ...(uyandirildi ? { uyandirma: true } : {}) }); if (fis) fisGoster(); else if (soz) komut(soz); } });
   ipcMain.on('rehber-komut', (e, s) => { if (benim(e) && typeof s === 'string') komut(s); });
   ipcMain.on('rehber-onay', (e, no) => { if (benim(e)) onayla(no); });
   ipcMain.on('rehber-iptal', (e) => { if (benim(e)) kapat(); });
   ipcMain.on('rehber-dinle', (e) => { if (benim(e) && durum === 'bitti') { nesil++; gec('dinliyor', { cizim: [] }); } });
   ipcMain.on('rehber-fare', (e, ustunde) => { if (benim(e) && durum !== 'yurutuyor') tikGec(!ustunde); });
 
-  return { ac, uyan, kapat, gizlilik, komut, onayla, fis: fisAc, durum: () => durum, pencere: () => w };
+  return { ac, uyan, birak, kapat, gizlilik, komut, onayla, fis: fisAc, durum: () => durum, pencere: () => w };
 }
 module.exports = { olustur };
