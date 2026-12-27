@@ -42,8 +42,15 @@
     if (terimli) ['Excel', 'Word', 'Chrome', 'Edge', 'GİB', 'Logo', 'Orka', 'Luca', 'SAP', 'Spotify', 'PowerShell', 'Google', 'YouTube', 'Twitter', 'LinkedIn', 'Gmail', 'WhatsApp Web', 'İnteraktif Vergi Dairesi', 'e-Defter', 'TCMB', 'sekme', 'sustur', 'fatura', 'yevmiye fişi', 'muhasebe kaydı', 'onayla', 'iptal', 'Göz Teması', 'Stüdyo', 'Beyanname', 'Prova', 'prompter', 'opaklık', 'mizan', 'muavin', 'ters kayıt', 'hızı yavaşa al', 'şirketini kaydet', 'ayarlar'].forEach((t) => q.append('keyterm', t));
     let ws; try { ws = new WebSocket(`wss://api.deepgram.com/v1/listen?${q}`, ['token', dgKey]); } catch { akis.getTracks().forEach((t) => t.stop()); yaz('Deepgram anahtarı geçersiz biçimde.', true); return; }
     const bu = { akis, ws, kayit: null }; ses = bu; let acildi = false; let kesin = ''; let ara = ''; let bitis = null;
+    // Ara metin 4 sn sonra gönderildiyse aynı sesin kesin metni sonradan yine gelir. tuketilen: gönderilen sesin bittiği an ve metni; yalnız devamı işlenir
+    let araSes = null; let tuketilen = null; const sade = (x) => x.toLocaleLowerCase('tr-TR').replace(/[^\p{L}\p{N}]/gu, ''); const sozler = (x) => x.split(/\s+/).filter(sade);
+    const devami = (m, bas, kelimeler) => {
+      if (!tuketilen || !(bas < tuketilen.son - 0.05)) return m; // başka ses: aynı söz yeniden söylense de yeni komuttur
+      const l = sozler(m); const g = sozler(tuketilen.metin); if (g.every((x, i) => l[i] && sade(x) === sade(l[i]))) return l.slice(g.length).join(' ');
+      return (Array.isArray(kelimeler) && kelimeler.length ? kelimeler.filter((x) => (x.start + x.end) / 2 >= tuketilen.son).map((x) => x.punctuated_word || x.word) : l.slice(g.length)).join(' '); // kesin metin baştaki sözcükleri değiştirmiş
+    };
     // Cümle bitti: "speech_final" gelmezse (paket kaybı, kopma) kesin metin 1,5 sn, yalnız ara metin varsa 4 sn sessizlikten sonra yine de işlenir
-    const soyle = () => { clearTimeout(bitis); const s = `${kesin} ${ara}`.trim(); kesin = ara = ''; if (s && dinlerMi()) window.rehber.komut(s); };
+    const soyle = () => { clearTimeout(bitis); const s = `${kesin} ${ara}`.trim(); const a = ara && araSes; kesin = ara = ''; if (s && dinlerMi()) { if (a) tuketilen = a; window.rehber.komut(s); } };
     setTimeout(() => { if (ses === bu && !acildi) { sesKapat(); yaz('Ses bağlantısı 8 sn içinde kurulamadı (internet?); komutu yazabilirsin.', true); } }, 8000); // ağ kesikken mikrofon açık kalmasın
     ws.onopen = () => {
       if (ses !== bu) return; acildi = true; mik.classList.add('acik');
@@ -52,7 +59,8 @@
     };
     ws.onmessage = (e) => {
       if (ses !== bu) return; let j; try { j = JSON.parse(e.data); } catch { return; } if (j.type !== 'Results') return;
-      const m = (j.channel && j.channel.alternatives && j.channel.alternatives[0] && j.channel.alternatives[0].transcript) || '';
+      const alt = (j.channel && j.channel.alternatives && j.channel.alternatives[0]) || {}; const ham = alt.transcript || ''; const bas = Number(j.start); const son = bas + (Number(j.duration) || 0);
+      const m = ham && devami(ham, bas, alt.words); if (m && !j.is_final) araSes = Number.isFinite(son) ? { son, metin: ham } : null;
       if (m) { kopma = 0; if (j.is_final) { kesin = `${kesin} ${m}`.trim(); ara = ''; } else ara = m; clearTimeout(bitis); bitis = setTimeout(() => { if (ses === bu) soyle(); }, j.is_final ? 1500 : 4000); }
       if (m && sessiz) sessizKur();
       const g = `${kesin} ${ara}`.trim(); if (g && durum === 'dinliyor') giris.value = g;

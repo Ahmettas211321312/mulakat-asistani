@@ -187,13 +187,21 @@ if (typeof document !== 'undefined' && typeof store !== 'undefined') (() => {
     }
   }
 
+  // Ekrandaki önizlemenin kimliği (0: yok). Her yeni dosyada ve temizlemede değişir; sesli onay istendiği önizlemeye bununla bağlanır
+  let sonNo = 0;
+  let onizleme = 0;
+  window.YEDEK_ONIZLEME = () => onizleme;
+
   function clearPreview() {
+    onizleme = 0;
     box.textContent = '';
     box.style.display = 'none';
   }
 
   function preview(y) {
     clearPreview();
+    const bu = onizleme = ++sonNo;
+    const gecerli = () => { if (onizleme !== bu) throw new Error('Yedek önizlemesi değişti. İçe aktarım durdu.'); };
     const info = document.createElement('div');
     const when = new Date(y.tarih);
     info.textContent = `Yedek${Number.isNaN(when.getTime()) ? '' : ` (${when.toLocaleString('tr-TR')})`}: ${Y.summary(y.veri)}. Aynı adlı kayıtta yedekteki (düzenlenmiş cevapta en yenisi) geçerli olur, diğerleri kalır.`;
@@ -209,12 +217,14 @@ if (typeof document !== 'undefined' && typeof store !== 'undefined') (() => {
     ok.addEventListener('click', () => isBildir(ok, iceAktar()));
     async function iceAktar() {
       if (isListening) { say('Önce Dinlemeyi durdur.', 'info'); return false; }
+      if (onizleme !== bu) return say('Yedek önizlemesi değişti. İçe aktarım durdu.', 'err');
       ok.disabled = no.disabled = true;
       try {
         flushAllPendingSaves();
         const before = await bridge.invoke('db-flush');
         if (!before || before.readOnly || before.writeFailed || before.pending) throw new Error('Mevcut ayarlar yazılamadı. İçe aktarım başlatılmadı.');
         if (isListening) throw new Error('Dinleme başladı. Aktarım durdu.');
+        gecerli(); // kayıt beklenirken başka dosya seçildiyse eski yedek uygulanmaz
         const patch = Y.mergeInto(store.data, y.veri);
         store.merge(patch);
         const after = await bridge.invoke('db-flush');

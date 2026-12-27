@@ -169,22 +169,22 @@ if (typeof document !== 'undefined' && typeof store !== 'undefined' && window.FA
     k.appendChild(el('div', 'hint', 'Dosyalar bu cihazdan çıkmaz ve kaydedilmez. Mükerrer kontrolü bu oturumu kapsar; liste temizlenince ya da uygulama kapanınca sıfırlanır.')); kok.appendChild(k);
   }
   async function xmlYukle(dosyalar) {
-    const l = [...dosyalar]; if (!l.length) return false; if (yukleniyor) { showToast('XML dosyaları okunuyor; bitmesini bekle.', 'info'); return false; } yukleniyor = true; xBtn.disabled = true; const yeni = []; const oncekiOlay = olaylar.length; const f0 = firmaYaz(); if (f0 && !X.vknGecerli(f0)) showToast('Firmanın VKN/TCKN\'si hatalı görünüyor; yön belgelerden bulunacak.', 'info');
+    const l = [...dosyalar]; if (!l.length) return false; if (yukleniyor) { showToast('XML dosyaları okunuyor; bitmesini bekle.', 'info'); return false; } yukleniyor = true; xBtn.disabled = true; const yeni = []; let mukerrer = 0; let okunamayan = 0; const f0 = firmaYaz(); if (f0 && !X.vknGecerli(f0)) showToast('Firmanın VKN/TCKN\'si hatalı görünüyor; yön belgelerden bulunacak.', 'info');
     try {
       for (let i = 0; i < l.length; i++) {
         const d = l[i]; const ad = String(d.name || 'dosya.xml').slice(0, 80); durumEl.textContent = `XML okunuyor: ${i + 1} / ${l.length}`; const red = (o) => { if (olaylar.length < EN_COK) olaylar.push({ dosya: ad, ...o }); };
         try {
           if (d.size > X.MAX.bayt) throw new Error('XML dosyası 5 MB sınırını aşıyor.');
           X.oku(new Uint8Array(await d.arrayBuffer())).forEach((u) => {
-            const m = defter.bak(u); if (m) { red({ u, mukerrer: true, neden: m.neden, kayit: m.kayit }); return; } if (kayitlar.length >= EN_COK) throw new Error(`Bir oturumda en çok ${EN_COK} belge işlenir; listeyi temizleyip devam et.`);
+            const m = defter.bak(u); if (m) { mukerrer++; red({ u, mukerrer: true, neden: m.neden, kayit: m.kayit }); return; } if (kayitlar.length >= EN_COK) throw new Error(`Bir oturumda en çok ${EN_COK} belge işlenir; listeyi temizleyip devam et.`);
             const k = { id: ++sira, kaynak: 'XML', dosya: ad, u, secim: {}, s: null, kart: null, not: u.uyari.filter((x) => !u.kotu.some((y) => y.alan === 'kimlik') || !/VKN\/TCKN (?:okunamadı|kontrol)|^ETTN yok/.test(x)) }; /* kimlik hatası kartta zaten kilit olarak yazar */ const e = ayniNo(u.no, u.tarih); if (e && !e.u) { k.not.unshift('Bu belge ekrandan da okunmuştu: XML kaydı geçerli sayıldı, fişi bir kez kaydet.'); kayitlar.splice(kayitlar.indexOf(e), 1); } defter.ekle(u, k); kayitlar.push(k); yeni.push(k);
           });
-        } catch (e) { red({ hata: U.hataMetni(e) }); }
+        } catch (e) { okunamayan++; red({ hata: U.hataMetni(e) }); }
         if (i % 4 === 3) await new Promise((r) => { setTimeout(r, 0); }); // çok dosyada pencere donmasın
       }
     } finally { yukleniyor = false; xBtn.disabled = false; durumEl.textContent = ''; }
-    hesapla(); const m = olaylar.slice(oncekiOlay).filter((x) => x.mukerrer).length; if (m) showToast(`${m} mükerrer belge: ikinci kez fiş üretilmedi.`, 'err'); if (yeni.length === 1) kartAc(yeni[0]);
-    if (!m && !yeni.length) return showToast('Seçilen dosyalardan hiçbiri okunamadı; nedeni listede.', 'err'); return !m; // mükerrer belge sesli zinciri durdurur
+    hesapla(); const sorun = [mukerrer ? `${mukerrer} mükerrer belge: ikinci kez fiş üretilmedi.` : '', okunamayan && (yeni.length || mukerrer) ? `${okunamayan} dosya okunamadı; nedeni listede.` : ''].filter(Boolean).join(' '); if (sorun) showToast(sorun, 'err'); if (yeni.length === 1) kartAc(yeni[0]);
+    if (!mukerrer && !yeni.length) return showToast('Seçilen dosyalardan hiçbiri okunamadı; nedeni listede.', 'err'); return !mukerrer && !okunamayan; // mükerrer ya da okunamayan dosya sesli zinciri durdurur; geçerli belgeler listede kalır
   }
   if (X && xBtn) { xBtn.addEventListener('click', () => { xSec.value = ''; xSec.click(); }); xSec.addEventListener('change', (e) => isBildir(e.target, xmlYukle(e.target.files || []))); [xYon, xFirma].forEach((x) => x.addEventListener('change', () => { if (xmller().length) hesapla(); })); }
 })();

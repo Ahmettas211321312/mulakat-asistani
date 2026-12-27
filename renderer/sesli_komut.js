@@ -325,7 +325,7 @@
   islem('api.test', 'API ve sistem testi', '(api/sistem/baglanti) test~ (yap!/baslat!/calistir!)? | baglanti~ test (et!/ed!)', '(run)? (api/system) test | test (api/connection)', 'API testini başlat', 'testApiBtn', 'API testi başladı; sonuç Ayarlar’da.');
   islem('mevzuat', 'Mevzuatı kontrol et', 'mevzuat~ (kontrol (et!/ed!) | denetle! | guncellik~ kontrol (et!/ed!))', 'check regulations', 'Mevzuatı kontrol et', 'mevzuatCheckBtn', 'Mevzuat kontrolü başladı.');
   islem('yedek.al', 'Yedek al', '(yedek/yedeg~) (al!/{INDIR}) | yedekle!', '(create/export/take) backup', 'Yedek al', 'yedekExportBtn', 'Yedek hazırlanıyor.');
-  komut('yedek.uygula', 'sistem', 'Seçilen yedeği içe aktar (onay ister)', { tr: ['(secilen/sectigim)? (yedek~/yedeg~) (uygula! | ice aktarmay~? basla!)'], en: ['apply backup'], ornek: ['Yedeği uygula'], onayAdi: ['yukle'], onay: (p, u) => u.yedekSorusu(), calistir: (u) => u.yedekUygula() });
+  komut('yedek.uygula', 'sistem', 'Seçilen yedeği içe aktar (onay ister)', { tr: ['(secilen/sectigim)? (yedek~/yedeg~) (uygula! | ice aktarmay~? basla!)'], en: ['apply backup'], ornek: ['Yedeği uygula'], onayAdi: ['yukle'], onay: (p, u) => u.yedekSorusu(), calistir: (u, p, a) => u.yedekUygula((a && a.yedek) || 0) }); // a.yedek: onayın istendiği önizleme (onayIste yazar)
   islem('star.taslak', 'CV’den STAR taslağı', '(star~) taslak~/taslag~ (olustur!/hazirla!/yaz!/cikar!)', '(create)? star draft', 'STAR taslağı oluştur', 'starDraftBtn', 'STAR taslağı hazırlanıyor.');
   islem('ilan.cek', 'İş ilanını siteden çek', '(is)? ilan~ (cek!/getir!)', 'fetch job (post/ad)?', 'İlanı çek', 'fetchJdBtn', 'İlan çekiliyor.');
   islem('sirket.bilgi', 'Şirket bilgisini siteden çek', '({SIRKET}) bilgi~ (cek!/getir!)', 'fetch company info', 'Şirket bilgilerini çek', 'fetchCompanyBtn', 'Şirket bilgisi çekiliyor.');
@@ -578,26 +578,28 @@
    * u: arayüz bağdaştırıcısı (u.ortam, varsa u.durumu ve komutların çağırdığı işlevler). Adımlar sırayla ve bir önceki BİTTİKTEN sonra çalışır.
    * Başarısız adımda zincir durur: sonraki adımlar (özellikle kapatma) çalıştırılmaz ve kullanıcı uyarılır.
    * gecerli(): her yan etkiden ÖNCE sorulur; araya yeni komut, vazgeçme ya da oturum değişimi girdiyse zincir orada biter.
-   * izle(adim, bitti): adımın kendi yan etkisi yapıldı (bitti: uzun işi de bitti); çağıran, adımın kendi değiştirdiği oturumu yabancı değişimden böyle ayırır.
+   * devir: iş başka bir akışa verildi (rehber, fatura) ve henüz bitmedi; ardından yıkıcı adım (kapatma, silme) çalıştırılmaz.
+   * izle(adim, bitti, sonuç): adımın kendi yan etkisi yapıldı (bitti: uzun işi de bitti); çağıran, adımın kendi değiştirdiği oturumu yabancı değişimden böyle ayırır.
    * ortak: komut, karşı tarafın da duyulduğu kanaldan geldi (tek mikrofon): yıkıcı her adım onay ister. */
   async function zincir(adimlar, u, { bildir = () => {}, gecerli = () => true, izle = () => {}, onayli = false, ortak = false } = {}) {
-    const yapilan = []; const red = kapsamHatasi(adimlar); if (red) { bildir({ ok: false, adim: 0, tur: 'err', mesaj: `${red}${adimlar.length > 1 ? ' Hiçbir adım çalıştırılmadı.' : ''}` }); return { ok: false, kapsam: true, yapilan }; }
+    const yapilan = []; let devir = ''; const red = kapsamHatasi(adimlar); if (red) { bildir({ ok: false, adim: 0, tur: 'err', mesaj: `${red}${adimlar.length > 1 ? ' Hiçbir adım çalıştırılmadı.' : ''}` }); return { ok: false, kapsam: true, yapilan }; }
     const calis = async (f, yoksa) => { try { return (await f()) || { ok: true }; } catch (e) { return { ok: false, mesaj: (e && e.message) || yoksa }; } };
     for (let i = 0; i < adimlar.length; i++) {
       if (!gecerli()) return { ok: false, iptal: true, yapilan };
       const a = adimlar[i]; const k = BUL[a.id]; const kalan = adimlar.slice(i + 1); let r;
+      if (devir && k.riskOf(a.p) === NIYET.RISK.yikici) { bildir({ ok: false, adim: i, tur: 'err', mesaj: `"${devir}" henüz bitmedi; bitince yeniden söyle. Çalıştırılmadı: ${[a, ...kalan].map((x) => BUL[x.id].ad).join(', ')}.` }); return { ok: false, adim: i, yapilan }; }
       if (!k.ortam.includes(u.ortam)) r = { ok: false, tur: 'info', mesaj: ortamDisi(k) };
       else {
         const soru = onayli && i === 0 ? '' : (k.onay ? k.onay(a.p, u) : '') || (ortak && a.id !== 'onayla' && k.riskOf(a.p) === NIYET.RISK.yikici ? `${kisaAd(k)}.` : '');
         if (soru) { bildir({ ok: true, adim: i, tur: 'err', soru: true, mesaj: `${soru} Onaylamak için "Hey Copilot, onayla" de.` }); return { ok: true, onay: adimlar.slice(i), soru, yapilan }; }
-        r = await calis(() => k.execute(u, a.p, a), 'Komut çalıştırılamadı.'); izle(a, false); if (!gecerli()) return { ok: false, iptal: true, yapilan };
+        r = await calis(() => k.execute(u, a.p, a), 'Komut çalıştırılamadı.'); izle(a, false, r); if (!gecerli()) return { ok: false, iptal: true, yapilan };
         if (r.ok && r.bitis) { // uzun iş: önce ne yapıldığı gösterilir, sonuç işin kendi sözünden (Promise) okunur; sonraki adım ancak o bitince başlar
-          const { mesaj } = r; if (mesaj) bildir({ ok: true, adim: i, tur: r.tur || 'ok', mesaj }); r = await calis(() => r.bitis, 'İşlem tamamlanamadı.'); izle(a, true); if (!gecerli()) return { ok: false, iptal: true, yapilan };
+          const { mesaj } = r; if (mesaj) bildir({ ok: true, adim: i, tur: r.tur || 'ok', mesaj }); r = await calis(() => r.bitis, 'İşlem tamamlanamadı.'); izle(a, true, r); if (!gecerli()) return { ok: false, iptal: true, yapilan };
         }
         if (r.ok && 'durumu' in u && !(await k.verify(u, a.p, r))) r = { ok: false, mesaj: `${kisaAd(k)}: değişiklik doğrulanamadı.` };
       }
       if (!r.ok) { bildir({ ok: false, adim: i, tur: r.tur || 'err', mesaj: `${r.mesaj || `${k.ad}: yapılamadı.`}${kalan.length ? `${/[.!?]$/.test(r.mesaj || '.') ? '' : '.'} Sonraki adım çalıştırılmadı: ${kalan.map((x) => BUL[x.id].ad).join(', ')}.` : ''}` }); return { ok: false, adim: i, yapilan, ...(r.onayIste ? { onay: r.onayIste, soru: r.soru } : {}) }; }
-      yapilan.push(a.id); if (r.mesaj) bildir({ ok: true, adim: i, tur: r.tur || 'ok', mesaj: r.mesaj });
+      yapilan.push(a.id); if (r.devir) devir = kisaAd(k); if (r.mesaj) bildir({ ok: true, adim: i, tur: r.tur || 'ok', mesaj: r.mesaj });
     }
     return { ok: true, yapilan };
   }
@@ -801,7 +803,7 @@ if (typeof document !== 'undefined' && typeof bridge !== 'undefined' && typeof s
       seciciBitir = bitir; giris.addEventListener('change', secildi); giris.addEventListener('cancel', iptal);
     });
   }
-  const YEDEK_SORUSU = 'Seçilen yedek içe aktarılacak; şu anki ayar ve kayıtların yerine geçer.';
+  const YEDEK_SORUSU = 'Seçilen yedek içe aktarılacak; şu anki ayar ve kayıtların yerine geçer.'; const YEDEK_DEGISTI = 'Onay geçersiz: seçilen yedek değişti. Hiçbir şey yapılmadı; yedeği yeniden seç.';
   async function dosya(ad) {
     if (ad === 'excel') ad = acikPanel() === 'beyan' ? 'mizan' : 'denetim'; // "Excel yükle": Beyanname açıksa mizan, değilse Stüdyo'daki denetim
     const [p, id, girisId] = DOSYA[ad];
@@ -830,7 +832,9 @@ if (typeof document !== 'undefined' && typeof bridge !== 'undefined' && typeof s
   function aracBul(desen, yalniz) { for (const p of yalniz ? [yalniz] : acikPanel() === 'beyan' ? ['beyan', 'studyo'] : ['studyo', 'beyan']) { const k = $(PANEL[p][0]); const b = [...k.querySelectorAll('button')].find((x) => desen.test(yazi(x)) && !x.disabled && !gizliMi(x, k)); if (b) return [p, b]; } return null; }
   async function arac(desen, { panel: yalniz, yok, mesaj }) { const h = aracBul(desen, yalniz); return h ? panelde(h[0], () => tikla(h[1], { mesaj })) : olmadi(yok, BILGI); }
   // Fişi başka programın ekranına yazmak bilgisayar işidir: "Windows" ön ekini ana süreç de görür, düğme ancak ondan sonra işler
-  async function fisDoldur(soz) { const hala = nobetci(); if ((await pencereIs('fis-izni', String(soz || ''))) === false) return olmadi('Bu iş başka bir programda çalışır: "Windows, fişi ekranda göster" de.'); return hala() ? arac(/^Ekranda Göster/, { yok: 'Ekrana yazılacak hazır fiş yok.', mesaj: 'Fişin yazılacağı yer aranıyor.' }) : IPTAL; }
+  async function fisDoldur(soz) { const hala = nobetci(); if ((await pencereIs('fis-izni', String(soz || ''))) === false) return olmadi('Bu iş başka bir programda çalışır: "Windows, fişi ekranda göster" de.'); if (!hala()) return IPTAL;
+    const r = await arac(/^Ekranda Göster/, { yok: 'Ekrana yazılacak hazır fiş yok.', mesaj: 'Fişin yazılacağı yer aranıyor.' }); return { ...r, devir: true, ...(r.bitis ? { bitis: r.bitis.then((x) => ({ ...x, devir: true })) } : {}) }; // rehber fişi yalnız teslim aldı: yazma, kullanıcının onayından sonra biter
+  }
   const DONEM = ['kdv2', 'kapanis', 'vuk'];
   const detay = (id) => $(id).closest('details');
   const BOLUM = { sablon: ['studyo', () => detay('studyoSablon')], yevmiye: ['studyo', () => detay('studyoYevSektor')], denetim: ['studyo', () => detay('studyoDosyaBtn')], katalog: ['beyan', () => $('beyanKatalog')], telaffuz: ['notlar', () => $('telaffuzKarti')], kalip: ['notlar', () => $('kaliplar')], kimlik: ['ayarlar', () => $('kimlikKutu')], mevzuat: ['ayarlar', () => detay('regulationDates')] };
@@ -957,16 +961,16 @@ if (typeof document !== 'undefined' && typeof bridge !== 'undefined' && typeof s
     if ($('jdText').value.trim()) { const r = await sonunda(await tikla('saveProfileBtn')); if (!hala()) return IPTAL; if (!r.ok) return r; } else { // ilansız kayıt: Ayarlar'daki "Kaydet" gibi şirket hafızası açılır
       flushSpokenSave(); saveCompanyProfile(isim, {}); store.set('lastCompany', isim); if (isim !== activeCompanyKey) { loadCompanyHistory(isim); fillCompanyFields(isim); } loadProfiles(); updateMemoryBadge();
     }
-    const kayitli = sirketler().includes(isim) && activeCompanyKey === isim; return await diske() && kayitli ? ok(`Şirket kaydedildi: ${isim}.`) : olmadi(`${isim} diske kaydedilemedi.`);
+    const kayitli = sirketler().includes(isim) && activeCompanyKey === isim; return await diske() && kayitli ? ok(`Şirket kaydedildi: ${isim}.`, { sirket: isim }) : olmadi(`${isim} diske kaydedilemedi.`, { sirket: isim });
   }
   async function sirketSec(ad) {
     const l = sirketler(); const e = S.sirketBul(ad, l); if (!e) return olmadi(`"${ad}" kayıtlı değil.${l.length ? ` Kayıtlılar: ${l.slice(0, 4).join(', ')}${l.length > 4 ? '...' : ''}.` : ''}`); if (e.cok) return olmadi(`Birden çok şirket uyuyor: ${e.cok.slice(0, 4).join(', ')}. Tam adını söyle.`, BILGI);
-    if (activeCompanyKey === e.ad) return ok(`${e.ad} zaten seçili.`, BILGI); const r = await sec('profileSelect', e.ad); return !r.ok || activeCompanyKey === e.ad ? r : olmadi(`${e.ad} seçilemedi.`);
+    if (activeCompanyKey === e.ad) return ok(`${e.ad} zaten seçili.`, BILGI); const r = await sec('profileSelect', e.ad); return !r.ok ? r : activeCompanyKey === e.ad ? { ...r, sirket: e.ad } : olmadi(`${e.ad} seçilemedi.`);
   }
-  function sirketGenel() { const s = $('profileSelect'); s.value = ''; degisti(s); return activeCompanyKey === 'Genel' ? ok('Şirket seçimi kaldırıldı.') : olmadi('Şirket seçimi kaldırılamadı.'); }
+  function sirketGenel() { const s = $('profileSelect'); s.value = ''; degisti(s); return activeCompanyKey === 'Genel' ? ok('Şirket seçimi kaldırıldı.', { sirket: 'Genel' }) : olmadi('Şirket seçimi kaldırılamadı.'); }
   function sirketSil(ad) {
     const e = S.sirketBul(ad, sirketler()); if (!e || !e.tam) return olmadi(`"${ad}" adıyla kayıtlı şirket yok; silmek için tam adını söyle.`, BILGI); const s = $('profileSelect'); const once = s.value; s.value = e.ad; const b = $('delProfileBtn'); if (b.dataset.armed !== '1') b.click(); b.click();
-    if (sirketler().includes(e.ad)) { s.value = once; return olmadi(`${e.ad} silinemedi.`); } return ok(`Şirket silindi: ${e.ad}.`);
+    if (sirketler().includes(e.ad)) { s.value = once; return olmadi(`${e.ad} silinemedi.`); } return ok(`Şirket silindi: ${e.ad}.`, { sirket: activeCompanyKey });
   }
   const model = (ad) => (ad ? sec('gmModelPreset', ad, 'Model') : panelde('ayarlar', () => { isaretle($('gmModelPreset')); return olmadi('Hangi model? "Modeli Helium yap", "Neon yap" ya da "Flash yap" de.', BILGI); }));
   const MODEL_SECENEK = [['Helium', 'helium'], ['Neon', 'neon'], ['Flash', 'flash3']].map(([ad, m]) => ({ ad, adim: { id: 'model', p: { model: m } }, yer: 'model', deger: m }));
@@ -976,7 +980,7 @@ if (typeof document !== 'undefined' && typeof bridge !== 'undefined' && typeof s
     return e.checked === ac ? ok(`${etiket} ${ac ? 'açık' : 'kapalı'}.${ad === 'uyan' && !ac ? ' Yeniden açmak için Ayarlar’ı kullan.' : ''}`) : olmadi(`${etiket} değiştirilemedi.`);
   }
   function hassasiyet(has, yon = 0) { const l = ['dusuk', 'orta', 'yuksek']; const v = has || l[l.indexOf($('uyandirmaHas').value) + yon]; return v ? sec('uyandirmaHas', v) : ok(`Hassasiyet zaten en ${yon > 0 ? 'yüksek' : 'düşük'} kademede.`, BILGI); }
-  async function ayarKaydet() { const r = await sonunda(await tikla('saveSettings')); if (!r.ok) return r; return await diske() ? ok('Ayarlar kaydedildi.') : olmadi('Disk kaydı doğrulanamadı. Ayarlar bu oturumda geçerli.'); }
+  async function ayarKaydet() { const is = tikla('saveSettings'); const sirket = activeCompanyKey; /* şirket adı alanı değiştiyse kayıt onu hemen açar */ const r = await sonunda(await is); if (!r.ok) return { ...r, sirket }; return await diske() ? ok('Ayarlar kaydedildi.', { sirket }) : olmadi('Disk kaydı doğrulanamadı. Ayarlar bu oturumda geçerli.', { sirket }); }
   async function ayarDugmesi(id, { panelsiz = false, ...x } = {}) { const b = $(id); if (panelsiz) return tikla(b, x); if (x.gorunur && b.style.display === 'none') return olmadi(x.yok, BILGI); return panelde('ayarlar', () => { b.scrollIntoView({ block: 'center' }); return tikla(b, x); }); }
   const sektorProfili = () => panelde('ayarlar', () => tikla([...$('settings').querySelectorAll('button')].find((b) => yazi(b) === 'Profili Yenile'), { yok: 'Önce bir şirket seç.', mesaj: 'Sektör profili hazırlanıyor.' }));
   async function duzeltmeler(ac) {
@@ -999,10 +1003,11 @@ if (typeof document !== 'undefined' && typeof bridge !== 'undefined' && typeof s
   const yenile = () => (mobil && typeof window.location?.reload !== 'function' ? olmadi('Bu cihazda uygulama sesle yenilenemiyor.', BILGI) : kayitliBitir('yenilenmedi', 'Uygulama yenileniyor.', () => (mobil ? window.location.reload() : bridge.send('reload-app'))));
   const cik = () => kayitliBitir('kapatılmadı', 'Uygulama kapanıyor.', () => bridge.send('quit-app'));
   // Yedek önizlemesi yalnız dosya seçildikten sonra vardır; soru da uygulama da o düğmeye bağlıdır
-  const yedekSorusu = () => ($('yedekApplyBtn')?.isConnected ? YEDEK_SORUSU : ''); const yedekUygula = () => tikla('yedekApplyBtn', { yok: 'Seçilmiş yedek yok. Önce "yedekten geri yükle" de.', mesaj: 'Yedek içe aktarılıyor.' });
+  const yedekSorusu = () => ($('yedekApplyBtn')?.isConnected ? YEDEK_SORUSU : ''); const yedekNo = () => window.YEDEK_ONIZLEME?.() || 0;
+  const yedekUygula = (no) => (yedekNo() && no !== yedekNo() ? olmadi(YEDEK_DEGISTI) : tikla('yedekApplyBtn', { yok: 'Seçilmiş yedek yok. Önce "yedekten geri yükle" de.', mesaj: 'Yedek içe aktarılıyor.' })); // yalnız onaylanan önizleme uygulanır
   // Bilgisayar komutu: ön eki ana süreç yeniden denetler, sonucu rehberin gerçek sonucudur
   async function windows(metin) {
-    const r = await pencereIs('windows', metin); return r && typeof r === 'object' ? { ok: r.ok !== false, tur: r.ok === false ? 'err' : 'ok', mesaj: r.mesaj || (r.ok === false ? 'Bilgisayar komutu yapılamadı.' : '') } : r === false ? olmadi('Bilgisayar komutu yapılamadı.') : ok();
+    const r = await pencereIs('windows', metin); return r && typeof r === 'object' ? { ok: r.ok !== false, tur: r.ok === false ? 'err' : 'ok', devir: !!r.devir, mesaj: r.mesaj || (r.ok === false ? 'Bilgisayar komutu yapılamadı.' : '') } : r === false ? olmadi('Bilgisayar komutu yapılamadı.') : ok();
   }
 
   /* ---------- Soru kartı: onay ve seçenek ---------- */
@@ -1023,19 +1028,22 @@ if (typeof document !== 'undefined' && typeof bridge !== 'undefined' && typeof s
   const ONAY_MS = 15000; const KOD_HAKKI = 3; let onayBekler = null; // { adimlar, soru, adlar, kimlik, ortak, kod, deneme }
   function onayBitir() { const b = onayBekler; onayBekler = null; if (b) kartKapat(); return b; }
   const onaySozu = (b) => `"Hey Copilot, onayla${b.kod ? ` ${b.kod}` : ''}"`; const EVET = /^\s*(?:evet|tamam|olur|onay|kod)(?!\p{L})/iu;
+  // Onay istendiği duruma bağlıdır: şirket, dinleme oturumu, pencere ve yedekte ekrandaki önizleme
+  const onayFarki = (b) => fark(b.kimlik) || (b.yedek !== undefined && b.yedek !== yedekNo() ? 'yedek' : '');
   function onayIste(adimlar, soru, { ortak = false, once = '', sessiz = false } = {}) {
+    const yedek = adimlar[0].id === 'yedek.uygula' ? yedekNo() : undefined; if (yedek !== undefined) adimlar = [{ ...adimlar[0], yedek }, ...adimlar.slice(1)];
     secimBitir(); const kod = ortak ? String(10 + crypto.getRandomValues(new Uint32Array(1))[0] % 90) : ''; // karşı tarafın da duyulduğu kanalda onay, yalnız ekranda görünen kodla verilir
-    const b = onayBekler = { adimlar, soru, adlar: BUL.get(adimlar[0].id).onayAdi || [], kimlik: kimlik(), ortak, kod, deneme: 0 }; const nasil = onaySozu(b);
+    const b = onayBekler = { adimlar, soru, adlar: BUL.get(adimlar[0].id).onayAdi || [], kimlik: kimlik(), yedek, ortak, kod, deneme: 0 }; const nasil = onaySozu(b);
     if (!sessiz) bildir({ mesaj: `${once ? `${once} · ` : ''}${soru} Onaylamak için ${nasil} de.`, tur: 'err' });
     kartAc({ tur: 'onay', baslik: `Onay bekliyor${kod ? ` · kod ${kod}` : ''}`, metin: `${soru} ${nasil} de ya da düğmeye bas.`, son: Date.now() + ONAY_MS, dugmeler: [['Onayla', () => { if (onayBekler === b) yurut([{ id: 'onayla', p: { dokunus: true }, kapsam: S.KAPSAM.APP }]).catch(hataYaz); }, 'sk-onay'] /* düğmeye elle basmak kodun yerine geçer */, ['Vazgeç', () => { if (onayBekler === b) vazgec(); }]],
-      nobet: () => { if (onayBekler !== b) return false; const f = fark(b.kimlik); if (f) { onayBitir(); bildir({ mesaj: onayGecersiz(b, f), tur: 'info' }); } return !f; },
+      nobet: () => { if (onayBekler !== b) return false; const f = onayFarki(b); if (f) { onayBitir(); bildir({ mesaj: onayGecersiz(b, f), tur: 'info' }); } return !f; },
       doldu: () => { onayBitir(); bildir({ mesaj: 'Onay süresi doldu; hiçbir şey yapılmadı.', tur: 'info' }); } });
     if (soruKarti && !sessiz) toastBar.style.display = 'none'; // aynı metin kartta duruyor
   }
-  const onayGecersiz = (b, f) => (f === 'sirket' ? `Onay geçersiz: ${b.kimlik.sirket} için istenmişti, şimdi ${activeCompanyKey} açık. Hiçbir şey yapılmadı.` : 'Onay geçersiz: dinleme oturumu değişti. Hiçbir şey yapılmadı; komutu yeniden söyle.');
+  const onayGecersiz = (b, f) => (f === 'yedek' ? YEDEK_DEGISTI : f === 'sirket' ? `Onay geçersiz: ${b.kimlik.sirket} için istenmişti, şimdi ${activeCompanyKey} açık. Hiçbir şey yapılmadı.` : 'Onay geçersiz: dinleme oturumu değişti. Hiçbir şey yapılmadı; komutu yeniden söyle.');
   async function onayla(evet, p = {}) {
     const b = onayBekler; if (!evet) { const vardi = !!b || suren > 1; onayBitir(); return ok(vardi ? 'Vazgeçildi.' : 'Bekleyen işlem yok.', BILGI); }
-    if (!b) return ok('Onay bekleyen işlem yok.', BILGI); const f = fark(b.kimlik); if (f) { onayBitir(); return olmadi(onayGecersiz(b, f)); }
+    if (!b) return ok('Onay bekleyen işlem yok.', BILGI); const f = onayFarki(b); if (f) { onayBitir(); return olmadi(onayGecersiz(b, f)); }
     if (p.onayis && !b.adlar.includes(p.onayis)) return olmadi(`Bekleyen işlem bu değil: ${b.soru} Onaylamak için "onayla", vazgeçmek için "vazgeç" de.`, BILGI);
     if (b.kod && !p.dokunus && String(p.sayi) !== b.kod) {
       if (++b.deneme >= KOD_HAKKI) { onayBitir(); return olmadi('Kod üç kez tutmadı; işlemden vazgeçildi.'); } return olmadi(`Bu kanalda karşı taraf da duyuluyor: karttaki kodla onayla ("onayla ${b.kod}") ya da düğmeye bas.`, BILGI);
@@ -1066,12 +1074,14 @@ if (typeof document !== 'undefined' && typeof bridge !== 'undefined' && typeof s
   /* ---------- Çalıştırma ---------- */
   const TEKRAR_MS = 4000; const AYNI_MS = 1500; const KULAK_MS = 2000; // KULAK_MS: aynı söz öteki kulaktan en çok bu kadar arayla gelir
   let suren = 0; let sonGrup = ''; let son = { imza: '', kaynak: '', an: 0, bit: NaN, oturum: 0 }; const imzasi = (l) => JSON.stringify(l.map((x) => [x.id, x.p]));
-  const DINLETEN = /^(?:ses|dinle)\./; // dinleme oturumunu kendi değiştiren komutlar
+  const DINLETEN = /^(?:ses|dinle|uygulama)\./; // dinleme oturumunu kendi değiştiren komutlar (kapatma ve yenileme önce dinlemeyi durdurur)
   async function yurut(adimlar, { onayli = false, ortak = false } = {}) {
     seciciBitir?.('yeni'); if (!adimlar.every((x) => x.id === 'onayla' || x.id === 'vazgec')) onayBitir(); // yeni bağımsız komut eski onayı düşürür
     const bu = ++no; let k = kimlik(); const l = []; const yaz = (x) => x.map((y) => y.mesaj.replace(/\.$/, '')).join(' · '); suren++;
     try {
-      const r = await S.zincir(adimlar, u, { onayli, ortak, gecerli: () => bu === no && !fark(k), izle: (a, bitti) => { if (bu === no && (!bitti || DINLETEN.test(a.id))) k = kimlik(); }, bildir: (b) => {
+      const r = await S.zincir(adimlar, u, { onayli, ortak, gecerli: () => bu === no && !fark(k), izle: (a, bitti, r) => { // yalnız adımın kendi değiştirdiği alan benimsenir; beklerken elle değiştirilen şirket zinciri durdurur
+        if (bu !== no) return; if (DINLETEN.test(a.id)) k = { ...k, oturum: listenGen }; if (r && r.sirket) k = { ...k, sirket: r.sirket };
+      }, bildir: (b) => {
         if (b.soru) return; const once = b.ok && b.tur !== 'err' ? [] : l.filter((x) => x.adim < b.adim); l.push(b); bildir({ ...b, mesaj: `${once.length ? `${yaz(once)} · ` : ''}${b.mesaj}` }); // yarıda kalan zincirde yapılan adımlar da görünür
       } });
       if (bu !== no) return r; if (r.yapilan.length) sonGrup = BUL.get(r.yapilan.at(-1)).grup;
@@ -1143,7 +1153,7 @@ if (typeof document !== 'undefined' && typeof bridge !== 'undefined' && typeof s
   }
   // İngilizce dinleyen kanal Türkçe komutu yanlış yazar. Aynı ses, bellekteki son saniyelerden bir kez Türkçe dökülür (app.js sonSesiYaz); ilk komut kaybolmaz
   function turkceDene(a, r) {
-    a.turkce = a.devam = true; const soz = sonSesiYaz(a.rol, (Number.isFinite(a.bas) ? a.bas : a.an) - 1500); const olmazsa = () => {
+    a.turkce = a.devam = true; const soz = sonSesiYaz(a.rol, (Number.isFinite(a.bas) ? a.bas : a.an) - 1500, a.bit); const olmazsa = () => {
       if (['calistir', 'sec', 'yarim'].includes(r.karar)) { bitir(); return; } av = null; // İngilizce okunuşu anlamlıydı
       if (mobil) bildir({ mesaj: 'İngilizce dinlenirken komut anlaşılamadı. İngilizce söyle ("slow down") ya da "TR EN moduna geç" de.', tur: 'info' }); else { bildir({ mesaj: 'İngilizce dinleniyor: Türkçe komutu bir kez daha söyle, çubuk Türkçe dinliyor.', tur: 'info' }); bridge.send('uyandirma-tetik', ''); }
     };

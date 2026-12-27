@@ -932,13 +932,13 @@ async function runMevzuatCheck() {
         errors.push(`${title}: ${err && err.message ? err.message : err}`);
       }
     }
-    const done = stopReason ? `${checked}/${ids.length} blok kontrol edildi` : `${ids.length} blok kontrol edildi`;
+    const done = stopReason || errors.length ? `${checked}/${ids.length} blok kontrol edildi` : `${ids.length} blok kontrol edildi`;
     const status = suggestions.length
       ? `${done}: ${suggestions.length} öneri. Kaynağı inceleyip onayla ya da reddet.`
       : `${done}: düzeltme önerisi yok.`;
     mzStatus = (stopReason ? stopReason + '\n' : '') + status + (errors.length ? `\nKontrol edilemeyen: ${errors.join(' | ')}` : '');
     mzRender(out, suggestions, mzStatus);
-    return !stopReason;
+    return checked > 0 && !stopReason; // hiçbir istek tamamlanmadıysa kontrol yapılmamıştır; kısmi hatada toplanan öneriler durur
   } finally {
     mzRunning = false;
     btn.disabled = false;

@@ -32,8 +32,8 @@ function olustur(d) {
   const canli = () => !!w && !w.isDestroyed();
   const yolla = (o) => { if (canli()) w.webContents.send('rehber-durum', o); };
   const durumAl = (yeni) => { if (yeni === 'kapali' || yeni === 'dinliyor' || yeni === 'bitti') yetki = false; if (yeni === durum) return; durum = yeni; if (d.degisti) d.degisti(yeni, { kisayol: !uyandirildi }); };
-  const sonucVer = (r) => { const f = sonucCoz; sonucCoz = null; if (f) f(r); }; // windows() çağrısının sözü
-  const gec = (yeni, ek = {}) => { durumAl(yeni); if (yeni === 'bitti') sonucVer(ek.hata ? { ok: false, mesaj: ek.hata } : { ok: true, mesaj: ek.mesaj || '' }); yolla({ durum: yeni, ...ek }); };
+  const sonucVer = (r) => { const f = sonucCoz; sonucCoz = null; if (f) f(r); }; // windows() çağrısının sözü: { ok, mesaj, devir } · devir: iş başka bir akışa verildi, henüz bitmedi
+  const gec = (yeni, ek = {}, yapilmadi = false) => { durumAl(yeni); if (yeni === 'bitti') sonucVer(ek.hata || yapilmadi ? { ok: false, mesaj: ek.hata || ek.mesaj } : { ok: true, mesaj: ek.mesaj || '' }); yolla({ durum: yeni, ...ek }); };
   const benim = (e) => canli() && e.sender === w.webContents;
   const tikGec = (gecsin) => { if (canli()) w.setIgnoreMouseEvents(gecsin, { forward: true }); };
 
@@ -221,7 +221,7 @@ function olustur(d) {
     try {
       const y = A.komutYasak(s); if (y) throw new Error(y);
       const belge = typeof d.belge === 'function' ? A.belgeKomutu(s) : null;
-      if (belge) { sonucVer({ ok: true, mesaj: '' }); kapat(); d.belge({ ...belge, komut: s }); return; }
+      if (belge) { sonucVer({ ok: true, mesaj: '', devir: true }); kapat(); d.belge({ ...belge, komut: s }); return; }
       let plan = yerelPlan(s);
       // Ön ek yalnız kendi parçasını yetkilendirir: "Windows, Excel'i aç ve Word'ü aç" sözünde ikinci parça ayrıca "Windows" ister
       const p = UYG.windowsDevami(soz, (x) => !!yerelPlan(x)); if (p && (!plan || (yerelPlan(p.ilk) && yerelPlan(p.devam)))) throw new Error(`"${p.devam.slice(0, 60)}" için de başına "Windows" de. Hiçbir adım çalıştırılmadı.`);
@@ -241,7 +241,7 @@ function olustur(d) {
       const ek = { cizim, mesaj: plan.mesaj, profil: A.PROFILLER[profil].ad };
       const kap = A.kapi(plan, s);
       if (kap.karar === 'yasak') throw new Error(kap.neden);
-      if (!plan.adimlar.length) return gec('bitti', { ...ek, mesaj: plan.mesaj || 'Ekranda bunu bulamadım.' });
+      if (!plan.adimlar.length) return gec('bitti', { ...ek, mesaj: plan.mesaj || 'Ekranda bunu bulamadım.' }, true); // hiçbir adım yok: ekranda açıklama okunur ama iş yapılmamıştır
       if (kap.karar === 'onay') { bekleyen = { no: ++nesil, plan, komut: s, an: Date.now() }; gec('onizleme', { ...ek, no: bekleyen.no, maddeler: A.ozet(plan) }); w.focus(); return; }
       await calistir(plan, s, false, ek);
     } catch (err) { if (gecerli()) gec('bitti', { hata: err.name === 'AbortError' ? 'Zaman aşımı; yeniden dene.' : err.message, cizim: [] }); }

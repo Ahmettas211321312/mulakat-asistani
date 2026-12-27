@@ -3077,9 +3077,9 @@ function startInlineEdit(card, questionText, ansEl, historyEntry, btns = []) {
   cancelBtn.onclick = close;
   saveBtn.onclick = () => {
     const text = ta.value.replace(/\r/g, '').trim();
-    if (!text) { showToast('Boş cevap kaydedilemez.', 'err'); return; }
+    if (!text) return showToast('Boş cevap kaydedilemez.', 'err');
     close();
-    applyEditedAnswer(card, questionText, ansEl, historyEntry, text);
+    return applyEditedAnswer(card, questionText, ansEl, historyEntry, text);
   };
   ta.addEventListener('keydown', (e) => {
     if (e.key === 'Escape') { e.preventDefault(); e.stopPropagation(); close(); }
@@ -3120,7 +3120,7 @@ function applyEditedAnswer(card, questionText, ansEl, historyEntry, text) {
   markCardEdited(card);
   recheckAnswer(card, questionText, text, historyEntry);
   if (typeof card._refreshEditBtns === 'function') card._refreshEditBtns();
-  showToast(saved ? 'Düzeltme kaydedildi — bu soru tekrar gelince bu cevap anında gelir.' : 'Cevap güncellendi.', 'ok');
+  return showToast(saved ? 'Düzeltme kaydedildi — bu soru tekrar gelince bu cevap anında gelir.' : 'Cevap güncellendi.', 'ok');
 }
 // Kayıtlı düzeltmeyi Gemini'yi beklemeden kart olarak gösterir
 function showSavedEdit(q, saved) {
@@ -5056,17 +5056,22 @@ function sonSesTut(s, buf) {
   s.bayt += buf.byteLength;
   while (s.bayt > SON_SES_BAYT) s.bayt -= s.l.shift().buf.byteLength;
 }
-// → Promise<metin> | null (tutulan ses yok). Dinle kapalıyken soket açılmaz
-function sonSesiYaz(role, bas, sure = 4000) {
+// bas–son: komutun söylendiği aralık (son bilinmiyorsa şimdiye kadar). → Promise<metin> | null (tutulan ses yok)
+// Dinle kapalıyken soket açılmaz; Dinle durunca açık olan hemen kapanır ve kalan ses gönderilmez (stopListening)
+const SON_SES_PAY = 300; // son parça, sözün bitişinden biraz sonra gelir
+const sonSesDurdur = new Set();
+function sonSesiYaz(role, bas, son = NaN, sure = 4000) {
   const key = String(store.get('dgKey', '') || '');
-  const l = (isListening && key && pipelines[role]?.sonSes?.l.filter((x) => x.t >= bas)) || [];
+  const l = (isListening && key && pipelines[role]?.sonSes?.l.filter((x) => x.t >= bas && !(x.t > son + SON_SES_PAY))) || [];
   if (!l.length) return null;
   return new Promise((coz) => {
     let metin = '';
     let ws;
-    const bitir = () => { clearTimeout(saat); ws.onclose = null; try { ws.close(); } catch {} coz(metin.trim()); };
+    const bitir = () => { sonSesDurdur.delete(durdur); clearTimeout(saat); ws.onopen = ws.onmessage = ws.onclose = null; try { ws.close(); } catch {} coz(metin.trim()); };
+    const durdur = () => { metin = ''; bitir(); };
     const saat = setTimeout(bitir, sure);
     ws = new WebSocket(`wss://api.deepgram.com/v1/listen?model=nova-3&language=tr&smart_format=true&encoding=linear16&sample_rate=${PCM_SAMPLE_RATE}&channels=1`, ['token', key]);
+    sonSesDurdur.add(durdur);
     ws.onopen = () => {
       l.forEach((x) => ws.send(x.buf));
       ws.send(JSON.stringify({ type: 'CloseStream' }));
@@ -5315,8 +5320,11 @@ async function refreshAudioOnly(reason = '') {
   }
 }
 
+// → ses gerçekten yeniden dinleniyorsa true. Tam yeniden başlatma gerekiyorsa söz, o bitince sonuçlanır
+let recoverCoz = null;
+function recoverBitir(sonuc) { const f = recoverCoz; recoverCoz = null; if (f) f(sonuc); }
 async function autoRecover(label, quiet = false) {
-  if (!isListening || audioRefreshing) return;
+  if (!isListening || audioRefreshing) return false;
   const now = Date.now();
   recoverAttempts = recoverAttempts.filter((t) => now - t < 60000);
   if (recoverAttempts.length >= 3) {
@@ -5324,18 +5332,18 @@ async function autoRecover(label, quiet = false) {
     connStatus.textContent = `● ${label} kesildi`;
     connStatus.style.color = '#ef4444';
     showToast(`${label} tekrar tekrar kesiliyor. Cihazı / ses çıkışını kontrol edip Dinle'ye bas.`, 'err');
-    return;
+    return false;
   }
   recoverAttempts.push(now);
   if (!quiet) showToast(`${label} kesildi — yalnızca ses akışı yenileniyor...`, 'info');
   const current = listenGen;
   const ok = await refreshAudioOnly(label);
-  if (current !== listenGen) return;
+  if (current !== listenGen) return false;
   if (ok) {
     if (!quiet) showToast(`${label} yenilendi.`, 'ok');
-    return;
+    return true;
   }
-  if (!isListening) return;
+  if (!isListening) return false;
   // Sadece-ses yenileme olmadıysa: tam yeniden başlatma (eski davranış)
   stopListening();
   recoverPending = true;
@@ -5344,9 +5352,12 @@ async function autoRecover(label, quiet = false) {
     recoverTimer = null;
     if (nextGen === listenGen && recoverPending && !isListening && !isStarting) {
       recoverPending = false;
-      startListening();
-    }
+      const f = recoverCoz;
+      recoverCoz = null; // startListening bekleyen toparlanmayı iptal eder; bu, onun kendisidir
+      Promise.resolve(startListening()).then((r) => f?.(r !== false), () => f?.(false));
+    } else recoverBitir(false);
   }, 700);
+  return new Promise((coz) => { recoverCoz = coz; });
 }
 
 // Saniyede bir: akış durdu mu (çerçeve yok) / görüşmeci kanalı dijital sıfır mı?
@@ -5447,7 +5458,9 @@ async function repairAudio() {
     showToast(ok ? 'Ses yenilendi.' : 'Ses yenilenemedi. Önceki akış korundu.', ok ? 'ok' : 'err');
     refreshHealth();
     return ok;
-  } else autoRecover(audioSourceSelect.value === 'mic' ? 'Mikrofon' : 'Sistem sesi'); // yedek kayıt yolu (MediaRecorder): dinleme kendiliğinden yeniden başlar
+  }
+  // Yedek kayıt yolu (MediaRecorder): dinleme kendiliğinden yeniden başlar; düğme beklemez, sesli zincir toparlanma bitene kadar bekler
+  isBildir(audioRefreshBtn, autoRecover(audioSourceSelect.value === 'mic' ? 'Mikrofon' : 'Sistem sesi'));
   refreshHealth();
   return true;
 }
@@ -5954,6 +5967,8 @@ function stopListening() {
   clearTimeout(recoverTimer);
   recoverTimer = null;
   recoverPending = audioRefreshing = false;
+  recoverBitir(false);
+  sonSesDurdur.forEach((f) => f());
   const wasActive = isListening || isStarting;
   isListening = false;
   isStarting = false;
@@ -5987,6 +6002,7 @@ async function startListening() {
   clearTimeout(recoverTimer);
   recoverTimer = null;
   recoverPending = false;
+  recoverBitir(false);
   const dgKey = String(store.get('dgKey', '') || '');
   if (!dgKey) {
     if (typeof bridge.takeAudioContext === 'function') bridge.takeAudioContext()?.close().catch(() => {});

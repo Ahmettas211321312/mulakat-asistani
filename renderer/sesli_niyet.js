@@ -284,9 +284,10 @@
         for (const kol of kl) {
           let h = 0; let hn = kol.h.length; let asil = 0; for (const no of kol.h) { const q = Math.max(...bak(no)); h += q; if (q && !yaprak[no].genel) asil++; } if (!asil && kol.h.some((no) => !yaprak[no].genel)) h = 0; let e = 0; for (const no of kol.e) e += Math.max(...bak(no)); e = kol.e.length ? e / kol.e.length : enIyi(kol.se);
           if (!h && !e && !kol.y.length) continue;
-          const p = { ...kol.sabit }; const eksik = []; const yer = [];
+          let p = { ...kol.sabit }; const eksik = []; const yer = [];
           for (const d of kol.y) { const r = oku(d); const hedefi = HEDEF_YER.has(d.ad); if (hedefi) hn++; if (r) { p[d.ad] = r.v; yer.push(r); if (hedefi) h++; } else eksik.push(d); }
           for (const d of kol.i) { const r = d.t === 'metin' ? null : oku(d); if (r) { p[d.ad] = r.v; yer.push(r); } }
+          if (!eksik.length && k.param) { p = k.param(p); if (!p) continue; } // kesin kalıptaki gibi: "saydamlığı yüzde 60" → opaklık 40; geçersizse aday değildir
           if (!kapsam) { for (const no of sozluk) { const q = bak(no); for (let i = 0; i < n; i++) if (q[i]) acik[i] = 1; } kapsam = acik; }
           let bilen = 0; for (let i = 0; i < n; i++) if (kapsam[i] || yer.some((r) => i >= r.a && i < r.b)) bilen++; const S = bilen / n;
           // Hedefi söylemeye gerek olmayan komut ("kısalt", "yavaşlat"): isteğe bağlı hedef söylendiyse sayılır; söylenmediyse ve sözde tanınmayan bir şey varsa o komut değildir
@@ -316,7 +317,7 @@
         const d = ilk.eksik[0]; if (d.t !== 'deger' || ilk.eksik.length > 1) return { karar: 'sor', yakin: ilk.id, yakinAd, eksik: d.ad, puan: ilk.puan }; const adlar = DEGER_ADI[d.ad] || {};
         let l2 = d.l.map(([v]) => v); if (l2.length > 3) { l2 = l2.filter((v) => v !== (baglam.deger || {})[d.ad]); l2 = [...l2.filter((v) => adlar[v]), ...l2.filter((v) => !adlar[v])].slice(0, 3); }
         l2.sort((a, b) => Object.keys(adlar).indexOf(String(a)) - Object.keys(adlar).indexOf(String(b)));
-        l2.forEach((v) => secenekler.push({ ad: adlar[v] || String(v), adim: { id: ilk.id, p: { ...ilk.p, [d.ad]: v } }, yer: d.ad, deger: v }));
+        l2.forEach((v) => { const ham = { ...ilk.p, [d.ad]: v }; const p = ilk.k.param ? ilk.k.param(ham) : ham; if (p) secenekler.push({ ad: adlar[v] || String(v), adim: { id: ilk.id, p }, yer: d.ad, deger: v }); });
       } else for (const a of aday) { // en yakın 2–3 komut; tek kaldıysa listeye bir sonraki yakın da girer
         if (secenekler.length === 3 || a.puan < (secenekler.length < 2 ? 45 : Math.max(ESIK.sor, ilk.puan - 25))) break; if (!a.hedefVar || a.eksik.length || a.k.riskOf(a.p) === RISK.yikici) continue; const ad = defter.ornekAdi(a.id, a.p); if (secenekler.some((x) => x.ad === ad)) continue; secenekler.push({ ad, adim: { id: a.id, p: a.p } });
       }
@@ -324,18 +325,19 @@
       return secenekler.length ? { karar: 'sec', secenekler, puan: ilk.puan } : { karar: 'sor', yakin: ilk.id, yakinAd, puan: ilk.puan };
     }
 
-    /* ---------- Seçim kartının yanıtı: yalnız sıra sözü, seçeneğin ayırt edici sözü ya da iptal ---------- */
-    const SIRA = [['bir', '1', 'birinci', 'ilk', 'one', 'first'], ['iki', '2', 'ikinci', 'two', 'second'], ['uc', '3', 'ucuncu', 'three', 'third']]; const IPTAL = new Set(['iptal', 'vazgec', 'vazgectim', 'hayir', 'hicbiri', 'hicbirini', 'cancel', 'bosver']);
-    const SIRA_EK = new Set(['', 'yi', 'yu', 'i', 'u', 'si', 'su', 'sini', 'sunu', 'ye', 'e', 'ye', 'nci', 'numara', 'numarali', 'olan', 'olani']); const SIRA_DOLGU = new Set('secenek secenegi secenegini numara numarali olan olani olsun sec secsene secelim al alalim yap option number et ile gec devam sadece yalniz yalnizca'.split(' '));
+    /* ---------- Seçim kartının yanıtı: yalnız sıra sözü, seçeneğin sözü ya da iptal. Yanıtın her sözcüğü açıklanmalıdır: "mikrofonu kapatma" seçim değildir ---------- */
+    const SIRA = [['bir', '1', 'birinci', 'ilk', 'one', 'first'], ['iki', '2', 'ikinci', 'two', 'second'], ['uc', '3', 'ucuncu', 'three', 'third']]; const IPTAL = new Set(['iptal', 'vazgec', 'vazgectim', 'hayir', 'hicbiri', 'hicbirini', 'cancel', 'bosver']); const IPTAL_EK = new Set(['yok', 'ettim', 'edelim', 'eder', 'edin', 'olmasin', 'no']);
+    const SIRA_EK = new Set(['', 'yi', 'yu', 'i', 'u', 'si', 'su', 'sini', 'sunu', 'ye', 'e', 'ye', 'nci', 'numara', 'numarali', 'olan', 'olani']); const SIRA_DOLGU = new Set('secenek secenegi secenegini numara numarali olan olani olsun sec secsene secelim al alalim yap option number et ile gec devam sadece yalniz yalnizca kalsin'.split(' ')); const KIMIN = new Set(['benim', 'kendi', 'kendin', 'sen']); // "benim sesim": dolgu değildir, seçeneği değiştirir
     // l: sözcükler (dolgu dahil) · → { no } | { iptal: true } | null
     function secimCoz(l, secenekler, sozcukler) {
-      const t = l.filter((x) => !SIRA_DOLGU.has(x.k) && !(NEZAKET.has(x.k) && x.k !== 'bir')).map((x) => x.k); if (!t.length || t.length > 5) return null;
-      if (t.some((x) => IPTAL.has(x))) return { iptal: true };
+      const t = l.filter((x) => !SIRA_DOLGU.has(x.k) && !(NEZAKET.has(x.k) && x.k !== 'bir' && !KIMIN.has(x.k))).map((x) => x.k); if (!t.length || t.length > 5) return null;
+      if (t.some((x) => IPTAL.has(x)) && t.every((x) => IPTAL.has(x) || IPTAL_EK.has(x))) return { iptal: true };
       const kapali = secenekler[0].yer && secenekler.every((s) => s.yer === secenekler[0].yer) ? yerler[secenekler[0].yer] : null; // "mikrofon", "ikisi de", "karşı taraf": parametrenin kendi kalıpları
-      if (kapali) { const s = t.map((k) => ({ k })); for (let i = 0; i < s.length; i++) { const m = yuru(kapali, s, new Map([[i, {}]]), s.length); for (const [, p] of [...m].reverse()) { const no = secenekler.findIndex((x) => x.deger === p[kapali.ad]); if (no >= 0) return { no }; } } }
-      const sira = SIRA.findIndex((s) => t.some((x) => s.some((y) => x === y || (y.length > 2 && x.startsWith(y) && SIRA_EK.has(x.slice(y.length)))))); if (sira >= 0) return sira < secenekler.length && t.length <= 2 ? { no: sira } : null;
-      const soz = secenekler.map((s) => new Set(sozcukler(s.ad).map((x) => x.k))); const ayirt = soz.map((s, i) => [...s].filter((x) => x.length > 2 && !NEZAKET.has(x) && !SIRA_DOLGU.has(x) && !soz.some((o, j) => j !== i && o.has(x))));
-      const uyan = ayirt.map((a, i) => (t.some((x) => a.some((y) => x === y || (y.length > 3 && x.startsWith(y) && AD_EKI.has(x.slice(y.length))) || (x.length > 3 && y.startsWith(x) && AD_EKI.has(y.slice(x.length))))) ? i : -1)).filter((i) => i >= 0);
+      if (kapali) for (const s of [t, l.map((x) => x.k)]) { const p = yuru(kapali, s.map((k) => ({ k })), new Map([[0, {}]]), s.length).get(s.length); const no = p ? secenekler.findIndex((x) => x.deger === p[kapali.ad]) : -1; if (no >= 0) return { no }; }
+      const sirasi = (x) => SIRA.findIndex((s) => s.some((y) => x === y || (y.length > 2 && x.startsWith(y) && SIRA_EK.has(x.slice(y.length)))));
+      const ayni = (x, y) => x === y || (y.length > 3 && x.startsWith(y) && AD_EKI.has(x.slice(y.length))) || (x.length > 3 && y.startsWith(x) && AD_EKI.has(y.slice(x.length)));
+      const soz = secenekler.map((s) => [...new Set(sozcukler(s.ad).map((x) => x.k))]); const ayirt = soz.map((s, i) => s.filter((x) => x.length > 2 && !NEZAKET.has(x) && !SIRA_DOLGU.has(x) && !soz.some((o, j) => j !== i && o.includes(x))));
+      const uyan = secenekler.map((_, i) => i).filter((i) => t.every((x) => sirasi(x) === i || soz[i].some((y) => ayni(x, y))) && t.some((x) => sirasi(x) === i || ayirt[i].some((y) => ayni(x, y))));
       return uyan.length === 1 ? { no: uyan[0] } : null;
     }
     return { puanla, degerlendir, secimCoz };
