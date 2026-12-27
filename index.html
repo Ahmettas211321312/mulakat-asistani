@@ -108,7 +108,7 @@
     .goz #kurtarmaYuva { position: absolute; left: 6px; right: 40px; top: 2px; }
     .goz #kurtarma { font-size: 13px; line-height: 20px; padding: 0 8px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; box-shadow: none; }
     .goz #toastBar { position: absolute; left: 6px; right: 40px; bottom: 3px; margin: 0; z-index: 7; }
-    .goz #toastBar:not(.err) { display: none !important; }
+    .goz #toastBar:not(.err):not(.komut) { display: none !important; } /* sesli komutun kısa bildirimi şeritte de görünür */
     .goz #gozKenar { display: flex; flex-direction: column; gap: 4px; position: absolute; right: 6px; top: 5px; bottom: 5px; width: 28px; }
     #gozKenar button { flex: 1; display: flex; align-items: center; justify-content: center; padding: 0; }
     /* 2. Tur raporu */
@@ -135,6 +135,14 @@
     #memoryStatus { color: #60a5fa; font-weight: 600; }
     #latStatus { font-weight: 600; margin-right: 6px; cursor: pointer; }
     #latPanel { display: none; flex-direction: column; gap: 6px; background: #0f172a; padding: 8px 9px; border-radius: 8px; margin-bottom: 6px; border: 1px solid #0ea5e9; flex-shrink: 0; max-height: 45vh; overflow-y: auto; font-size: 11.5px; }
+    /* Sesli komut listesi (renderer/sesli_komut.js) ve dosya seçmek için dokunulacak düğmenin işareti */
+    #komutPanel { display: none; flex-direction: column; gap: 6px; background: #0f172a; padding: 8px 9px; border-radius: 8px; margin-bottom: 6px; border: 1px solid #14b8a6; flex: 0 1 auto; max-height: 72vh; overflow-y: auto; font-size: 11.5px; color-scheme: dark; }
+    #komutPanel > * { flex-shrink: 0; }
+    #komutListe { display: flex; flex-direction: column; gap: 6px; }
+    .komut-grup summary { cursor: pointer; font-weight: 600; color: #5eead4; padding: 2px 0; }
+    .komut-satir { display: flex; flex-direction: column; gap: 1px; margin: 4px 0; padding-left: 8px; border-left: 2px solid #1e3a5f; line-height: 1.4; }
+    .komut-satir b { color: #e2e8f0; font-weight: 600; } .komut-satir span { color: #94a3b8; }
+    .sesli-isaret { outline: 3px solid #facc15 !important; outline-offset: 2px; }
     .lat-body { white-space: pre-wrap; line-height: 1.5; color: #e2e8f0; font-variant-numeric: tabular-nums; }
     .lat-body .ok { color: #4ade80; font-weight: 600; } .lat-body .mid { color: #fbbf24; font-weight: 600; } .lat-body .bad { color: #f87171; font-weight: 600; }
     .qa-meta { display: flex; gap: 5px; align-items: center; flex-shrink: 0; }
@@ -613,7 +621,7 @@
         </div>
         <textarea id="rehberKisayol" rows="2" spellcheck="false" placeholder="Kendi uygulama kısayolların, her satıra bir tane:&#10;Logo = C:\LOGO\Tiger\Tiger.exe" title="Ad = .exe/.lnk yolu, klasör ya da https:// adresi"></textarea>
         <div class="row">
-          <label class="chk" style="flex:1;" title="Dinle kapalıyken mikrofonda yalnız bu sözü arar. Bu bilgisayarda çalışır; anahtar, internet ve ücret gerekmez. Dinle açıkken yalnız senin mikrofon kanalından (Çift) tetiklenir."><input id="uyandirmaChk" type="checkbox"> Sesli Uyandırma ("Hey Copilot")</label>
+          <label class="chk" style="flex:1;" title="Dinle kapalıyken mikrofonda yalnız bu sözü arar. Bu bilgisayarda çalışır; anahtar, internet ve ücret gerekmez. Dinle açıkken yalnız senin mikrofon kanalında aranır; komut cümlesi soru akışına ve cevaba girmez."><input id="uyandirmaChk" type="checkbox"> Sesli Uyandırma ("Hey Copilot")</label>
           <select id="uyandirmaHas" title="Uyandırma hassasiyeti. Seni duymuyorsa yükselt, kendiliğinden açılıyorsa düşür">
             <option value="dusuk">Hassasiyet: Düşük</option>
             <option value="orta" selected>Hassasiyet: Orta</option>
@@ -624,6 +632,7 @@
         <details>
           <summary style="cursor:pointer; font-size:11.5px; color:#7dd3fc;">Sesli komut örnekleri</summary>
           <div class="hint" style="line-height:1.6;">
+            <div>Copilot PRO: "göz temasını aç", "hızı yavaşa al ve yazıyı büyüt", "mizan yükle", "Kaya Tekstil şirketini kaydet ve kapat" (tamamı: Sesli Komut Listesi)</div>
             <div>Site ve arama: "Twitter aç", "YouTube'da KDV tevkifatı ara", "Google'da ... ara", "GİB aç", "İnteraktif Vergi Dairesi aç", "TCMB kurlarını aç"</div>
             <div>Pencere ve sekme: "tam ekran yap", "küçült", "pencere değiştir", "Excel'e geç", "yeni sekme", "sekmeyi kapat", "geri", "yenile"</div>
             <div>Ses: "sesi aç", "sesi biraz kıs", "sustur", "müziği durdur", "sonraki şarkı"</div>
@@ -631,6 +640,10 @@
             <div>Belge: "ekrandaki faturayı işle", "yevmiye fişini çıkar ve Excel'e aktar"</div>
           </div>
         </details>
+      </div>
+      <div id="sesliAyar" class="row" style="flex-wrap:wrap;">
+        <label class="chk" style="flex:1; display:none;" title="Dinle açıkken konuşma metninde yalnız bu söz aranır; komut cümlesi soru akışına ve cevaba girmez. Ek ücret yoktur."><input id="sesliKomutChk" type="checkbox"> Sesli Komut ("Hey Copilot, ...")</label>
+        <button id="komutlarBtn" class="teal" style="flex:1;" title="&quot;Hey Copilot&quot; dedikten sonra söyleyebileceğin bütün komutlar">Sesli Komut Listesi</button>
       </div>
       <div class="row" style="flex-wrap:wrap;">
         <button id="yedekExportBtn" class="teal" style="flex:1;" title="Profiller, CV/STAR, düzenlenmiş cevaplar, notlar, şirket hafızası ve prova geçmişini tek dosyaya yazar">Yedeği Dışa Aktar (JSON)</button>
@@ -674,6 +687,14 @@
       </div>
       <div id="liveHealth" class="hint" style="white-space:pre-line"></div>
       <div id="latBody" class="lat-body"></div>
+    </div>
+    <div id="komutPanel" role="dialog" aria-label="Sesli komutlar">
+      <div class="row" style="justify-content: space-between; align-items: center;">
+        <b>Sesli Komutlar</b>
+        <button id="komutKapat" title="Kapat (Esc)">✕</button>
+      </div>
+      <div class="hint">"Hey Copilot" de, ardından komutu söyle. Komutları "ve", "sonra", "ardından" ile bağlayabilirsin: "göz temasını aç ve hızı yavaşa al". İngilizce karşılıkları da çalışır ("slow down", "close settings").</div>
+      <div id="komutListe"></div>
     </div>
     <div id="answerBox" class="box">Soru duyulduğunda cevap anında burada akacak...</div>
     <div id="gozKenar">
@@ -726,5 +747,6 @@
   <script src="renderer/donem_sonu.js"></script>
   <script src="renderer/vaka.js"></script>
   <script src="renderer/vaka_akis.js"></script>
+  <script src="renderer/sesli_komut.js"></script>
 </body>
 </html>

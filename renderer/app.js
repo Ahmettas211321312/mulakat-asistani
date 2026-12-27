@@ -5550,14 +5550,19 @@ function handleSocketMessage(role, handle, msg) {
 
     const alt = data.channel?.alternatives?.[0];
     const ham = (role === 'interviewer' && NLP.speakerText(alt && alt.words)) || (typeof alt?.transcript === 'string' ? alt.transcript : '');
-    const text = KIM ? KIM.sttDuzelt(ham, kimlikKayit()) : ham;
+    const soz = KIM ? KIM.sttDuzelt(ham, kimlikKayit()) : ham;
+    if (soz.trim()) {
+      handle.sonuc = true;
+      handle.channelState.failures = 0;
+      handle.channelState.quickCloses = 0;
+    }
+    // "Hey Copilot, ..." komutu (yerel; renderer/sesli_komut.js) burada ayrılır: soru akışına, aday belleğine ve modele girmez. null: metnin tamamı komut
+    const text = typeof window.sesliKomutAyir === 'function' ? window.sesliKomutAyir(role, data, soz) : soz;
+    if (text === null) return;
     if (!text.trim()) {
       if (role === 'interviewer' && autoMode && data.is_final && data.speech_final && !ucuAcikBekle()) fireFallbackNow();
       return;
     }
-    handle.sonuc = true;
-    handle.channelState.failures = 0;
-    handle.channelState.quickCloses = 0;
     if (role === 'candidate') handleCandidateResult(data, text);
     else {
       const end = alt?.words?.at(-1)?.end;

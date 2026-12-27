@@ -412,6 +412,14 @@ function gozModuDegistir() {
   sendToRenderer('goz-modu-changed', !!gozOnce);
 }
 
+// Tıklamalar alttaki pencereye geçer (Ctrl+Shift+T ve sesli komut)
+function tiklamaGecisi(acik) {
+  if (!winAlive()) return;
+  isClickThrough = acik;
+  win.setIgnoreMouseEvents(isClickThrough, { forward: true });
+  sendToRenderer('click-through-changed', isClickThrough);
+}
+
 function ensureOnScreen() {
   if (!winAlive()) return;
   if (gozOnce) {
@@ -671,6 +679,7 @@ function rehberKur() {
       serit: () => (gozOnce && winAlive() && win.isVisible() ? win.getBounds() : null),
       anaPencere: anaPencereGizle,
       belge: (istek) => { if (winAlive() && !win.isVisible()) showWindowInactive(); sendToRenderer('belge-isle', istek); }, // "ekrandaki faturayı işle" sesli komutu
+      uygulama: (soz) => sendToRenderer('sesli-komut', soz), // Copilot PRO'nun kendi düğmelerine ait söz (renderer/sesli_komut.js)
       degisti: rehberMesgulYaz,
       dilKurali: () => { try { return require('./renderer/tr_muhasebe_2026.js').PROMPT_RULES.lang.tr.short; } catch { return ''; } }
     });
@@ -686,7 +695,7 @@ function uyandirmaKur() {
     uyandirma = require('./main/uyandirma.js').olustur({
       fork: (betik) => utilityProcess.fork(betik, [], { serviceName: 'Copilot PRO Uyandirma', stdio: 'ignore' }),
       kok: __dirname, paketli: !!app.isPackaged,
-      uyandi: () => rehberKur().uyan(),
+      uyandi: (soz) => rehberKur().uyan(soz),
       bildir: (o) => sendToRenderer('uyandirma-olay', o)
     });
   }
@@ -702,7 +711,27 @@ safeHandle('uyandirma-durum', anaPencereden(() => ({ mesaj: uyandirmaKur().eksik
 safeHandle('uyandirma-basla', anaPencereden((hassasiyet) => (listeningActive ? { durum: 'kapali', mesaj: '' } : uyandirmaKur().basla(hassasiyet))));
 safeOn('uyandirma-ses', anaPencereden((kare) => { if (uyandirma) uyandirma.ses(kare); }));
 safeOn('uyandirma-dur', anaPencereden(() => { if (uyandirma) uyandirma.dur(); }));
-safeOn('uyandirma-tetik', anaPencereden(() => { uyandirmaKur().tetikle(); })); // Dinle açıkken aday kanalı
+safeOn('uyandirma-tetik', anaPencereden((soz) => { uyandirmaKur().tetikle(typeof soz === 'string' ? soz.slice(0, 400) : ''); })); // Dinle açıkken aday kanalı
+
+// Sesli komutların pencere işleri: yalnız ana pencere, yalnız bu sabit liste. Dosya seçici kullanıcı hareketi ister; düğme adı da sabit listededir
+const SESLI_DOSYA = new Set(['xmlBtn', 'studyoGorselBtn', 'studyoDosyaBtn', 'beyanDosyaBtn', 'yedekImportBtn']);
+const SESLI_ISLEM = {
+  gizle: () => win.hide(),
+  goster: () => { if (!win.isVisible()) showWindowInactive(); },
+  tiklama: (acik) => tiklamaGecisi(!!acik),
+  rehber: () => { if (rehber) rehber.birak(); }, // komut ana pencerede çalıştı: aynı sözü bekleyen çubuk kapanır
+  dosya: async (id) => {
+    if (!SESLI_DOSYA.has(id)) throw new Error('Bilinmeyen dosya düğmesi.');
+    if (!win.isVisible()) showWindowInactive();
+    win.focus();
+    await win.webContents.executeJavaScript(`document.getElementById('${id}').click()`, true);
+  }
+};
+safeHandle('sesli-islem', anaPencereden(async (ad, deger) => {
+  if (!Object.hasOwn(SESLI_ISLEM, ad)) throw new Error('Bilinmeyen işlem.');
+  await SESLI_ISLEM[ad](deger);
+  return true;
+}));
 // Yevmiye fişini ekranda işaretle ve onayla doldur: arayüzden gelen fiş burada aynı kilitten (Borç = Alacak, TDHP) yeniden geçer
 safeHandle('fis-ekran', (e, fis) => {
   if (!winAlive() || e.sender !== win.webContents) throw new Error('İzin verilmeyen pencere.');
@@ -1276,12 +1305,7 @@ function registerShortcuts() {
   safeRegister('CommandOrControl+Shift+2', () => sendToRenderer('trigger-refine', 'example'));
   safeRegister('CommandOrControl+Shift+Up', () => sendToRenderer('scroll-answers', -1));
   safeRegister('CommandOrControl+Shift+Down', () => sendToRenderer('scroll-answers', 1));
-  safeRegister('CommandOrControl+Shift+T', () => {
-    if (!winAlive()) return;
-    isClickThrough = !isClickThrough;
-    win.setIgnoreMouseEvents(isClickThrough, { forward: true });
-    sendToRenderer('click-through-changed', isClickThrough);
-  });
+  safeRegister('CommandOrControl+Shift+T', () => tiklamaGecisi(!isClickThrough));
 
   if (failedShortcuts.length) {
     console.warn('[Shortcut] Başka bir uygulama tarafından kullanılıyor:', failedShortcuts.join(', '));
