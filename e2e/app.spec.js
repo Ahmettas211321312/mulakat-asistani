@@ -320,6 +320,7 @@ test('Masraf: sesle açılan panelde yüklenen fişin kırmızı uyarısı ve de
     const anahtar = kart.getByLabel('Belgesiz harcamayı %100 KKEG olarak çalışana öde'); await expect(kart).toContainText('Bu gider mahsuplaştırılamaz (mali belge değil, KDV indirilemez)');
     await anahtar.click(); await expect(bildirim).toContainText('önce onaylayan yöneticinin adını yaz'); await expect(anahtar).not.toBeChecked(); // adsız açılmaz
     await kart.getByLabel('Belgesiz ödemeyi onaylayan yönetici').fill('Zeynep Arslan'); await anahtar.click(); await expect(kart.locator('.fis-tablo')).toHaveCount(3); await expect(kart).toContainText('KKEG (belgesiz harcama)400,00');
+    await kart.getByText('Yevmiyeyi Kopyala').click(); await expect(bildirim).toContainText('onaylanmadan kopyalanamaz'); expect(await app.evaluate(({ clipboard }) => clipboard.readText())).not.toContain('belgesiz harcama'); // önizleme görünür, dışarı çıkmaz
     await anahtar.click(); await expect(kart.locator('.fis-tablo')).toHaveCount(0);
     await yukle('fis-1-tekrar.png'); await expect(kart).toContainText('Mükerrer fiş: aynı belge numarası M-1'); await expect(kart.getByText('Fişi Onayla')).toBeDisabled();
   });

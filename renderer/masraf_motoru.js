@@ -86,9 +86,11 @@
   const MARKET = /migros|macro ?center|carrefour|\ba ?101\b|yeni magazacilik|\bbim\b|^sok\b|\bfile\b|hakmar|\bkipa\b|tarim kredi|market(?!ing)|\bgross\b/;
   const EV = /\b(?:tavu[kg]|pilic|hindi\b|dana\b|kuzu|sigir|kiyma|kusbasi|bonfile|antrikot|kontrfile|biftek|pirzola|incik|ciger|sakatat|balik|somon|levrek|cipura|hamsi|karides|pirinc|bulgur|makarna|mercimek|nohut|fasulye|salca|margarin|yumurta|aycicek yag|zeytinyagi\b|tereyag|kilo)|(?:^|[\d\s.,])(?:kg|un)\b/;
   const HAZIR = /sandvi[cg]|sandwich|tost|simit|pogaca|bore[gk]|wrap|durum(?! bugday)|burger|pizza|doner|(?:izgara|kebap|salata|corba)(?!lik)|sushi|\bkek\b|biskuvi|kraker|cikolata|gofret|patlag|\bsu(?:yu)?\b|soda|ayran|\b[kc]ola\b|gazoz|limonata|\bcay\b|kahve|icecek|porsiyon|menu/;
+  // Açıkça pişmiş ürün EV kuralından önce gelir ("pişmiş piliç kg" hazır yemektir). Çiğ, yarı / ön pişmiş ve çevirmelik ürün hazır sayılmaz
+  const PISMIS = /^(?!.*(?:\bcig\b|\b(?:yari|on) (?:pismis|kizarmis|haslanmis))).*\b(?:pismis|cevirme(?!lik)|kizarmis|haslanmis)/;
   const POSET = /^(?!.*(?:(?:cop|buzdolabi|kilitli|firin|saklama|vakum) poset|poset dosya|\bcay\b)).*poset/; // kasada verilen poşet; çöp ya da buzdolabı poşeti ve poşet çay ayrı üründür
   function marketDuzelt(l, satici) {
-    if (!MARKET.test(fold(satici))) return; const hazir = (x) => HAZIR.test(fold(x.ad)); if (l.some((x) => EV.test(fold(x.ad)) && !hazir(x))) l.forEach((x) => { if (x.kat === 'yemek' && !hazir(x)) x.kat = 'kisisel'; });
+    if (!MARKET.test(fold(satici))) return; const hazir = (x) => { const n = fold(x.ad); return PISMIS.test(n) || HAZIR.test(n); }; if (l.some((x) => EV.test(fold(x.ad)) && !hazir(x))) l.forEach((x) => { if (x.kat === 'yemek' && !hazir(x)) x.kat = 'kisisel'; });
   }
   // Alışveriş poşeti ayrı gider değildir: fişte tutarı en büyük kategoriye katılır
   function posetBagla(l) {
@@ -205,7 +207,7 @@
   }
   function denetle(f, B) {
     const b = f.belge; const sb = kilitli(f) ? f.sabit : null; const p = sb ? { ...B.politika, kkeg: sb.kkeg } : B.politika; const dosya = B.dosyalar.get(f.seyahat) || null; const C = cozumle(b); // sb: muhasebeleşen fiş, sonradan değişen politikaya göre yeniden yazılmaz
-    const S = { engel: [], kirmizi: [], sari: [], bilgi: [], ihlal: [], onay: null, mukerrer: null, karma: false, belgeSor: false, belgesizTur: false, belgesiz: false, kategori: '', toplam: C.toplam, pay: { gider: 0, kdv: 0, kkeg: 0, sahsi: 0, gecersiz: 0 }, satirlar: [], odeme: [], borc: 0, alacak: 0, tamam: false, temiz: false, kalemler: C.satir, kkegHesap: p.kkeg };
+    const S = { engel: [], kirmizi: [], sari: [], bilgi: [], ihlal: [], onay: null, mukerrer: null, karma: false, belgeSor: false, belgesizTur: false, belgesiz: false, kategori: '', odemeSor: false, toplam: C.toplam, pay: { gider: 0, kdv: 0, kkeg: 0, sahsi: 0, gecersiz: 0 }, satirlar: [], odeme: [], borc: 0, alacak: 0, tamam: false, temiz: false, kalemler: C.satir, kkegHesap: p.kkeg };
     const engel = (m) => { if (!S.engel.includes(m)) S.engel.push(m); }; const sari = (mesaj, dayanak = '') => S.sari.push({ mesaj, dayanak }); let gecersiz = false; const karsi = karsiHesap(f, dosya, p);
     const red = (gerekce, dayanak, tutar = C.toplam, ek = '') => S.kirmizi.push({ baslik: BASLIK, ...(ek ? { ek } : {}), gerekce, dayanak, tutar: tl(tutar) }); const gecersizYap = (g, d, ek) => { red(g, d, C.toplam, ek); if (S.belgesiz) return; gecersiz = true; engel(`Yevmiye üretilmedi: ${g}`); };
 
@@ -272,8 +274,9 @@
       const yaz = (fis, ba, kod, ad, v, not = '') => { if (v > 0) rows.push({ fis, kod, ad, borc: ba === 'B' ? tl(v) : 0, alacak: ba === 'A' ? tl(v) : 0, not }); }; const alt = (ana, m) => [...m].map(([k, v]) => [`${ana}.${String(k).padStart(2, '0')}`, v]).sort((x, y) => (x[0] < y[0] ? -1 : 1)).forEach(([kod, v]) => yaz('1', 'B', kod, resmiAd(kod), v));
       alt(yer, gider); alt('191', ind); const kk = p.kkeg === 'gider' ? `${yer}.99` : '689'; const kkAd = (ad) => `${resmiAd(kk)} – ${kk === '689' ? `KKEG (${ad})` : ad}`; kkeg.forEach(([ad, v, d]) => yaz('1', 'B', kk, kkAd(ad), v, d)); yaz('1', 'B', kk, kkAd('indirilemeyen KDV'), kkegKdv, 'KDVK md. 30/d'); yaz('1', 'B', '135', kisiAd('135', kim), pp.sahsi, 'şahsi harcama kesintisi');
       yaz('1', 'A', karsi, karsi === '309' ? `${resmiAd('309')} – şirket kredi kartı` : kisiAd(karsi, kim), C.toplam, metin([b.satici, b.no].filter(Boolean).join(' · '), 100)); if (pp.kkeg) { yaz('2', 'B', '950', resmiAd('950'), pp.kkeg); yaz('2', 'A', '951', resmiAd('951'), pp.kkeg); }
-      const cepten = Object.hasOwn(CALISAN, karsi); const hesap = secili(IADE, f.odeme, '102'); const net = C.toplam - pp.sahsi; const odeme = cepten && !dosya ? odemeKaydi({ cari: karsi, kim, tutar: C.toplam, sahsi: pp.sahsi, hesap }) : []; // dosyaya bağlı fişin ödemesi dosya kapanışındadır
+      const cepten = Object.hasOwn(CALISAN, karsi); const hesap = secili(IADE, f.odeme, ''); const net = C.toplam - pp.sahsi; const odeme = cepten && !dosya && hesap ? odemeKaydi({ cari: karsi, kim, tutar: C.toplam, sahsi: pp.sahsi, hesap }) : []; // dosyaya bağlı fişin ödemesi dosya kapanışındadır
       const kilit = F.fisKilidi([...rows, ...odeme]); kilit.hatalar.forEach((x) => engel(`Fiş kilidi: ${x}`)); if (kilit.tamam) { S.satirlar = kilit.satirlar.slice(0, rows.length); S.odeme = kilit.satirlar.slice(rows.length); S.borc = tl(topla(S.satirlar, (x) => kr(x.borc))); S.alacak = tl(topla(S.satirlar, (x) => kr(x.alacak))); S.karsi = karsi; }
+      if (cepten && !dosya && !hesap && net > 0) { S.odemeSor = true; S.bilgi.push(`Bu kayıtta ödeme hesabı yazılı değil; 2. kayıt (personele ödeme) eklenmedi.${kilitli(f) ? '' : ' Gerekiyorsa "Personele ödeme hesabı"nı seç.'}`); } // eski sürümün kaydı: ödemesi ayrıca işlenmiş olabilir, 102 varsayılmaz
       if (cepten && pp.sahsi) S.bilgi.push(`Personele ödenecek net tutar ${P(net)}: ${karsi === '320' ? '320\'deki' : '335\'teki'} ${P(C.toplam)}, 135'teki ${P(pp.sahsi)} şahsi harcamayla mahsup edilir.`); const nakit = odeme.length ? kasaUyari(hesap, net, b.tarih) : ''; if (nakit) sari(nakit);
     }
     S.tamam = !S.engel.length && S.satirlar.length > 0; S.temiz = S.tamam && !S.kirmizi.length && !S.sari.length && !S.ihlal.length && !S.onay; return S;
@@ -312,6 +315,11 @@
     return { ...k, ...(hedef === 'muhasebelesti' && sabit ? { sabit } : {}), ...(hedef === 'muhasebelesti' && kp ? { kapanis: kp } : {}), ...(simdi === 'muhasebelesti' ? { geri: Math.max(an, (kayit.geri || 0) + 1) } : {}), durum: hedef, neden: hedef === 'reddedildi' ? n : '', ts: an, gecmis: [...(kayit.gecmis || []), { an, durum: hedef, neden: n, kim: metin(kim, 60) }].slice(-MAX.gecmis) };
   }
   const yoneticiGerek = (S) => !!(S.ihlal.length || S.onay);
+  /* Dışa aktarım kilidi (kopyala, CSV, .xlsx, ekrana yazma, sesli kopyalama): önizleme görünür ama onaysız kayıt dışarı çıkmaz. '' → serbest, değilse nedeni.
+   * Fişte yalnız yönetici onayı gerekiyorsa, seyahat dosyasında her zaman: personel, cari ya da ödeme hesabı değişince düşen onay yeniden verilmelidir */
+  const onayliMi = (x) => ['onaylandi', 'muhasebelesti'].includes(x.durum);
+  const fisAktarimEngeli = (f, S) => (yoneticiGerek(S) && !onayliMi(f) ? 'Bu fiş yönetici onayı gerektiriyor; onaylanmadan kopyalanamaz ve dışa aktarılamaz.' : '');
+  const dosyaAktarimEngeli = (d) => (onayliMi(d) ? '' : 'Seyahat dosyası onaylı değil; onaylanmadan kapanış ve ödeme kaydı kopyalanamaz ve dışa aktarılamaz.');
   // Yürürlükteki onay yönetici adıyla mı verildi? Muhasebeleşip geri alınan fişte onay, önceki onaydır
   function yoneticiOnayli(f) { for (const g of [...(f.gecmis || [])].reverse()) { if (!['onaylandi', 'muhasebelesti'].includes(g.durum)) return false; if (metin(g.kim).length >= 3) return true; } return false; }
   function onayla(f, S, o = {}) {
@@ -381,8 +389,8 @@
     const girer = l.filter((f) => ['onaylandi', 'muhasebelesti'].includes(f.durum) && (!kapali || kapali.has(f.id))); const onayli = girer.filter((f) => B.sonuc(f).tamam);
     const dislanan = girer.filter((f) => !B.sonuc(f).tamam).map((f) => `M-${f.no} (${DURUM[f.durum]}) hesaba girmedi: ${B.sonuc(f).engel[0] || 'yevmiye kurulamadı.'}`); const bekleyen = l.filter((f) => ['taslak', 'uyarili'].includes(f.durum)); const reddedilen = l.filter((f) => f.durum === 'reddedildi');
     const kartli = onayli.filter((f) => B.sonuc(f).karsi === '309'); const kendi = onayli.filter((f) => B.sonuc(f).karsi !== '309'); const top = (x) => topla(x, (f) => B.sonuc(f).toplam); const sahsi = topla(onayli, (f) => B.sonuc(f).pay.sahsi); const avans = kr(d.avans || 0); const harcama = top(kendi); // şahsi: şirket kartıyla yapılan da personelden kesilir
-    const cari = calisanHesabi(d); const hesap = secili(IADE, d.iade, '102'); const kim = metin(d.personel, 60); const kp = kapanis({ avans, harcama, sahsi, iade: hesap, kim, cari }); const odenecek = avans ? 0 : Math.max(0, -kp.net); // avanslı dosyada (195) 2. kayıt çıkmaz
-    const T = topluSonuc(onayli, B, kp.satirlar, odenecek ? odemeKaydi({ cari, kim, tutar: odenecek, hesap }) : []); const uyarilar = []; const uyusmazlik = kilitli(d) ? [...dislanan] : [];
+    const cari = calisanHesabi(d); const hesap = secili(IADE, d.iade, '102'); const kim = metin(d.personel, 60); const kp = kapanis({ avans, harcama, sahsi, iade: hesap, kim, cari }); const odenecek = avans ? 0 : Math.max(0, -kp.net); const odemeli = Object.hasOwn(CALISAN, String(d.cari)); // avanslı dosyada (195) ve ödemeyi bilmeyen eski sürümün dosyasında (cari yazılı değil) 2. kayıt çıkmaz
+    const T = topluSonuc(onayli, B, kp.satirlar, odenecek && odemeli ? odemeKaydi({ cari, kim, tutar: odenecek, hesap }) : []); const uyarilar = []; const uyusmazlik = kilitli(d) ? [...dislanan] : [];
     if (kapali) {
       const fazla = l.filter((f) => canli(f) && !kapali.has(f.id)); const duran = new Set(l.filter(kilitli).map((f) => f.id)); const eksik = [...kapali].filter((id) => !duran.has(id)).length;
       if (fazla.length) uyusmazlik.push(`${fazla.map((f) => `M-${f.no}`).join(', ')} dosya kapandıktan sonra bağlanmış; kapanış yevmiyesine girmedi.`); if (eksik) uyusmazlik.push(`Kapanışta sayılan ${eksik} fiş dosyada yok ya da muhasebe kaydı geri alınmış.`);
@@ -391,7 +399,7 @@
     const engel = [...T.hatalar, ...(kilitli(d) ? uyusmazlik : dislanan)];
     const tum = topla(l.filter(canli), (f) => cozumle(f.belge).toplam); if (d.butce && tum > kr(d.butce)) uyarilar.push(`Bütçe aşıldı: harcama ${P(tum)}, bütçe ${P(kr(d.butce))}, aşım ${P(tum - kr(d.butce))}.`); const uy = bekleyen.filter((f) => f.durum === 'uyarili').length; if (bekleyen.length && !kapali) engel.push(`${bekleyen.length} fiş onay bekliyor${uy ? ` (${uy} uyarılı)` : ''}: önce onayla ya da reddet.`);
     if (!avans && !bekleyen.length && !onayli.length) engel.push(l.length ? 'Dosyada onaylı fiş ve avans yok.' : 'Dosyada fiş ya da avans yok.'); const kayit = gunGecerli(d.kayit) ? d.kayit : B.bugun; uyarilar.push(...yilUyari(onayli, kayit));
-    const nakit = kasaUyari(hesap, odenecek || kp.net, kayit, !odenecek); if (nakit) uyarilar.push(nakit); const bilgi = reddedilen.length ? [`${reddedilen.length} reddedilmiş fiş kapanışa girmedi.`] : [];
+    const nakit = kasaUyari(hesap, odenecek || kp.net, kayit, !odenecek); if (nakit) uyarilar.push(nakit); const bilgi = reddedilen.length ? [`${reddedilen.length} reddedilmiş fiş kapanışa girmedi.`] : []; if (odenecek && !odemeli) bilgi.push(`Bu dosyada ödeme hesabı yazılı değil; 2. kayıt (personele ödeme) eklenmedi.${kilitli(d) ? '' : ' Gerekiyorsa dosya bilgilerinde hesabı seçip kaydet.'}`);
     return { ...T, fisler: l, onayli, bekleyen, reddedilen, avans, harcama, kart: top(kartli), sahsi, indirilebilir: topla(onayli, (f) => B.sonuc(f).pay.gider), kkeg: topla(onayli, (f) => B.sonuc(f).pay.kkeg), net: kp.net, yon: kp.yon, tum, uyarilar, bilgi, engel, uyusmazlik, kayit, tamam: !T.hatalar.length && !dislanan.length && !uyusmazlik.length && T.satirlar.length > 0, temiz: !engel.length && !uyarilar.length };
   }
   const dosyaIzi = (D) => [D.onayli.length, D.avans, D.harcama, D.kart, D.sahsi, D.indirilebilir].join('|'); // onay bu tutarlara verilir
@@ -503,7 +511,7 @@ Alışveriş poşetine fişteki asıl ürünlerin kategorisini yaz.`;
   }
 
   return {
-    MAX, BASLIK, TUR, KATEGORI, KATEGORI_SEC, DURUM, GECIS, GIDER_YERI, CALISAN, KARSI, IADE, KKEG_HESAP, SINIR, POLITIKA, SISTEM, politikaTam, coz, cozumle, baglam, mukerrerBul, denetle, gecir, onayla, muhasebelestir, degistir, esitle, yoneticiGerek, kilitli, kategori, mukerrerMi, belgesizOde, dosyaHesabi, calisanHesabi, kirmiziBaslik,
+    MAX, BASLIK, TUR, KATEGORI, KATEGORI_SEC, DURUM, GECIS, GIDER_YERI, CALISAN, KARSI, IADE, KKEG_HESAP, SINIR, POLITIKA, SISTEM, politikaTam, coz, cozumle, baglam, mukerrerBul, denetle, gecir, onayla, muhasebelestir, degistir, esitle, yoneticiGerek, fisAktarimEngeli, dosyaAktarimEngeli, kilitli, kategori, mukerrerMi, belgesizOde, dosyaHesabi, calisanHesabi, kirmiziBaslik,
     birlestir, ekranSatirlari, denk, FIS_ADI, toplu, kapanis, dosyaDenetle, dosyaOnayla, dosyaKapat, dosyaHata, pano, BOS, BOS_BELGE, yeniFis, yeniDosya, duzelt, tutarOku, vknOku, sirketAl, sirketKoy, aktarimSatirlari, kopyaMetni, csvTablo, excelSayfalari, uyariMetni, istekKur, ikinciGerek, uzlastir, dagit, gunGecerli, gunTr, kr, tl, P
   };
 }));

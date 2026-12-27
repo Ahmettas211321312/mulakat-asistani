@@ -43,6 +43,7 @@
   const parca = (x, n, f) => (Array.isArray(x) ? x.filter(object).slice(0, n).map(f) : []);
   const DURUM = ['taslak', 'uyarili', 'onaylandi', 'reddedildi', 'muhasebelesti'];
   const KARSI = ['335', '320', '195', '309']; // masraf_motoru.js KARSI ile aynı
+  const ODEME = ['102', '100']; const CARI = ['335', '320']; // eski kayıtta yoktur ve öyle kalır: varsayılan yazılırsa geçmiş fişe ikinci bir ödeme kaydı eklenir
   const kimlikli = x => typeof x.id === 'string' && /^[\w-]{1,40}$/.test(x.id) && validKey(x.id);
   // Muhasebe kaydının en son geri alındığı an (0: hiç). Kalıcı alandır; alanı olmayan eski kayıtta durum geçmişinden bulunur
   const geriZamani = x => {
@@ -65,12 +66,15 @@
     for (const k of ['yemek', 'konaklama', 'ulasim', 'yakit', 'onayEsik']) { const v = say(p[k]); politika[k] = v > 0 ? v : null; }
     return {
       politika, sira: Math.max(0, Math.floor(say(x.sira, 1e9) || 0)), siraD: Math.max(0, Math.floor(say(x.siraD, 1e9) || 0)),
-      fisler: kendi(x.fisler, M.fis).filter(f => object(f.belge)).map(f => ({ ...masrafKayit(f, sirket), kaynak: sec(f.kaynak, ['gorsel', 'pdf', 'elle'], 'elle'), dosya: met(f.dosya, 80), seyahat: met(f.seyahat, 40), giderYeri: sec(f.giderYeri, ['770', '760', '740'], '770'), karsi: sec(f.karsi, KARSI, '335'), odeme: sec(f.odeme, ['102', '100'], '102'), farkli: f.farkli === true, belgeOnay: f.belgeOnay === true, belgesiz: met(f.belgesiz, 60), belge: masrafBelge(f.belge),
+      fisler: kendi(x.fisler, M.fis).filter(f => object(f.belge)).map(f => ({ ...masrafKayit(f, sirket), kaynak: sec(f.kaynak, ['gorsel', 'pdf', 'elle'], 'elle'), dosya: met(f.dosya, 80), seyahat: met(f.seyahat, 40), giderYeri: sec(f.giderYeri, ['770', '760', '740'], '770'), karsi: sec(f.karsi, KARSI, '335'), ...(ODEME.includes(f.odeme) ? { odeme: f.odeme } : {}), farkli: f.farkli === true, belgeOnay: f.belgeOnay === true, belgesiz: met(f.belgesiz, 60), belge: masrafBelge(f.belge),
         ...(object(f.sabit) ? { sabit: { kkeg: sec(f.sabit.kkeg, ['689', 'gider'], '689'), ihlal: parca(f.sabit.ihlal, 8, i => ({ tur: met(i.tur, 20), mesaj: met(i.mesaj, 300) })), onay: met(f.sabit.onay, 200) } } : {}) })),
-      dosyalar: kendi(x.dosyalar, M.dosya).map(d => ({ ...masrafKayit(d, sirket), baslik: met(d.baslik, 80), bas: gun(d.bas), bit: gun(d.bit), butce: say(d.butce) > 0 ? d.butce : null, avans: say(d.avans) > 0 ? d.avans : null, cari: sec(d.cari, ['335', '320'], '335'), iade: sec(d.iade, ['102', '100'], '102'), kayit: gun(d.kayit), ...(typeof d.onayIz === 'string' ? { onayIz: met(d.onayIz, 120) } : {}),
+      dosyalar: kendi(x.dosyalar, M.dosya).map(d => ({ ...masrafKayit(d, sirket), baslik: met(d.baslik, 80), bas: gun(d.bas), bit: gun(d.bit), butce: say(d.butce) > 0 ? d.butce : null, avans: say(d.avans) > 0 ? d.avans : null, ...(CARI.includes(d.cari) ? { cari: d.cari } : {}), iade: sec(d.iade, ['102', '100'], '102'), kayit: gun(d.kayit), ...(typeof d.onayIz === 'string' ? { onayIz: met(d.onayIz, 120) } : {}),
         ...(object(d.kapanis) && Array.isArray(d.kapanis.fisler) ? { kapanis: { fisler: d.kapanis.fisler.filter(i => typeof i === 'string' && /^[\w-]{1,40}$/.test(i)).slice(0, M.fis), iz: met(d.kapanis.iz, 120) } } : {}) }))
     };
   }
+  // Yedek biçimi 2'yi okuyan sürümün tanımadığı alan ya da hesap var mı? (temizlenmiş masraf verisi; yedek.js FORMAT_ODEME)
+  const masrafYeniAlan = m => Object.values(m).some(({ politika: p, fisler, dosyalar }) => !!(p.kapaliDonem || p.vkn || p.karsi === '320') || dosyalar.some(d => !!d.cari)
+    || fisler.some(f => !!(f.odeme || f.belgesiz || f.karsi === '320' || f.belge.aliciVkn || f.belge.aliciUnvan)));
   const lists = {
     answerEdits: 'id q a norm lock calcSig calSig isEn cardType badge ts uses lastUsed companyKey identityVersion',
     provaHistory: 'id score pass ts',
@@ -112,5 +116,5 @@
       logger[k] = (...args) => write(...args.map(x => redact(x, keys())));
     }
   }
-  return { clean, paraKodu, geriZamani, validKey, redact, scrub, protectLogs, MASRAF_SINIR: M };
+  return { clean, paraKodu, geriZamani, masrafYeniAlan, validKey, redact, scrub, protectLogs, MASRAF_SINIR: M };
 }));

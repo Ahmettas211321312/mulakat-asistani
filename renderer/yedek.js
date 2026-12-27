@@ -14,6 +14,7 @@
   const APP = 'CopilotPRO';
   const FORMAT = 1;
   const FORMAT_MASRAF = 2; // masraf kaydı içeren yedek: masrafı tanımayan eski sürüm onu sessizce atlamaz, "önce uygulamayı güncelle" der
+  const FORMAT_ODEME = 3; // ödeme hesabı, çalışan cari (320), alıcı VKN, belgesiz ödeme ya da kapanmış dönem içeren masraf yedeği: biçim 2 okuyucusu bunları sessizce kırpardı
   const MAX_CHARS = 20 * 1024 * 1024;
   const SECRETS = ['dgKey', 'gmKey'];
   const EDITS_MAX = 300; // duzeltme.js MAX_ITEMS
@@ -140,7 +141,7 @@
     const veri = cleanData(data, includeKeys === true);
     const keys = SECRETS.map(k => data && data[k]);
     for (const k of Object.keys(veri)) if (!SECRETS.includes(k)) veri[k] = V.scrub(veri[k], keys);
-    const y = { uygulama: APP, tur: 'yedek', bicim: masrafVar(veri) ? FORMAT_MASRAF : FORMAT, tarih: now.toISOString(), anahtarDahil: SECRETS.some((k) => !!veri[k]), veri };
+    const y = { uygulama: APP, tur: 'yedek', bicim: !masrafVar(veri) ? FORMAT : V.masrafYeniAlan(veri.masraf) ? FORMAT_ODEME : FORMAT_MASRAF, tarih: now.toISOString(), anahtarDahil: SECRETS.some((k) => !!veri[k]), veri };
     let ham = JSON.stringify(y, null, 2); if (ham.length > MAX_CHARS) ham = JSON.stringify(y); // büyük yedek girintisiz yazılır
     if (ham.length > MAX_CHARS) throw Object.assign(new Error('Yedek 20 MB sınırını aşıyor; bu dosya geri yüklenemezdi.'), { code: 'YEDEK_SINIR' });
     return ham;
@@ -164,7 +165,7 @@
     let j;
     try { j = JSON.parse(raw.replace(/^\uFEFF/, '')); } catch { throw new Error('Dosya okunamadı: geçerli bir JSON değil.'); }
     if (!isObj(j) || j.uygulama !== APP || j.tur !== 'yedek' || !isObj(j.veri)) throw new Error('Bu dosya bir Copilot PRO yedeği değil.');
-    if (Number(j.bicim) > (masrafVar(j.veri) ? FORMAT_MASRAF : FORMAT)) throw new Error('Bu yedek daha yeni bir sürümle alınmış; önce uygulamayı güncelle.');
+    if (Number(j.bicim) > (masrafVar(j.veri) ? FORMAT_ODEME : FORMAT)) throw new Error('Bu yedek daha yeni bir sürümle alınmış; önce uygulamayı güncelle.');
     const veri = cleanData(j.veri, true);
     if (!Object.keys(veri).length) throw new Error('Yedekte aktarılacak veri yok.');
     return { tarih: isStr(j.tarih) ? j.tarih : '', veri };

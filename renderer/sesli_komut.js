@@ -926,7 +926,7 @@ if (typeof document !== 'undefined' && typeof bridge !== 'undefined' && typeof s
     if (window.masrafYazimi && !(await window.masrafYazimi())) return olmadi('Masraf kaydı yazılamadı; kopyalanmadı.');
     const borcAlacak = (t) => { const h = [...t.querySelectorAll('th')].map(yazi); return h.includes('Borç') && h.includes('Alacak'); };
     for (const p of aracSirasi()) {
-      const k = $(PANEL[p][0]); let l = [...k.querySelectorAll('.st-tablo table')].filter((t) => borcAlacak(t) && !gizliMi(t, k)); if (!l.length) continue; if (p !== 'beyan') { const ilk = l[0].closest('.st-kart'); l = l.filter((t) => t.closest('.st-kart') === ilk); }
+      const k = $(PANEL[p][0]); let l = [...k.querySelectorAll('.st-tablo table')].filter((t) => borcAlacak(t) && !gizliMi(t, k)); if (!l.length) continue; if (p !== 'beyan') { const ilk = l[0].closest('.st-kart'); l = l.filter((t) => t.closest('.st-kart') === ilk); if (p === 'masraf' && ilk.dataset.aktarimEngeli) return olmadi(ilk.dataset.aktarimEngeli); }
       bridge.send('clipboard-write', l.map((t) => [...t.querySelectorAll('tr')].map((r) => [...r.children].map(yazi).join('\t')).join('\n')).join('\n\n')); return ok(l.length > 1 ? `${l.length} fiş kopyalandı.` : 'Yevmiye fişi kopyalandı.');
     }
     return olmadi('Ekranda kopyalanacak yevmiye fişi yok.', BILGI);
