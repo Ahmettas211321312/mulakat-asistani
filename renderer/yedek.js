@@ -13,6 +13,7 @@
   'use strict';
   const APP = 'CopilotPRO';
   const FORMAT = 1;
+  const FORMAT_MASRAF = 2; // masraf kaydı içeren yedek: masrafı tanımayan eski sürüm onu sessizce atlamaz, "önce uygulamayı güncelle" der
   const MAX_CHARS = 20 * 1024 * 1024;
   const SECRETS = ['dgKey', 'gmKey'];
   const EDITS_MAX = 300; // duzeltme.js MAX_ITEMS
@@ -59,6 +60,29 @@
     return out.slice(0, EDITS_MAX);
   };
 
+  /* Masraf kayıtları (masraf_motoru.js), şirket bazında: aynı kimlikli kayıtta en son değişen geçerlidir. Muhasebeleşmiş kayıt, öbür tarafta
+   * bilmediği bir geri alma olmadıkça üstündür: eski bir taslak onun yerine, eski bir muhasebe kaydı da geri alınmış kaydın yerine geçmez.
+   * İki cihazda ayrı ayrı açılmış fişlerin numarası çakışırsa yedekten gelene yeni numara verilir. Sınırı aşan birleştirme sessizce kayıt düşürmez, hiç yapılmaz. */
+  const yeniMi = (x, e) => { // x: yedekteki, e: cihazdaki
+    const ustun = (a, b) => a.durum === 'muhasebelesti' && b.durum !== 'muhasebelesti' && V.geriZamani(a) >= V.geriZamani(b);
+    if (ustun(x, e)) return true; if (ustun(e, x)) return false; return (x.ts || 0) > (e.ts || 0);
+  };
+  const mergeKayit = (cur, inc, ust, ad) => {
+    const l = Array.isArray(cur) ? cur.filter(isObj) : []; const m = new Map(l.map((x) => [x.id, x])); const yeni = [];
+    (Array.isArray(inc) ? inc.filter(isObj) : []).forEach((x) => { const e = m.get(x.id); if (!e) yeni.push(x); else { const geri = Math.max(V.geriZamani(x), V.geriZamani(e)); m.set(x.id, { ...(yeniMi(x, e) ? x : e), no: e.no, ...(geri ? { geri } : {}) }); } });
+    if (m.size + yeni.length > ust) throw new Error(`${ad} sayısı birleşince ${(m.size + yeni.length).toLocaleString('tr-TR')} oluyor; sınır ${ust.toLocaleString('tr-TR')}. Yedek yüklenmedi: önce eski kayıtları Excel'e aktarıp sil.`);
+    const dolu = new Set([...m.values()].map((x) => x.no)); let son = Math.max(0, ...dolu, ...yeni.map((x) => x.no || 0));
+    yeni.sort((a, b) => (a.no || 0) - (b.no || 0)).forEach((x) => { const no = dolu.has(x.no) ? ++son : x.no; dolu.add(no); m.set(x.id, { ...x, no }); }); return [...m.values()];
+  };
+  const mergeMasraf = (cur, inc) => {
+    const out = mergeMap(cur, {});
+    Object.keys(inc).forEach((k) => {
+      const e = isObj(out[k]) ? out[k] : {}; const y = inc[k]; const p = [e.politika, y.politika].filter(isObj).sort((a, b) => (b.ts || 0) - (a.ts || 0));
+      out[k] = { ...e, ...y, politika: p[0] || {}, fisler: mergeKayit(e.fisler, y.fisler, V.MASRAF_SINIR.fis, `${k}: masraf fişi`), dosyalar: mergeKayit(e.dosyalar, y.dosyalar, V.MASRAF_SINIR.dosya, `${k}: seyahat dosyası`), sira: Math.max(e.sira || 0, y.sira || 0), siraD: Math.max(e.siraD || 0, y.siraD || 0) };
+    });
+    return out;
+  };
+
   const text = { clean: pick(isStr) };
   const flag = { clean: pick(isBool) };
   const SCHEMA = {
@@ -94,6 +118,7 @@
         return out;
       }
     },
+    masraf: { clean: cleanMap(isObj), merge: mergeMasraf },
     answerEdits: { clean: cleanList((x) => isStr(x.q) && isStr(x.a)), merge: mergeEdits },
     provaHistory: { clean: cleanList((x) => typeof x.score === 'number'), merge: mergeList((x) => `${x.id}|${x.ts}`, 100) },
     mevzuatDuzeltmeleri: { clean: cleanList((x) => isStr(x.block) && isStr(x.eski) && isStr(x.yeni)), merge: mergeList((x) => `${x.block}|${x.eski}`, 500) },
@@ -115,7 +140,22 @@
     const veri = cleanData(data, includeKeys === true);
     const keys = SECRETS.map(k => data && data[k]);
     for (const k of Object.keys(veri)) if (!SECRETS.includes(k)) veri[k] = V.scrub(veri[k], keys);
-    return JSON.stringify({ uygulama: APP, tur: 'yedek', bicim: FORMAT, tarih: now.toISOString(), anahtarDahil: SECRETS.some((k) => !!veri[k]), veri }, null, 2);
+    const y = { uygulama: APP, tur: 'yedek', bicim: masrafVar(veri) ? FORMAT_MASRAF : FORMAT, tarih: now.toISOString(), anahtarDahil: SECRETS.some((k) => !!veri[k]), veri };
+    let ham = JSON.stringify(y, null, 2); if (ham.length > MAX_CHARS) ham = JSON.stringify(y); // büyük yedek girintisiz yazılır
+    if (ham.length > MAX_CHARS) throw Object.assign(new Error('Yedek 20 MB sınırını aşıyor; bu dosya geri yüklenemezdi.'), { code: 'YEDEK_SINIR' });
+    return ham;
+  }
+  const masrafVar = (veri) => isObj(veri.masraf) && Object.keys(veri.masraf).length > 0;
+  // Tek dosyaya sığmazsa masraf kayıtları ayrı dosyalara bölünür; öbür verilerin yedeği bundan etkilenmez. → [genel yedek, masraf yedeği...]
+  function createAll(data, o = {}) {
+    const dene = (d) => { try { return [create(d, o)]; } catch (err) { if (err.code !== 'YEDEK_SINIR') throw err; return null; } };
+    const hepsi = dene(data); if (hepsi) return hepsi; const { masraf, ...genel } = data; if (!masrafVar({ masraf })) return [create(data, o)];
+    const bol = (m) => {
+      const l = dene({ masraf: m }); if (l) return l; const ad = Object.keys(m); const yari = (x) => [x.slice(0, Math.ceil(x.length / 2)), x.slice(Math.ceil(x.length / 2))];
+      if (ad.length > 1) return yari(ad).flatMap((x) => bol(Object.fromEntries(x.map((k) => [k, m[k]])))); const v = m[ad[0]]; if (!v || !Array.isArray(v.fisler) || v.fisler.length < 2) return [create({ masraf: m }, o)];
+      return yari(v.fisler).flatMap((fisler) => bol({ [ad[0]]: { ...v, fisler } })); // seyahat dosyaları her parçada durur: birleşirken aynı kimlik tek kayıttır
+    };
+    return [...(Object.keys(cleanData(genel, false)).length ? [create(genel, o)] : []), ...bol(masraf)];
   }
 
   function parse(raw) {
@@ -124,7 +164,7 @@
     let j;
     try { j = JSON.parse(raw.replace(/^\uFEFF/, '')); } catch { throw new Error('Dosya okunamadı: geçerli bir JSON değil.'); }
     if (!isObj(j) || j.uygulama !== APP || j.tur !== 'yedek' || !isObj(j.veri)) throw new Error('Bu dosya bir Copilot PRO yedeği değil.');
-    if (Number(j.bicim) > FORMAT) throw new Error('Bu yedek daha yeni bir sürümle alınmış; önce uygulamayı güncelle.');
+    if (Number(j.bicim) > (masrafVar(j.veri) ? FORMAT_MASRAF : FORMAT)) throw new Error('Bu yedek daha yeni bir sürümle alınmış; önce uygulamayı güncelle.');
     const veri = cleanData(j.veri, true);
     if (!Object.keys(veri).length) throw new Error('Yedekte aktarılacak veri yok.');
     return { tarih: isStr(j.tarih) ? j.tarih : '', veri };
@@ -147,6 +187,9 @@
   function summary(veri) {
     const n = (k) => (Array.isArray(veri[k]) ? veri[k].length : Object.keys(veri[k] || {}).length);
     const parts = Object.keys(LABELS).filter(n).map((k) => `${n(k)} ${LABELS[k]}`);
+    const masraf = (k) => Object.values(veri.masraf || {}).reduce((t, x) => t + ((x && x[k]) || []).length, 0);
+    if (masraf('fisler')) parts.push(`${masraf('fisler')} masraf fişi`);
+    if (masraf('dosyalar')) parts.push(`${masraf('dosyalar')} seyahat dosyası`);
     if (veri.cvText) parts.push('CV');
     if (veri.starStories) parts.push('STAR hikâyeleri');
     if (veri.cheatSheetNotes || n('companyNotes')) parts.push('hızlı notlar');
@@ -155,7 +198,7 @@
     return parts.join(' · ');
   }
 
-  return { create, parse, mergeInto, summary, SECRETS, KEYS: Object.keys(SCHEMA) };
+  return { create, createAll, parse, mergeInto, summary, SECRETS, KEYS: Object.keys(SCHEMA) };
 }));
 
 /* ---------------- Ayarlar arayüzü ---------------- */
@@ -176,7 +219,9 @@ if (typeof document !== 'undefined' && typeof store !== 'undefined') (() => {
     outBtn.disabled = true;
     try {
       flushAllPendingSaves();
-      const name = await bridge.invoke('export-backup', Y.create(store.data, { includeKeys: withKeys }));
+      const l = Y.createAll(store.data, { includeKeys: withKeys }); const adlar = [];
+      for (const y of l) adlar.push(await bridge.invoke('export-backup', y));
+      const name = adlar.join(', ') + (l.length > 1 ? ` — 20 MB sınırı nedeniyle masraf kayıtları ayrı dosyada; geri yüklerken ${l.length} dosyayı da içe aktar.` : '');
       const where = bridge.mobil ? 'İndirilenler’e' : 'Masaüstüne';
       return say(`${where} kaydedildi: ${name}${withKeys ? ' — içinde API anahtarların var; aktardıktan sonra dosyayı sil.' : ' (API anahtarları dahil değil)'}`, 'ok');
     } catch (err) {
@@ -204,7 +249,7 @@ if (typeof document !== 'undefined' && typeof store !== 'undefined') (() => {
     const gecerli = () => { if (onizleme !== bu) throw new Error('Yedek önizlemesi değişti. İçe aktarım durdu.'); };
     const info = document.createElement('div');
     const when = new Date(y.tarih);
-    info.textContent = `Yedek${Number.isNaN(when.getTime()) ? '' : ` (${when.toLocaleString('tr-TR')})`}: ${Y.summary(y.veri)}. Aynı adlı kayıtta yedekteki (düzenlenmiş cevapta en yenisi) geçerli olur, diğerleri kalır.`;
+    info.textContent = `Yedek${Number.isNaN(when.getTime()) ? '' : ` (${when.toLocaleString('tr-TR')})`}: ${Y.summary(y.veri)}. Aynı adlı kayıtta yedekteki (düzenlenmiş cevap ve masraf fişinde en yenisi) geçerli olur, diğerleri kalır.`;
     const row = document.createElement('div');
     row.className = 'row';
     const ok = document.createElement('button');

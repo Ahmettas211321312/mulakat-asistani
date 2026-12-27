@@ -41,6 +41,15 @@ const store = {
     obj = Object.fromEntries(Object.entries(obj).map(([k, v]) => [k, veri.clean(k, v)]));
     Object.assign(this.data, obj);
     bridge.send('db-merge', obj);
+  },
+  // Az önce gönderilen kaydın gerçekten depoya indiğini doğrular; inmediyse nedeniyle hata verir
+  async kalici(key) {
+    for (let i = 0; i < 5; i++) {
+      const d = await bridge.invoke('db-flush');
+      if (!d || d.readOnly || (Array.isArray(d.failed) ? d.failed.includes(key) : d.writeFailed)) throw new Error((d && d.neden && d.neden[key]) || 'Kayıt depoya yazılamadı; depolama alanını kontrol et.');
+      if (!d.pending) return true; // araya başka bir kayıt girdiyse o da beklenir
+    }
+    throw new Error('Kaydın yazıldığı doğrulanamadı; yeniden dene.');
   }
 };
 
@@ -1671,6 +1680,7 @@ function loadCompanyHistory(targetKey = null) {
   }
   updateMemoryBadge();
   renderTranscript();
+  if (typeof window.masrafSirketDegisti === 'function') window.masrafSirketDegisti(); // masraf paneli yalnız etkin şirketin fişlerini gösterir
 }
 
 function historyDocText(h) {
@@ -1836,7 +1846,7 @@ function getProfilesObj() {
 function loadProfiles() {
   const profiles = getProfilesObj();
   // İlanı kaydedilmemiş ama notu ya da geçmişi olan şirketler de seçilebilsin
-  const adlar = new Set([...Object.keys(profiles), ...Object.keys(getCompanyProfiles()), ...Object.keys(getAllHistories()), ...Object.keys(store.get('companyNotes', {}))]);
+  const adlar = new Set([...Object.keys(profiles), ...Object.keys(getCompanyProfiles()), ...Object.keys(getAllHistories()), ...Object.keys(store.get('companyNotes', {})), ...Object.keys(store.get('masraf', {}))]);
   adlar.delete('Genel');
   while (profileSelect.options.length > 1) profileSelect.remove(1); // ilk satır: "-- Kayıtlı Şirket Seç --"
   [...adlar].sort((a, b) => a.localeCompare(b, 'tr')).forEach((name) => {
@@ -1909,7 +1919,9 @@ armConfirm(delProfileBtn, 'Sil', () => {
   const companyNotes = { ...store.get('companyNotes', {}) };
   delete companyNotes[name];
   if (isActive) { clearTimeout(noteWriteTimer); noteWriteTimer = null; }
-  const patch = { jdProfiles: profiles, companyHistories: all, companyProfiles: cps, companyNotes,
+  const masraf = { ...store.get('masraf', {}) };
+  delete masraf[name];
+  const patch = { jdProfiles: profiles, companyHistories: all, companyProfiles: cps, companyNotes, masraf,
     answerEdits: store.get('answerEdits', []).filter(x => x.companyKey !== name) };
   if (isActive) {
     patch.lastCompany = '';

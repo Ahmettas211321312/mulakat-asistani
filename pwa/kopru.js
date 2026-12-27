@@ -47,29 +47,86 @@
   // Masaüstündeki safeStorage mobilde bulunmaz. Uygulama açılışta geçici anahtar kipini seçer.
   let sessionKeys = false;
   const failedWrites = new Set();
-  const dbStatus = () => ({ temporary: [...privateKeys], writeFailed: failedWrites.size > 0 });
+  const neden = {}; // anahtar → yazılamama nedeni (ekranda söylenir)
+  const dbStatus = () => ({ temporary: [...privateKeys], writeFailed: failedWrites.size > 0, failed: [...failedWrites], neden: { ...neden } });
   const privateKeys = new Set(['gmKey', 'dgKey']);
   function useSessionKeys() {
     sessionKeys = true;
     for (const key of privateKeys) writeKey(key, undefined);
   }
+  /* Masraf kayıtları şirket şirket saklanır: copilotpro:masraf:<şirket> = "<sürüm>|<json>". Yalnız değişen şirket yazılır; başka sekmede
+   * değişmiş şirketin üstüne eski kopya yazılmaz (sürüm tutmaz, kayıt reddedilir). Eski tek parça kayıt açılışta şirketlere ayrılır */
+  const MASRAF = `${PREFIX}masraf:`;
+  const ESKI = `${PREFIX}masraf`;
+  const bilinen = new Map(); // şirket → { surum, metin }: bu sekmenin son okuduğu ya da yazdığı
+  const surumu = (ham) => (ham === null ? '' : ham.slice(0, Math.max(0, ham.indexOf('|'))) || 'bozuk');
+  const eskiHarita = () => { try { const j = JSON.parse(root.localStorage.getItem(ESKI)); return j && typeof j === 'object' && !Array.isArray(j) ? j : null; } catch { return null; } };
+  const eskiYaz = (m) => (Object.keys(m).length ? root.localStorage.setItem(ESKI, JSON.stringify(m)) : root.localStorage.removeItem(ESKI));
+  const temizMetin = (ad, v) => { const m = root.VERI ? root.VERI.clean('masraf', { [ad]: v }) : { [ad]: v }; return JSON.stringify(m[ad]); }; // app.js'in göndereceği biçim: değişmeyen şirket değişmiş görünmez
+  function masrafOku() {
+    const depo = root.localStorage; const out = {}; const adlar = []; bilinen.clear();
+    for (let i = 0; i < depo.length; i++) { const k = depo.key(i); if (k && k.startsWith(MASRAF)) adlar.push(k.slice(MASRAF.length)); }
+    adlar.forEach((ad) => {
+      const ham = depo.getItem(MASRAF + ad); const surum = surumu(ham); let v;
+      try { v = JSON.parse(ham.slice(ham.indexOf('|') + 1)); } catch { /* bozuk kayıt atlanır, silinmez */ }
+      bilinen.set(ad, { surum, metin: v === undefined ? undefined : temizMetin(ad, v) }); if (v !== undefined) out[ad] = v;
+    });
+    const eski = eskiHarita(); if (!eski) return adlar.length ? out : undefined;
+    Object.keys(eski).forEach((ad) => {
+      const v = eski[ad]; if (adlar.includes(ad)) { delete eski[ad]; return; } // yarım kalmış geçiş: şirket kaydı geçerlidir
+      out[ad] = v; const ham = `1.${damga()}|${JSON.stringify(v)}`; let surum = ''; const kalan = { ...eski }; delete kalan[ad];
+      try { depo.setItem(MASRAF + ad, ham); surum = surumu(ham); } catch { // iki kopyaya yer yok: önce eskisi küçülür, olmazsa geri konur
+        try { eskiYaz(kalan); depo.setItem(MASRAF + ad, ham); surum = surumu(ham); } catch { try { eskiYaz(eski); } catch { /* yoksay */ } }
+      }
+      if (surum) delete eski[ad]; bilinen.set(ad, { surum, metin: temizMetin(ad, v) });
+    });
+    try { eskiYaz(eski); } catch { /* şirket kayıtları geçerli; eskisi sonraki açılışta temizlenir */ }
+    return out;
+  }
+  const damga = () => Math.random().toString(36).slice(2, 10);
+  function masrafYaz(harita) {
+    const depo = root.localStorage; const m = harita && typeof harita === 'object' ? harita : {}; const is = [];
+    Object.keys(m).forEach((ad) => { const metin = JSON.stringify(m[ad]); const b = bilinen.get(ad); if (metin !== undefined && (!b || b.metin !== metin)) is.push({ ad, metin, surum: b ? b.surum : '' }); });
+    bilinen.forEach((b, ad) => { if (b.metin !== undefined && !Object.prototype.hasOwnProperty.call(m, ad)) is.push({ ad, metin: undefined, surum: b.surum }); });
+    is.forEach((x) => { x.once = depo.getItem(MASRAF + x.ad); });
+    const cakisan = is.find((x) => surumu(x.once) !== x.surum);
+    if (cakisan) throw Object.assign(new Error(`${cakisan.ad} şirketinin masraf kaydı başka bir sekmede değişmiş. Uygulamayı yenile, sonra yeniden dene.`), { name: 'SurumHatasi' });
+    const eski = eskiHarita(); const yazilan = [];
+    try {
+      is.forEach((x) => { // biri yazılamazsa hepsi eski hâline döner
+        yazilan.push(x); if (x.metin === undefined) { depo.removeItem(MASRAF + x.ad); return; }
+        x.yeni = `${(parseInt(x.surum, 10) || 0) + 1}.${damga()}`; depo.setItem(MASRAF + x.ad, `${x.yeni}|${x.metin}`);
+      });
+      if (eski && is.some((x) => x.ad in eski)) { is.forEach((x) => { delete eski[x.ad]; }); eskiYaz(eski); }
+    } catch (err) {
+      yazilan.reverse().forEach((x) => { if (x.once === null) depo.removeItem(MASRAF + x.ad); else depo.setItem(MASRAF + x.ad, x.once); });
+      throw err;
+    }
+    is.forEach((x) => { if (x.metin === undefined) bilinen.delete(x.ad); else bilinen.set(x.ad, { surum: x.yeni, metin: x.metin }); });
+  }
   function writeKey(key, value) {
     if (sessionKeys && privateKeys.has(key)) value = undefined;
     if (!isDbKey(key)) return;
     try {
-      if (value === undefined) root.localStorage.removeItem(PREFIX + key);
+      if (key === 'masraf') masrafYaz(value);
+      else if (value === undefined) root.localStorage.removeItem(PREFIX + key);
       else root.localStorage.setItem(PREFIX + key, JSON.stringify(value));
-      failedWrites.delete(key);
-    } catch (err) { failedWrites.add(key); storageFail(err); }
+      failedWrites.delete(key); delete neden[key];
+    } catch (err) {
+      failedWrites.add(key);
+      if (err && err.name === 'SurumHatasi') { neden[key] = err.message; emit('pwa-uyari', err.message); } else storageFail(err);
+    }
   }
   function loadDbSync() {
     const db = { ...DEVICE_DEFAULTS };
     try {
       for (let i = 0; i < root.localStorage.length; i++) {
         const k = root.localStorage.key(i);
-        if (!k || !k.startsWith(PREFIX)) continue;
+        if (!k || !k.startsWith(PREFIX) || k === ESKI || k.startsWith(MASRAF)) continue;
         try { db[k.slice(PREFIX.length)] = JSON.parse(root.localStorage.getItem(k)); } catch { /* bozuk kayıt atlanır, silinmez */ }
       }
+      const masraf = masrafOku();
+      if (masraf) db.masraf = masraf;
     } catch (err) { storageFail(err); }
     db.audioSource = 'mic'; // telefonda sistem sesi alınamaz
     return db;
@@ -275,7 +332,7 @@
     'app-info': () => ({ version, electron: '', chrome: '' }),
     'web-fetch': (req) => ({ ok: false, blocked: true, message: req && req.kind === 'company' ? COMPANY_MSG : JD_MSG }),
     'export-log': (text, tur) => download(`CopilotPRO_${tur === '2tur' ? '2Tur' : 'Mulakat'}_${stamp()}.txt`, String(text || ''), 'text/plain;charset=utf-8'),
-    'export-backup': (json) => download(`CopilotPRO_Yedek_${stamp()}.json`, String(json || ''), 'application/json'),
+    'export-backup': (json) => download(`CopilotPRO_${/"veri":\s*\{\s*"masraf"/.test(String(json).slice(0, 400)) ? 'Masraf_' : ''}Yedek_${stamp()}.json`, String(json || ''), 'application/json'),
     'xlsx-write': async (belge) => download(studyoAd(belge && belge.ad, 'xlsx'), await root.XLSXYAZ.yaz(await excelJs(), belge), XLSX_TUR),
     'xlsx-read': async (veri) => root.XLSXYAZ.oku(await excelJs(), veri),
     'studio-save': (o) => (o.tur === 'csv' ? download(studyoAd(o.ad, 'csv'), o.data, 'text/csv;charset=utf-8') : download(studyoAd(o.ad, 'png'), Uint8Array.from(atob(o.data), (c) => c.charCodeAt(0)), 'image/png')),

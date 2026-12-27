@@ -78,7 +78,7 @@
   ['qGenBtn', 'notesBtn', 'exportBtn', 'summaryBtn', 'tur2Btn', 'gozBtn'].forEach((id) => { if (el(id)) el(id).addEventListener('click', () => setMenu(false)); });
 
   /* ---------- 3) Panel açıkken tam ekran + Android geri tuşu paneli kapatır ---------- */
-  const panels = ['settings', 'notesPanel', 'provaPanel', 'studyoPanel', 'beyanPanel', 'komutPanel'].map(el).filter(Boolean);
+  const panels = ['settings', 'notesPanel', 'provaPanel', 'studyoPanel', 'beyanPanel', 'masrafPanel', 'komutPanel'].map(el).filter(Boolean);
   const anyOpen = () => panels.some((p) => p.style.display === 'flex');
   const isPanelState = () => !!(root.history.state && root.history.state.panel);
   let wasOpen = false;
@@ -113,6 +113,33 @@
     gozGecmis = false;
     if (html.classList.contains('goz') && el('gozNormalBtn')) el('gozNormalBtn').click();
   });
+
+  /* ---------- 3c) Masraf fişi: kamerayla çek ya da galeriden / dosyadan seç ----------
+   * Çekilen fotoğraf masraf panelinin kendi dosya kutusuna konur: okuma, denetim ve sesli komut zinciri tek yoldan yürür */
+  const masrafSec = el('masrafYukleBtn');
+  const masrafDosya = el('masrafDosya');
+  if (masrafSec && masrafDosya) {
+    const kamera = document.createElement('input');
+    kamera.id = 'masrafKamera';
+    kamera.type = 'file';
+    kamera.accept = 'image/*';
+    kamera.setAttribute('capture', 'environment');
+    kamera.style.display = 'none';
+    kamera.addEventListener('change', () => {
+      if (!kamera.files || !kamera.files.length) return;
+      masrafDosya.files = kamera.files;
+      masrafDosya.dispatchEvent(new Event('change', { bubbles: true }));
+    });
+    const cek = document.createElement('button');
+    cek.id = 'masrafKameraBtn';
+    cek.type = 'button';
+    cek.className = 'purple';
+    cek.textContent = 'Fişi Fotoğrafla';
+    cek.addEventListener('click', () => { kamera.value = ''; kamera.click(); });
+    masrafSec.textContent = 'Galeri / PDF Seç';
+    masrafSec.parentNode.insertBefore(cek, masrafSec);
+    masrafSec.parentNode.appendChild(kamera);
+  }
 
   /* ---------- 4) Mikrofon: AudioContext'i dokunuşun içinde uyandır ---------- */
   const listen = el('listenBtn');

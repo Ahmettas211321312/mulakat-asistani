@@ -261,6 +261,34 @@ test('mikrofon: dokunuşta uyanan bağlam bir kez devredilir; kısıt desteklenm
   assert.ok(/izni verilmedi/.test(await msg({ gum: async () => { throw Object.assign(new Error(), { name: 'NotAllowedError' }); } })));
   assert.ok(/başka bir uygulamada/.test(await msg({ gum: async () => { throw Object.assign(new Error(), { name: 'NotReadableError' }); } })));
 });
+test('masraf şirket şirket saklanır: eski tek kayıt taşınır, iki sekme birbirinin şirketini ezmez, aynı şirkette eski kopya reddedilir', async () => {
+  const eski = { A: { sira: 1 }, B: { sira: 1 } };
+  const bir = loadBridge({ seed: { 'copilotpro:masraf': JSON.stringify(eski), 'copilotpro:cvText': '"cv"' } });
+  assert.strictEqual(JSON.stringify(bir.w.copilot.loadDbSync().masraf), JSON.stringify(eski));
+  assert.ok(!bir.m.has('copilotpro:masraf') && bir.m.has('copilotpro:masraf:A') && bir.m.has('copilotpro:masraf:B'));
+  const iki = loadBridge();
+  iki.w.localStorage = bir.w.localStorage; // aynı depo, ikinci sekme
+  const oku = () => { const c = loadBridge(); c.w.localStorage = bir.w.localStorage; const d = c.w.copilot.loadDbSync(); assert.ok(!Object.keys(d).some((k) => k.startsWith('masraf:'))); return JSON.parse(JSON.stringify(d.masraf)); };
+  iki.w.copilot.loadDbSync();
+  bir.w.copilot.send('db-set', 'masraf', { ...eski, A: { sira: 2 } });
+  iki.w.copilot.send('db-set', 'masraf', { ...eski, B: { sira: 5 } });
+  assert.deepStrictEqual(oku(), { A: { sira: 2 }, B: { sira: 5 } });
+  const uyari = []; iki.w.copilot.on('pwa-uyari', (x) => uyari.push(x));
+  iki.w.copilot.send('db-set', 'masraf', { A: { sira: 9 }, B: { sira: 6 } });
+  const d = await iki.w.copilot.invoke('db-flush');
+  assert.ok(d.writeFailed && [...d.failed].join() === 'masraf' && /A şirketinin masraf kaydı başka bir sekmede değişmiş/.test(d.neden.masraf) && uyari.length === 1);
+  assert.deepStrictEqual(oku(), { A: { sira: 2 }, B: { sira: 5 } }, 'çakışmada hiçbir şirket yarım yazılmaz');
+  iki.w.copilot.send('db-set', 'masraf', { ...eski, B: { sira: 5 } }); // geri alma: değişen yok
+  assert.strictEqual((await iki.w.copilot.invoke('db-flush')).writeFailed, false);
+  bir.w.copilot.send('db-set', 'masraf', { B: { sira: 1 } }); // A silindi
+  assert.deepStrictEqual(oku(), { B: { sira: 5 } });
+});
+test('masraf yazımında yer yetmezse hiçbir şirket yarım yazılmaz ve hata bildirilir', async () => {
+  const { w, m } = loadBridge(); w.copilot.loadDbSync(); w.copilot.send('db-set', 'masraf', { A: { x: 1 }, B: { x: 1 } }); const once = JSON.stringify([...m]);
+  const asil = w.localStorage.setItem; w.localStorage.setItem = (k, v) => { if (v.length > 60) throw Object.assign(new Error('full'), { name: 'QuotaExceededError' }); asil(k, v); };
+  w.copilot.send('db-set', 'masraf', { A: { x: 2 }, B: { x: 'y'.repeat(80) } });
+  assert.strictEqual(JSON.stringify([...m]), once); assert.ok((await w.copilot.invoke('db-flush')).failed.includes('masraf'));
+});
 
 title('Yedek dışa/içe aktarma');
 const FULL = {

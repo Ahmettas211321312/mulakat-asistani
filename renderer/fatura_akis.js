@@ -36,14 +36,16 @@ if (typeof document !== 'undefined' && typeof store !== 'undefined' && window.FA
 
   /* ---------- Görüntü → ekranın tamamı + yakın planlar ---------- */
   async function resimAc(g) { const i = new Image(); i.src = `data:${g.mime};base64,${g.data}`; await i.decode(); return i; }
-  function parcala(img, g, kutu = null) {
+  function parcala(img, g, kutu = null, sinir = Infinity) { // sinir: yakın planın en uzun kenarı (telefon fotoğrafı gereksiz büyük gitmesin)
     const png = g.mime === 'image/png'; const ciz = (mime, kalite) => F.karolar(img.naturalWidth, img.naturalHeight, kutu).map((r, n) => {
-      const k = n === 0 ? Math.min(1, 2048 / Math.max(r.w, r.h)) : 1; const c = document.createElement('canvas'); c.width = Math.max(1, Math.round(r.w * k)); c.height = Math.max(1, Math.round(r.h * k));
+      const k = Math.min(1, (n === 0 ? 2048 : sinir) / Math.max(r.w, r.h)); const c = document.createElement('canvas'); c.width = Math.max(1, Math.round(r.w * k)); c.height = Math.max(1, Math.round(r.h * k));
       const x = c.getContext('2d'); x.imageSmoothingQuality = 'high'; x.drawImage(img, r.x, r.y, r.w, r.h, 0, 0, c.width, c.height); return { mime, data: c.toDataURL(mime, kalite).split(',')[1] };
     });
     let l = ciz(png ? 'image/png' : 'image/jpeg', 0.95); if (l.reduce((t, x) => t + x.data.length, 0) > 13e6) l = ciz('image/jpeg', 0.88); // istek sınırı
     return l;
   }
+
+  window.FATURA_GORSEL = { resimAc, parcala }; // masraf fişi fotoğrafı da aynı yoldan hazırlanır (masraf_akis.js)
 
   /* ---------- Akış ---------- → true: fiş üretildi · false: okunamadı, tutmadı ya da başlamadı */
   async function isle(istek = {}) {

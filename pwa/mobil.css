@@ -43,7 +43,7 @@ html.pwa, html.pwa body { height: 100vh; height: 100dvh; background: #121216; ov
   .pwa #toastBar { position: fixed; z-index: 50; top: calc(62px + env(safe-area-inset-top)); /* Dinle/Cevapla kapanmasın */ left: 12px; right: 12px; margin: 0; font-size: 14px; line-height: 1.4; padding: 12px; border-radius: 10px; box-shadow: 0 8px 24px rgba(0, 0, 0, 0.6); }
 
   /* Panel açıkken panel kalan ekranın tamamını kullanır */
-  .pwa.panel-acik #settings, .pwa.panel-acik #notesPanel, .pwa.panel-acik #provaPanel, .pwa.panel-acik #studyoPanel, .pwa.panel-acik #beyanPanel, .pwa.panel-acik #komutPanel { flex: 1 1 auto; min-height: 0; max-height: none; margin-bottom: 0; gap: 10px; overscroll-behavior: contain; }
+  .pwa.panel-acik #settings, .pwa.panel-acik #notesPanel, .pwa.panel-acik #provaPanel, .pwa.panel-acik #studyoPanel, .pwa.panel-acik #beyanPanel, .pwa.panel-acik #masrafPanel, .pwa.panel-acik #komutPanel { flex: 1 1 auto; min-height: 0; max-height: none; margin-bottom: 0; gap: 10px; overscroll-behavior: contain; }
   .pwa.panel-acik #transcriptLabel, .pwa.panel-acik #transcriptBox, .pwa.panel-acik #transcriptLabel ~ .label, .pwa.panel-acik #answerBox, .pwa.panel-acik #latPanel { display: none !important; }
   .pwa #provaPanel > *, .pwa #notesPanel > * { flex-shrink: 0; }
   .pwa #notesPanel #cheatNotes { flex: 1 0 160px; max-height: none; }
@@ -58,7 +58,7 @@ html.pwa, html.pwa body { height: 100vh; height: 100dvh; background: #121216; ov
   .pwa #testResult { overflow-wrap: anywhere; }
   .pwa #fontSizeSelect, .pwa #planDays { width: auto !important; }
 
-  .pwa #studyoPanel summary, .pwa #beyanPanel summary, .pwa #komutPanel summary { min-height: 44px; display: flex; align-items: center; font-size: 15px; }
+  .pwa #studyoPanel summary, .pwa #beyanPanel summary, .pwa #masrafPanel summary, .pwa #komutPanel summary { min-height: 44px; display: flex; align-items: center; font-size: 15px; }
   .pwa #komutPanel { font-size: 14.5px; }
   .pwa #sesliKart { position: fixed; z-index: 51; top: calc(122px + env(safe-area-inset-top)); left: 12px; right: 12px; margin: 0; font-size: 15px; padding: 12px; gap: 10px; box-shadow: 0 8px 24px rgba(0, 0, 0, 0.6); }
   .pwa .sk-dugme button { min-height: 44px; font-size: 15px; flex: 1 1 auto; }
@@ -69,6 +69,12 @@ html.pwa, html.pwa body { height: 100vh; height: 100dvh; background: #121216; ov
   .pwa .fis-tablo .st-tablo th { white-space: normal; padding: 4px; }
   .pwa .fis-tablo .st-tablo td { padding: 4px; min-width: 0; }
   .pwa .st-form select { width: 100%; }
+  /* Masraf: iki büyük yükleme düğmesi, iki satırlı kalem (ad + kategori, oran + tutar + sil), okunur etiketler */
+  .pwa #masrafYukleBtn, .pwa #masrafKameraBtn { flex: 1 1 46%; min-height: 48px; font-size: 15px; font-weight: 600; }
+  .pwa .ms-sekme button { flex: 1 1 22%; padding: 8px 4px; font-size: 13px; }
+  .pwa .ms-durum, .pwa .ms-ihlal, .pwa .ms-gecmis, .pwa .ms-cubuk > div:first-child { font-size: 13px; } .pwa .ms-etiket, .pwa .ms-fis small, .pwa .st-ozet small { font-size: 12px; }
+  .pwa .ms-tablo table { font-size: 13px; } .pwa .ms-tablo td { padding: 6px 4px; min-width: 0; } .pwa .ms-tablo th { padding: 6px 4px; }
+  .pwa .ms-kalem { grid-template-columns: minmax(0, 1fr) minmax(0, 1fr) 44px; padding-bottom: 8px; border-bottom: 1px solid #263349; } .pwa .ms-kalem > :nth-child(2) { grid-column: span 2; } .pwa .ms-kalem > button { margin: 0; }
 
   /* Cevap kartları */
   .pwa .label { align-items: center; }

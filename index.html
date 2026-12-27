@@ -15,8 +15,8 @@
     .topbar span { font-size: 11.5px; font-weight: bold; color: #4ade80; white-space: nowrap; }
     .controls { display: flex; gap: 3px; -webkit-app-region: no-drag; align-items: center; flex-wrap: wrap; justify-content: flex-end; }
     .subbar { display: flex; gap: 3px; align-items: center; margin-bottom: 6px; flex-wrap: wrap; flex-shrink: 0; }
-    .subbar > select { padding-left: 2px; padding-right: 1px; } /* 460 px pencerede iki satıra sığsın */
-    .subbar:has(#camBtn.auto-on) #tur2Btn { display: none; } /* kamera modunda araç çubuğu tek satır kalsın */
+    .subbar > select { padding-left: 2px; padding-right: 1px; } .subbar > button { padding-left: 4px; padding-right: 4px; } /* 460 px pencerede iki satıra sığsın */
+    .subbar:has(#camBtn.auto-on) :is(#tur2Btn, #masrafBtn) { display: none; } /* kamera modunda araç çubuğu tek satır kalsın */
     button, select { background: #262626; color: #fff; border: 1px solid #404040; border-radius: 5px; padding: 2.5px 5.5px; font-size: 10px; cursor: pointer; }
     button:hover { background: #333; }
     button:disabled { opacity: 0.55; cursor: not-allowed; }
@@ -224,12 +224,12 @@
     .plan-st { font-size: 9.5px; font-weight: 600; white-space: nowrap; }
     .plan-st.ok { color: #4ade80; } .plan-st.mid { color: #fbbf24; } .plan-st.bad { color: #f87171; }
     /* Ekran & Finans Stüdyosu */
-    :is(#studyoPanel, #beyanPanel) { display: none; flex-direction: column; gap: 7px; background: #101a2c; padding: 9px; border-radius: 8px; margin-bottom: 6px; border: 1px solid #0ea5e9; flex: 0 1 auto; max-height: 78vh; overflow-y: auto; }
-    :is(#studyoPanel, #beyanPanel) > * { flex-shrink: 0; }
-    :is(#studyoPanel, #beyanPanel) textarea { min-height: 48px; resize: vertical; font-size: 12px; }
-    :is(#studyoPanel, #beyanPanel) .row { flex-wrap: wrap; }
-    :is(#studyoPanel, #beyanPanel) details { border: 1px solid #26405f; border-radius: 6px; padding: 5px 8px; }
-    :is(#studyoPanel, #beyanPanel) summary { cursor: pointer; font-size: 11.5px; font-weight: 600; color: #bae6fd; padding: 2px 0; }
+    :is(#studyoPanel, #beyanPanel, #masrafPanel) { display: none; flex-direction: column; gap: 7px; background: #101a2c; padding: 9px; border-radius: 8px; margin-bottom: 6px; border: 1px solid #0ea5e9; flex: 0 1 auto; max-height: 78vh; overflow-y: auto; }
+    :is(#studyoPanel, #beyanPanel, #masrafPanel) > * { flex-shrink: 0; }
+    :is(#studyoPanel, #beyanPanel, #masrafPanel) textarea { min-height: 48px; resize: vertical; font-size: 12px; }
+    :is(#studyoPanel, #beyanPanel, #masrafPanel) .row { flex-wrap: wrap; }
+    :is(#studyoPanel, #beyanPanel, #masrafPanel) details { border: 1px solid #26405f; border-radius: 6px; padding: 5px 8px; }
+    :is(#studyoPanel, #beyanPanel, #masrafPanel) summary { cursor: pointer; font-size: 11.5px; font-weight: 600; color: #bae6fd; padding: 2px 0; }
     #studyoOnizleme { display: none; flex-direction: column; gap: 4px; align-items: flex-start; }
     #studyoOnizleme img, .st-gorsel img { max-width: 100%; max-height: 260px; border: 1px solid #334155; border-radius: 6px; background: #fff; }
     #studyoDurum:empty { display: none; }
@@ -246,7 +246,7 @@
     .st-tablo table { border-collapse: collapse; width: 100%; font-size: 11px; color: #e2e8f0; user-select: text; }
     .st-tablo th { position: sticky; top: 0; background: #1e3a5f; text-align: left; padding: 4px 6px; white-space: nowrap; }
     .st-tablo td { padding: 3px 6px; border-top: 1px solid #1e293b; vertical-align: top; }
-    :is(#studyoPanel, #beyanPanel), .st-tablo, .st-kart pre { color-scheme: dark; }
+    :is(#studyoPanel, #beyanPanel, #masrafPanel), .st-tablo, .st-kart pre { color-scheme: dark; }
     .st-tablo th.sayi { text-align: right; } .st-tablo td:not(.sayi) { min-width: 44px; } .st-tablo td.uzun { min-width: 130px; }
     .st-tablo td.sayi { text-align: right; white-space: nowrap; font-variant-numeric: tabular-nums; }
     .st-tablo tr.top td { font-weight: 700; border-top: 1px solid #64748b; }
@@ -257,7 +257,7 @@
     .st-kart pre { margin: 4px 0; padding: 6px; background: #020617; border-radius: 5px; font-size: 10.5px; overflow: auto; max-height: 220px; color: #cbd5e1; user-select: text; }
     .st-gorsel { display: flex; flex-direction: column; gap: 5px; align-items: flex-start; }
     /* Fatura kaydı: sesli okunacak fiş ve kırmızı uyarı kutusu */
-    #faturaBtn { flex: 1; min-height: 32px; font-size: 12.5px; font-weight: 600; }
+    #faturaBtn, #masrafYukleBtn { flex: 1; min-height: 32px; font-size: 12.5px; font-weight: 600; }
     .fis-oku { font-size: calc(var(--ans-font) + 2px); line-height: 1.5; font-weight: 500; color: #f8fafc; background: #0b2233; border-left: 3px solid #2dd4bf; border-radius: 5px; padding: 8px 10px; user-select: text; }
     .st-kart.fis-red { border-left-color: #ef4444; }
     .fis-hata { background: #450a0a; border: 1px solid #ef4444; border-radius: 6px; padding: 8px 10px; color: #fee2e2; font-size: 12.5px; line-height: 1.5; user-select: text; }
@@ -283,6 +283,17 @@
     .ds-bulgu b { display: block; font-size: 11px; color: #fbbf24; } .ds-bulgu.hata b { color: #fca5a5; } .ds-bulgu small { display: block; font-size: 11px; color: #94a3b8; margin-top: 2px; } .ds-bulgu button { margin-top: 4px; }
     .by-eksik input, .by-eksik select, .by-eksik textarea { border-color: #f59e0b; }
     .st-form label small { font-size: 9.5px; color: #64748b; line-height: 1.3; } #beyanDurum.by-hata { color: #fca5a5; } .st-form .by-oneri { align-self: flex-start; font-size: 10.5px; padding: 2px 6px; background: #1e293b; color: #7dd3fc; border: 1px solid #334155; }
+    /* Personel masraf, seyahat ve avans */
+    .ms-sekme { display: flex; flex-wrap: wrap; gap: 4px; } .ms-sekme button { flex: 1 1 auto; min-height: 28px; font-size: 11.5px; } .ms-sekme button[aria-pressed="true"] { background: #075985; border-color: #38bdf8; }
+    #masrafIcerik, .ms-form { display: flex; flex-direction: column; gap: 8px; } #masrafDurum:empty { display: none; } #masrafDurum.by-hata { color: #fca5a5; }
+    .ms-durum { font-size: 11px; font-weight: 600; white-space: nowrap; color: #cbd5e1; } .ms-durum.uyarili { color: #fbbf24; } .ms-durum.onaylandi { color: #4ade80; } .ms-durum.reddedildi { color: #fca5a5; } .ms-durum.muhasebelesti { color: #7dd3fc; }
+    .ms-durumlar, .ms-etiketler { display: flex; flex-wrap: wrap; gap: 4px; align-items: center; } .ms-etiket { font-size: 10px; font-weight: 600; padding: 1px 6px; border-radius: 4px; background: #3f2d06; color: #fde68a; } .ms-etiket.kirmizi { background: #7f1d1d; color: #fee2e2; } .ms-etiket.ihlal { background: #4a1d5f; color: #f5d0fe; }
+    .ms-ihlal { font-size: 12px; line-height: 1.45; font-weight: 600; color: #f5d0fe; background: #2e1039; border: 1px solid #a855f7; border-radius: 6px; padding: 6px 9px; user-select: text; }
+    .ms-fis { display: flex; flex-direction: column; gap: 2px; min-width: 110px; overflow-wrap: anywhere; } .ms-fis small { font-size: 10px; color: #94a3b8; } .ms-tablo td { vertical-align: middle; } .ms-tablo tr.ms-secili td { background: #16233a; }
+    .ms-kalemler { display: flex; flex-direction: column; gap: 5px; } .ms-kalem { display: grid; grid-template-columns: minmax(0, 1.3fr) minmax(0, 1.3fr) minmax(0, 0.8fr) minmax(0, 0.8fr) auto; gap: 4px; } .ms-kalem select, .ms-kalem input { width: 100%; min-height: 26px; font-size: 12px; } .ms-kalem .fis-kotu { border-color: #ef4444; background: #2a0f12; }
+    .ms-gecmis { margin: 4px 0 0; padding-left: 16px; font-size: 11px; line-height: 1.5; color: #cbd5e1; user-select: text; }
+    .st-ozet small { font-size: 10px; color: #94a3b8; line-height: 1.3; } .st-ozet .ms-iyi b { color: #4ade80; } .st-ozet .ms-kotu b { color: #fca5a5; } .st-ozet .ms-uyar b { color: #f0abfc; } .st-ozet .ms-net { outline: 1px solid #38bdf8; }
+    .ms-cubuklar { display: flex; flex-direction: column; gap: 9px; } .ms-cubuk > div:first-child { display: flex; justify-content: space-between; gap: 8px; font-size: 12px; color: #e2e8f0; } .ms-cubuk b { font-variant-numeric: tabular-nums; white-space: nowrap; } .ms-ray { height: 8px; margin-top: 3px; background: #1e293b; border-radius: 0 4px 4px 0; } .ms-ray i { display: block; height: 100%; background: #38bdf8; border-radius: 0 4px 4px 0; }
     #beyanYazdir { display: none; }
     @media print {
       html, body { height: auto !important; overflow: visible !important; background: #fff !important; }
@@ -344,6 +355,7 @@
       <button id="provaBtn" title="Prova modu: soru sorar, cevabını ölçütlerle puanlar">Prova</button>
       <button id="studyoBtn" title="Ekran &amp; Finans Stüdyosu: ekran çözümü, finans şablonları, yevmiye, Excel denetimi">Stüdyo</button>
       <button id="beyanBtn" title="Beyanname &amp; Mizan Motoru: mizandan KDV, MUHSGK, geçici, kurumlar taslağı">Beyan</button>
+      <button id="masrafBtn" title="Personel Masraf, Seyahat &amp; Avans: fiş yükle, vergi ve şirket politikası denetimi, yevmiye, avans kapanışı, harcama panosu">Masraf</button>
       <button id="tur2Btn" title="2. Tur Karşı Hamle: görüşme sonrası riskli anlar, gelecek takip soruları ve teşekkür mesajı">2. Tur</button>
       <button id="camBtn" title="Kamera altına hizala">Kamera</button>
       <button id="gozBtn" title="Göz Teması: ekranın altında ince şerit; yalnız niyet etiketi, cevap akışı ve kurtarma cümlesi. Üst kenarından tutup taşıyabilirsin (Ctrl+Shift+G)">Göz Teması</button>
@@ -520,6 +532,27 @@
       <div id="beyanSonuc"></div>
     </div>
 
+    <div id="masrafPanel">
+      <div class="label" style="color:#7dd3fc;">
+        <span>Personel Masraf, Seyahat &amp; Avans</span>
+        <button id="masrafKapat" class="mini" title="Kapat (Esc)">✕</button>
+      </div>
+      <div id="masrafSirket" class="hint"></div>
+      <div class="ms-sekme" role="group" aria-label="Masraf bölümleri">
+        <button id="masrafFisSekme" type="button" aria-pressed="true" title="Yüklenen fişler, denetim sonucu ve yevmiye">Fişler</button>
+        <button id="masrafSeyahatSekme" type="button" aria-pressed="false" title="Seyahat dosyası, iş avansı ve kapanış kaydı">Seyahat ve Avans</button>
+        <button id="masrafPanoSekme" type="button" aria-pressed="false" title="Şirketin harcama özeti">Pano</button>
+        <button id="masrafPolitikaSekme" type="button" aria-pressed="false" title="Şirketin gider sınırları ve onay eşiği">Politika</button>
+      </div>
+      <div class="row">
+        <button id="masrafYukleBtn" class="teal" title="Fiş ya da fatura fotoğrafı (JPG, PNG, WebP) veya PDF seç; birden çok dosya olur. Yalnız seçtiğin dosya okunmak üzere Gemini'ye gider, görüntü saklanmaz">Masraf Fişi Yükle (fotoğraf / PDF)</button>
+        <button id="masrafDur" class="warn" style="display:none;">Durdur</button>
+        <input id="masrafDosya" type="file" accept="image/png,image/jpeg,image/webp,application/pdf" multiple style="display:none;">
+      </div>
+      <div id="masrafDurum" class="hint" aria-live="polite"></div>
+      <div id="masrafIcerik"></div>
+    </div>
+
     <div id="settings">
       <div class="row">
         <div class="key-field">
@@ -642,6 +675,7 @@
           <div class="hint" style="line-height:1.6;">
             <div>Copilot PRO: "göz temasını aç", "hızı yavaşa al ve yazıyı büyüt", "mizan yükle", "Kaya Tekstil şirketini kaydet ve kapat" (tamamı: Sesli Komut Listesi)</div>
             <div>Belge: "ekrandaki faturayı işle", "yevmiye fişini çıkar ve Excel'e aktar"</div>
+            <div>Masraf: "masraf fişi modunu aç", "masraf fişi yükle", "seyahat dosyası aç", "masraf panosunu göster"</div>
             <div><b>Bilgisayar komutları "Windows" diye başlar.</b> Ön ek yoksa hiçbiri çalışmaz.</div>
             <div>Site ve arama: "Windows, Twitter aç", "Windows, YouTube'da KDV tevkifatı ara", "Windows, GİB aç", "Windows, TCMB kurlarını aç"</div>
             <div>Pencere ve sekme: "Windows, tam ekran yap", "Windows, Excel'e geç", "Windows, yeni sekme", "Windows, sekmeyi kapat"</div>
@@ -655,7 +689,7 @@
         <button id="komutlarBtn" class="teal" style="flex:1;" title="&quot;Hey Copilot&quot; dedikten sonra söyleyebileceğin bütün komutlar">Sesli Komut Listesi</button>
       </div>
       <div class="row" style="flex-wrap:wrap;">
-        <button id="yedekExportBtn" class="teal" style="flex:1;" title="Profiller, CV/STAR, düzenlenmiş cevaplar, notlar, şirket hafızası ve prova geçmişini tek dosyaya yazar">Yedeği Dışa Aktar (JSON)</button>
+        <button id="yedekExportBtn" class="teal" style="flex:1;" title="Profiller, CV/STAR, düzenlenmiş cevaplar, notlar, şirket hafızası, masraf fişleri ve prova geçmişini tek dosyaya yazar">Yedeği Dışa Aktar (JSON)</button>
         <button id="yedekImportBtn" class="teal" style="flex:1;" title="Yedek dosyasını seç; önce özet gösterilir, onaylayınca birleştirilir">Yedeği İçe Aktar (JSON)</button>
         <input id="yedekFile" type="file" style="display:none;">
       </div>
@@ -747,6 +781,8 @@
   <script src="renderer/ubl.js"></script>
   <script src="renderer/fatura.js"></script>
   <script src="renderer/fatura_akis.js"></script>
+  <script src="renderer/masraf_motoru.js"></script>
+  <script src="renderer/masraf_akis.js"></script>
   <script src="renderer/rehber_ayar.js"></script>
   <script src="renderer/uyandirma.js"></script>
   <script src="renderer/beyanname_motoru.js"></script>
