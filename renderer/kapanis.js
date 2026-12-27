@@ -4,7 +4,8 @@
  * Dönemsellik (VUK md. 283, 287; Tekdüzen Hesap Planı): gider ve gelir ait olduğu döneme yazılır. Tutar gün ya da ay esasıyla bölünür;
  *   yuvarlama kümülatif yapılır, böylece dönemlerin toplamı sözleşme tutarını kuruşu kuruşuna verir.
  * Fiş, defterdeki bakiyeyi olması gereken bakiyeye getirir. Bakiye gerekenden azsa (fazla gider/gelir yazılmış) fiş ÜRETİLMEZ.
- * Tahakkukta KDV yazılmaz: KDV faturayla doğar.
+ * Tahakkukta KDV: vergiyi doğuran olay teslim ya da hizmetin ifasıdır (KDVK md. 10), faturayı beklemez. Alıcının indirimi ise fatura ve benzeri belgeye ve deftere kayda bağlıdır (md. 29, 34):
+ *   gider tahakkukunda 191 yazılmaz; gelir tahakkukunda ifa edilmiş hizmetin 391'i ayrıca beyan edilir.
  * ============================================================ */
 (function (root, factory) {
   const dugum = typeof module === 'object' && module.exports;
@@ -26,8 +27,11 @@
     gelirTah: { ad: 'Gelir tahakkuku', kisa: '181', uzun: '281', karsi: ['642', '600', '602', '649'], aktif: true, tahakkuk: true }
   });
   const HESAP_TUR = { 180: 'gider', 280: 'gider', 380: 'gelir', 480: 'gelir', 381: 'giderTah', 481: 'giderTah', 181: 'gelirTah', 281: 'gelirTah' };
-  // Bitiş günü otomatik: 15.03.2026–15.03.2027 gibi yıldönümünde son gün sayılmaz (poliçe), 01.11.2026–31.10.2027 gibi dönemde sayılır
-  const dahilMi = (bas, bit, s) => (s === 'evet' ? true : s === 'hayir' ? bas === bit : bas === bit || bas.slice(8) !== bit.slice(8));
+  /* Bitiş günü: kullanıcı "Dahil" ya da "Hariç" seçtiyse o geçerlidir. Seçmediyse açık kural:
+   *   01.11.2026–31.10.2027 → dahil · 15.03.2026–15.03.2027 (tam yıldönümü) → hariç, kural kartta yazar (poliçe öğlen 12.00'de başlar ve biter)
+   *   15.01.2027–15.02.2027 (gün numarası aynı, yıldönümü değil) → belirsiz: null döner, seçim istenir ve fiş üretilmez */
+  const yildonumu = (bas, bit) => bas !== bit && bas.slice(5) === bit.slice(5);
+  const dahilMi = (bas, bit, s) => (s === 'evet' ? true : s === 'hayir' ? bas === bit : bas === bit || bas.slice(8) !== bit.slice(8) ? true : yildonumu(bas, bit) ? false : null);
 
   /* ============================ 1) Tek kalemin hesabı ============================ */
   // k: { tur, ad, toplam, bas, bit, dahil: ''|'evet'|'hayir', yontem: 'gun'|'ay', karsi, kisa, uzun, vade } (metin ya da sayı). son: dönem sonu (ISO)
@@ -39,7 +43,8 @@
     if (top === 0) hata('Toplam tutar sıfır olamaz.'); if (bas && bit && bit < bas) hata('Bitiş tarihi başlangıçtan önce.'); if (bas && bit && gunFark(D(bas), D(bit)) > 36600) hata('Süre 100 yılı aşıyor; tarihleri kontrol et.'); if (S.hatalar.length) return S;
 
     /* Süre ve geçen kısım */
-    const dahil = dahilMi(bas, bit, k.dahil); const cikis = dahil ? gunEk(bit, 1) : bit; const son12 = aySonu(son) === son ? aySonu(ayEk(son, 12)) : ayEk(son, 12); let sure; let gec;
+    const dahil = dahilMi(bas, bit, k.dahil); if (dahil === null) { hata(`Başlangıç ve bitiş günü aynı (ayın ${Number(bas.slice(8))}'i): son gün süreye dahil mi? "Bitiş günü" alanından Dahil ya da Hariç seç.`); return S; }
+    if (!['evet', 'hayir'].includes(k.dahil) && yildonumu(bas, bit)) S.uyarilar.push(`Yıldönümünde biten dönemde (poliçe) ${gunTr(bit)} sayılmadı. Sözleşmede bitiş günü dahilse "Dahil" seç.`); const cikis = dahil ? gunEk(bit, 1) : bit; const son12 = aySonu(son) === son ? aySonu(ayEk(son, 12)) : ayEk(son, 12); let sure; let gec;
     if (S.yontem === 'ay') {
       let n = 0; const [y0, m0] = bas.split('-').map(Number); const [y1, m1] = cikis.split('-').map(Number); n = (y1 - y0) * 12 + m1 - m0; if (!bas.endsWith('-01') || !cikis.endsWith('-01') || n < 1) { hata('Ay yöntemi, ayın 1\'inde başlayıp ay sonunda biten dönem içindir; gün yöntemini seç.'); return S; } if (aySonu(son) !== son) { hata('Ay yönteminde dönem sonu ayın son günü olmalı.'); return S; }
       sure = n; gec = (t) => { const [y, m] = t.split('-').map(Number); return Math.min(n, Math.max(0, (y - y0) * 12 + m - m0 + 1)); };
@@ -57,7 +62,7 @@
     } else { /* 381/481, 181/281: dönem sonuna kadar biriken tutarı tahakkuk ettir, ertesi dönemin ilk günü ters çevir */
       const Mk = mk || 0; const Mu = mu || 0; const kayit = r2(tuk - Mk - Mu); const hedef = vade && vade > son12 ? tr.uzun : tr.kisa; const diger = hedef === tr.kisa ? tr.uzun : tr.kisa; const yer = hedef === tr.kisa ? Mu : Mk; Object.assign(S, { mevcutKisa: Mk, mevcutUzun: Mu, kayit, aktarim: hedef === tr.kisa ? Mu : -Mk, hedef });
       if (kayit < -TOL) hata(`Defterdeki tahakkuk (${TL(Mk + Mu)}) gereken tutarı (${TL(tuk)}) aşıyor: önceki tahakkuk ters çevrilmemiş ya da faturası gelmiş. Fiş üretilmedi.`); if (vade && vade < son && tuk) S.uyarilar.push(`Ödeme / tahsil tarihi (${gunTr(vade)}) dönem sonundan önce: belge geldiyse tahakkuk değil, belgenin kendisi kaydedilir.`); if (S.hatalar.length) return S;
-      const [B, A] = tr.aktif ? ['A', 'B'] : ['B', 'A']; if (yer > 0) fis(`${diger} → ${hedef} vade aktarımı: ${S.ad}`, [[B, diger, H(diger), yer], [A, hedef, H(hedef), yer]], son); if (kayit > 0) fis(`${tr.aktif ? 'Gelir' : 'Gider'} tahakkuku: ${S.ad}`, [[B, karsi, H(karsi), kayit, `${oran}; KDV faturayla doğar`], [A, hedef, H(hedef), kayit]], son);
+      const [B, A] = tr.aktif ? ['A', 'B'] : ['B', 'A']; if (yer > 0) fis(`${diger} → ${hedef} vade aktarımı: ${S.ad}`, [[B, diger, H(diger), yer], [A, hedef, H(hedef), yer]], son); if (kayit > 0) fis(`${tr.aktif ? 'Gelir' : 'Gider'} tahakkuku: ${S.ad}`, [[B, karsi, H(karsi), kayit, `${oran}; ${tr.aktif ? (karsi === '642' ? 'mevduat faizinde KDV yoktur; stopaj tahsilde 193\'e alınır' : '391 ayrıca: hizmet ifa edildiyse KDV doğar (KDVK md. 10)') : '191 yazılmaz: indirim fatura ve defter kaydıyla olur (KDVK md. 29, 34)'}`], [A, hedef, H(hedef), kayit]], son);
       if (tuk > 0 && hedef === tr.kisa && k.ters !== 'hayir') { const t = gunEk(son, 1); fis(`Ters kayıt: ${S.ad}`, [[B, hedef, H(hedef), tuk, 'Belge gelince tamamı normal kaydedilir'], [A, karsi, H(karsi), tuk]], t); S.fisler.at(-1).ters = true; S.tersGun = t; } if (!tuk) S.uyarilar.push('Dönem sonuna kadar biriken tutar yok; fiş gerekmiyor.'); else if (!(kayit > 0)) S.uyarilar.push('Tahakkuk zaten doğru tutarda; yeni tahakkuk fişi gerekmiyor.');
     }
     if (g === 0) S.uyarilar.push(`Dönem ${gunTr(bas)} tarihinde başlıyor: bu döneme düşen tutar yok.`); S.tamam = true; return S;

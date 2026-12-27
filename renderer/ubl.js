@@ -4,6 +4,7 @@
  * Güvenlik:
  *   - DTD ve varlık (<!DOCTYPE, <!ENTITY) içeren dosya hiç ayrıştırılmaz (XXE, "billion laughs")
  *   - boyut ≤ 5 MB, derinlik ≤ 40, eleman ≤ 250.000; ayrıştırıcı her karaktere bir kez bakar, geri dönüşlü desen kullanmaz
+ * Kimlik: ETTN biçimi, kimlik türü (VKN 10, TCKN 11 hane) ve kontrol hanesi tutmayan belgeden fiş çıkmaz; mükerrer kilidi yalnız geçerli numarayla çalışır.
  * Mali mühür / elektronik imza DOĞRULANMAZ; belgenin aslı entegratörden ya da GİB'den kontrol edilir.
  * ============================================================ */
 (function (root, factory) {
@@ -100,7 +101,11 @@
   /* ============================ 3) UBL-TR alanları ============================ */
   // Vergi kodları (UBL-TR Kod Listeleri). Adlar fatura.js'in "diğer vergi" kalıplarıyla aynı sözcükleri taşır
   const VERGI = new Map(Object.entries({ '0021': 'BSMV', '0022': 'BSMV (sigorta)', '0059': 'Konaklama vergisi', '0061': 'KKDF', '0071': 'ÖTV (I sayılı liste)', '0073': 'ÖTV (III sayılı liste)', '0074': 'ÖTV (IV sayılı liste)', '0075': 'ÖTV (alkollü içki)', '0076': 'ÖTV (tütün)', '0077': 'ÖTV (kolalı gazoz)', '1047': 'Damga vergisi', '1048': 'Damga vergisi (5035)', '4071': 'Elektrik ve havagazı tüketim vergisi', '4080': 'Özel iletişim vergisi (ÖİV)', '4081': 'Özel iletişim vergisi (5035)', '8002': 'Enerji fonu', '8004': 'TRT payı', '8005': 'Elektrik ve havagazı tüketim vergisi (BTV)', '8006': 'Telsiz kullanım ücreti', '8007': 'Telsiz ruhsat ücreti', '8008': 'Çevre temizlik vergisi', '9021': 'BSMV (4961)', '9077': 'ÖTV (II sayılı liste)' }));
-  const KDV = '0015'; const STOPAJ = new Set(['0003', '0011']); const KDVTEV = '9015';
+  const KDV = '0015'; const STOPAJ = new Set(['0003', '0011']); const KDVTEV = '9015'; const OTVTEV = '4171';
+  // Vergi kodunun sınıfı tek yerde belirlenir: TaxTotal, WithholdingTaxTotal ve satırlar aynı süzgeçten geçer. 4171 ÖTV tevkifatıdır, KDV tevkifatı sayılmaz
+  const sinif = (k) => (k === KDV ? 'kdv' : STOPAJ.has(k) ? 'stopaj' : k === OTVTEV ? 'otvtev' : k === KDVTEV || /^(?:6\d\d|8[0-2]\d)$/.test(k) ? 'kdvtev' : 'diger');
+  // WithholdingTaxTotal'da kodu boş ya da 0015 yazılmış kesinti de KDV tevkifatıdır
+  const kesSinif = (k) => (!k || k === KDV ? 'kdvtev' : sinif(k));
   const TIP = { SATIS: 'Satış', IADE: 'İade', TEVKIFAT: 'Tevkifat', TEVKIFATIADE: 'Tevkifat iade', ISTISNA: 'İstisna', OZELMATRAH: 'Özel matrah', IHRACKAYITLI: 'İhraç kayıtlı', SGK: 'SGK', KONAKLAMAVERGISI: 'Konaklama vergisi', SERBESTMESLEKMAKBUZU: 'e-Serbest Meslek Makbuzu' };
   const tipAd = (t) => TIP[t] || t || 'belirtilmemiş';
   // Tevkifat kodunun konusu yalnız kayıt türü önerisi ve vaka metni için kullanılır; oran belgeden gelir
@@ -120,9 +125,21 @@
     if (d.length === 10) { let t = 0; for (let i = 0; i < 9; i++) { const p = (d[i] + 9 - i) % 10; const q = (p * 2 ** (9 - i)) % 9; t += p && !q ? 9 : q; } return (10 - t % 10) % 10 === d[9]; }
     if (!d[0]) return false; const tek = d[0] + d[2] + d[4] + d[6] + d[8]; const cift = d[1] + d[3] + d[5] + d[7]; return (((tek * 7 - cift) % 10) + 10) % 10 === d[9] && (tek + cift + d[9]) % 10 === d[10];
   }
-  function taraf(p) {
-    const k = cocuk(p, 'PartyIdentification').map((x) => ilk(x, 'ID')).filter(Boolean).map((x) => ({ s: String(x.oz.schemeID || '').toUpperCase(), v: x.m.replace(/\s+/g, '') })); const uygun = (x) => /^\d{10,11}$/.test(x.v);
-    const no = k.find((x) => (x.s === 'VKN' || x.s === 'TCKN' || x.s === 'VKN_TCKN') && uygun(x)) || k.find((x) => !x.s && uygun(x)); const kisi = ilk(p, 'Person');
+  // GİB'in sabit alıcı numaraları: nihai tüketici (TCKN) ve yabancı alıcı (VKN). Satıcıda kabul edilmez
+  const SABIT = new Set(['11111111111', '2222222222']);
+  // Etiket ne diyorsa numara o türde olmalı; kontrol hanesi de tutmalı. Boş metin: geçerli
+  function kimlikHata(x, alici) {
+    if (!x || !x.v) return ''; const n = temiz(x.v, 16); const hane = { VKN: 10, TCKN: 11 }[x.s]; if (!/^\d+$/.test(x.v)) return `${x.s || 'kimlik'} "${n}" yalnız rakamdan oluşmalı`;
+    if (hane && x.v.length !== hane) return `${x.s} etiketinde ${x.v.length} haneli numara var (${n}); ${hane} hane olmalı`; if (x.v.length !== 10 && x.v.length !== 11) return `kimlik numarası ${x.v.length} haneli (${n}); VKN 10, TCKN 11 hanedir`;
+    return (alici && SABIT.has(x.v)) || vknGecerli(x.v) ? '' : `${x.v.length === 10 ? 'VKN' : 'TCKN'} ${n} kontrol hanesi tutmuyor`;
+  }
+  const ettnGecerli = (e) => /^[0-9A-F]{8}(?:-[0-9A-F]{4}){3}-[0-9A-F]{12}$/.test(e) && /[1-9A-F]/.test(e);
+  function kimlikNo(p, alici) {
+    const k = cocuk(p, 'PartyIdentification').map((x) => ilk(x, 'ID')).filter(Boolean).map((x) => ({ s: String(x.oz.schemeID || '').toUpperCase(), v: x.m.replace(/\s+/g, '') })); const l = k.filter((x) => (x.s === 'VKN' || x.s === 'TCKN' || x.s === 'VKN_TCKN') && x.v);
+    return l.find((x) => !kimlikHata(x, alici)) || l[0] || k.find((x) => !x.s && /^\d{10,11}$/.test(x.v)) || null;
+  }
+  function taraf(p, alici) {
+    const no0 = kimlikNo(p, alici); const no = no0 && /^\d{10,11}$/.test(no0.v) ? no0 : null; const kisi = ilk(p, 'Person');
     return { ad: temiz(met(p, 'PartyName', 'Name') || [met(kisi, 'FirstName'), met(kisi, 'MiddleName'), met(kisi, 'FamilyName')].filter(Boolean).join(' ') || met(p, 'PartyLegalEntity', 'RegistrationName'), 120), vkn: no ? no.v : '' };
   }
 
@@ -134,21 +151,22 @@
       const b = el.oz.currencyID ? paraKod(el.oz.currencyID) : pb; if (b !== pb) yabanci.add(b); if (v < 0 && !eksi) { K(alan, `${ad} eksi yazılmış (${para(v)})`); return null; } return v;
     };
     const profil = temiz(met(k, 'ProfileID'), 40).toUpperCase(); const tip = temiz(met(k, 'InvoiceTypeCode'), 40).toUpperCase(); const smm = tip === 'SERBESTMESLEKMAKBUZU'; const surum = temiz(met(k, 'CustomizationID'), 20); if (!/^TR1\.2/i.test(surum)) U(`UBL-TR sürümü ${surum || 'yazmıyor'}; okuyucu TR1.2 ve TR1.2.1 için hazırlandı.`);
-    const ettn = temiz(met(k, 'UUID'), 60).toUpperCase(); if (!/^[0-9A-F]{8}(?:-[0-9A-F]{4}){3}-[0-9A-F]{12}$/.test(ettn)) U('ETTN yok ya da biçimi geçersiz; belgeyi entegratörden kontrol et.'); const no = temiz(met(k, 'ID'), 40).toUpperCase().replace(/\s+/g, ''); if (!no) U('Fatura numarası yok.');
+    const ettn = temiz(met(k, 'UUID'), 60).toUpperCase(); const kimlik = []; if (!ettnGecerli(ettn)) { kimlik.push(ettn ? `ETTN "${ettn.slice(0, 40)}" geçerli biçimde değil` : 'ETTN yok'); } if (kimlik.length) U('ETTN yok ya da biçimi geçersiz; belgeyi entegratörden kontrol et.'); const no = temiz(met(k, 'ID'), 40).toUpperCase().replace(/\s+/g, ''); if (!no) U('Fatura numarası yok.');
     const th = met(k, 'IssueDate'); const td = /^\d{4}-\d{2}-\d{2}(?:Z|[+-]\d{2}:\d{2})?$/.test(th) ? tarih(th.slice(0, 10)) : null; if (!td) K('tarih', 'IssueDate okunamadı'); if (met(k, 'CopyIndicator').toLowerCase() === 'true') U('Belge suret (kopya) olarak işaretli.');
-    const satici = taraf(ilk(k, 'AccountingSupplierParty', 'Party')); const musteri = taraf(ilk(k, 'AccountingCustomerParty', 'Party')); const dis = ilk(k, 'BuyerCustomerParty', 'Party'); const ihracat = profil === 'IHRACAT'; const alici = ihracat && dis ? { ...taraf(dis), vkn: '' } : musteri; // ihracatta alıcı alanında Gümrük, gerçek alıcı BuyerCustomerParty'dedir
-    [['Satıcı', satici], ['Alıcı', alici]].forEach(([ad, x]) => { if (!x.vkn && !(ad === 'Alıcı' && ihracat)) U(`${ad} VKN/TCKN okunamadı.`); else if (x.vkn && x.vkn !== '11111111111' && x.vkn !== '2222222222' && !vknGecerli(x.vkn)) U(`${ad} VKN/TCKN kontrol hanesi tutmuyor.`); });
+    const sp = ilk(k, 'AccountingSupplierParty', 'Party'); const cp = ilk(k, 'AccountingCustomerParty', 'Party'); const satici = taraf(sp, false); const musteri = taraf(cp, true); const dis = ilk(k, 'BuyerCustomerParty', 'Party'); const ihracat = profil === 'IHRACAT'; const alici = ihracat && dis ? { ...taraf(dis, true), vkn: '' } : musteri; // ihracatta alıcı alanında Gümrük, gerçek alıcı BuyerCustomerParty'dedir
+    [['Satıcı', satici], ['Alıcı', alici]].forEach(([ad, x]) => { if (!x.vkn && !(ad === 'Alıcı' && ihracat)) U(`${ad} VKN/TCKN okunamadı.`); else if (x.vkn && !(ad === 'Alıcı' && SABIT.has(x.vkn)) && !vknGecerli(x.vkn)) U(`${ad} VKN/TCKN kontrol hanesi tutmuyor.`); });
+    [['satıcı', kimlikNo(sp, false), false], ['alıcı', kimlikNo(cp, true), true]].forEach(([ad, x, a]) => { const h = x ? kimlikHata(x, a) : a ? '' : 'VKN/TCKN yok'; if (h) kimlik.push(`${ad} ${h}`); });
 
-    /* Kur: yalnız "belge para birimi → TRY" yönündeki kayıt alınır */
-    let kur = null; if (pb !== 'TRY') {
-      const e = ['PricingExchangeRate', 'TaxExchangeRate', 'PaymentExchangeRate'].map((ad) => [ad, ilk(k, ad)]).find((x) => x[1]); if (e) {
-        const [s, h] = ['SourceCurrencyCode', 'TargetCurrencyCode'].map((ad) => paraKod(met(e[1], ad))); const v = sayi(met(e[1], 'CalculationRate')); if (s === pb && h === 'TRY' && v > 0) kur = v; else K('kur', s === pb && h === 'TRY' ? 'kur tutarı okunamadı' : `kur kaydı ${s || '?'} → ${h || '?'} yönünde, ${pb} → TRY olmalı`); if (e[0] !== 'PricingExchangeRate') U('Kur, fatura kuru yerine vergi/ödeme kuru alanından alındı.');
+    /* Kur: yalnız "belge para birimi → TRY" yönündeki kayıt alınır. Fatura kuru yoksa vergi/ödeme kuru kendiliğinden kullanılmaz: aday olarak gösterilir, kullanıcı onaylar */
+    let kur = null; let kurAday = null; if (pb !== 'TRY') {
+      const e = [['PricingExchangeRate', 'fatura kuru'], ['TaxExchangeRate', 'vergi kuru'], ['PaymentExchangeRate', 'ödeme kuru']].map(([a, ad]) => [ad, ilk(k, a)]).find((x) => x[1]); if (e) {
+        const [s, h] = ['SourceCurrencyCode', 'TargetCurrencyCode'].map((ad) => paraKod(met(e[1], ad))); const v = sayi(met(e[1], 'CalculationRate')); if (s === pb && h === 'TRY' && v > 0) { if (e[0] === 'fatura kuru') kur = v; else { kurAday = { ad: e[0], v }; K('kur', `belgede fatura kuru yok, yalnız ${e[0]} (${v.toLocaleString('tr-TR', { maximumFractionDigits: 6 })}) yazıyor; onaylamadan kullanılmaz`); } } else K('kur', s === pb && h === 'TRY' ? 'kur tutarı okunamadı' : `kur kaydı ${s || '?'} → ${h || '?'} yönünde, ${pb} → TRY olmalı`);
       }
     }
 
     /* Vergi satırı. CalculationSequenceNumeric = -1: "vazgeçilen KDV" (yatırım teşvik istisnası); bilgi amaçlıdır, toplama girmez */
     const vergi = (x, satir) => { // satır düzeyinde işaret korunur (eksi satır olabilir), belge düzeyinde eksi vergi fişi durdurur
-      const s = ilk(x, 'TaxCategory', 'TaxScheme'); let kod = temiz(met(s, 'TaxTypeCode'), 8); const ad = temiz(met(s, 'Name'), 80); if (!kod && /katma deger|kdv/.test(fold(ad))) kod = KDV; const kes = satir || STOPAJ.has(kod) || kod === KDVTEV; const mutlak = (z) => (z === null ? null : satir ? z : Math.abs(z)); const alan = kod === KDV ? 'kdv_tutari' : STOPAJ.has(kod) ? 'stopaj' : /^[689]\d\d$|^9015$/.test(kod) ? 'tevkifat' : 'diger'; const etiket = kod === KDV ? 'KDV' : ad || kod || 'Vergi';
+      const s = ilk(x, 'TaxCategory', 'TaxScheme'); let kod = temiz(met(s, 'TaxTypeCode'), 8); const ad = temiz(met(s, 'Name'), 80); if (!kod && /katma deger|kdv/.test(fold(ad))) kod = KDV; const sn = sinif(kod); const kes = satir || (sn !== 'kdv' && sn !== 'diger'); const mutlak = (z) => (z === null ? null : satir ? z : Math.abs(z)); const alan = sn === 'kdv' ? 'kdv_tutari' : sn === 'stopaj' ? 'stopaj' : sn === 'kdvtev' ? 'tevkifat' : 'diger'; const etiket = kod === KDV ? 'KDV' : ad || kod || 'Vergi';
       const taban = tutar(ilk(x, 'TaxableAmount'), kod === KDV ? 'matrah' : alan, `${etiket} matrahı`, kes); const t = tutar(ilk(x, 'TaxAmount'), alan, `${etiket} tutarı`, kes); const ph = met(x, 'Percent') || met(x, 'TaxCategory', 'Percent'); const oran = ph ? sayi(ph) : null; if (ph && (oran === null || oran < 0)) K(kod === KDV ? 'kdv_orani' : alan, `${etiket} oranı "${temiz(ph, 20)}" okunamadı`);
       return { kod, ad, taban: mutlak(taban), t: mutlak(t), oran: oran === null || oran < 0 ? null : oran, bilgi: sayi(met(x, 'CalculationSequenceNumeric') || '0') === -1, istisna: temiz(met(x, 'TaxCategory', 'TaxExemptionReasonCode'), 8), neden: temiz(met(x, 'TaxCategory', 'TaxExemptionReason'), 90) };
     };
@@ -156,9 +174,16 @@
 
     /* Satırlar */
     const satirlar = cocuk(k, 'InvoiceLine').map((x, i) => {
-      const ind = cocuk(x, 'AllowanceCharge').map((a) => [met(a, 'ChargeIndicator').toLowerCase() === 'true', tutar(ilk(a, 'Amount'), 'diger', `${i + 1}. satır iskontosu`, true) || 0]); const v = altlar(secPb(cocuk(x, 'TaxTotal')), true); const kd = v.filter((z) => z.kod === KDV); const w = altlar(cocuk(x, 'WithholdingTaxTotal'), true).filter((z) => !STOPAJ.has(z.kod)); const mk = ilk(x, 'InvoicedQuantity');
-      const s = { no: temiz(met(x, 'ID'), 12) || String(i + 1), ad: temiz(met(x, 'Item', 'Name') || met(x, 'Item', 'Description'), 160), miktar: mk ? sayi(mk.m) : null, birim: mk ? temiz(mk.oz.unitCode, 8) : '', fiyat: tutar(ilk(x, 'Price', 'PriceAmount'), 'diger', `${i + 1}. satır fiyatı`, true), iskonto: r2(ind.reduce((t, [a, m]) => t + (a ? 0 : m), 0)), artirim: r2(ind.reduce((t, [a, m]) => t + (a ? m : 0), 0)), tutar: tutar(ilk(x, 'LineExtensionAmount'), 'matrah', `${i + 1}. satır tutarı`, true), kdv: kd.map((z) => ({ m: z.taban, o: z.bilgi ? 0 : z.oran, t: z.bilgi ? 0 : z.t })), tev: w }; if (s.tutar < 0) U(`${i + 1}. satır eksi tutarlı (${para(s.tutar)}): iskonto ya da mahsup satırı olabilir.`);
-      if (s.miktar > 0 && s.fiyat !== null && s.tutar !== null) { const b = r2(s.miktar * s.fiyat - s.iskonto + s.artirim); if (Math.abs(b - s.tutar) > Math.max(0.05, 0.01 * s.miktar, s.tutar * 0.001)) U(`${i + 1}. satır: miktar × fiyat − iskonto = ${para(b)}, satır tutarı ${para(s.tutar)}.`); }
+      const ind = cocuk(x, 'AllowanceCharge').map((a) => [met(a, 'ChargeIndicator').toLowerCase() === 'true', tutar(ilk(a, 'Amount'), 'diger', `${i + 1}. satır iskontosu`, true) || 0]); const v = altlar(secPb(cocuk(x, 'TaxTotal')), true); const kd = v.filter((z) => z.kod === KDV); const w = altlar(cocuk(x, 'WithholdingTaxTotal'), true); const mk = ilk(x, 'InvoicedQuantity');
+      const s = { no: temiz(met(x, 'ID'), 12) || String(i + 1), ad: temiz(met(x, 'Item', 'Name') || met(x, 'Item', 'Description'), 160), miktar: mk ? sayi(mk.m) : null, birim: mk ? temiz(mk.oz.unitCode, 8) : '', fiyat: tutar(ilk(x, 'Price', 'PriceAmount'), 'diger', `${i + 1}. satır fiyatı`, true), iskonto: r2(ind.reduce((t, [a, m]) => t + (a ? 0 : m), 0)), artirim: r2(ind.reduce((t, [a, m]) => t + (a ? m : 0), 0)), tutar: tutar(ilk(x, 'LineExtensionAmount'), 'matrah', `${i + 1}. satır tutarı`, true), kdv: kd.map((z) => ({ m: z.taban, o: z.bilgi ? 0 : z.oran, t: z.bilgi ? 0 : z.t })), tev: [], sto: [], otv: 0 };
+      // Satırdaki kesintiler türüne göre ayrılır. İşareti satırınkidir: bazı programlar kesintiyi TaxTotal'a eksi yazar
+      const isr = s.tutar < 0 ? -1 : 1; const al = (sn) => { const a = w.filter((z) => kesSinif(z.kod) === sn); return (a.length ? a : v.filter((z) => sinif(z.kod) === sn)).filter((z) => z.t).map((z) => ({ ...z, taban: z.taban === null ? null : isr * Math.abs(z.taban), t: isr * Math.abs(z.t) })); }; s.tev = al('kdvtev'); s.sto = al('stopaj'); s.otv = r2(al('otvtev').reduce((t, z) => t + z.t, 0)); w.filter((z) => z.t && kesSinif(z.kod) === 'diger').forEach((z) => K('tevkifat', `${i + 1}. satırın kesinti alanında tanınmayan vergi kodu ${z.kod}`));
+      if (s.tutar < 0) U(`${i + 1}. satır eksi tutarlı (${para(s.tutar)}): iskonto ya da mahsup satırı olabilir.`);
+      // İskontolu satırda aritmetik tutmuyorsa matrah belli değildir: fiş kilitlenir. Pay yalnız birim fiyat ve miktarın yazılan hanesinin yuvarlaması kadardır
+      if (s.miktar > 0 && s.fiyat !== null && s.tutar !== null) {
+        const hane = (y) => { const d = String(y || '').trim().split('.')[1]; return d ? d.length : 0; }; const bq = sayi(met(x, 'Price', 'BaseQuantity') || '1') || 1; const b = r2(s.miktar * s.fiyat / bq - s.iskonto + s.artirim); const f = Math.abs(b - s.tutar); const m = `${i + 1}. satır: miktar × fiyat − iskonto = ${para(b)}, satır tutarı ${para(s.tutar)}`;
+        const pay = 0.02 + 0.5 * 10 ** -Math.max(2, hane(met(x, 'Price', 'PriceAmount'))) * s.miktar / bq + (hane(mk && mk.m) ? 0.5 * 10 ** -hane(mk.m) * s.fiyat / bq : 0); if (s.iskonto || s.artirim) { if (f > pay + 1e-9) K('matrah', m); } else if (f > Math.max(0.05, 0.01 * s.miktar, s.tutar * 0.001)) U(`${m}.`);
+      }
       return s;
     });
     const n = satirlar.length; const tol = 0.02 + 0.005 * Math.max(6, n); const es = (a, b, t = tol) => Math.abs(a - b) <= t + 1e-9; if (!n) K('matrah', 'belgede mal/hizmet satırı yok');
@@ -166,20 +191,28 @@
     /* Belge düzeyinde vergiler */
     const L = ilk(k, 'LegalMonetaryTotal'); if (!L) K('toplam', 'parasal toplamlar (LegalMonetaryTotal) yok'); const al = (ad, alan, etiket, eksi) => y2(tutar(ilk(L, ad), alan, etiket, eksi));
     const toplam = { mal: al('LineExtensionAmount', 'diger', 'Mal/hizmet toplamı'), haric: al('TaxExclusiveAmount', 'matrah', 'Vergiler hariç toplam'), dahil: al('TaxInclusiveAmount', 'toplam', 'Vergiler dahil toplam'), iskonto: al('AllowanceTotalAmount', 'diger', 'Toplam iskonto'), artirim: al('ChargeTotalAmount', 'diger', 'Toplam artırım'), yuvarlama: al('PayableRoundingAmount', 'odenecek', 'Yuvarlama', true), odenecek: al('PayableAmount', 'odenecek', 'Ödenecek tutar') };
-    const tt = secPb(cocuk(k, 'TaxTotal')); const v = altlar(tt); const kdvM = new Map(); const diger = new Map(); const stopajL = []; const tevL = []; let vazgecilen = 0; let kesinti = 0; const istisna = new Map();
+    const tt = secPb(cocuk(k, 'TaxTotal')); const v = altlar(tt); const kdvM = new Map(); const diger = new Map(); const stopajL = []; const tevL = []; let otvTev = 0; let vazgecilen = 0; let kesinti = 0; const kesTT = { stopaj: [], kdvtev: [], otvtev: [] }; const istisna = new Map();
     v.forEach((x) => {
       if (x.kod === KDV) {
         const o = x.bilgi ? 0 : x.oran; if (x.bilgi) vazgecilen = r2(vazgecilen + (x.t || 0)); const g = kdvM.get(o) || { o, m: null, t: null }; if (x.taban !== null) g.m = r2((g.m || 0) + x.taban); if (x.bilgi) g.t = g.t || 0; else if (x.t !== null) g.t = r2((g.t || 0) + x.t); kdvM.set(o, g); if ((o === 0 || x.t === 0) && x.istisna) istisna.set(x.istisna, x.neden);
-      } else if (STOPAJ.has(x.kod)) { stopajL.push(x); kesinti = r2(kesinti + (x.t || 0)); } else if (x.kod === KDVTEV) { tevL.push(x); kesinti = r2(kesinti + (x.t || 0)); } else if (x.t && !x.bilgi) {
-        if (x.kod === '4171') K('diger', 'ÖTV tevkifatı (4171) için otomatik kayıt yok'); const ad = VERGI.get(x.kod) || x.ad || `Vergi ${x.kod || '?'}`; diger.set(ad, r2((diger.get(ad) || 0) + x.t));
+      } else if (kesTT[sinif(x.kod)]) { kesTT[sinif(x.kod)].push(x); kesinti = r2(kesinti + (x.t || 0)); } else if (x.t && !x.bilgi) {
+        const ad = VERGI.get(x.kod) || x.ad || `Vergi ${x.kod || '?'}`; diger.set(ad, r2((diger.get(ad) || 0) + x.t));
       }
     });
     const kdv = [...kdvM.values()].sort((a, b) => (b.o === null ? -1 : b.o) - (a.o === null ? -1 : a.o)).slice(0, 9); if (kdv.length > 8 || diger.size > 10) K('kdv_tutari', 'vergi satırı sayısı desteklenenden fazla'); const kdvT = r2(kdv.reduce((t, x) => t + (x.t || 0), 0)); const digerT = r2([...diger.values()].reduce((t, x) => t + x, 0));
     const tv = tt.map((x) => tutar(ilk(x, 'TaxAmount'), 'kdv_tutari', 'Toplam vergi', true)).filter((x) => x !== null); if (tv.length && !kotu.length) { const b = r2(tv.reduce((a, x) => a + x, 0)); const h = r2(kdvT + digerT); if (![h, r2(h - kesinti), r2(h + kesinti)].some((x) => es(x, b))) K('kdv_tutari', `vergi satırlarının toplamı ${para(h)}, belgede toplam vergi ${para(b)}`); }
 
     /* Tevkifat: matrah alanı mal bedeli değil KDV'dir (UBL-TR); oran KDV'nin yüzdesidir */
-    let wL = cocuk(k, 'WithholdingTaxTotal'); let w = altlar(wL); if (!w.length && satirlar.some((x) => x.tev.length)) { wL = []; w = satirlar.flatMap((x) => x.tev).map((x) => ({ ...x, taban: x.taban === null ? null : Math.abs(x.taban), t: x.t === null ? null : Math.abs(x.t) })); U('Tevkifat yalnız satırlarda yazıyor; satırlardan toplandı.'); }
-    w.forEach((x) => (STOPAJ.has(x.kod) ? stopajL : tevL).push(x)); const wt = wL.map((x) => tutar(ilk(x, 'TaxAmount'), 'tevkifat', 'Toplam tevkifat')).filter((x) => x !== null); if (wt.length) { const a = r2(w.reduce((t, x) => t + (x.t || 0), 0)); const b = r2(wt.reduce((t, x) => t + x, 0)); if (!es(a, b)) K('tevkifat', `tevkifat satırlarının toplamı ${para(a)}, belgede ${para(b)}`); }
+    const wL = cocuk(k, 'WithholdingTaxTotal'); const w = altlar(wL); const topT = (l) => r2(l.reduce((t, x) => t + (x.t || 0), 0));
+    /* Kesintiler (stopaj, KDV tevkifatı, ÖTV tevkifatı) TaxTotal, WithholdingTaxTotal ve satırlardan toplanır: iki alanda aynı tutar yazılmışsa bir kez sayılır; yalnız satırda yazan
+     * kaybolmaz; hem belgede hem satırda yazıyorsa tutar ve kod karşılaştırılır */
+    const topla = (sn, alan, ad, satir) => {
+      const a = w.filter((x) => kesSinif(x.kod) === sn && x.t); const b = kesTT[sn].filter((x) => x.t); let l = [...a, ...b]; if (a.length && b.length && es(topT(a), topT(b))) { l = a; U(`${ad} hem vergi hem tevkifat bölümünde yazıyor; bir kez sayıldı.`); } if (!satir.length) return l; if (!l.length) { U(`${ad} yalnız satırlarda yazıyor; satırlardan toplandı.`); return satir; }
+      const kodlar = (y) => [...new Set(y.map((x) => x.kod))].sort(); const belli = (y) => y.every((x) => x.kod && x.kod !== KDV && x.kod !== KDVTEV); const kod = (y, c) => topT(y.filter((x) => x.kod === c)); const ka = kodlar(l); const kb = kodlar(satir);
+      if (belli(l) && belli(satir) && ka.join() !== kb.join()) K(alan, `${ad} kodu uyuşmuyor: belgede ${ka.join(', ')}, satırda ${kb.join(', ')}`); else if (!es(topT(l), topT(satir))) K(alan, `${ad}: belge toplamı ${para(topT(l))}, satırların toplamı ${para(topT(satir))}`); else if (belli(l) && belli(satir)) { const c = ka.find((x) => !es(kod(l, x), kod(satir, x))); if (c) K(alan, `${ad} kodu ${c}: belgede ${para(kod(l, c))}, satırlarda ${para(kod(satir, c))}`); } return l;
+    };
+    tevL.push(...topla('kdvtev', 'tevkifat', 'Tevkifat', satirlar.flatMap((x) => x.tev))); stopajL.push(...topla('stopaj', 'stopaj', 'Stopaj', satirlar.flatMap((x) => x.sto))); otvTev = topT(topla('otvtev', 'diger', 'ÖTV tevkifatı', satirlar.filter((x) => x.otv).map((x) => ({ kod: OTVTEV, t: x.otv }))));
+    if (otvTev) K('diger', `ÖTV tevkifatı (${OTVTEV}) ${para(otvTev)}: KDV tevkifatı değildir, otomatik kayıt yok`); w.filter((x) => x.t && kesSinif(x.kod) === 'diger').forEach((x) => K('tevkifat', `kesinti alanında tanınmayan vergi kodu ${x.kod}`)); const wt = wL.map((x) => tutar(ilk(x, 'TaxAmount'), 'tevkifat', 'Toplam tevkifat')).filter((x) => x !== null); if (wt.length) { const a = topT(w); const b = r2(wt.reduce((t, x) => t + x, 0)); if (!es(a, b)) K('tevkifat', `tevkifat satırlarının toplamı ${para(a)}, belgede ${para(b)}`); }
     const grup = new Map(); tevL.filter((x) => x.t).forEach((x) => {
       const ad = x.kod && x.kod !== KDVTEV && x.kod !== KDV ? `kod ${x.kod}` : 'KDV tevkifatı'; let { taban, oran } = x; if (!oran && taban) { const p = Math.round(x.t / taban * 10); if (p && es(taban * p / 10, x.t)) oran = p * 10; } if (!oran || taban === null) { K('tevkifat', `${ad}: oran ya da matrah yok`); return; } if (oran <= 10 && es(taban * oran / 10, x.t) && !es(taban * oran / 100, x.t)) oran *= 10; // "90" yerine "9" (9/10) yazan programlar
       if (!es(taban * oran / 100, x.t)) { // bazı programlar matrah alanına KDV yerine mal bedeli yazar: yalnız bedel × KDV oranı × tevkifat oranı tutarı veriyorsa kabul edilir
@@ -196,6 +229,7 @@
     }
     // Çok satırlı belgede KDV satır satır yuvarlanır; toplamdaki sapma ancak her satır tek tek tuttuysa hoş görülür
     const satirKdv = n > 10 && satirlar.every((x) => x.kdv.length && x.kdv.every((z) => z.m !== null && z.o !== null && z.t !== null && Math.abs(z.m * z.o / 100 - z.t) <= 0.0101)) && kdv.every((g) => es(r2(satirlar.reduce((t, x) => t + x.kdv.filter((z) => z.o === g.o).reduce((a, z) => a + z.t, 0), 0)), g.t || 0, 0.02)) ? n : 0;
+    kimlik.forEach((x) => K('kimlik', `${x}; belgenin aslını entegratörden yeniden indir`)); // tutar denetimlerinden sonra: onları susturmaz
     if (tip === 'OZELMATRAH') { kotu.length = 0; K('matrah', 'özel matrah faturası: KDV mal bedelinden farklı bir matrahtan hesaplanır, otomatik kayıt yok'); }
     // KDVK md. 11/1-c teslimde vergi hesaplanıp tecil edilir; birçok program faturada %0 ve 701–704 istisna kodu yazar
     if (tip === 'IHRACKAYITLI' && !kdvT) U('İhraç kayıtlı faturada KDV tutarı yok. Satıcı, malın kendi oranıyla KDV hesaplayıp 192 (B) / 391 (A) yazar: oranı ve tutarı düzeltme bölümünden gir.');
@@ -203,7 +237,7 @@
     if (yabanci.size) K('para_birimi', `belge ${pb}, tutarların bir kısmı ${[...yabanci].slice(0, 3).join(', ')} yazılmış`); if (vazgecilen) U(`Vazgeçilen KDV ${para(vazgecilen)} (yatırım teşvik istisnası) yalnız bilgidir; toplama ve kayda alınmadı.`); istisna.forEach((neden, kod) => U(`KDV istisna kodu ${kod}${neden ? `: ${neden.replace(/[.,;\s]+$/, '')}` : ''}.`));
     const iade = temiz(met(k, 'BillingReference', 'InvoiceDocumentReference', 'ID'), 40);
     // Sonuç yalnız yeni, küçük metinler taşır: ayrıştırılan dosyanın tamamı bellekte tutulmaz
-    return JSON.parse(JSON.stringify({ surum, profil, tip, smm, ettn, no, tarih: td ? iso(td) : '', pb, kur, satici, alici, ihracat, satirlar: satirlar.map((x) => ({ ...x, tev: x.tev.map((z) => ({ kod: z.kod, t: z.t })) })), kdv, kdvT, diger: [...diger].map(([ad, t]) => ({ ad, t })), tevkifat, stopaj, toplam, vazgecilen, istisna: [...istisna.keys()], iade, satirKdv, uyari, kotu }));
+    return JSON.parse(JSON.stringify({ surum, profil, tip, smm, ettn, no, tarih: td ? iso(td) : '', pb, kur, ...(kurAday ? { kurAday } : {}), ...(otvTev ? { otvTevkifat: otvTev } : {}), satici, alici, ihracat, satirlar: satirlar.map(({ sto, otv, ...x }) => ({ ...x, tev: x.tev.map((z) => ({ kod: z.kod, t: z.t })), ...(sto.length ? { sto: sto.map((z) => ({ kod: z.kod, t: z.t })) } : {}) })), kdv, kdvT, diger: [...diger].map(([ad, t]) => ({ ad, t })), tevkifat, stopaj, toplam, vazgecilen, istisna: [...istisna.keys()], iade, satirKdv, uyari, kotu }));
   }
 
   // .xml baytları → [belge]. Zarf içindeki bütün faturalar döner
@@ -239,12 +273,13 @@
     return {
       belgeVar: true, belgeTuru: u.smm ? 'makbuz' : 'fatura', kayitTuru: t.tur, turKesin: t.kesin || !t.tur, turNeden: t.neden, belgeNo: u.no, tarih: u.tarih, satici: u.satici.ad, alici: u.alici.ad, aciklama: ad.length > 1 ? `${ad[0].slice(0, 90)} ve ${ad.length - 1} kalem` : ad[0] || '', paraBirimi: u.pb, kur: u.kur,
       kalemToplami: u.toplam.mal, iskonto: u.toplam.iskonto, kdv: u.kdv.map((x) => ({ matrah: x.m, oran: x.o, tutar: x.t })), kdvYok: false, brut: null, tevkifat: !tt ? {} : sade ? { oran: p([...pay][0]), tutar: tt } : { tutar: tt, kalem: u.tevkifat.map((x) => ({ kod: x.kod, ad: x.ad, oran: p(x.pay), kdv: x.taban, tutar: x.t })) },
-      stopaj: u.stopaj ? { oran: u.stopaj.o, tutar: u.stopaj.t } : {}, digerVergiler: u.diger.map((x) => ({ ad: x.ad, tutar: x.t })), toplam: u.toplam.dahil, odenecek: u.toplam.odenecek === null ? null : r2(u.toplam.odenecek - (u.toplam.yuvarlama || 0)), okunamayan: u.kotu, satirSayisi: u.satirKdv, kimlik: { ettn: u.ettn, saticiVkn: u.satici.vkn, aliciVkn: u.alici.vkn, profil: u.profil, tip: u.tip, tevkifatKod: kod }
+      stopaj: u.stopaj ? { oran: u.stopaj.o, tutar: u.stopaj.t } : {}, digerVergiler: u.diger.map((x) => ({ ad: x.ad, tutar: x.t })), toplam: u.toplam.dahil, odenecek: u.toplam.odenecek === null ? null : r2(u.toplam.odenecek - (u.toplam.yuvarlama || 0) + (u.otvTevkifat || 0)), okunamayan: u.kotu, satirSayisi: u.satirKdv, kimlik: { ettn: u.ettn, saticiVkn: u.satici.vkn, aliciVkn: u.alici.vkn, profil: u.profil, tip: u.tip, tevkifatKod: kod }
     };
   }
 
   /* ============================ 5) Mükerrer belge kilidi (yalnız bellekte; diske VKN ya da ETTN yazılmaz) ============================ */
-  const anahtarlar = (u) => [u.ettn && ['ETTN', `E|${u.ettn}`], u.satici.vkn && u.no && ['VKN + fatura no', `N|${u.satici.vkn}|${u.no}`]].filter(Boolean);
+  // Geçersiz ETTN ya da VKN anahtar olmaz: "123" yazan iki ayrı belge birbirinin mükerreri sayılmasın (o belgelerden zaten fiş çıkmaz)
+  const anahtarlar = (u) => [ettnGecerli(u.ettn) && ['ETTN', `E|${u.ettn}`], vknGecerli(u.satici.vkn) && u.no && ['VKN + fatura no', `N|${u.satici.vkn}|${u.no}`]].filter(Boolean);
   function defter() {
     const m = new Map();
     return {
@@ -257,7 +292,7 @@
 
   /* ============================ 6) Ekran ve Excel ============================ */
   const gun = (t) => (t ? t.split('-').reverse().join('.') : ''); const oranT = (x) => (x === null || x === undefined ? '' : `%${String(x).replace('.', ',')}`);
-  const bilgi = (u) => [['ETTN', u.ettn], ['Senaryo / tip', [u.profil, tipAd(u.tip)].filter(Boolean).join(' / ')], ['Satıcı VKN/TCKN', u.satici.vkn], ['Alıcı VKN/TCKN', u.alici.vkn], ['Para birimi / kur', u.pb === 'TRY' ? 'TRY' : `${u.pb}${u.kur ? ` × ${u.kur.toLocaleString('tr-TR', { maximumFractionDigits: 6 })}` : ' (kur yok)'}`], ['Tevkifat', u.tevkifat.map((x) => `${x.kod || '9015'} ${x.ad} ${String(x.pay).replace('.', ',')}/10: ${para(x.t)}`).join('; ')], ['Stopaj', u.stopaj ? `${oranT(u.stopaj.o)} ${para(u.stopaj.t)}` : ''], ['İade edilen fatura', u.iade]].filter((x) => x[1]);
+  const bilgi = (u) => [['ETTN', u.ettn], ['Senaryo / tip', [u.profil, tipAd(u.tip)].filter(Boolean).join(' / ')], ['Satıcı VKN/TCKN', u.satici.vkn], ['Alıcı VKN/TCKN', u.alici.vkn], ['Para birimi / kur', u.pb === 'TRY' ? 'TRY' : `${u.pb}${u.kur ? ` × ${u.kur.toLocaleString('tr-TR', { maximumFractionDigits: 6 })}` : u.kurAday ? ` (yalnız ${u.kurAday.ad}: ${u.kurAday.v.toLocaleString('tr-TR', { maximumFractionDigits: 6 })})` : ' (kur yok)'}`], ['Tevkifat', u.tevkifat.map((x) => `${x.kod || '9015'} ${x.ad} ${String(x.pay).replace('.', ',')}/10: ${para(x.t)}`).join('; ')], ['Stopaj', u.stopaj ? `${oranT(u.stopaj.o)} ${para(u.stopaj.t)}` : ''], ['ÖTV tevkifatı', u.otvTevkifat ? para(u.otvTevkifat) : ''], ['İade edilen fatura', u.iade]].filter((x) => x[1]);
   const T = (ad, tur = 'metin') => ({ ad, tur }); const tevKod = (x) => x.tev.map((z) => z.kod).filter(Boolean).join(', ');
   const SATIR = [T('Fatura no'), T('Satır'), T('Mal / hizmet'), T('Miktar', 'sayi'), T('Birim'), T('Birim fiyat', 'sayi'), T('İskonto', 'sayi'), T('Tutar', 'sayi'), T('KDV oranı'), T('KDV', 'sayi'), T('Tevkifat kodu'), T('Tevkifat', 'sayi')];
   const satirHucre = (u) => u.satirlar.map((x) => [u.no, x.no, x.ad, x.miktar, x.birim, x.fiyat, x.iskonto || null, x.tutar, x.kdv.map((z) => oranT(z.o)).join(', '), x.kdv.length ? r2(x.kdv.reduce((t, z) => t + (z.t || 0), 0)) : null, tevKod(x), x.tev.length ? r2(x.tev.reduce((t, z) => t + (z.t || 0), 0)) : null]);
@@ -269,5 +304,5 @@
     return [belge, ...(satir.length ? xy.yevmiyeSayfalari(satir) : []), satirSayfasi(l.filter((x) => x.u && !x.mukerrer).map((x) => x.u))].filter((s) => s.satirlar.length);
   }
 
-  return { MAX, TEV_KONU, esasKod, tevKonu, metinCoz, xmlOku, oku, faturaCoz, vknGecerli, firmaBul, yonBul, turBul, json, defter, bilgi, tipAd, satirSayfasi, topluSayfalar };
+  return { MAX, TEV_KONU, esasKod, tevKonu, metinCoz, xmlOku, oku, faturaCoz, vknGecerli, ettnGecerli, sinif, firmaBul, yonBul, turBul, json, defter, bilgi, tipAd, satirSayfasi, topluSayfalar };
 }));

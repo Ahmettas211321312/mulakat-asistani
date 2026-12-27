@@ -499,9 +499,15 @@
       // Karma blok: yalnızca soruyla eşleşen alt maddeler eklenir (Turizm Payı vb. dolgu girmez)
       parts: [
         { group: 'hesap', id: 'supheli',
-          strip: 'VUK 323: 120→128 (B) · 654 (B) / 129 (A) [dava/icra açılan yılda] · Tahsil: 102/128 ve 129 (B)/644 (A)',
+          // "Küçük alacak" ad olarak geçince açılır; "küçük bir maaş alacaksınız", "alacağınız kararlar" gibi eylemlerde ve ücret/işveren/arkadaş bağlamında açılmaz
+          when: (n) => {
+            if (/ (isveren|isyeri|maas|ucret|prim|kidem|tazminat|arkadas|aile|kardes|komsu|sorumluluk|gorev|rol)\w* /.test(n)) return 0;
+            if (/ kucuk (tutarli |meblagli |miktarli )?alacak(lar)?(i|in|a|ta|tan|da|dan|la|lari|larin|lara|larda|lardan|larla)? (?!verecek|mi[a-z]*niz |misin |miyi[mz] )/.test(n) || / small (trade )?receivables? /.test(n)) return 8;
+            return / (kucuk (tutarli )?alacag(a|i|in|ini|inin|ina|imizi)|alacak\w* kucuk\w*) /.test(n) && / (dava|icra|karsilik|protesto|vuk|323)\w* /.test(n) ? 8 : 0;
+          },
+          strip: 'VUK 323: 120→128 (B) · 654 (B) / 129 (A) [dava/icra ya da küçük alacak] · Tahsil: 102/128 ve 129 (B)/644 (A)',
           mustCodes: ['120', '128', '654', '129', '644'],
-          text: 'Şüpheli alacak (VUK md. 323): dava/icra aşamasındaki alacak 120→128 aktarılır ve davanın açıldığı hesap döneminde 654 Karşılık Giderleri (B) / 129 Şüpheli Ticari Alacaklar Karşılığı (A) ayrılır (sonraki yılda ayrılırsa KKEG; teminatlı kısma ayrılmaz, küçük alacaklarda yazılı istem yeterlidir); tahsilde 102 (B) / 128 (A) ve 129 (B) / 644 Konusu Kalmayan Karşılıklar (A) kaydedilir.',
+          text: 'Şüpheli alacak (VUK md. 323): dava/icra aşamasındaki alacak 120→128 aktarılır ve davanın açıldığı hesap döneminde 654 Karşılık Giderleri (B) / 129 Şüpheli Ticari Alacaklar Karşılığı (A) ayrılır (sonraki yılda ayrılırsa KKEG; teminatlı kısma ayrılmaz, yıllık haddi aşmayan küçük alacakta protesto ya da birden fazla yazılı istem yeterlidir); tahsilde 102 (B) / 128 (A) ve 129 (B) / 644 Konusu Kalmayan Karşılıklar (A) kaydedilir.',
           forbid: [
             { label: 'Dava/icra olmadan şüpheli alacak karşılığı gider yazılır deniyor (VUK 323 hatası)', re: /(dava|icra) açılmadan[^.]{0,35}vergi matrahından indirilir/i }
           ],
@@ -1184,9 +1190,9 @@
           text: 'Karşılıklar (TMS 37): geçmiş olaydan doğan mevcut yükümlülük varsa, kaynak çıkışı muhtemelse (%50\'den fazla) ve tutar güvenilir ölçülebiliyorsa karşılık ayrılır: 654 (B) / 379 veya 479 (A). Avukat görüşüyle kaybı muhtemel dava buna örnektir; olasılık düşükse şarta bağlı yükümlülük olarak dipnotta açıklanır. VUK\'ta dava karşılığı kesinleşip ödenene kadar KKEG\'dir (950/951), TFRS\'de ertelenmiş vergi varlığı doğurur.',
           keys: [['tms 37', 11], ['ias 37', 11], ['dava karsilig', 11], ['karsiliklar ne zaman', 9], ['sarta bagli', 10], ['contingent liab', 10], ['479$', 6]] },
         { group: 'detay', id: 'tfrs9',
-          strip: 'TFRS 9: 12 aylık → ömür boyu, ticari alacakta matris · VUK 323: dava/icra, 128 · 654 (B) / 129 (A) · Fark: ertelenmiş vergi',
+          strip: 'TFRS 9: 12 aylık → ömür boyu, matris · VUK 323: dava, icra, küçük alacak, 128 · 654 (B) / 129 (A) · Fark: ertelenmiş vergi',
           mustCodes: ['128', '654', '129'],
-          text: 'Beklenen kredi zararı (TFRS 9): zarar gerçekleşmeden ileriye dönük karşılık ayrılır. Riski artmayan alacakta 12 aylık, riski önemli artan ve temerrütteki alacakta ömür boyu zarar hesaplanır; ticari alacakta basitleştirilmiş yaklaşımla yaşlandırma dilimi × zarar oranı matrisi kullanılır (ör. 1.000.000 TL × %2 = 20.000 TL). VUK md. 323 karşılığı ise dava veya icra ister: alacak 120\'den 128 Şüpheli Ticari Alacaklar\'a (B) alınır, davanın açıldığı yılda 654 Karşılık Giderleri (B) / 129 Şüpheli Ticari Alacaklar Karşılığı (A) yazılır. TFRS karşılığının VUK\'u aşan kısmı vergide KKEG\'dir (950/951) ve indirilebilir geçici farktır: 20.000 × %25 = 5.000 TL ertelenmiş vergi varlığı.',
+          text: 'Beklenen kredi zararı (TFRS 9): zarar gerçekleşmeden karşılık ayrılır. Riski artmayan alacakta 12 aylık, riski önemli artan ve temerrütteki alacakta ömür boyu zarar hesaplanır; ticari alacakta yaşlandırma dilimi × zarar oranı matrisi kullanılır (1.000.000 TL × %2 = 20.000 TL). VUK md. 323 dava veya icra ister; protestoya ya da birden fazla yazılı isteğe rağmen ödenmeyen, yıllık haddi aşmayan küçük alacakta bu şart aranmaz. Alacak 128 Şüpheli Ticari Alacaklar\'a (B) alınır, şartın oluştuğu yılda 654 Karşılık Giderleri (B) / 129 Şüpheli Ticari Alacaklar Karşılığı (A) yazılır. TFRS karşılığının VUK\'u aşan kısmı KKEG\'dir (950/951) ve indirilebilir geçici farktır: 20.000 × %25 = 5.000 TL ertelenmiş vergi varlığı.',
           keys: [['tfrs 9$', 11], ['ifrs 9$', 11], ['ufrs 9$', 11], ['beklenen kredi', 12], ['beklenen zarar', 10], ['expected credit loss', 12], ['ecl$', 11], ['karsilik matris', 10]] },
         { group: 'detay', id: 'tfrs18',
           // "Yönetime finansal tablo sunumu yaptınız mı?" deneyim sorusudur; bu madde ancak standart ya da değişiklik sorulunca açılır

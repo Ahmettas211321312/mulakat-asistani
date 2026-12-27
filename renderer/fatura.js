@@ -109,7 +109,7 @@
   /* ---------- Model JSON'u → belge ---------- */
   const metin = (x, n = 120) => (typeof x === 'string' || typeof x === 'number' ? String(x) : '').replace(/[\u0000-\u001f\u200b-\u200f\u202a-\u202e]+/g, ' ').replace(/\s+/g, ' ').trim().slice(0, n);
   const dolu = (x) => metin(x) !== '' && !/^(?:null|yok|-+|belirsiz|n\/?a)$/i.test(metin(x));
-  const ALAN = { belge: 'Belge', tur: 'Kayıt türü', matrah: 'KDV matrahı', kdv_orani: 'KDV oranı', kdv_tutari: 'KDV tutarı', brut: 'Brüt / vergisiz tutar', toplam: 'Genel toplam', odenecek: 'Ödenecek tutar', tevkifat: 'KDV tevkifatı', stopaj: 'Stopaj', kur: 'Döviz kuru', para_birimi: 'Para birimi', yaziyla: 'Yazıyla tutar', diger: 'Diğer kalem', tarih: 'Belge tarihi' };
+  const ALAN = { belge: 'Belge', tur: 'Kayıt türü', matrah: 'KDV matrahı', kdv_orani: 'KDV oranı', kdv_tutari: 'KDV tutarı', brut: 'Brüt / vergisiz tutar', toplam: 'Genel toplam', odenecek: 'Ödenecek tutar', tevkifat: 'KDV tevkifatı', stopaj: 'Stopaj', kur: 'Döviz kuru', para_birimi: 'Para birimi', yaziyla: 'Yazıyla tutar', diger: 'Diğer kalem', tarih: 'Belge tarihi', kimlik: 'Belge kimliği' };
   const alanCoz = (a) => { const n = fold(a).replace(/[^a-z]+/g, '_').replace(/^_|_$/g, ''); if (ALAN[n]) return n; if (/tevkif/.test(n)) return 'tevkifat'; if (/stopaj/.test(n)) return 'stopaj'; if (/kur$|^kur|doviz/.test(n)) return 'kur'; if (/tarih/.test(n)) return 'tarih'; if (/kdv/.test(n)) return /oran/.test(n) ? 'kdv_orani' : /matrah/.test(n) ? 'matrah' : 'kdv_tutari'; if (/matrah/.test(n)) return 'matrah'; if (/odenecek/.test(n)) return 'odenecek'; if (/toplam/.test(n)) return 'toplam'; if (/brut/.test(n)) return 'brut'; if (/para/.test(n)) return 'para_birimi'; return 'diger'; };
   const TL = /^(?:TL|TRY|TRL|₺|TÜRK LİRASI)?$/i;
 
@@ -172,7 +172,7 @@
   }
 
   /* ---------- Belge → doğrulama + fiş ---------- */
-  const KRITIK = new Set(['matrah', 'kdv_orani', 'kdv_tutari', 'brut', 'toplam', 'odenecek', 'tevkifat', 'stopaj', 'kur', 'para_birimi', 'diger']);
+  const KRITIK = new Set(['matrah', 'kdv_orani', 'kdv_tutari', 'brut', 'toplam', 'odenecek', 'tevkifat', 'stopaj', 'kur', 'para_birimi', 'diger', 'kimlik']);
   const DIGER = [['oiv', /ozel iletisim|^o\.?i\.?v/], ['konaklama', /konaklama/], ['otv', /ozel tuketim|^o\.?t\.?v/], ['kkdf', /kkdf|kaynak kullanim/], ['gumruk', /gumruk|ilave gumruk|^i?gv\b|telafi|dampin/], ['gider', /bsmv|banka ve sigorta|damga|btv|havagazi|enerji fonu|trt|cevre|geri kazanim|gekap|telsiz|haberlesme|kargo|posta/]];
 
   // secim: { tur, karsi, hesap, adet, butun, kdvOran, kdv2Odeme } — kullanıcının kart üzerindeki seçimleri modelin önerisinin önüne geçer.
@@ -275,7 +275,7 @@
     let kur = 1;
     if (doviz) {
       kur = b.kur; if (!kur && b.tlToplam && vd) { kur = Math.round(b.tlToplam / vd * 1e4) / 1e4; uyar(`Kur belgede yazmıyor; TL karşılığından bulundu: ${kur.toLocaleString('tr-TR', { maximumFractionDigits: 4 })}.`); } else if (kur && b.tlToplam && vd) { if (esit(r2(vd * kur), b.tlToplam, 0.05 + vd * 0.00006) || esit(r2((vd - tev - sto) * kur), b.tlToplam, 0.05 + vd * 0.00006)) S.kanit.push(`${para(vd)} ${b.pb} × ${kur.toLocaleString('tr-TR', { maximumFractionDigits: 4 })} = TL karşılığı`); else hata('kur', `Kur: ${para(vd)} ${b.pb} × ${kur.toLocaleString('tr-TR', { maximumFractionDigits: 4 })} = ${para(vd * kur)} TL, belgede TL karşılığı ${para(b.tlToplam)}.`); }
-      if (!kur) hata('kur', `Kur okunamadı: ${b.pb} tutarı TL'ye çevrilemez. ${id === 'ihracat' ? 'GÇB kapanış' : 'Belge'} tarihindeki TCMB döviz alış kurunu gir.`);
+      if (!kur && !S.hatalar.some((x) => x.alan === 'kur')) hata('kur', `Kur okunamadı: ${b.pb} tutarı TL'ye çevrilemez. ${id === 'ihracat' ? 'GÇB kapanış' : 'Belge'} tarihindeki TCMB döviz alış kurunu gir.`);
     }
     const bitir = () => { if (S.hatalar.length) { S.uyarilar = S.uyarilar.filter((x) => /^Tür/.test(x)); S.kanit = []; } return S; }; // red durumunda yalnız net olmayanlar söylenir
     if (S.hatalar.length) return bitir();
