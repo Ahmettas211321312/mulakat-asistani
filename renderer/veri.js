@@ -33,6 +33,7 @@
   const say = (x, ust = M.tutar) => (typeof x === 'number' && Number.isFinite(x) && Math.abs(x) <= ust ? x : null);
   const sec = (x, liste, yoksa) => (liste.includes(x) ? x : yoksa);
   const gun = x => (typeof x === 'string' && /^\d{4}-\d{2}-\d{2}$/.test(x) ? x : '');
+  const vkn = x => (/^\d{10,11}$/.test(x) ? String(x) : '');
   // Para birimi kodu: yalnız gerçekten TL olan ya da hiç yazmayan TRY olur. Tanınmayan kod (ör. KR) yabancı para olarak kalır ki fiş TL sanılıp işlenmesin
   const paraKodu = x => {
     const s = String(x === null || x === undefined ? '' : x).slice(0, 40).toLocaleUpperCase('tr-TR').normalize('NFD').replace(/[\u0300-\u036f\s.,()/]/g, '');
@@ -41,6 +42,8 @@
   };
   const parca = (x, n, f) => (Array.isArray(x) ? x.filter(object).slice(0, n).map(f) : []);
   const DURUM = ['taslak', 'uyarili', 'onaylandi', 'reddedildi', 'muhasebelesti'];
+  const KARSI = ['335', '320', '195', '309']; // masraf_motoru.js KARSI ile aynı
+  const ODEME = ['102', '100']; const CARI = ['335', '320']; // eski kayıtta yoktur ve öyle kalır: varsayılan yazılırsa geçmiş fişe ikinci bir ödeme kaydı eklenir
   const kimlikli = x => typeof x.id === 'string' && /^[\w-]{1,40}$/.test(x.id) && validKey(x.id);
   // Muhasebe kaydının en son geri alındığı an (0: hiç). Kalıcı alandır; alanı olmayan eski kayıtta durum geçmişinden bulunur
   const geriZamani = x => {
@@ -53,22 +56,25 @@
     gecmis: (Array.isArray(x.gecmis) ? x.gecmis.filter(object).slice(-M.gecmis) : []).map(g => ({ an: say(g.an, 1e14) || 0, durum: sec(g.durum, DURUM, 'taslak'), neden: met(g.neden, 200), kim: met(g.kim, 60) })), ...geriAlan(x)
   });
   const masrafBelge = b => ({
-    tur: sec(b.tur, ['okc_fisi', 'e_arsiv_fatura', 'pos_slip', 'bilgi_fisi', 'diger'], 'diger'), turAd: met(b.turAd, 60), ibare: met(b.ibare, 200), tarih: gun(b.tarih), saat: met(b.saat, 5), satici: met(b.satici, 80), vkn: /^\d{10,11}$/.test(b.vkn) ? String(b.vkn) : '', no: met(b.no, 40), plaka: met(b.plaka, 12), pb: paraKodu(b.pb),
+    tur: sec(b.tur, ['okc_fisi', 'e_arsiv_fatura', 'pos_slip', 'bilgi_fisi', 'diger'], 'diger'), turAd: met(b.turAd, 60), ibare: met(b.ibare, 200), tarih: gun(b.tarih), saat: met(b.saat, 5), satici: met(b.satici, 80), vkn: vkn(b.vkn), aliciUnvan: met(b.aliciUnvan, 80), aliciVkn: vkn(b.aliciVkn), no: met(b.no, 40), plaka: met(b.plaka, 12), pb: paraKodu(b.pb),
     kalemler: parca(b.kalemler, M.kalem, k => ({ ad: met(k.ad, 60), kat: met(k.kat, 30), o: say(k.o, 100), t: say(k.t), ...(k.vergi === true ? { vergi: true } : {}) })), kdvler: parca(b.kdvler, 8, k => ({ o: say(k.o, 100), k: say(k.k) })), toplamKdv: say(b.toplamKdv), toplam: say(b.toplam), gun: say(b.gun, 366), gece: say(b.gece, 366),
     okunamayan: parca(b.okunamayan, 12, k => ({ alan: met(k.alan, 20), neden: met(k.neden, 120) })), elle: b.elle === true
   });
   function masraf(sirket, x) {
     const p = object(x.politika) ? x.politika : {}; const kendi = (l, n) => (Array.isArray(l) ? l.filter(y => object(y) && y.companyId === sirket && kimlikli(y)).slice(-n) : []);
-    const politika = { haftaSonu: p.haftaSonu !== false, giderYeri: sec(p.giderYeri, ['770', '760', '740'], '770'), karsi: sec(p.karsi, ['335', '195', '309'], '335'), kkeg: sec(p.kkeg, ['689', 'gider'], '689'), ts: say(p.ts, 1e14) || 0 };
+    const politika = { haftaSonu: p.haftaSonu !== false, giderYeri: sec(p.giderYeri, ['770', '760', '740'], '770'), karsi: sec(p.karsi, KARSI, '335'), kkeg: sec(p.kkeg, ['689', 'gider'], '689'), kapaliDonem: gun(p.kapaliDonem), vkn: vkn(p.vkn), ts: say(p.ts, 1e14) || 0 };
     for (const k of ['yemek', 'konaklama', 'ulasim', 'yakit', 'onayEsik']) { const v = say(p[k]); politika[k] = v > 0 ? v : null; }
     return {
       politika, sira: Math.max(0, Math.floor(say(x.sira, 1e9) || 0)), siraD: Math.max(0, Math.floor(say(x.siraD, 1e9) || 0)),
-      fisler: kendi(x.fisler, M.fis).filter(f => object(f.belge)).map(f => ({ ...masrafKayit(f, sirket), kaynak: sec(f.kaynak, ['gorsel', 'pdf', 'elle'], 'elle'), dosya: met(f.dosya, 80), seyahat: met(f.seyahat, 40), giderYeri: sec(f.giderYeri, ['770', '760', '740'], '770'), karsi: sec(f.karsi, ['335', '195', '309'], '335'), farkli: f.farkli === true, belgeOnay: f.belgeOnay === true, belge: masrafBelge(f.belge),
+      fisler: kendi(x.fisler, M.fis).filter(f => object(f.belge)).map(f => ({ ...masrafKayit(f, sirket), kaynak: sec(f.kaynak, ['gorsel', 'pdf', 'elle'], 'elle'), dosya: met(f.dosya, 80), seyahat: met(f.seyahat, 40), giderYeri: sec(f.giderYeri, ['770', '760', '740'], '770'), karsi: sec(f.karsi, KARSI, '335'), ...(ODEME.includes(f.odeme) ? { odeme: f.odeme } : {}), farkli: f.farkli === true, belgeOnay: f.belgeOnay === true, belgesiz: met(f.belgesiz, 60), belge: masrafBelge(f.belge),
         ...(object(f.sabit) ? { sabit: { kkeg: sec(f.sabit.kkeg, ['689', 'gider'], '689'), ihlal: parca(f.sabit.ihlal, 8, i => ({ tur: met(i.tur, 20), mesaj: met(i.mesaj, 300) })), onay: met(f.sabit.onay, 200) } } : {}) })),
-      dosyalar: kendi(x.dosyalar, M.dosya).map(d => ({ ...masrafKayit(d, sirket), baslik: met(d.baslik, 80), bas: gun(d.bas), bit: gun(d.bit), butce: say(d.butce) > 0 ? d.butce : null, avans: say(d.avans) > 0 ? d.avans : null, iade: sec(d.iade, ['102', '100'], '102'), kayit: gun(d.kayit), ...(typeof d.onayIz === 'string' ? { onayIz: met(d.onayIz, 120) } : {}),
+      dosyalar: kendi(x.dosyalar, M.dosya).map(d => ({ ...masrafKayit(d, sirket), baslik: met(d.baslik, 80), bas: gun(d.bas), bit: gun(d.bit), butce: say(d.butce) > 0 ? d.butce : null, avans: say(d.avans) > 0 ? d.avans : null, ...(CARI.includes(d.cari) ? { cari: d.cari } : {}), iade: sec(d.iade, ['102', '100'], '102'), kayit: gun(d.kayit), ...(typeof d.onayIz === 'string' ? { onayIz: met(d.onayIz, 120) } : {}),
         ...(object(d.kapanis) && Array.isArray(d.kapanis.fisler) ? { kapanis: { fisler: d.kapanis.fisler.filter(i => typeof i === 'string' && /^[\w-]{1,40}$/.test(i)).slice(0, M.fis), iz: met(d.kapanis.iz, 120) } } : {}) }))
     };
   }
+  // Yedek biçimi 2'yi okuyan sürümün tanımadığı alan ya da hesap var mı? (temizlenmiş masraf verisi; yedek.js FORMAT_ODEME)
+  const masrafYeniAlan = m => Object.values(m).some(({ politika: p, fisler, dosyalar }) => !!(p.kapaliDonem || p.vkn || p.karsi === '320') || dosyalar.some(d => !!d.cari)
+    || fisler.some(f => !!(f.odeme || f.belgesiz || f.karsi === '320' || f.belge.aliciVkn || f.belge.aliciUnvan)));
   const lists = {
     answerEdits: 'id q a norm lock calcSig calSig isEn cardType badge ts uses lastUsed companyKey identityVersion',
     provaHistory: 'id score pass ts',
@@ -110,5 +116,5 @@
       logger[k] = (...args) => write(...args.map(x => redact(x, keys())));
     }
   }
-  return { clean, paraKodu, geriZamani, validKey, redact, scrub, protectLogs, MASRAF_SINIR: M };
+  return { clean, paraKodu, geriZamani, masrafYeniAlan, validKey, redact, scrub, protectLogs, MASRAF_SINIR: M };
 }));

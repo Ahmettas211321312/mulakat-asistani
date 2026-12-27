@@ -153,15 +153,18 @@
     return b;
   }
 
-  /* ---------- Fiş kilidi: ekrana, Excel'e ya da karta gitmeden önce zorunlu ---------- */
-  const resmiAd = (kod) => M.tdhpName(kod) || NAZIM[kod] || '';
+  /* ---------- Fiş kilidi: ekrana, Excel'e ya da karta gitmeden önce zorunlu ----------
+   * Alt hesap (masraf modülü) yalnız iki yerdedir: 191.XX = KDV oranı, 770/760/740.XX = gider yeri × harcama türü. Adı da bu tablodan doğrulanır. */
+  const ALT_GIDER = { '01': 'Yemek', '02': 'Ulaşım/Yol', '03': 'Konaklama', '04': 'Araç/Yakıt', '05': 'Ofis/Kırtasiye', '06': 'Kargo', '07': 'Temsil/Ağırlama', '08': 'Diğer Giderler', '99': 'Kanunen Kabul Edilmeyen Giderler' };
+  const altAd = (ana, alt) => (ana === '191' ? (alt === '00' ? '' : `${M.tdhpName('191')} (%${Number(alt)})`) : ['770', '760', '740'].includes(ana) ? ALT_GIDER[alt] || '' : '');
+  const resmiAd = (kod) => { const m = /^(\d{3})\.(\d{2})$/.exec(kod); return m ? altAd(m[1], m[2]) : M.tdhpName(kod) || NAZIM[kod] || ''; };
   function fisKilidi(satirlar, o = {}) {
     const hatalar = []; const l = Array.isArray(satirlar) ? satirlar : []; const temiz = [];
     if (!l.length || l.length > 40) return { tamam: false, hatalar: ['Fişte satır yok.'], satirlar: [], borc: 0, alacak: 0 };
     const fis = new Map();
     l.forEach((x, i) => {
       const kod = metin(x && x.kod, 12); const ad = metin(x && x.ad, 120); const b = Number(x && x.borc); const a = Number(x && x.alacak); const resmi = resmiAd(kod); const no = `${i + 1}. satır`;
-      if (!/^\d{3}$/.test(kod) || !resmi) hatalar.push(`${no}: ${kod || '?'} Tek Düzen Hesap Planında yok.`);
+      if (!/^\d{3}(?:\.\d{2})?$/.test(kod) || !resmi) hatalar.push(`${no}: ${kod || '?'} Tek Düzen Hesap Planında yok.`);
       else if (ad !== resmi && !ad.startsWith(`${resmi} – `)) hatalar.push(`${no}: ${kod} hesabının adı "${resmi}" olmalı, "${ad}" yazıyor.`);
       if (![a, b].every((t) => Number.isFinite(t) && t >= 0 && t < 1e13) || (a > 0) === (b > 0)) { hatalar.push(`${no}: ${kod} için tek tarafta pozitif tutar olmalı.`); return; }
       if ([a, b].some((t) => Math.abs(t * 100 - Math.round(t * 100)) > 0.001)) hatalar.push(`${no}: ${kod} tutarı kuruştan küçük kesir taşıyor.`);
