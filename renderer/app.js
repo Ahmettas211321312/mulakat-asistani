@@ -41,6 +41,15 @@ const store = {
     obj = Object.fromEntries(Object.entries(obj).map(([k, v]) => [k, veri.clean(k, v)]));
     Object.assign(this.data, obj);
     bridge.send('db-merge', obj);
+  },
+  // Az önce gönderilen kaydın gerçekten depoya indiğini doğrular; inmediyse nedeniyle hata verir
+  async kalici(key) {
+    for (let i = 0; i < 5; i++) {
+      const d = await bridge.invoke('db-flush');
+      if (!d || d.readOnly || (Array.isArray(d.failed) ? d.failed.includes(key) : d.writeFailed)) throw new Error((d && d.neden && d.neden[key]) || 'Kayıt depoya yazılamadı; depolama alanını kontrol et.');
+      if (!d.pending) return true; // araya başka bir kayıt girdiyse o da beklenir
+    }
+    throw new Error('Kaydın yazıldığı doğrulanamadı; yeniden dene.');
   }
 };
 

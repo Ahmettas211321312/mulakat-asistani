@@ -33,15 +33,27 @@
   const say = (x, ust = M.tutar) => (typeof x === 'number' && Number.isFinite(x) && Math.abs(x) <= ust ? x : null);
   const sec = (x, liste, yoksa) => (liste.includes(x) ? x : yoksa);
   const gun = x => (typeof x === 'string' && /^\d{4}-\d{2}-\d{2}$/.test(x) ? x : '');
+  // Para birimi kodu: yalnız gerçekten TL olan ya da hiç yazmayan TRY olur. Tanınmayan kod (ör. KR) yabancı para olarak kalır ki fiş TL sanılıp işlenmesin
+  const paraKodu = x => {
+    const s = String(x === null || x === undefined ? '' : x).slice(0, 40).toLocaleUpperCase('tr-TR').normalize('NFD').replace(/[\u0300-\u036f\s.,()/]/g, '');
+    if (!s || /^(?:NULL|YOK|-+)$/.test(s) || /^(?:TL|TRY|TRL|₺|TURKLIRASI)+$/.test(s)) return 'TRY';
+    const k = { $: 'USD', '€': 'EUR', '£': 'GBP' }[s] || s.replace(/[^A-Z]/g, '').slice(0, 3); return !k || k === 'TRY' ? 'XXX' : k; // XXX: ISO 4217'de "para birimi belli değil"
+  };
   const parca = (x, n, f) => (Array.isArray(x) ? x.filter(object).slice(0, n).map(f) : []);
   const DURUM = ['taslak', 'uyarili', 'onaylandi', 'reddedildi', 'muhasebelesti'];
   const kimlikli = x => typeof x.id === 'string' && /^[\w-]{1,40}$/.test(x.id) && validKey(x.id);
+  // Muhasebe kaydının en son geri alındığı an (0: hiç). Kalıcı alandır; alanı olmayan eski kayıtta durum geçmişinden bulunur
+  const geriZamani = x => {
+    const g = Array.isArray(x.gecmis) ? x.gecmis.filter(object) : []; let t = say(x.geri, 1e14) || 0;
+    g.forEach((y, i) => { if (i && g[i - 1].durum === 'muhasebelesti' && y.durum !== 'muhasebelesti') t = Math.max(t, say(y.an, 1e14) || 0); }); return t;
+  };
+  const geriAlan = x => { const t = geriZamani(x); return t > 0 ? { geri: t } : {}; };
   const masrafKayit = (x, sirket) => ({
     id: x.id, companyId: sirket, no: Math.max(1, Math.floor(say(x.no, 1e9) || 1)), personel: met(x.personel, 60), durum: sec(x.durum, DURUM, 'taslak'), neden: met(x.neden, 200), an: say(x.an, 1e14) || 0, ts: say(x.ts, 1e14) || 0,
-    gecmis: (Array.isArray(x.gecmis) ? x.gecmis.filter(object).slice(-M.gecmis) : []).map(g => ({ an: say(g.an, 1e14) || 0, durum: sec(g.durum, DURUM, 'taslak'), neden: met(g.neden, 200), kim: met(g.kim, 60) }))
+    gecmis: (Array.isArray(x.gecmis) ? x.gecmis.filter(object).slice(-M.gecmis) : []).map(g => ({ an: say(g.an, 1e14) || 0, durum: sec(g.durum, DURUM, 'taslak'), neden: met(g.neden, 200), kim: met(g.kim, 60) })), ...geriAlan(x)
   });
   const masrafBelge = b => ({
-    tur: sec(b.tur, ['okc_fisi', 'e_arsiv_fatura', 'pos_slip', 'bilgi_fisi', 'diger'], 'diger'), turAd: met(b.turAd, 60), ibare: met(b.ibare, 200), tarih: gun(b.tarih), saat: met(b.saat, 5), satici: met(b.satici, 80), vkn: /^\d{10,11}$/.test(b.vkn) ? String(b.vkn) : '', no: met(b.no, 40), plaka: met(b.plaka, 12), pb: /^[A-Z]{3}$/.test(b.pb) ? b.pb : 'TRY',
+    tur: sec(b.tur, ['okc_fisi', 'e_arsiv_fatura', 'pos_slip', 'bilgi_fisi', 'diger'], 'diger'), turAd: met(b.turAd, 60), ibare: met(b.ibare, 200), tarih: gun(b.tarih), saat: met(b.saat, 5), satici: met(b.satici, 80), vkn: /^\d{10,11}$/.test(b.vkn) ? String(b.vkn) : '', no: met(b.no, 40), plaka: met(b.plaka, 12), pb: paraKodu(b.pb),
     kalemler: parca(b.kalemler, M.kalem, k => ({ ad: met(k.ad, 60), kat: met(k.kat, 30), o: say(k.o, 100), t: say(k.t), ...(k.vergi === true ? { vergi: true } : {}) })), kdvler: parca(b.kdvler, 8, k => ({ o: say(k.o, 100), k: say(k.k) })), toplamKdv: say(b.toplamKdv), toplam: say(b.toplam), gun: say(b.gun, 366), gece: say(b.gece, 366),
     okunamayan: parca(b.okunamayan, 12, k => ({ alan: met(k.alan, 20), neden: met(k.neden, 120) })), elle: b.elle === true
   });
@@ -53,7 +65,8 @@
       politika, sira: Math.max(0, Math.floor(say(x.sira, 1e9) || 0)), siraD: Math.max(0, Math.floor(say(x.siraD, 1e9) || 0)),
       fisler: kendi(x.fisler, M.fis).filter(f => object(f.belge)).map(f => ({ ...masrafKayit(f, sirket), kaynak: sec(f.kaynak, ['gorsel', 'pdf', 'elle'], 'elle'), dosya: met(f.dosya, 80), seyahat: met(f.seyahat, 40), giderYeri: sec(f.giderYeri, ['770', '760', '740'], '770'), karsi: sec(f.karsi, ['335', '195', '309'], '335'), farkli: f.farkli === true, belgeOnay: f.belgeOnay === true, belge: masrafBelge(f.belge),
         ...(object(f.sabit) ? { sabit: { kkeg: sec(f.sabit.kkeg, ['689', 'gider'], '689'), ihlal: parca(f.sabit.ihlal, 8, i => ({ tur: met(i.tur, 20), mesaj: met(i.mesaj, 300) })), onay: met(f.sabit.onay, 200) } } : {}) })),
-      dosyalar: kendi(x.dosyalar, M.dosya).map(d => ({ ...masrafKayit(d, sirket), baslik: met(d.baslik, 80), bas: gun(d.bas), bit: gun(d.bit), butce: say(d.butce) > 0 ? d.butce : null, avans: say(d.avans) > 0 ? d.avans : null, iade: sec(d.iade, ['102', '100'], '102'), kayit: gun(d.kayit), ...(typeof d.onayIz === 'string' ? { onayIz: met(d.onayIz, 120) } : {}) }))
+      dosyalar: kendi(x.dosyalar, M.dosya).map(d => ({ ...masrafKayit(d, sirket), baslik: met(d.baslik, 80), bas: gun(d.bas), bit: gun(d.bit), butce: say(d.butce) > 0 ? d.butce : null, avans: say(d.avans) > 0 ? d.avans : null, iade: sec(d.iade, ['102', '100'], '102'), kayit: gun(d.kayit), ...(typeof d.onayIz === 'string' ? { onayIz: met(d.onayIz, 120) } : {}),
+        ...(object(d.kapanis) && Array.isArray(d.kapanis.fisler) ? { kapanis: { fisler: d.kapanis.fisler.filter(i => typeof i === 'string' && /^[\w-]{1,40}$/.test(i)).slice(0, M.fis), iz: met(d.kapanis.iz, 120) } } : {}) }))
     };
   }
   const lists = {
@@ -97,5 +110,5 @@
       logger[k] = (...args) => write(...args.map(x => redact(x, keys())));
     }
   }
-  return { clean, validKey, redact, scrub, protectLogs, MASRAF_SINIR: M };
+  return { clean, paraKodu, geriZamani, validKey, redact, scrub, protectLogs, MASRAF_SINIR: M };
 }));

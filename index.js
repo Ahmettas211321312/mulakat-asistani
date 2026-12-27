@@ -569,7 +569,8 @@ safeHandle('export-backup', async (e, content) => {
   content = yedek.create(clean, { includeKeys: j.anahtarDahil === true });
   const d = new Date();
   const pad = (n) => String(n).padStart(2, '0');
-  const fileName = `CopilotPRO_Yedek_${d.getFullYear()}-${pad(d.getMonth() + 1)}-${pad(d.getDate())}_${pad(d.getHours())}-${pad(d.getMinutes())}-${pad(d.getSeconds())}.json`;
+  const kok = `CopilotPRO_${Object.keys(data).join() === 'masraf' ? 'Masraf_' : ''}Yedek_${d.getFullYear()}-${pad(d.getMonth() + 1)}-${pad(d.getDate())}_${pad(d.getHours())}-${pad(d.getMinutes())}-${pad(d.getSeconds())}`;
+  let fileName = `${kok}.json`; for (let i = 2; fs.existsSync(path.join(app.getPath('desktop'), fileName)); i++) fileName = `${kok}_${i}.json`; // aynı saniyede yazılan parçalar birbirini ezmesin
   await fsp.writeFile(path.join(app.getPath('desktop'), fileName), content, 'utf8');
   return fileName;
 });

@@ -922,7 +922,8 @@ if (typeof document !== 'undefined' && typeof bridge !== 'undefined' && typeof s
   const bolumIndir = (b) => bolumde(b, (kutu) => tikla([...kutu.querySelectorAll('button')].find((x) => /\(\.xlsx\)$/.test(yazi(x))), { yok: 'Bu bölümde indirilecek tablo yok.', mesaj: 'Dosya hazırlanıyor.' }));
   const indir = (tur, b) => (b ? bolumIndir(b) : tur === 'xlsx' && acikPanel() === 'beyan' && $('beyanCikti').style.display !== 'none' ? tikla('beyanXlsx', { mesaj: 'Dosya hazırlanıyor.' }) : arac(INDIR[tur], { yok: tur === 'pdf' ? 'PDF raporu için önce Beyanname’de mizan yükle.' : 'İndirilecek hazır tablo ya da fiş yok.', mesaj: 'Dosya hazırlanıyor.' })); // çalışma kâğıdı dönem sonu sayfalarını da içerir
   // Fişin kendi kopyala düğmesi yoktur: ekrandaki borç/alacak tablosu sekmeli metin olarak panoya yazılır (Excel'e doğrudan yapışır)
-  function fisKopyala() {
+  async function fisKopyala() {
+    if (window.masrafYazimi && !(await window.masrafYazimi())) return olmadi('Masraf kaydı yazılamadı; kopyalanmadı.');
     const borcAlacak = (t) => { const h = [...t.querySelectorAll('th')].map(yazi); return h.includes('Borç') && h.includes('Alacak'); };
     for (const p of aracSirasi()) {
       const k = $(PANEL[p][0]); let l = [...k.querySelectorAll('.st-tablo table')].filter((t) => borcAlacak(t) && !gizliMi(t, k)); if (!l.length) continue; if (p !== 'beyan') { const ilk = l[0].closest('.st-kart'); l = l.filter((t) => t.closest('.st-kart') === ilk); }

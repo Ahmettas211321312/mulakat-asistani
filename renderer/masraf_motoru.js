@@ -10,10 +10,10 @@
  * ============================================================ */
 (function (root, factory) {
   const node = typeof module === 'object' && module.exports; const al = (yol, ad) => (node ? require(yol) : root[ad]);
-  const api = factory(al('./tr_muhasebe_2026.js', 'TR_MUHASEBE_2026'), al('./finans.js', 'FINANS'), al('./fatura.js', 'FATURA'), al('./ubl.js', 'UBL'));
+  const api = factory(al('./tr_muhasebe_2026.js', 'TR_MUHASEBE_2026'), al('./finans.js', 'FINANS'), al('./fatura.js', 'FATURA'), al('./ubl.js', 'UBL'), al('./veri.js', 'VERI'));
   if (node) module.exports = api;
   else root.MASRAF = api;
-}(typeof self !== 'undefined' ? self : this, function (M, FIN, F, X) {
+}(typeof self !== 'undefined' ? self : this, function (M, FIN, F, X, V) {
   'use strict';
   const { r2, tarih, iso } = FIN; const { resmiAd } = F; const SAYI = new Intl.NumberFormat('tr-TR', { minimumFractionDigits: 2, maximumFractionDigits: 2 }); const para = (x) => SAYI.format(x); // hazır biçimleyici: binlerce fişte toLocaleString'den ~50 kat hızlı
   const kr = (x) => Math.round(r2(x) * 100); const tl = (k) => k / 100; const P = (k) => `${para(tl(k))} TL`; const topla = (l, f = (x) => x) => l.reduce((t, x) => t + f(x), 0);
@@ -83,7 +83,6 @@
     if (Object.hasOwn(TUR, String(ham))) return ham; const n = fold(`${metin(ham, 40)} ${metin(ad, 60)}`);
     if (/slip/.test(n)) return 'pos_slip'; if (/bilgi fis|adisyon|hesap pusula|proforma|siparis/.test(n)) return 'bilgi_fisi'; if (/fatura/.test(n)) return 'e_arsiv_fatura'; if (/okc|yazar ?kasa|perakende/.test(n)) return 'okc_fisi'; return 'diger';
   }
-  const PARA = /^(?:TL|TRY|TRL|₺|TÜRK LİRASI)?$/i;
   function belgeCoz(j) {
     const okunamayan = []; const bozuk = (alan, neden) => okunamayan.push({ alan, neden: metin(neden, 120) }); const temiz = (x) => metin(x, 40).replace(/^[*#\s]+/, '').replace(/[*#\s]+$/, ''); // yazar kasa tutarın önüne * basar
     const vh = dizi(j.digerVergiler, 10).map(nesne).filter((x) => dolu(x.tutar)); const yer = MAX.kalem - vh.length; const kh = dizi(j.kalemler, yer).map(nesne).filter((x) => dolu(x.ad) || dolu(x.tutar)); if (dizi(j.kalemler, yer + 1).length > yer) bozuk('kalem', `Belgede ${j.kalemler.length} kalem var, ilk ${yer} kalem alındı; kalanını tek kalemde toplayıp ekle`); const dh = dizi(j.kdvler, 8).map(nesne).filter((x) => dolu(x.tutar));
@@ -94,12 +93,12 @@
     const kalemler = kh.map((x, i) => { const ad = metin(x.ad, 60) || `Kalem ${i + 1}`; return { ad, kat: kategoriBul(ad, x.kategori), o: O(x.kdvOrani, ad), t: S(x.tutar, 'kalem', ad) }; });
     vh.forEach((x) => { const ad = metin(x.ad, 60) || 'Diğer vergi'; const n = fold(ad); kalemler.push({ ad, kat: OIV.test(n) ? 'oiv' : MTV.test(n) ? 'mtv' : /konaklama/.test(n) ? 'konaklama' : '', o: null, t: S(x.tutar, 'kalem', ad), vergi: true }); });
     const toplam = S(j.toplam, 'toplam', 'Genel toplam'); const d = dolu(j.tarih) ? tarih(metin(j.tarih, 12)) : null; if (dolu(j.tarih) && !d) bozuk('tarih', `"${metin(j.tarih, 12)}" tarih olarak okunamadı`);
-    const v = String(j.vkn || '').replace(/\D/g, ''); const pb = metin(j.paraBirimi, 12).toUpperCase(); const turAd = metin(j.belgeAdi, 60);
+    const v = String(j.vkn || '').replace(/\D/g, ''); const turAd = metin(j.belgeAdi, 60);
     if (!kalemler.length && toplam !== null) kalemler.push({ ad: turAd || 'Harcama', kat: kategoriBul(turAd, j.kategori), o: null, t: toplam });
     dizi(j.okunamayan, 12).forEach((x) => { const y = typeof x === 'string' ? { alan: x } : nesne(x); if (dolu(y.alan)) { const n = fold(y.alan); bozuk(/toplam/.test(n) ? 'toplam' : /kdv|oran/.test(n) ? 'kdv' : /tarih/.test(n) ? 'tarih' : /tutar|kalem|fiyat/.test(n) ? 'kalem' : /vkn|tckn|vergi no|kimlik/.test(n) ? 'vkn' : 'diger', `${metin(y.alan, 30)}: ${metin(y.neden, 80) || 'net okunmuyor'}`); } });
     return {
       tur: turBul(j.belgeTuru, j.belgeAdi), turAd, ibare: metin(dizi(j.ibareler, 6).map((x) => metin(x, 60)).filter(Boolean).join(' · '), 200), tarih: d ? iso(d) : '', saat: /^\d{1,2}[:.]\d{2}/.test(metin(j.saat, 8)) ? metin(j.saat, 5).replace('.', ':') : '',
-      satici: metin(j.satici, 80), vkn: v.length === 10 || v.length === 11 ? v : '', no: metin(j.belgeNo, 40), plaka: metin(j.plaka, 12), pb: PARA.test(pb) ? 'TRY' : pb.replace(/^\$$/, 'USD').replace(/^€$/, 'EUR').replace(/[^A-Z]/g, '').slice(0, 3) || 'TRY',
+      satici: metin(j.satici, 80), vkn: v.length === 10 || v.length === 11 ? v : '', no: metin(j.belgeNo, 40), plaka: metin(j.plaka, 12), pb: V.paraKodu(j.paraBirimi),
       kalemler, kdvler: dh.map((x) => ({ o: O(x.oran, 'KDV'), k: S(x.tutar, 'kdv', 'KDV') })).filter((x) => x.k !== null), toplamKdv: S(j.toplamKdv, 'kdv', 'Toplam KDV'), toplam, gun: T(j.gun, 366), gece: T(j.gece, 366), okunamayan: okunamayan.slice(0, 12), elle: false
     };
   }
@@ -117,7 +116,7 @@
   const KRITIK = new Set(['toplam', 'kalem', 'kdv', 'tarih']);
   function cozumleYeni(b) {
     const C = { hatalar: [], uyarilar: [], bilgi: [], satir: [], toplam: 0, kdv: 0 }; const hata = (alan, mesaj) => { if (!C.hatalar.some((x) => x.mesaj === mesaj)) C.hatalar.push({ alan, mesaj }); };
-    if (b.pb && b.pb !== 'TRY') hata('pb', `Belge ${b.pb}: tutarların TL karşılığını belge tarihindeki kurla düzeltme formuna yaz.`);
+    if (b.pb && b.pb !== 'TRY') hata('pb', `Belge ${b.pb === 'XXX' ? 'yabancı para birimiyle' : b.pb}: tutarların TL karşılığını belge tarihindeki kurla düzeltme formuna yaz.`);
     (b.okunamayan || []).forEach((x) => (KRITIK.has(x.alan) ? hata(x.alan, `${x.neden}.`) : C.uyarilar.push(`${x.neden}.`)));
     const T = typeof b.toplam === 'number' ? kr(b.toplam) : null; if (T === null) hata('toplam', 'Genel toplam okunamadı.'); else if (T <= 0) hata('toplam', 'Genel toplam sıfırdan büyük olmalı.'); C.toplam = T || 0;
     const l = (b.kalemler || []).map((x) => ({ ad: x.ad || 'Kalem', kat: x.kat, vergi: !!x.vergi, on: x.o === null || x.o === undefined, o: x.o || 0, t: typeof x.t === 'number' ? kr(x.t) : null })); if (!l.length) hata('kalem', 'Belgede kalem yok.');
@@ -269,9 +268,12 @@
   function gecir(kayit, hedef, { neden = '', kim = '', an = Date.now() } = {}) {
     const simdi = Object.hasOwn(DURUM, kayit.durum) ? kayit.durum : 'taslak'; if (!Object.hasOwn(DURUM, hedef) || !GECIS[simdi].includes(hedef)) throw new Error(`${DURUM[simdi]} durumundan ${DURUM[hedef] || hedef} durumuna geçilemez.`);
     const n = metin(neden, 200); if (hedef === 'reddedildi' && n.length < 3) throw new Error('Red gerekçesini yaz.'); if (simdi === 'muhasebelesti' && n.length < 3) throw new Error('Muhasebe kaydını geri almak için gerekçe yaz.');
-    const { sabit, ...k } = kayit; return { ...k, ...(hedef === 'muhasebelesti' && sabit ? { sabit } : {}), durum: hedef, neden: hedef === 'reddedildi' ? n : '', ts: an, gecmis: [...(kayit.gecmis || []), { an, durum: hedef, neden: n, kim: metin(kim, 60) }].slice(-MAX.gecmis) };
+    const { sabit, kapanis: kp, ...k } = kayit; // geri: son geri alma anı. Durum geçmişi 40 kayıtta kesilir, bu alan kalır (yedek birleştirme buna bakar)
+    return { ...k, ...(hedef === 'muhasebelesti' && sabit ? { sabit } : {}), ...(hedef === 'muhasebelesti' && kp ? { kapanis: kp } : {}), ...(simdi === 'muhasebelesti' ? { geri: Math.max(an, (kayit.geri || 0) + 1) } : {}), durum: hedef, neden: hedef === 'reddedildi' ? n : '', ts: an, gecmis: [...(kayit.gecmis || []), { an, durum: hedef, neden: n, kim: metin(kim, 60) }].slice(-MAX.gecmis) };
   }
   const yoneticiGerek = (S) => !!(S.ihlal.length || S.onay);
+  // Yürürlükteki onay yönetici adıyla mı verildi? Muhasebeleşip geri alınan fişte onay, önceki onaydır
+  function yoneticiOnayli(f) { for (const g of [...(f.gecmis || [])].reverse()) { if (!['onaylandi', 'muhasebelesti'].includes(g.durum)) return false; if (metin(g.kim).length >= 3) return true; } return false; }
   function onayla(f, S, o = {}) {
     if (!S.tamam) throw new Error(`Onaylanamaz: ${S.engel[0] || 'yevmiye kurulamadı.'}`); if (yoneticiGerek(S) && metin(o.kim).length < 3) throw new Error('Politika ihlali ya da onay eşiği var: onaylayan yöneticinin adını yaz.');
     return gecir(f, 'onaylandi', o);
@@ -289,7 +291,8 @@
   // Kendiliğinden değişen durum ts'yi ilerletmez: yedek birleşirken kullanıcının gerçek değişikliğinin önüne geçmez
   function esitle(veri, o = {}) {
     let degisti = false; const an = o.an || Date.now(); const oto = (x, h, neden) => ({ ...gecir(x, h, { neden, an }), ts: x.ts }); const B = baglam(veri, o); const uygula = (x, temiz, neden) => { const h = temiz ? 'taslak' : 'uyarili'; if (!['taslak', 'uyarili'].includes(x.durum) || x.durum === h) return x; degisti = true; return oto(x, h, neden); };
-    const fisler = veri.fisler.map((f) => { const S = B.sonuc(f); if (f.durum === 'onaylandi' && !S.tamam) { degisti = true; return oto(f, 'uyarili', `Onay düştü: ${S.engel[0] || 'yevmiye kurulamadı'}`); } return uygula(f, S.temiz, S.temiz ? 'Uyarı kalmadı' : S.engel[0] || (S.kirmizi[0] && S.kirmizi[0].gerekce) || (S.ihlal[0] && S.ihlal[0].mesaj) || S.onay || (S.sari[0] && S.sari[0].mesaj) || ''); });
+    const fisler = veri.fisler.map((f) => { const S = B.sonuc(f); const dus = f.durum !== 'onaylandi' ? '' : !S.tamam ? S.engel[0] || 'yevmiye kurulamadı' : yoneticiGerek(S) && !yoneticiOnayli(f) ? `yönetici onayı gerekiyor. ${S.onay || S.ihlal[0].mesaj}` : '';
+      if (dus) { degisti = true; return oto(f, 'uyarili', `Onay düştü: ${dus}`); } return uygula(f, S.temiz, S.temiz ? 'Uyarı kalmadı' : S.engel[0] || (S.kirmizi[0] && S.kirmizi[0].gerekce) || (S.ihlal[0] && S.ihlal[0].mesaj) || S.onay || (S.sari[0] && S.sari[0].mesaj) || ''); });
     const B2 = degisti ? baglam({ ...veri, fisler }, o) : B; const dosyalar = veri.dosyalar.map((d) => {
       const D = B2.dosya(d); const dus = d.durum !== 'onaylandi' ? '' : D.engel[0] || (d.onayIz !== dosyaIzi(D) ? 'onaydan sonra dosyadaki fişler değişti' : ''); if (dus) { degisti = true; return oto(d, 'uyarili', `Onay düştü: ${dus}`); } return uygula(d, D.temiz, D.temiz ? 'Uyarı kalmadı' : D.engel[0] || D.uyarilar[0] || '');
     });
@@ -331,20 +334,28 @@
     return { satirlar: s, net, yon: net > 0 ? 'iade' : net < 0 ? 'odeme' : 'denk' };
   }
   function dosyaDenetle(d, B) {
-    const l = B.fisler.filter((f) => f.seyahat === d.id); const onayli = l.filter((f) => ['onaylandi', 'muhasebelesti'].includes(f.durum) && B.sonuc(f).tamam); const bekleyen = l.filter((f) => ['taslak', 'uyarili'].includes(f.durum)); const reddedilen = l.filter((f) => f.durum === 'reddedildi');
+    const l = B.fisler.filter((f) => f.seyahat === d.id); const kapali = kilitli(d) && d.kapanis ? new Set(d.kapanis.fisler) : null; // kapanan dosyaya yalnız kapanışta sayılan fişler girer
+    const girer = l.filter((f) => ['onaylandi', 'muhasebelesti'].includes(f.durum) && (!kapali || kapali.has(f.id))); const onayli = girer.filter((f) => B.sonuc(f).tamam);
+    const dislanan = girer.filter((f) => !B.sonuc(f).tamam).map((f) => `M-${f.no} (${DURUM[f.durum]}) hesaba girmedi: ${B.sonuc(f).engel[0] || 'yevmiye kurulamadı.'}`); const bekleyen = l.filter((f) => ['taslak', 'uyarili'].includes(f.durum)); const reddedilen = l.filter((f) => f.durum === 'reddedildi');
     const kartli = onayli.filter((f) => B.sonuc(f).karsi === '309'); const kendi = onayli.filter((f) => B.sonuc(f).karsi !== '309'); const top = (x) => topla(x, (f) => B.sonuc(f).toplam); const sahsi = topla(onayli, (f) => B.sonuc(f).pay.sahsi); const avans = kr(d.avans || 0); const harcama = top(kendi); // şahsi: şirket kartıyla yapılan da personelden kesilir
-    const kp = kapanis({ avans, harcama, sahsi, iade: secili(IADE, d.iade, '102'), kim: metin(d.personel, 60) }); const T = topluSonuc(onayli, B, kp.satirlar); const uyarilar = []; const engel = [...T.hatalar];
-    const tum = topla(l.filter(canli), (f) => cozumle(f.belge).toplam); if (d.butce && tum > kr(d.butce)) uyarilar.push(`Bütçe aşıldı: harcama ${P(tum)}, bütçe ${P(kr(d.butce))}, aşım ${P(tum - kr(d.butce))}.`); const uy = bekleyen.filter((f) => f.durum === 'uyarili').length; if (bekleyen.length) engel.push(`${bekleyen.length} fiş onay bekliyor${uy ? ` (${uy} uyarılı)` : ''}: önce onayla ya da reddet.`);
+    const kp = kapanis({ avans, harcama, sahsi, iade: secili(IADE, d.iade, '102'), kim: metin(d.personel, 60) }); const T = topluSonuc(onayli, B, kp.satirlar); const uyarilar = []; const uyusmazlik = kilitli(d) ? [...dislanan] : [];
+    if (kapali) {
+      const fazla = l.filter((f) => canli(f) && !kapali.has(f.id)); const duran = new Set(l.filter(kilitli).map((f) => f.id)); const eksik = [...kapali].filter((id) => !duran.has(id)).length;
+      if (fazla.length) uyusmazlik.push(`${fazla.map((f) => `M-${f.no}`).join(', ')} dosya kapandıktan sonra bağlanmış; kapanış yevmiyesine girmedi.`); if (eksik) uyusmazlik.push(`Kapanışta sayılan ${eksik} fiş dosyada yok ya da muhasebe kaydı geri alınmış.`);
+      if (!eksik && !dislanan.length && d.kapanis.iz !== dosyaIzi({ onayli, avans, harcama, kart: top(kartli), sahsi, indirilebilir: topla(onayli, (f) => B.sonuc(f).pay.gider) })) uyusmazlik.push('Fişlerin tutarı kapanıştaki tutarla aynı değil.');
+    }
+    const engel = [...T.hatalar, ...(kilitli(d) ? uyusmazlik : dislanan)];
+    const tum = topla(l.filter(canli), (f) => cozumle(f.belge).toplam); if (d.butce && tum > kr(d.butce)) uyarilar.push(`Bütçe aşıldı: harcama ${P(tum)}, bütçe ${P(kr(d.butce))}, aşım ${P(tum - kr(d.butce))}.`); const uy = bekleyen.filter((f) => f.durum === 'uyarili').length; if (bekleyen.length && !kapali) engel.push(`${bekleyen.length} fiş onay bekliyor${uy ? ` (${uy} uyarılı)` : ''}: önce onayla ya da reddet.`);
     if (!avans && !bekleyen.length && !onayli.length) engel.push(l.length ? 'Dosyada onaylı fiş ve avans yok.' : 'Dosyada fiş ya da avans yok.'); const kayit = gunGecerli(d.kayit) ? d.kayit : B.bugun; uyarilar.push(...yilUyari(onayli, kayit));
     const nakit = M.hadBul('vuk.tevsik', kayit); if (secili(IADE, d.iade, '102') === '100' && nakit && kp.net > kr(nakit.deger)) uyarilar.push(`Kasadan alınacak ${P(kp.net)}, ${nakit.deger.toLocaleString('tr-TR')} TL'lik banka zorunluluğu sınırını aşıyor: iadeyi bankadan al (${nakit.kaynak}).`); const bilgi = reddedilen.length ? [`${reddedilen.length} reddedilmiş fiş kapanışa girmedi.`] : [];
-    return { ...T, fisler: l, onayli, bekleyen, reddedilen, avans, harcama, kart: top(kartli), sahsi, indirilebilir: topla(onayli, (f) => B.sonuc(f).pay.gider), kkeg: topla(onayli, (f) => B.sonuc(f).pay.kkeg), net: kp.net, yon: kp.yon, tum, uyarilar, bilgi, engel, kayit, tamam: !T.hatalar.length && T.satirlar.length > 0, temiz: !engel.length && !uyarilar.length };
+    return { ...T, fisler: l, onayli, bekleyen, reddedilen, avans, harcama, kart: top(kartli), sahsi, indirilebilir: topla(onayli, (f) => B.sonuc(f).pay.gider), kkeg: topla(onayli, (f) => B.sonuc(f).pay.kkeg), net: kp.net, yon: kp.yon, tum, uyarilar, bilgi, engel, uyusmazlik, kayit, tamam: !T.hatalar.length && !dislanan.length && !uyusmazlik.length && T.satirlar.length > 0, temiz: !engel.length && !uyarilar.length };
   }
   const dosyaIzi = (D) => [D.onayli.length, D.avans, D.harcama, D.kart, D.sahsi, D.indirilebilir].join('|'); // onay bu tutarlara verilir
   function dosyaOnayla(d, D, o = {}) { if (D.engel.length) throw new Error(`Dosya onaylanamaz: ${D.engel[0]}`); if (D.uyarilar.some((x) => /^Bütçe/.test(x)) && metin(o.kim).length < 3) throw new Error('Bütçe aşıldı: onaylayan yöneticinin adını yaz.'); return gecir({ ...d, onayIz: dosyaIzi(D) }, 'onaylandi', o); }
   // Dosya ve onaylı fişleri birlikte muhasebeleşir → { dosya, fisler: [yeni kayıtlar] }
   function dosyaKapat(d, B, o = {}) {
     const D = dosyaDenetle(d, B); if (d.durum !== 'onaylandi') throw new Error('Yalnız onaylanmış dosya muhasebeleşir.'); if (D.engel.length || !D.tamam) throw new Error(`Kapanış yapılamaz: ${D.engel[0] || 'yevmiye kurulamadı.'}`);
-    return { dosya: gecir({ ...d, kayit: D.kayit }, 'muhasebelesti', o), fisler: D.onayli.filter((f) => f.durum === 'onaylandi').map((f) => muhasebelestir(f, B.sonuc(f), { ...o, dosyayla: true })) };
+    return { dosya: gecir({ ...d, kayit: D.kayit, kapanis: { fisler: D.onayli.map((f) => f.id), iz: dosyaIzi(D) } }, 'muhasebelesti', o), fisler: D.onayli.filter((f) => f.durum === 'onaylandi').map((f) => muhasebelestir(f, B.sonuc(f), { ...o, dosyayla: true })) };
   }
 
   /* ============================ 9) Pano ============================ */
@@ -379,8 +390,8 @@
     if ((a.kalemler || []).length > MAX.kalem) throw new Error(`Bir fişte en çok ${MAX.kalem} kalem olur; aynı kategori ve KDV oranındakileri tek kalemde topla.`);
     const kalemler = (a.kalemler || []).map((x, i) => { const ad = metin(x.ad, 60) || (kategori(x.kat) || {}).ad || `Kalem ${i + 1}`; const s = String(x.o === null || x.o === undefined ? '' : x.o).trim(); const o = s === '' ? null : F.oranOku(s); if (s && o === null) throw new Error(`${ad}: KDV oranı sayı olmalı.`); return { ad, kat: KATEGORI_SEC.includes(x.kat) ? x.kat : '', o, t: tutarOku(x.t, ad), ...(x.vergi ? { vergi: true } : {}) }; }).filter((x) => x.t !== null || x.kat);
     if (!kalemler.length) throw new Error('En az bir kalem ve tutarını gir.'); const toplam = tutarOku(a.toplam, 'Genel toplam'); const T = (x, ad) => { const s = String(x || '').trim(); if (!s) return null; const n = Number(s); if (!Number.isInteger(n) || n < 1 || n > 366) throw new Error(`${ad} 1-366 arasında olmalı.`); return n; };
-    const toplamKdv = tutarOku(a.toplamKdv, 'KDV toplamı'); const ayni = toplamKdv === b.toplamKdv; // KDV dökümü yalnız toplamı değişmediyse geçerlidir
-    return { ...b, tur: a.tur, tarih: a.tarih || '', satici: metin(a.satici, 80), vkn: v, no: metin(a.no, 40), pb: 'TRY', kalemler, kdvler: ayni ? b.kdvler : [], toplamKdv, toplam: toplam === null ? r2(topla(kalemler, (x) => x.t || 0)) : toplam, gun: T(a.gun, 'Gün sayısı'), gece: T(a.gece, 'Gece sayısı'), okunamayan: [], elle: true };
+    const toplamKdv = tutarOku(a.toplamKdv, 'KDV toplamı'); const genel = toplam === null ? r2(topla(kalemler, (x) => x.t || 0)) : toplam; const cevrildi = V.paraKodu(b.pb) === 'TRY' || genel !== b.toplam; /* yabancı paralı belge, tutarı TL'ye çevrilmeden TRY olmaz */ const ayni = toplamKdv === b.toplamKdv; // KDV dökümü yalnız toplamı değişmediyse geçerlidir
+    return { ...b, tur: a.tur, tarih: a.tarih || '', satici: metin(a.satici, 80), vkn: v, no: metin(a.no, 40), pb: cevrildi ? 'TRY' : b.pb, kalemler, kdvler: ayni ? b.kdvler : [], toplamKdv, toplam: genel, gun: T(a.gun, 'Gün sayısı'), gece: T(a.gece, 'Gece sayısı'), okunamayan: [], elle: true };
   }
   const BOS = () => ({ politika: { ...POLITIKA }, fisler: [], dosyalar: [], sira: 0, siraD: 0 });
   // Yalnız istenen şirketin kayıtları: başka şirketin kimliğini taşıyan kayıt, yanlış yere yazılmış olsa da dönmez
