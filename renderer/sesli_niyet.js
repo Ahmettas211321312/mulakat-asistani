@@ -69,6 +69,9 @@
     'panel.canli': ['canli mulakat ekrani', 'don', G, ['ana ekrana geç', 'mülakat ekranını göster'], ['uygulamayı kapat', 'dinlemeyi aç'], 60], // "panelleri kapat": tek paneli kapatan "kapat"tan önce gelir
     'panel.studyo': ['studyo', 'ac-kapat', G, [['ekran ve finans stüdyosuna geç', AC], ['stüdyodan ayrıl', KAP]], ['finans şablonlarını aç']],
     'panel.beyan': ['beyanname paneli', 'ac-kapat', G, [['beyannamelere geç', AC], ['beyannamelerden çık', KAP]], ['kdv beyannamesini aç', 'beyanname formunu temizle']],
+    'panel.masraf': ['masraf paneli', 'ac-kapat', G, [['personel masrafını göster', AC], ['masraf bölümünden çık', KAP]], ['masraf fişi yükle', 'masraf panosunu göster', 'masraf modunu kapatma']],
+    'masraf.yukle': ['masraf fisi', 'yukle', G, ['fiş yükle', 'harcama belgesi ekle', 'masraf fotoğrafı çek'], ['masraf fişi modunu aç', 'fatura görseli yükle', 'yedekten geri yükle']],
+    'masraf.sekme': ['masraf bolumu', 'ac', G, [['iş avansı dosyası aç', { masrafyer: 'seyahat' }], ['harcama panosuna geç', { masrafyer: 'pano' }], ['şirket gider politikasını aç', { masrafyer: 'politika' }]], ['masraf fişi yükle', 'gecikme panelini aç', 'şirketi seç']],
     'panel.prova': ['prova', 'ac-kapat', G, [['mülakat provası yapalım', AC], ['provayı bitir', KAP]], ['provaya ekle', 'provayı açma']],
     'panel.notlar': ['notlar', 'ac-kapat', G, [['notlarıma bak', AC], ['not panelini kapat', KAP]], ['not al yarın ara', 'önceki notları getir']],
     'panel.ayarlar': ['ayarlar', 'ac-kapat', G, [['ayar menüsünü aç', AC], ['ayar menüsünü kapat', KAP]], ['ayarları kaydet', 'ayarları açma']],
@@ -206,7 +209,7 @@
     kaynak: { mic: 'Yalnız mikrofon', system: 'Yalnız sistem sesi', both: 'Çift kanal' }, hiz: { slow: 'Yavaş', normal: 'Normal', fast: 'Hızlı' }, dil: { tr: 'Türkçe', en: 'İngilizce', trauto: 'Türkçe + İngilizce' },
     mod: { auto: 'Otomatik mod', personal: 'Doğal mod', star: 'STAR modu', tech: 'Teknik mod' }, model: { helium: 'Helium', neon: 'Neon', flash3: 'Flash' }, has: { dusuk: 'Düşük hassasiyet', orta: 'Orta hassasiyet', yuksek: 'Yüksek hassasiyet' },
     hedef: { tr: 'Türkçeye çevir', en: 'İngilizceye çevir' }, yon: { alis: 'Alış', satis: 'Satış', '': 'Otomatik' }, mukellef: { kurum: 'Kurum', sahis: 'Şahıs' }, kapsam: { kumulatif: 'Kümülatif', donem: 'Tek dönem' }, kvtur: { genel: 'Genel oran', uretim: 'Üretim oranı', finans: 'Finans kurumu oranı' },
-    rprofil: { '': 'Otomatik profil', muhasebe: 'Muhasebe profili', excel: 'Excel profili' }, dosya: { xml: 'e-Fatura XML', fatura: 'Fatura görseli', mizan: 'Mizan / muavin', denetim: 'Denetlenecek dosya', yedek: 'Yedek dosyası' }, bolum: { kdv2: 'KDV-2 mutabakatı', kapanis: 'Dönem sonu kapanış', vuk: 'VUK–TFRS farkı' }
+    rprofil: { '': 'Otomatik profil', muhasebe: 'Muhasebe profili', excel: 'Excel profili' }, dosya: { xml: 'e-Fatura XML', fatura: 'Fatura görseli', mizan: 'Mizan / muavin', denetim: 'Denetlenecek dosya', yedek: 'Yedek dosyası' }, masrafyer: { seyahat: 'Seyahat ve avans', pano: 'Masraf panosu', politika: 'Gider politikası' }, bolum: { kdv2: 'KDV-2 mutabakatı', kapanis: 'Dönem sonu kapanış', vuk: 'VUK–TFRS farkı' }
   };
 
   /* ============================================================
@@ -217,7 +220,7 @@
     const { DERLI, AD_EKI, EYLEM_EKI, BOS, yuru, yerler } = defter;
     const EYLEM_MAKRO = new Set(['AC', 'KAPAT', 'GOSTER', 'GIZLE', 'ARTIR', 'AZALT', 'YAP', 'KAYDET', 'YUKLE', 'INDIR', 'INDIRT', 'ON', 'OFF']);
     const GENEL = new Set(['mod', 'panel', 'ekran', 'gorunum', 'liste', 'islem', 'bolum', 'sayfa', 'menu', 'kayit', 'kayd']); // tek başına hedefi belirtmez: "okuma MODUNU aç"
-    const HEDEF_YER = new Set(['bolum', 'beyan', 'beyanbolum', 'dosya', 'ayar', 'kaptur', 'vuktur']); // bunların kendisi hedeftir; öbür parametreler değerdir
+    const HEDEF_YER = new Set(['bolum', 'beyan', 'beyanbolum', 'dosya', 'ayar', 'kaptur', 'vuktur', 'masrafyer']); // bunların kendisi hedeftir; öbür parametreler değerdir
     const EN_COK_KOL = 48; const EN_COK_SOZ = 14;
     let kollar = null; let bilinen = null; const yaprak = []; const yaprakNo = new Map();
 

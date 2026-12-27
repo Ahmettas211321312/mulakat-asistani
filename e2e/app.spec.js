@@ -293,3 +293,36 @@ test('Kaydet ve kapat: kayıt diske yazılamazsa uygulama kapanmaz ve nedeni yaz
   await kapat(app, () => soyle(app, 'Kaya Tekstil şirketini kaydet ve kapat'));
   expect(JSON.parse(fs.readFileSync(db, 'utf8'))).toMatchObject({ lastCompany: 'Kaya Tekstil' });
 });
+
+test('Masraf: sesle açılan panelde yüklenen fişin kırmızı uyarısı ve denk yevmiyesi görünür; kayıt yalnız etkin şirkete ve diske yazılır', async ({ uyg: { app, pencere, profil, db } }) => {
+  const panel = pencere.locator('#masrafPanel'); const kart = pencere.locator('#masrafIcerik .ms-kart'); const bildirim = pencere.locator('#toastBar');
+  const yemek = { belgeTuru: 'okc_fisi', satici: 'Lezzet Lokantası', vkn: '1460415308', tarih: '15.12.2026', belgeNo: '0046', kalemler: [{ ad: 'Izgara köfte', kategori: 'yemek', kdvOrani: '10', tutar: '*550,00' }, { ad: 'Bira 50 cl', kategori: 'yemek', kdvOrani: '20', tutar: '*240,00' }], toplamKdv: '*90,00', toplam: '*790,00' };
+  const okuma = [yemek, { belgeTuru: 'pos_slip', satici: 'Kafe', tarih: '16.12.2026', toplam: '400,00' }, yemek];
+  // Yalnız Gemini'nin yanıtı hazırdır; dosya seçici, görsel açma, denetim, ekran, Excel ve disk gerçektir
+  await pencere.evaluate((l) => { /* eslint-disable no-undef */ store.set('gmKey', 'demo'); let i = 0; window.STUDYO_ARAC.gonder = async () => ({ ok: true, status: 200, json: { candidates: [{ content: { parts: [{ text: JSON.stringify({ belgeler: [l[i++]] }) }] } }] } }); }, okuma);
+  await soyle(app, 'Kaya Tekstil şirketini kaydet'); await expect(bildirim).toContainText('Şirket kaydedildi: Kaya Tekstil');
+  await soyle(app, 'masraf fişi modunu aç'); await expect(panel).toBeVisible();
+  const png = Buffer.from('iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNk+M9QDwADhgGAWjR9awAAAABJRU5ErkJggg==', 'base64');
+  const yukle = async (ad) => { const [secici] = await Promise.all([pencere.waitForEvent('filechooser'), pencere.locator('#masrafYukleBtn').click()]); await secici.setFiles({ name: ad, mimeType: 'image/png', buffer: png }); await expect(pencere.locator('#masrafDurum')).toContainText('1 fiş okundu'); };
+
+  await test.step('Karma fiş: kırmızı uyarı, bölünmüş ve denk yevmiye, .xlsx', async () => {
+    await yukle('fis-1.png');
+    await expect(kart).toContainText('Bu gider mahsuplaştırılamaz'); await expect(kart).toContainText('Karma fiş bölündü: 550,00 TL gider ve KDV, 240,00 TL KKEG');
+    const satirlar = await kart.locator('.fis-tablo tbody tr').evaluateAll((l) => l.map((r) => [...r.cells].map((c) => c.textContent)).filter((r) => /^\d{3}$/.test(r[0])).map((r) => [r[0], r[2], r[3]]));
+    expect(satirlar).toEqual([['770', '500,00', ''], ['191', '50,00', ''], ['689', '200,00', ''], ['689', '40,00', ''], ['335', '', '790,00'], ['950', '240,00', ''], ['951', '', '240,00']]);
+    await kart.getByText('Masraf Yevmiyesi (.xlsx)').click(); await expect(bildirim).toContainText('.xlsx');
+    const masaustu = await app.evaluate(({ app: a }) => a.getPath('desktop')); expect(path.relative(profil, masaustu)).not.toMatch(/^\.\./); expect(fs.readdirSync(masaustu).filter((x) => /\.xlsx$/.test(x))).toHaveLength(1);
+    await kart.getByText('Fişi Onayla').click(); await expect(kart).toContainText('Onaylandı');
+  });
+  await test.step('POS slipi onaylanamaz, aynı fiş ikinci kez mükerrerdir', async () => {
+    await yukle('slip.png'); await expect(kart).toContainText('POS slipi yalnız ödemeyi gösterir'); await expect(kart.getByText('Fişi Onayla')).toBeDisabled(); await expect(kart.locator('.fis-tablo')).toHaveCount(0);
+    await yukle('fis-1-tekrar.png'); await expect(kart).toContainText('Mükerrer fiş: aynı belge numarası M-1'); await expect(kart.getByText('Fişi Onayla')).toBeDisabled();
+  });
+  await test.step('Pano ve şirket yalıtımı', async () => {
+    await soyle(app, 'masraf panosunu göster'); await expect(pencere.locator('#masrafPanoSekme')).toHaveAttribute('aria-pressed', 'true');
+    await expect(pencere.locator('#masrafIcerik')).toContainText(/İndirilebilir gider500,00 TL.*Mahsup dışı \/ KKEG640,00 TL/);
+    await soyle(app, 'Deniz Gıda şirketini kaydet'); await expect(pencere.locator('#masrafSirket')).toContainText('Deniz Gıda · 0 fiş'); await expect(pencere.locator('#masrafIcerik')).not.toContainText('500,00');
+    await expect.poll(() => { const m = JSON.parse(fs.readFileSync(db, 'utf8')).masraf; return Object.entries(m || {}).filter(([, v]) => v.fisler.length).map(([ad, v]) => [ad, v.fisler.map((f) => f.durum)]); }, { message: 'disk' }).toEqual([['Kaya Tekstil', ['onaylandi', 'uyarili', 'uyarili']]]);
+    expect(fs.readFileSync(db, 'utf8')).not.toMatch(/iVBORw0KGgo|base64/); // belge görüntüsü saklanmaz
+  });
+});

@@ -96,23 +96,34 @@ function diskJson(db) {
     return V.redact(val, keys);
   });
 }
+// Masraf kaydı binlerce fiş olabilir. Mülakatta her cevap kaydı bütün veritabanını yazar: değişmemiş şirketin metni yeniden üretilmez,
+// değişeni de fiş fiş üretilip arada ses ve akış iletilerine sıra verilir. Anahtar değişirse (gizleme listesi) metin tazelenir
+const masrafMetni = new WeakMap();
+async function masrafJson(data, soluk) {
+  const imza = kasa.keys().join('\n'); const eski = isPlainObject(data) && masrafMetni.get(data); if (eski && eski.imza === imza) return eski.metin;
+  if (!isPlainObject(data)) return diskJson(data);
+  const alan = [];
+  for (const [k, v] of Object.entries(data)) {
+    if (!Array.isArray(v)) { const item = diskJson({ [k]: v }); if (item !== '{}') alan.push(item.slice(1, -1)); continue; }
+    const l = []; for (const x of v) { l.push(diskJson(x) || 'null'); await soluk(); } alan.push(`${JSON.stringify(k)}:[${l.join(',')}]`);
+  }
+  const metin = `{${alan.join(',')}}`; masrafMetni.set(data, { imza, metin }); return metin;
+}
 // Güncellemeler üst düzey alanları değiştirir. Anlık kopya alınarak büyük şirket
 // arşivleri arasında ana sürecin ses/akış IPC mesajlarına sıra verilir.
 async function serializeSnapshot(db) {
   const parts = [];
   let sliceStart = Date.now();
   const pair = (key, value) => JSON.stringify(key) + ':' + value;
+  const soluk = async () => { if (Date.now() - sliceStart >= 5) { await new Promise(resolve => setImmediate(resolve)); sliceStart = Date.now(); } };
   for (const [key, value] of Object.entries(db)) {
-    if (['companyHistories', 'companyProfiles', 'companyNotes', 'jdProfiles'].includes(key) && isPlainObject(value)) {
+    if (['companyHistories', 'companyProfiles', 'companyNotes', 'jdProfiles', 'masraf'].includes(key) && isPlainObject(value)) {
       const companies = [];
       for (const [company, data] of Object.entries(value)) {
         if (!V.validKey(company)) continue;
-        const encoded = diskJson(data);
+        const encoded = key === 'masraf' ? await masrafJson(data, soluk) : diskJson(data);
         if (encoded !== undefined) companies.push(pair(company, encoded));
-        if (Date.now() - sliceStart >= 5) {
-          await new Promise(resolve => setImmediate(resolve));
-          sliceStart = Date.now();
-        }
+        await soluk();
       }
       parts.push(pair(key, '{' + companies.join(',') + '}'));
     } else {
@@ -717,7 +728,7 @@ safeOn('uyandirma-tetik', anaPencereden((soz) => { uyandirmaKur().tetikle(window
 
 // Sesli komutların pencere işleri: yalnız ana pencere, yalnız bu sabit liste. Dönen değer işin gerçek sonucudur (false: yapılamadı).
 // Dosya seçici kullanıcı hareketi ister; düğme adı da sabit listededir
-const SESLI_DOSYA = new Set(['xmlBtn', 'studyoGorselBtn', 'studyoDosyaBtn', 'beyanDosyaBtn', 'yedekImportBtn']);
+const SESLI_DOSYA = new Set(['xmlBtn', 'studyoGorselBtn', 'studyoDosyaBtn', 'beyanDosyaBtn', 'yedekImportBtn', 'masrafYukleBtn']);
 let fisIzni = 0; // "Windows, fişi doldur" denince verilen tek kullanımlık izin
 const FIS_IZNI_MS = 300000; // fatura okunup fiş çıkana kadar yeter
 const SESLI_ISLEM = {

@@ -1671,6 +1671,7 @@ function loadCompanyHistory(targetKey = null) {
   }
   updateMemoryBadge();
   renderTranscript();
+  if (typeof window.masrafSirketDegisti === 'function') window.masrafSirketDegisti(); // masraf paneli yalnız etkin şirketin fişlerini gösterir
 }
 
 function historyDocText(h) {
@@ -1836,7 +1837,7 @@ function getProfilesObj() {
 function loadProfiles() {
   const profiles = getProfilesObj();
   // İlanı kaydedilmemiş ama notu ya da geçmişi olan şirketler de seçilebilsin
-  const adlar = new Set([...Object.keys(profiles), ...Object.keys(getCompanyProfiles()), ...Object.keys(getAllHistories()), ...Object.keys(store.get('companyNotes', {}))]);
+  const adlar = new Set([...Object.keys(profiles), ...Object.keys(getCompanyProfiles()), ...Object.keys(getAllHistories()), ...Object.keys(store.get('companyNotes', {})), ...Object.keys(store.get('masraf', {}))]);
   adlar.delete('Genel');
   while (profileSelect.options.length > 1) profileSelect.remove(1); // ilk satır: "-- Kayıtlı Şirket Seç --"
   [...adlar].sort((a, b) => a.localeCompare(b, 'tr')).forEach((name) => {
@@ -1909,7 +1910,9 @@ armConfirm(delProfileBtn, 'Sil', () => {
   const companyNotes = { ...store.get('companyNotes', {}) };
   delete companyNotes[name];
   if (isActive) { clearTimeout(noteWriteTimer); noteWriteTimer = null; }
-  const patch = { jdProfiles: profiles, companyHistories: all, companyProfiles: cps, companyNotes,
+  const masraf = { ...store.get('masraf', {}) };
+  delete masraf[name];
+  const patch = { jdProfiles: profiles, companyHistories: all, companyProfiles: cps, companyNotes, masraf,
     answerEdits: store.get('answerEdits', []).filter(x => x.companyKey !== name) };
   if (isActive) {
     patch.lastCompany = '';

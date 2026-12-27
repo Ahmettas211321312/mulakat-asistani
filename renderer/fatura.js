@@ -113,9 +113,12 @@
   const alanCoz = (a) => { const n = fold(a).replace(/[^a-z]+/g, '_').replace(/^_|_$/g, ''); if (ALAN[n]) return n; if (/tevkif/.test(n)) return 'tevkifat'; if (/stopaj/.test(n)) return 'stopaj'; if (/kur$|^kur|doviz/.test(n)) return 'kur'; if (/tarih/.test(n)) return 'tarih'; if (/kdv/.test(n)) return /oran/.test(n) ? 'kdv_orani' : /matrah/.test(n) ? 'matrah' : 'kdv_tutari'; if (/matrah/.test(n)) return 'matrah'; if (/odenecek/.test(n)) return 'odenecek'; if (/toplam/.test(n)) return 'toplam'; if (/brut/.test(n)) return 'brut'; if (/para/.test(n)) return 'para_birimi'; return 'diger'; };
   const TL = /^(?:TL|TRY|TRL|₺|TÜRK LİRASI)?$/i;
 
+  // ```json … ``` çiti: iki uçtan kesilir. (\s*```$ düzenli ifadesi uzun boşluk dizisinde karesel çalışırdı.)
+  const citsiz = (ham) => { let t = ham.trim(); if (t.startsWith('```')) t = t.slice(3).replace(/^json/i, ''); if (t.endsWith('```')) t = t.slice(0, -3); return t.trim(); };
+
   function coz(ham) {
     let j = ham;
-    if (typeof ham === 'string') { const t = ham.trim().replace(/^```(?:json)?\s*/i, '').replace(/\s*```$/, ''); try { j = JSON.parse(t); } catch { throw new Error('Model yanıtı anlaşılamadı; yeniden dene.'); } }
+    if (typeof ham === 'string') { try { j = JSON.parse(citsiz(ham)); } catch { throw new Error('Model yanıtı anlaşılamadı; yeniden dene.'); } }
     if (Array.isArray(j)) j = j[0];
     if (!j || typeof j !== 'object') throw new Error('Model yanıtı boş; yeniden dene.');
     const n = (x) => (x && typeof x === 'object' ? x : {});
@@ -495,17 +498,18 @@ mal_alis satmak için alınan mal · hammadde_alis üretimde kullanılacak malze
       generationConfig: { maxOutputTokens: 4096, responseMimeType: 'application/json', ...(o.medya === false ? {} : { mediaResolution: 'MEDIA_RESOLUTION_HIGH' }), ...(o.dusunme ? { thinkingConfig: { thinkingLevel: o.dusunme } } : {}) }
     };
   }
-  // gonder(model, body) → { ok, status, hata, json }
-  async function oku({ gonder, modeller, istek, dusunme = 'low' }) {
+  // gonder(model, body) → { ok, status, hata, json } · kur, cozucu: başka bir belge okuyucusu (masraf_motoru.js) aynı deneme sırasını kendi isteği ve çözücüsüyle kullanır
+  async function oku({ gonder, modeller, istek, dusunme = 'low', kur = istekKur, cozucu = coz }) {
     let son = 'Yanıt alınamadı.';
     for (const m of modeller) {
       let ayar = { dusunme, medya: true };
       for (let i = 0; i < 4; i++) {
-        const r = await gonder(m, istekKur({ ...istek, ...ayar }));
+        const r = await gonder(m, kur({ ...istek, ...ayar }));
         if (r.ok) {
           const a = r.json && r.json.candidates && r.json.candidates[0]; const t = ((a && a.content && a.content.parts) || []).filter((x) => typeof x.text === 'string' && !x.thought).map((x) => x.text).join('');
-          if (!t) { son = 'Model boş yanıt verdi.'; break; }
-          try { return { belge: coz(t), model: m }; } catch (e) { son = e.message; break; }
+          const kesik = a && a.finishReason === 'MAX_TOKENS' ? 'Belge çok uzun; yanıt yarıda kesildi. Dosyayı bölüp yeniden yükle.' : '';
+          if (!t) { son = kesik || 'Model boş yanıt verdi.'; break; }
+          try { return { belge: cozucu(t), model: m }; } catch (e) { son = kesik || e.message; break; }
         }
         son = r.hata || `HTTP ${r.status}`;
         if (r.status === 401 || r.status === 403 || /api key/i.test(son)) throw new Error(`Gemini anahtarı kabul edilmedi: ${son}`);
@@ -526,5 +530,5 @@ mal_alis satmak için alınan mal · hammadde_alis üretimde kullanılacak malze
     return l;
   }
 
-  return { TUR, KARSI, HAD, TEVKIFAT, ALAN, SISTEM, coz, isle, fisKilidi, uzlastir, ikinciGerek, farklar, formAlanlari, duzelt, excelSayfalari, istekKur, oku, karolar, sayiOku, bicimBul, kurOku, oranOku, payOku, yaziOku, resmiAd, para };
+  return { TUR, KARSI, HAD, TEVKIFAT, ALAN, SISTEM, coz, isle, fisKilidi, uzlastir, ikinciGerek, farklar, formAlanlari, duzelt, excelSayfalari, istekKur, oku, citsiz, karolar, sayiOku, bicimBul, kurOku, oranOku, payOku, yaziOku, resmiAd, para };
 }));

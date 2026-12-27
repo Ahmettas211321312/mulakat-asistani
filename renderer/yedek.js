@@ -59,6 +59,29 @@
     return out.slice(0, EDITS_MAX);
   };
 
+  /* Masraf kayıtları (masraf_motoru.js), şirket bazında: aynı kimlikli kayıtta en son değişen geçerlidir. Muhasebeleşmiş kayıt, öbür tarafta
+   * bilerek geri alınmadıkça üstündür: eski bir taslak onun yerine geçmez.
+   * İki cihazda ayrı ayrı açılmış fişlerin numarası çakışırsa yedekten gelene yeni numara verilir. Sınırı aşan birleştirme sessizce kayıt düşürmez, hiç yapılmaz. */
+  const yeniMi = (x, e) => { // x: yedekteki, e: cihazdaki
+    const islendi = (k) => k.durum === 'muhasebelesti'; const geriAlindi = (k) => !islendi(k) && Array.isArray(k.gecmis) && k.gecmis.some((g) => g && g.durum === 'muhasebelesti');
+    if (islendi(x) && !islendi(e) && !geriAlindi(e)) return true; if (islendi(e) && !islendi(x) && !geriAlindi(x)) return false; return (x.ts || 0) > (e.ts || 0);
+  };
+  const mergeKayit = (cur, inc, ust, ad) => {
+    const l = Array.isArray(cur) ? cur.filter(isObj) : []; const m = new Map(l.map((x) => [x.id, x])); const yeni = [];
+    (Array.isArray(inc) ? inc.filter(isObj) : []).forEach((x) => { const e = m.get(x.id); if (!e) yeni.push(x); else if (yeniMi(x, e)) m.set(x.id, { ...x, no: e.no }); });
+    if (m.size + yeni.length > ust) throw new Error(`${ad} sayısı birleşince ${(m.size + yeni.length).toLocaleString('tr-TR')} oluyor; sınır ${ust.toLocaleString('tr-TR')}. Yedek yüklenmedi: önce eski kayıtları Excel'e aktarıp sil.`);
+    const dolu = new Set([...m.values()].map((x) => x.no)); let son = Math.max(0, ...dolu, ...yeni.map((x) => x.no || 0));
+    yeni.sort((a, b) => (a.no || 0) - (b.no || 0)).forEach((x) => { const no = dolu.has(x.no) ? ++son : x.no; dolu.add(no); m.set(x.id, { ...x, no }); }); return [...m.values()];
+  };
+  const mergeMasraf = (cur, inc) => {
+    const out = mergeMap(cur, {});
+    Object.keys(inc).forEach((k) => {
+      const e = isObj(out[k]) ? out[k] : {}; const y = inc[k]; const p = [e.politika, y.politika].filter(isObj).sort((a, b) => (b.ts || 0) - (a.ts || 0));
+      out[k] = { ...e, ...y, politika: p[0] || {}, fisler: mergeKayit(e.fisler, y.fisler, V.MASRAF_SINIR.fis, `${k}: masraf fişi`), dosyalar: mergeKayit(e.dosyalar, y.dosyalar, V.MASRAF_SINIR.dosya, `${k}: seyahat dosyası`), sira: Math.max(e.sira || 0, y.sira || 0), siraD: Math.max(e.siraD || 0, y.siraD || 0) };
+    });
+    return out;
+  };
+
   const text = { clean: pick(isStr) };
   const flag = { clean: pick(isBool) };
   const SCHEMA = {
@@ -94,6 +117,7 @@
         return out;
       }
     },
+    masraf: { clean: cleanMap(isObj), merge: mergeMasraf },
     answerEdits: { clean: cleanList((x) => isStr(x.q) && isStr(x.a)), merge: mergeEdits },
     provaHistory: { clean: cleanList((x) => typeof x.score === 'number'), merge: mergeList((x) => `${x.id}|${x.ts}`, 100) },
     mevzuatDuzeltmeleri: { clean: cleanList((x) => isStr(x.block) && isStr(x.eski) && isStr(x.yeni)), merge: mergeList((x) => `${x.block}|${x.eski}`, 500) },
@@ -115,7 +139,9 @@
     const veri = cleanData(data, includeKeys === true);
     const keys = SECRETS.map(k => data && data[k]);
     for (const k of Object.keys(veri)) if (!SECRETS.includes(k)) veri[k] = V.scrub(veri[k], keys);
-    return JSON.stringify({ uygulama: APP, tur: 'yedek', bicim: FORMAT, tarih: now.toISOString(), anahtarDahil: SECRETS.some((k) => !!veri[k]), veri }, null, 2);
+    const ham = JSON.stringify({ uygulama: APP, tur: 'yedek', bicim: FORMAT, tarih: now.toISOString(), anahtarDahil: SECRETS.some((k) => !!veri[k]), veri }, null, 2);
+    if (ham.length > MAX_CHARS) throw new Error('Yedek 20 MB sınırını aşıyor; bu dosya geri yüklenemezdi. Eski masraf fişlerini Excel\'e aktarıp sil.');
+    return ham;
   }
 
   function parse(raw) {
@@ -147,6 +173,9 @@
   function summary(veri) {
     const n = (k) => (Array.isArray(veri[k]) ? veri[k].length : Object.keys(veri[k] || {}).length);
     const parts = Object.keys(LABELS).filter(n).map((k) => `${n(k)} ${LABELS[k]}`);
+    const masraf = (k) => Object.values(veri.masraf || {}).reduce((t, x) => t + ((x && x[k]) || []).length, 0);
+    if (masraf('fisler')) parts.push(`${masraf('fisler')} masraf fişi`);
+    if (masraf('dosyalar')) parts.push(`${masraf('dosyalar')} seyahat dosyası`);
     if (veri.cvText) parts.push('CV');
     if (veri.starStories) parts.push('STAR hikâyeleri');
     if (veri.cheatSheetNotes || n('companyNotes')) parts.push('hızlı notlar');
@@ -204,7 +233,7 @@ if (typeof document !== 'undefined' && typeof store !== 'undefined') (() => {
     const gecerli = () => { if (onizleme !== bu) throw new Error('Yedek önizlemesi değişti. İçe aktarım durdu.'); };
     const info = document.createElement('div');
     const when = new Date(y.tarih);
-    info.textContent = `Yedek${Number.isNaN(when.getTime()) ? '' : ` (${when.toLocaleString('tr-TR')})`}: ${Y.summary(y.veri)}. Aynı adlı kayıtta yedekteki (düzenlenmiş cevapta en yenisi) geçerli olur, diğerleri kalır.`;
+    info.textContent = `Yedek${Number.isNaN(when.getTime()) ? '' : ` (${when.toLocaleString('tr-TR')})`}: ${Y.summary(y.veri)}. Aynı adlı kayıtta yedekteki (düzenlenmiş cevap ve masraf fişinde en yenisi) geçerli olur, diğerleri kalır.`;
     const row = document.createElement('div');
     row.className = 'row';
     const ok = document.createElement('button');
