@@ -138,7 +138,7 @@ if (typeof document !== 'undefined' && typeof store !== 'undefined' && document.
   const ST = window.STUDYO; const SEK = window.SEKTOR; const FIN = window.FINANS; const DEN = window.DENETIM; const GR = window.GRAFIK; const XY = window.XLSXYAZ;
   const panel = $('studyoPanel'); const btn = $('studyoBtn'); const sonuc = $('studyoSonuc'); const durumEl = $('studyoDurum'); const sektorSec = $('studyoSektor');
   const el = (t, c, m) => { const e = document.createElement(t); if (c) e.className = c; if (m !== undefined) e.textContent = m; return e; };
-  const dugme = (m, c, f) => { const b = el('button', c, m); b.type = 'button'; b.addEventListener('click', f); return b; };
+  const dugme = (m, c, f) => { const b = el('button', c, m); b.type = 'button'; b.addEventListener('click', (e) => isBildir(b, f(e))); return b; }; // işin gerçek sonucu düğmede kalır (app.js isBildir)
   const hataMetni = (e) => stripIpcPrefix(e && e.message ? e.message : e);
   let gorsel = null; let calisan = null;
 
@@ -158,27 +158,28 @@ if (typeof document !== 'undefined' && typeof store !== 'undefined' && document.
     const i = el('img'); i.alt = 'Analiz edilecek görsel'; i.src = `data:${g.mime};base64,${g.data}`; o.appendChild(i);
     o.appendChild(dugme('Görseli kaldır', 'warn', () => gorselAyarla(null))); o.style.display = 'flex';
   }
-  function dosyadan(f) {
+  async function dosyadan(f) {
     if (!f || !/^image\/(png|jpeg|webp)$/.test(f.type)) return showToast('PNG, JPEG ya da WebP görsel seç.', 'err');
     if (f.size > 14 * 1024 * 1024) return showToast('Görsel 14 MB sınırını aşıyor.', 'err');
-    const r = new FileReader(); r.onload = () => gorselAyarla({ mime: f.type, data: String(r.result).split(',')[1] }); r.onerror = () => showToast('Görsel okunamadı.', 'err'); r.readAsDataURL(f);
+    return new Promise((coz) => { const r = new FileReader(); r.onload = () => { gorselAyarla({ mime: f.type, data: String(r.result).split(',')[1] }); coz(true); }; r.onerror = () => coz(showToast('Görsel okunamadı.', 'err')); r.readAsDataURL(f); });
   }
   async function kirp() {
-    if (bridge.mobil) { ac(); return showToast('Telefonda "Görsel Seç" ile ekran görüntüsü ya da fotoğraf ekle.', 'info'); }
-    if (screenBtn.disabled) return;
+    if (bridge.mobil) { ac(); showToast('Telefonda "Görsel Seç" ile ekran görüntüsü ya da fotoğraf ekle.', 'info'); return false; }
+    if (screenBtn.disabled) return false;
     screenBtn.disabled = true; $('studyoKirp').disabled = true;
     try {
       const g = await bridge.invoke('crop-screen');
-      if (!g) return;
+      if (!g) return false;
       ac(); gorselAyarla(g);
       if ($('studyoOto').checked) analiz(); else $('studyoSoru').focus();
-    } catch (e) { showToast(`Ekran kırpılamadı: ${hataMetni(e)}`, 'err'); } finally { screenBtn.disabled = false; $('studyoKirp').disabled = false; }
+      return true;
+    } catch (e) { return showToast(`Ekran kırpılamadı: ${hataMetni(e)}`, 'err'); } finally { screenBtn.disabled = false; $('studyoKirp').disabled = false; }
   }
   window.STUDYO_KIRP = kirp;
-  $('studyoKirp').addEventListener('click', kirp);
-  $('studyoTam').addEventListener('click', () => { kapat(); solveScreen(); });
+  $('studyoKirp').addEventListener('click', (e) => isBildir(e.currentTarget, kirp()));
+  $('studyoTam').addEventListener('click', (e) => { kapat(); isBildir(e.currentTarget, solveScreen()); });
   $('studyoGorselBtn').addEventListener('click', () => { $('studyoGorsel').value = ''; $('studyoGorsel').click(); });
-  $('studyoGorsel').addEventListener('change', (e) => dosyadan(e.target.files[0]));
+  $('studyoGorsel').addEventListener('change', (e) => isBildir(e.target, dosyadan(e.target.files[0])));
   panel.addEventListener('paste', (e) => { const f = [...((e.clipboardData && e.clipboardData.files) || [])].find((x) => /^image\//.test(x.type)); if (f) { e.preventDefault(); dosyadan(f); } });
 
   /* ---------- Sektör ---------- */
@@ -191,10 +192,10 @@ if (typeof document !== 'undefined' && typeof store !== 'undefined' && document.
     return { ok: true, status: res.status, json: await res.json() };
   }
   async function analiz(ek = null) {
-    if (calisan) return showToast('Analiz sürüyor; önce durdur.', 'info');
+    if (calisan) { showToast('Analiz sürüyor; önce durdur.', 'info'); return false; }
     if (!store.get('gmKey', '')) return showToast('Önce Ayarlar (⚙) kısmından Gemini API anahtarını gir.', 'err');
     const soru = ek ? ek.metin : $('studyoSoru').value.trim(); const g = ek ? null : gorsel;
-    if (!soru && !g) return showToast('Ekrandan bir alan kırp, görsel ekle ya da soruyu yaz.', 'info');
+    if (!soru && !g) { showToast('Ekrandan bir alan kırp, görsel ekle ya da soruyu yaz.', 'info'); return false; }
     const ctrl = new AbortController(); let sure = false; const t = setTimeout(() => { sure = true; ctrl.abort(); }, 180000);
     const signal = AbortSignal.any([ctrl.signal, profileLife.signal]);
     calisan = ctrl; $('studyoCoz').disabled = true; $('studyoDur').style.display = '';
@@ -207,12 +208,12 @@ if (typeof document !== 'undefined' && typeof store !== 'undefined' && document.
       signal.throwIfAborted();
       // Sektör sorudan anlaşılmadıysa cevaptan algılanıp gösterilir
       analizKarti(r, soru, sekId || SEK.algila(`${r.metin} ${r.veri.yevmiye.map((x) => x.ad).join(' ')}`));
-      durumEl.textContent = '';
+      durumEl.textContent = ''; return true;
     } catch (e) {
-      durumEl.textContent = e.name === 'AbortError' ? (sure ? 'Zaman aşımı (180 sn). Daha dar bir alan kırpıp tekrar dene.' : 'Analiz durduruldu.') : `Analiz hatası: ${hataMetni(e)}`;
+      durumEl.textContent = e.name === 'AbortError' ? (sure ? 'Zaman aşımı (180 sn). Daha dar bir alan kırpıp tekrar dene.' : 'Analiz durduruldu.') : `Analiz hatası: ${hataMetni(e)}`; return false;
     } finally { clearTimeout(t); calisan = null; $('studyoCoz').disabled = false; $('studyoDur').style.display = 'none'; }
   }
-  $('studyoCoz').addEventListener('click', () => analiz());
+  $('studyoCoz').addEventListener('click', (e) => isBildir(e.currentTarget, analiz()));
   $('studyoDur').addEventListener('click', () => { if (calisan) calisan.abort(); });
 
   /* ---------- Sonuç kartı parçaları ---------- */
@@ -236,7 +237,7 @@ if (typeof document !== 'undefined' && typeof store !== 'undefined' && document.
     if (s.satirlar.length > 120) d.appendChild(el('div', 'hint', `İlk 120 satır gösteriliyor; Excel dosyasında ${s.satirlar.length} satırın tamamı var.`));
     return d;
   }
-  async function indir(kanal, veri, b) { b.disabled = true; try { const ad = await bridge.invoke(kanal, veri); showToast(`${bridge.mobil ? 'İndirilenler’e' : 'Masaüstüne'} kaydedildi: ${ad}`, 'ok'); } catch (e) { showToast(`Kaydedilemedi: ${hataMetni(e)}`, 'err'); } finally { b.disabled = false; } }
+  async function indir(kanal, veri, b) { b.disabled = true; try { const ad = await bridge.invoke(kanal, veri); return showToast(`${bridge.mobil ? 'İndirilenler’e' : 'Masaüstüne'} kaydedildi: ${ad}`, 'ok'); } catch (e) { return showToast(`Kaydedilemedi: ${hataMetni(e)}`, 'err'); } finally { b.disabled = false; } }
   function indirmeler(k, ad, sayfalar, gorseller = []) {
     const r = el('div', 'row st-dugme');
     r.appendChild(dugme('Excel (.xlsx) İndir', 'teal', (e) => indir('xlsx-write', { ad, sayfalar, gorseller }, e.currentTarget)));
@@ -284,7 +285,8 @@ if (typeof document !== 'undefined' && typeof store !== 'undefined' && document.
   const sabSec = $('studyoSablon'); FIN.SABLONLAR.forEach((s) => { const o = el('option', '', s.ad); o.value = s.id; sabSec.appendChild(o); });
   const sabYenile = () => { sablonOku = form(FIN.SABLONLAR.find((s) => s.id === sabSec.value).alanlar, $('studyoSablonForm')); };
   sabSec.addEventListener('change', sabYenile); sabYenile();
-  $('studyoHesapla').addEventListener('click', () => {
+  const basinca = (id, f) => $(id).addEventListener('click', (e) => isBildir(e.currentTarget, f()));
+  basinca('studyoHesapla', () => {
     let r; const ham = sablonOku(); try { r = FIN.calistir(sabSec.value, ham); } catch (e) { return showToast(e.message, 'err'); }
     const k = kart(r.ad); ozetCiz(k, r.ozet); const g = r.grafik && GR.ciz(r.grafik); if (g) k.appendChild(g);
     const sayfalar = [...r.tablolar]; r.tablolar.forEach((t) => k.appendChild(tabloCiz(t))); if (r.fis && r.fis.length) sayfalar.push(...yevmiyeCiz(k, r.fis));
@@ -300,15 +302,15 @@ if (typeof document !== 'undefined' && typeof store !== 'undefined' && document.
   const sekYenile = () => { ySen.textContent = ''; SEK.bul(ySek.value).senaryolar.forEach((n) => { const o = el('option', '', n.ad); o.value = n.id; ySen.appendChild(o); }); senYenile(); };
   ySek.addEventListener('change', sekYenile); ySen.addEventListener('change', senYenile); sekYenile();
   sektorSec.addEventListener('change', () => { if (sektorSec.value) { ySek.value = sektorSec.value; sekYenile(); } });
-  $('studyoYevUret').addEventListener('click', () => {
+  basinca('studyoYevUret', () => {
     let r; try { r = SEK.uret(ySek.value, ySen.value, Object.fromEntries(Object.entries(yevOku()).map(([k, v]) => [k, FIN.sayi(v)]))); } catch (e) { return showToast(e.message, 'err'); }
     const k = kart(`${r.sektor} — ${r.senaryo}`); if (r.uyari) rozet(k, false, r.uyari);
     const s = yevmiyeCiz(k, r.satirlar); k.appendChild(el('div', 'hint', 'Örnek kayıttır; oranları ve istisna şartlarını işlem tarihindeki mevzuata göre doğrula.')); indirmeler(k, r.senaryo, s); k.scrollIntoView({ block: 'nearest' });
   });
 
   $('studyoDosyaBtn').addEventListener('click', () => { $('studyoDosya').value = ''; $('studyoDosya').click(); });
-  $('studyoDosya').addEventListener('change', async (e) => {
-    const f = e.target.files[0]; if (!f) return; const b = $('studyoDosyaBtn'); b.disabled = true;
+  const denetle = async (f) => {
+    if (!f) return false; const b = $('studyoDosyaBtn'); b.disabled = true;
     try {
       if (f.size > 15 * 1024 * 1024) throw new Error('Dosya 15 MB sınırını aşıyor.');
       const u = new Uint8Array(await f.arrayBuffer()); let satirlar;
@@ -319,9 +321,10 @@ if (typeof document !== 'undefined' && typeof store !== 'undefined' && document.
       if (r.sonucsuz) rozet(k, false, `${r.sonucsuz} hücrede formülün sonucu dosyada yok ya da hatalı: 0 sayılmadı. Excel'de açıp kaydet, sonra yeniden denetle`);
       const ciddi = r.bulgular.filter((x) => x.onem !== 'bilgi').length; rozet(k, !ciddi, ciddi ? `${ciddi} bulgu` : 'Mükerrer, ters bakiye veya eksik alan bulunmadı');
       const g = GR.ciz(r.grafik); if (g) k.appendChild(g); if (r.bulgular.length) k.appendChild(tabloCiz(r.tablolar[1]));
-      r.notlar.forEach((n) => k.appendChild(el('div', 'hint', n))); indirmeler(k, `Denetim ${f.name.replace(/\.\w+$/, '')}`, r.tablolar); k.scrollIntoView({ block: 'nearest' });
-    } catch (err) { showToast(`Denetlenemedi: ${hataMetni(err)}`, 'err'); } finally { b.disabled = false; }
-  });
+      r.notlar.forEach((n) => k.appendChild(el('div', 'hint', n))); indirmeler(k, `Denetim ${f.name.replace(/\.\w+$/, '')}`, r.tablolar); k.scrollIntoView({ block: 'nearest' }); return true;
+    } catch (err) { return showToast(`Denetlenemedi: ${hataMetni(err)}`, 'err'); } finally { b.disabled = false; }
+  };
+  $('studyoDosya').addEventListener('change', (e) => isBildir(e.target, denetle(e.target.files[0])));
 
   // Fatura kayıt akışı (renderer/fatura_akis.js) aynı kart, tablo, indirme ve istek yolunu kullanır
   window.STUDYO_ARAC = { ac, el, dugme, kart, rozet, tabloCiz, goster, indir, gonder, hataMetni, modeller: () => ST.modelZinciri(primaryModel(), fallbackModel()), gorsel: () => gorsel, gorselSec: () => $('studyoGorselBtn').click(), mesgul: () => !!calisan };

@@ -678,8 +678,8 @@ function rehberKur() {
       korumali: () => isContentProtected,
       serit: () => (gozOnce && winAlive() && win.isVisible() ? win.getBounds() : null),
       anaPencere: anaPencereGizle,
-      belge: (istek) => { if (winAlive() && !win.isVisible()) showWindowInactive(); sendToRenderer('belge-isle', istek); }, // "ekrandaki faturayı işle" sesli komutu
-      uygulama: (soz) => sendToRenderer('sesli-komut', soz), // Copilot PRO'nun kendi düğmelerine ait söz (renderer/sesli_komut.js)
+      belge: (istek) => { if (istek.doldur) fisIzni = Date.now(); if (winAlive() && !win.isVisible()) showWindowInactive(); sendToRenderer('belge-isle', istek); }, // "ekrandaki faturayı işle" sesli komutu
+      uygulama: (soz, ek) => sendToRenderer('sesli-komut', soz, ek), // Copilot PRO'nun kendi düğmelerine ait söz (renderer/sesli_komut.js)
       degisti: rehberMesgulYaz,
       dilKurali: () => { try { return require('./renderer/tr_muhasebe_2026.js').PROMPT_RULES.lang.tr.short; } catch { return ''; } }
     });
@@ -702,39 +702,49 @@ function uyandirmaKur() {
   return uyandirma;
 }
 let rehberMesgul = false; // rehber komut dinlerken ya da iş yaparken nöbet susar
-function rehberMesgulYaz(durum) {
+function rehberMesgulYaz(durum, { kisayol = false } = {}) {
   const m = durum !== 'kapali' && durum !== 'bitti';
-  if (m !== rehberMesgul) { rehberMesgul = m; sendToRenderer('uyandirma-olay', { mesgul: m }); }
+  if (m !== rehberMesgul) { rehberMesgul = m; sendToRenderer('uyandirma-olay', { mesgul: m, kisayol: m && kisayol }); }
 }
 const anaPencereden = (fn) => (e, ...a) => { if (!winAlive() || e.sender !== win.webContents) throw new Error('İzin verilmeyen pencere.'); return fn(...a); };
 safeHandle('uyandirma-durum', anaPencereden(() => ({ mesaj: uyandirmaKur().eksik(), mesgul: rehberMesgul })));
 safeHandle('uyandirma-basla', anaPencereden((hassasiyet) => (listeningActive ? { durum: 'kapali', mesaj: '' } : uyandirmaKur().basla(hassasiyet))));
 safeOn('uyandirma-ses', anaPencereden((kare) => { if (uyandirma) uyandirma.ses(kare); }));
 safeOn('uyandirma-dur', anaPencereden(() => { if (uyandirma) uyandirma.dur(); }));
-safeOn('uyandirma-tetik', anaPencereden((soz) => { uyandirmaKur().tetikle(typeof soz === 'string' ? soz.slice(0, 400) : ''); })); // Dinle açıkken aday kanalı
+// Kapsam denetiminin ana süreç yarısı: yalnız başında açık "Windows" olan söz bilgisayara yetki verir (renderer/sesli_komut.js ile aynı işlev)
+const windowsSozu = (soz) => (typeof soz === 'string' && require('./renderer/sesli_komut.js').windowsSozu(soz.slice(0, 500)) ? soz.slice(0, 500) : '');
+safeOn('uyandirma-tetik', anaPencereden((soz) => { uyandirmaKur().tetikle(windowsSozu(soz)); })); // Dinle açıkken aday kanalı: ön eksiz söz geçmez, çubuk boş açılır
 
-// Sesli komutların pencere işleri: yalnız ana pencere, yalnız bu sabit liste. Dosya seçici kullanıcı hareketi ister; düğme adı da sabit listededir
+// Sesli komutların pencere işleri: yalnız ana pencere, yalnız bu sabit liste. Dönen değer işin gerçek sonucudur (false: yapılamadı).
+// Dosya seçici kullanıcı hareketi ister; düğme adı da sabit listededir
 const SESLI_DOSYA = new Set(['xmlBtn', 'studyoGorselBtn', 'studyoDosyaBtn', 'beyanDosyaBtn', 'yedekImportBtn']);
+let fisIzni = 0; // "Windows, fişi doldur" denince verilen tek kullanımlık izin
+const FIS_IZNI_MS = 300000; // fatura okunup fiş çıkana kadar yeter
 const SESLI_ISLEM = {
-  gizle: () => win.hide(),
-  goster: () => { if (!win.isVisible()) showWindowInactive(); },
-  tiklama: (acik) => tiklamaGecisi(!!acik),
-  rehber: () => { if (rehber) rehber.birak(); }, // komut ana pencerede çalıştı: aynı sözü bekleyen çubuk kapanır
+  gizle: () => { win.hide(); return !win.isVisible(); },
+  goster: () => { if (!win.isVisible()) showWindowInactive(); return win.isVisible(); },
+  tiklama: (acik) => { tiklamaGecisi(!!acik); return isClickThrough === !!acik; },
+  rehber: (zorla) => { if (rehber) rehber.birak(zorla === true); return true; }, // komut ana pencerede çalıştı ya da seçim bitti: aynı sözü bekleyen çubuk kapanır
+  'rehber-ac': () => { if (!rehberKur().pencere()) rehber.ac(); return !!rehber.pencere(); }, // yalnız arayüz açılır; bilgisayara yetki vermez
+  windows: (soz) => (windowsSozu(soz) ? rehberKur().windows(windowsSozu(soz)) : { ok: false, mesaj: 'Bilgisayar komutunun başına "Windows" de.' }),
+  'fis-izni': (soz) => { fisIzni = windowsSozu(soz) ? Date.now() : 0; return !!fisIzni; },
   dosya: async (id) => {
     if (!SESLI_DOSYA.has(id)) throw new Error('Bilinmeyen dosya düğmesi.');
     if (!win.isVisible()) showWindowInactive();
     win.focus();
     await win.webContents.executeJavaScript(`document.getElementById('${id}').click()`, true);
+    return true;
   }
 };
 safeHandle('sesli-islem', anaPencereden(async (ad, deger) => {
   if (!Object.hasOwn(SESLI_ISLEM, ad)) throw new Error('Bilinmeyen işlem.');
-  await SESLI_ISLEM[ad](deger);
-  return true;
+  return SESLI_ISLEM[ad](deger);
 }));
 // Yevmiye fişini ekranda işaretle ve onayla doldur: arayüzden gelen fiş burada aynı kilitten (Borç = Alacak, TDHP) yeniden geçer
 safeHandle('fis-ekran', (e, fis) => {
   if (!winAlive() || e.sender !== win.webContents) throw new Error('İzin verilmeyen pencere.');
+  // Düğmeye elle basılmadıysa (sesli komut) başka programa yazmak için "Windows" ön eki burada doğrulanmış olmalıdır
+  if (fis && fis.sesli) { const izin = Date.now() - fisIzni < FIS_IZNI_MS; fisIzni = 0; if (!izin) throw new Error('Fişi programa yazmak için "Windows, fişi doldur" de ya da kartın düğmesine bas.'); }
   const k = require('./renderer/fatura.js').fisKilidi(fis && fis.satirlar);
   if (!k.tamam) throw new Error(`Fiş kilidi: ${k.hatalar[0]}`);
   return rehberKur().fis({ satirlar: k.satirlar, borc: k.borc, tarih: /^\d{4}-\d{2}-\d{2}$/.test(fis.tarih) ? fis.tarih : '' });

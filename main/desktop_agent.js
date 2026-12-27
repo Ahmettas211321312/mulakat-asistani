@@ -247,7 +247,7 @@ function kisayolKomut(komut, kendi) {
 }
 const bilinenUygulama = (ad) => adBicimleri(ad).some((x) => TAKMA[x] || YERLESIK[x]);
 // Sözün yerel sözlükte KESİN bir masaüstü karşılığı var mı? "X aç" yalnız bilinen bir programsa sayılır ("göz temasını aç" program değildir)
-function masaustuSozu(komut) { const p = hizliKomut(komut) || yerelKomut(komut); return !!p && !p.adimlar.some((a) => a.eylem === 'open_app' && !bilinenUygulama(a.ad)); }
+function masaustuSozu(komut) { const s = String(komut || '').slice(0, 500); const p = hizliKomut(s) || yerelKomut(s); return !!p && !p.adimlar.some((a) => a.eylem === 'open_app' && !bilinenUygulama(a.ad)); }
 function yerelKomut(komut) {
   const n = nk(komut); const p = (adimlar) => planCoz({ adimlar });
   if (/ (ve|sonra|ardindan) /.test(n)) return null;
@@ -367,12 +367,12 @@ function yardimciBaslat({ spawnFn = spawn, betik = yardimciYolu(), env = process
 
 /* ---------- Yürütücü ---------- */
 const bekle = (ms) => new Promise((r) => setTimeout(r, ms));
-// d: { komut, onayli, ekran, iptal():bool, win:cagir, kendiPid, ac:{uygulama,url,klasor}, aktif (komut verildiğindeki pencere), ekranAyni(kutu), ilerle(i) }
+// d: { komut, onayli, ekran, iptal():bool, yetkili?():bool ("Windows ..." yetkisi sürüyor mu; her adımdan önce sorulur), win:cagir, kendiPid, ac:{uygulama,url,klasor}, aktif (komut verildiğindeki pencere), ekranAyni(kutu), ilerle(i) }
 async function yurut(plan, d) {
   const kap = kapi(plan, d.komut); // çağıran ne derse desin kapı burada yeniden hesaplanır
   if (kap.karar === 'yasak') throw new Error(kap.neden);
   if (kap.karar === 'onay' && d.onayli !== true) throw new Error('Onay gerekli.');
-  const dur = () => { if (d.iptal()) throw Object.assign(new Error('Durduruldu.'), { name: 'AbortError' }); };
+  const dur = () => { if (d.iptal()) throw Object.assign(new Error('Durduruldu.'), { name: 'AbortError' }); if (d.yetkili && !d.yetkili()) throw new Error('Bu adımın Windows yetkisi yok; yapılmadı.'); };
   let hedefPencere = d.aktif || null;
   const pencereBul = async (ad) => {
     if (!ad) return hedefPencere; const n = nk(ad).trim(); const { windows } = await d.win('windows');
@@ -406,7 +406,9 @@ async function yurut(plan, d) {
       if (['close', 'reload', 'back', 'forward'].includes(a.islem) && GORUSME.test(nk(hedefPencere.title))) throw new Error('Öndeki sekme bir görüşme; onu kapatmayı ya da yenilemeyi sen yap.');
       await oneAl(a); dur(); await d.win('chord', { v: SEKME[a.islem] });
     } else if (a.eylem === 'sound') {
-      if (hedefPencere) await d.win('focus', { hwnd: hedefPencere.hwnd }).catch(() => null); // medya tuşu odaktaki pencereden sisteme gider
+      // Medya tuşu odaktaki pencereden sisteme gider: odak gerçekten alınamadıysa (ya da odakta kendi penceremiz varsa) hiç basılmaz
+      const r = hedefPencere ? await d.win('focus', { hwnd: hedefPencere.hwnd }).catch(() => null) : true; const { fg } = await d.win('fg');
+      if (!r || (hedefPencere ? !fg || fg.hwnd !== hedefPencere.hwnd : fg && d.kendiPid.includes(fg.pid))) throw new Error('Pencere öne alınamadı; ses tuşu gönderilmedi.');
       for (let k = 0; k < a.kez; k++) { dur(); await d.win('chord', { v: [SES[a.islem]] }); }
     } else if (a.eylem === 'fis_yapistir') { await oneAl(a); dur(); await d.yapistir(a.metin); } else if (a.eylem === 'window_action' && a.islem === 'next') {
       // Alt+Tab karşılığı: üstten alta sırada kullanıcının penceresinin altındaki ilk açık pencere

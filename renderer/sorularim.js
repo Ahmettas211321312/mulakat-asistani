@@ -77,16 +77,16 @@
   }
 
   async function uret(k) {
-    if (qGenBtn.disabled) return;
+    if (qGenBtn.disabled) return false;
     const jd = String(store.get('jdText', '') || '').trim().slice(0, 4000);
     const canli = H.yeterli();
     if (!canli && !jd) {
       k.kutu.textContent = '';
       k.sorular = [];
       mesaj(k, 'Henüz görüşme verisi ve ilan yok. Dinle\'yi aç ya da ilanı ekle, sonra "Soruları Güncelle"ye bas.');
-      return;
+      return false;
     }
-    if (!store.get('gmKey', '')) { mesaj(k, 'Önce Ayarlar (⚙) kısmından Gemini API anahtarını gir.'); return; }
+    if (!store.get('gmKey', '')) { mesaj(k, 'Önce Ayarlar (⚙) kısmından Gemini API anahtarını gir.'); return false; }
     qGenBtn.disabled = true;
     k.yenile.disabled = true;
     k.yenile.textContent = 'Hazırlanıyor...';
@@ -106,7 +106,7 @@
             generationConfig: { maxOutputTokens: 1000, temperature: 0.4 }
           }
         });
-        if (H.durum().kusak !== kusak) return; // bu sırada görüşme silindi / şirket değişti
+        if (H.durum().kusak !== kusak) return false; // bu sırada görüşme silindi / şirket değişti
         const r = GORUSME.denetle(text, { satirlar, jd, canli, onceki: [...ortak.onceki, ...bulunan.map((x) => x.soru)] });
         bulunan = [...bulunan, ...r.sorular].slice(0, canli ? 5 : 3);
         elenen = r.elenen;
@@ -123,10 +123,12 @@
       else if (k.sorular.length) showToast('Yeni bir sinyal çıkmadı; önceki sorular duruyor.', 'info');
       else mesaj(k, 'Görüşmede henüz soru çıkaracak somut bir ayrıntı geçmedi. Konuşma ilerleyince "Soruları Güncelle"ye bas.');
       scrollCardIntoView(k.card);
+      return true;
     } catch (err) {
-      if (H.durum().kusak !== kusak) return;
+      if (H.durum().kusak !== kusak) return false;
       if (k.sorular.length) showToast('Sorular güncellenemedi: ' + err.message, 'err');
       else mesaj(k, 'Hata: ' + err.message);
+      return false;
     } finally {
       qGenBtn.disabled = false;
       k.yenile.disabled = false;
@@ -208,8 +210,8 @@
 
   // Üstteki "Soru" düğmesi: kart ekrandaysa onu öne getirip günceller, yoksa yenisini açar
   qGenBtn.onclick = () => {
-    if (qGenBtn.disabled) return;
+    if (qGenBtn.disabled) return false;
     if (sonKart && sonKart.card.isConnected) { answerBox.appendChild(sonKart.card); scrollCardIntoView(sonKart.card); } else sonKart = yeniKart();
-    uret(sonKart);
+    return uret(sonKart);
   };
 })();

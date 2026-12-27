@@ -16,7 +16,25 @@
   const ICINDE = new RegExp(`(?<![\\p{L}\\p{N}])${SOZ}`, 'iu');
   const BASTA = new RegExp(`^[\\s"“”'‘’,.!-]*${SOZ}[\\s"“”'‘’,.!?:;-]*`, 'iu');
   const AD = new RegExp(`(?<![\\p{L}\\p{N}])${KOPILOT}`, 'iu');
+  // Ses tanıma "Hey" ile "Copilot"u iki ayrı kesin pakette verebilir: sondaki yalnız "hey" kısa süre tutulur
+  const HEY_SONDA = /(?<![\p{L}\p{N}])(?:hey|hay|hei|ey)[\s,.!…-]*$/iu;
+  const AD_BASTA = new RegExp(`^[\\s"“”'‘’,.!-]*${KOPILOT}`, 'iu');
+  const PAKET_MS = 2500;
+  // → (metin, kesin, şimdi) => akışa ve aramaya girecek metin. Tutulan "hey" bir sonraki paketin başına eklenir: ardından Copilot gelmezse söz kaybolmaz
+  const tampon = () => {
+    let hey = null;
+    return (metin, kesin, simdi = Date.now()) => {
+      let m = String(metin || '');
+      if (hey && simdi - hey.an > PAKET_MS) hey = null;
+      if (hey && m.trim()) { m = `${hey.metin}${AD_BASTA.test(m) ? ' ' : ', '}${m.trim()}`; if (kesin) hey = null; }
+      if (!kesin) return m;
+      const s = HEY_SONDA.exec(m); if (!s) return m;
+      hey = { metin: s[0].replace(/[^\p{L}]+/gu, ''), an: simdi };
+      return m.slice(0, s.index).trim();
+    };
+  };
   return {
+    tampon,
     soylendi: (s) => ICINDE.test(String(s || '')),
     adGecti: (s) => AD.test(String(s || '')),
     // "KDV nedir? Hey Copilot, hızı yavaşa al" → { once: 'KDV nedir?', sonra: 'hızı yavaşa al' } | null (söz yok)
@@ -39,6 +57,7 @@
   let mesgul = false;  // Ekran Rehberi komut dinliyor ya da iş yapıyor
   let zaman = null;
   let adayTetik = false;
+  const paket = UYANDIRMA.tampon(); // aday kanalında ayrı paketlerde gelen "Hey" + "Copilot"
 
   const acik = () => store.get('uyandirma', false) === true;
   // '' → nöbet tutulabilir; değilse Ayarlar'da gösterilecek neden
@@ -68,7 +87,7 @@
     try {
       const r = await bridge.invoke('uyandirma-basla', secim.value);
       if (no !== istek) return;
-      if (r?.durum !== 'nobet') return yaz(r?.mesaj || 'Uyandırma başlatılamadı.', true);
+      if (r?.durum !== 'nobet') { yaz(r?.mesaj || 'Uyandırma başlatılamadı.', true); if (r?.yeniden) sonra(5000); return; } // motor hazırlanırken çöktüyse yeniden denenir (sınırı ana süreç koyar)
       const akis = await navigator.mediaDevices.getUserMedia(SORU);
       if (no !== istek) return akis.getTracks().forEach((t) => t.stop());
       await dinle(akis);
@@ -114,14 +133,15 @@
   // app.js: aday kanalının ara ve kesin metni. Aynı sözün ardışık ara metinleri bir kez tetikler
   window.uyandirmaAday = (metin, kesin) => {
     if (!acik()) return;
-    if (UYANDIRMA.soylendi(metin) && !adayTetik && !gorusmeciDedi()) {
+    if (UYANDIRMA.soylendi(paket(metin, kesin)) && !adayTetik && !gorusmeciDedi()) {
       adayTetik = true;
       bridge.send('uyandirma-tetik');
     }
     if (kesin) adayTetik = false;
   };
-  // Görüşmecinin sesi hoparlörden mikrofona sızdıysa tetiklenmez (sesli komutlar da buna bakar: renderer/sesli_komut.js)
-  const gorusmeciDedi = window.uyandirmaSizdi = () => [latestInterimText, pendingTranscript, ...recentFinals.interviewer.filter((x) => Date.now() - x.ts < 6000).map((x) => x.tokens.join(' '))].some(UYANDIRMA.adGecti);
+  // Görüşmecinin sesi hoparlörden mikrofona sızdıysa tetiklenmez (sesli komutlar da buna bakar: renderer/sesli_komut.js).
+  // Aranan, uyandırma sözünün KENDİSİDİR: görüşmecinin yalnız "Copilot" demesi ("ekipte Copilot kullanıyoruz") kullanıcının sözünü kilitlemez
+  const gorusmeciDedi = window.uyandirmaSizdi = () => [latestInterimText, pendingTranscript, recentFinals.interviewer.filter((x) => Date.now() - x.ts < 6000).flatMap((x) => x.tokens).join(' ')].some(UYANDIRMA.soylendi);
 
   bridge.on('uyandirma-olay', (o) => {
     if (!o) return;

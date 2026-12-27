@@ -3,7 +3,7 @@
 (() => {
   const panel = $('beyanPanel'); const M = window.BEYANNAME; const XY = window.XLSXYAZ; const DEN = window.DENETIM; if (!panel || !M) return;
   const btn = $('beyanBtn'); const kok = $('beyanSonuc'); const el = (t, c, m) => { const e = document.createElement(t); if (c) e.className = c; if (m !== undefined) e.textContent = m; return e; };
-  const dugme = (m, c, f) => { const b = el('button', c, m); b.type = 'button'; b.addEventListener('click', f); return b; }; const hata = (e) => stripIpcPrefix(e && e.message ? e.message : e);
+  const dugme = (m, c, f) => { const b = el('button', c, m); b.type = 'button'; b.addEventListener('click', (e) => isBildir(b, f(e))); return b; }; const hata = (e) => stripIpcPrefix(e && e.message ? e.message : e);
   const TL = (v) => v.toLocaleString('tr-TR', { minimumFractionDigits: 2, maximumFractionDigits: 2 }); const gun = (d) => (d ? d.split('-').reverse().join('.') : '');
   const goster = (v, t) => (v === null || v === undefined ? 'EKSİK' : typeof v !== 'number' ? v : t === 'yuzde' ? `%${(v * 100).toLocaleString('tr-TR', { maximumFractionDigits: 2 })}` : t === 'katsayi' ? v.toLocaleString('tr-TR', { maximumFractionDigits: 6 }) : TL(v));
   const durum = (m, kotu) => { $('beyanDurum').textContent = m; $('beyanDurum').classList.toggle('by-hata', !!kotu); };
@@ -33,21 +33,22 @@
 
   /* ---------- Dosya ---------- */
   $('beyanDosyaBtn').addEventListener('click', () => { $('beyanDosya').value = ''; $('beyanDosya').click(); });
-  $('beyanDosya').addEventListener('change', async (e) => {
-    const f = e.target.files[0]; if (!f) return; const b = $('beyanDosyaBtn'); b.disabled = true; const no = ++surum;
+  const dosyaOku = async (f) => {
+    if (!f) return false; const b = $('beyanDosyaBtn'); b.disabled = true; const no = ++surum;
     try {
       if (f.size > 15 * 1024 * 1024) throw new Error('Dosya 15 MB sınırını aşıyor.'); const u = new Uint8Array(await f.arrayBuffer()); let v;
       if (/\.(csv|txt|tsv)$/i.test(f.name)) v = M.oku(M.metinOku(DEN.metinCoz(u)), f.name);
       else { const ss = await bridge.invoke('xlsx-read', u); const uy = ss.map((s) => ({ s, h: M.sutunBul(s.satirlar) })).filter((x) => x.h).sort((p, q) => q.h.p - p.h.p || q.s.satirlar.length - p.s.satirlar.length)[0]; if (uy && uy.s.kesik) throw new Error(`Sayfada ${uy.s.kesik.toLocaleString('tr-TR')} satır var, sınır 60.000: eksik okumamak için dosyayı böl ya da .csv ver.`); if (!uy) throw new Error('Hiçbir sayfada "Hesap Kodu, Borç, Alacak" başlıkları bulunamadı.'); v = M.oku(uy.s.satirlar, f.name); }
-      if (no !== surum) return;
+      if (no !== surum) return false;
       // Yeni mizan önceki dosyanın elle girilmiş tutarlarını veya ek beyannamelerini devralmasın. İlk mizandan önce katalogdan seçilenler durur
       const olay = veri ? 'degisti' : 'dosya';
       if (veri) { giris = {}; ek = []; acik.clear(); }
       veri = v; haric = []; son = null;
       $('beyanYazdir').textContent = ''; $('beyanKatalog').open = false; if (v.tur === 'muavin') { const t = v.hareketler.map((x) => x.t).sort().pop(); if (t && ['2026', '2027'].includes(t.slice(0, 4))) { $('beyanYil').value = t.slice(0, 4); $('beyanAy').value = String(Number(t.slice(5, 7))); } }
-      hesapla(); haber(olay);
-    } catch (err) { if (no === surum) { showToast(`Okunamadı: ${hata(err)}`, 'err'); durum(`⚠ ${f.name} okunamadı: ${hata(err)}${veri ? ' Ekrandaki taslak önceki dosyaya ait.' : ''}`, true); } } finally { b.disabled = false; } // bildirim kapanınca neden okunmadığı panelde kalır
-  });
+      hesapla(); haber(olay); return true;
+    } catch (err) { if (no === surum) { showToast(`Okunamadı: ${hata(err)}`, 'err'); durum(`⚠ ${f.name} okunamadı: ${hata(err)}${veri ? ' Ekrandaki taslak önceki dosyaya ait.' : ''}`, true); } return false; } finally { b.disabled = false; } // bildirim kapanınca neden okunmadığı panelde kalır
+  };
+  $('beyanDosya').addEventListener('change', (e) => isBildir(e.target, dosyaOku(e.target.files[0])));
   $('beyanTemizle').addEventListener('click', () => { surum++; veri = null; giris = {}; ek = []; haric = []; son = null; acik = new Set(); cipYenile(); kok.textContent = ''; $('beyanYazdir').textContent = ''; durum(''); $('beyanCikti').style.display = 'none'; haber('temizle'); });
   ['beyanAy', 'beyanYil', 'beyanTur', 'beyanKapsam', 'beyanSektor'].forEach((id) => $(id).addEventListener('change', () => { if (['beyanAy', 'beyanYil', 'beyanTur', 'beyanKapsam'].includes(id)) giris = {}; hesapla(); haber('donem'); })); // dönem değişince eski dönemin elle girilen tutarları taşınmaz
 
@@ -105,9 +106,9 @@
   }
 
   /* ---------- Çıktı ---------- */
-  async function indir(b, f, ok) { b.disabled = true; try { const ad = await f(); if (ad) showToast(`${bridge.mobil ? 'İndirilenler’e' : 'Masaüstüne'} kaydedildi: ${ad}`, 'ok'); else if (ok) showToast(ok, 'info'); } catch (e) { showToast(`Kaydedilemedi: ${hata(e)}`, 'err'); } finally { b.disabled = false; } }
+  async function indir(b, f, ok) { b.disabled = true; try { const ad = await f(); if (ad) showToast(`${bridge.mobil ? 'İndirilenler’e' : 'Masaüstüne'} kaydedildi: ${ad}`, 'ok'); else if (ok) showToast(ok, 'info'); return true; } catch (e) { return showToast(`Kaydedilemedi: ${hata(e)}`, 'err'); } finally { b.disabled = false; } }
   // Çalışma kâğıdına dönem sonu araçlarının sayfaları da eklenir: KDV-2 Mutabakat, Kapanış Fişleri…
-  $('beyanXlsx').addEventListener('click', (e) => { if (!son) return; const b = M.excelBelge(son, XY); try { if (window.DONEM_SONU) b.sayfalar = [...b.sayfalar, ...window.DONEM_SONU.sayfalar()].slice(0, XY.MAX.sayfa); } catch (x) { showToast(`Dönem sonu sayfaları eklenemedi: ${hata(x)}`, 'err'); } indir(e.currentTarget, () => bridge.invoke('xlsx-write', b)); });
+  $('beyanXlsx').addEventListener('click', (e) => { if (!son) { isBildir(e.currentTarget, false); return; } const b = M.excelBelge(son, XY); try { if (window.DONEM_SONU) b.sayfalar = [...b.sayfalar, ...window.DONEM_SONU.sayfalar()].slice(0, XY.MAX.sayfa); } catch (x) { showToast(`Dönem sonu sayfaları eklenemedi: ${hata(x)}`, 'err'); } isBildir(e.currentTarget, indir(e.currentTarget, () => bridge.invoke('xlsx-write', b))); });
   window.BEYAN_ARAC = { el, dugme, tablo, TB, rozet, ust, TL, gun, hata, indir, veri: () => veri, p: () => ({ yil: Number($('beyanYil').value), ay: Number($('beyanAy').value), kapsam: $('beyanKapsam').value }), dinle: (f) => dinleyen.push(f) };
   function rapor() {
     const r = $('beyanYazdir'); r.textContent = ''; const p = son.p; r.appendChild(el('h1', '', `Beyanname Taslak Raporu — ${$('beyanAy').selectedOptions[0].textContent} ${p.yil}`)); r.appendChild(el('div', 'not', `Kaynak: ${veri ? veri.ad : 'elle giriş (mizansız)'} · ${new Date().toLocaleString('tr-TR')} · Taslaktır, resmi beyanname yerine geçmez.`)); const T = (x) => x.firstChild;
@@ -116,5 +117,5 @@
     son.beyan.filter((b) => !b.gerekmez).forEach((b) => { r.appendChild(el('h2', '', b.ad)); b.uyarilar.forEach((x) => r.appendChild(el('div', 'not', `Uyarı: ${x}`))); if (b.satirlar.length) r.appendChild(T(TB.satir(b))); r.appendChild(el('h3', '', 'Doldurma rehberi')); r.appendChild(T(TB.rehber(b))); b.fisler.forEach((f) => { r.appendChild(el('h3', '', `Fiş: ${f.ad} ${gun(f.tarih)}`)); const t = T(TB.fis(f)); t.className = 'fis'; r.appendChild(t); }); }); if (son.capraz.length) { r.appendChild(el('h2', '', 'Çapraz kontrol')); r.appendChild(T(TB.capraz(son.capraz))); }
     if (son.gelecekYil) { const h = son.hadler; const t = hadTablo(h); r.appendChild(el('h2', '', `Kesinleşen ${h.yil} kuralları`)); r.appendChild(T(t.kesin)); if (h.bekliyor.length) { r.appendChild(el('h2', '', `Resmî Gazete'de bekleyen ${h.yil} hadleri`)); r.appendChild(T(t.bekliyor)); } }
   }
-  $('beyanPdf').addEventListener('click', (e) => { if (son) { rapor(); indir(e.currentTarget, () => bridge.invoke('rapor-pdf', `Beyanname Raporu ${son.p.yil}-${String(son.p.ay).padStart(2, '0')}`), 'Yazdırma ekranından "PDF olarak kaydet"i seç.'); } });
+  $('beyanPdf').addEventListener('click', (e) => { if (!son) { isBildir(e.currentTarget, false); return; } rapor(); isBildir(e.currentTarget, indir(e.currentTarget, () => bridge.invoke('rapor-pdf', `Beyanname Raporu ${son.p.yil}-${String(son.p.ay).padStart(2, '0')}`), 'Yazdırma ekranından "PDF olarak kaydet"i seç.')); });
 })();

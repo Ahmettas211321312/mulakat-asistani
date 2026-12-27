@@ -45,12 +45,12 @@ if (typeof document !== 'undefined' && typeof store !== 'undefined' && window.FA
     return l;
   }
 
-  /* ---------- Akış ---------- */
+  /* ---------- Akış ---------- → true: fiş üretildi · false: okunamadı, tutmadı ya da başlamadı */
   async function isle(istek = {}) {
-    if (calisan || U.mesgul()) return showToast('Okuma sürüyor; önce durdur.', 'info');
+    if (calisan || U.mesgul()) { showToast('Okuma sürüyor; önce durdur.', 'info'); return false; }
     if (!store.get('gmKey', '')) return showToast('Önce Ayarlar (⚙) kısmından Gemini API anahtarını gir.', 'err');
     let g = istek.ekran ? null : U.gorsel();
-    if (!g && bridge.mobil) { secimBekliyor = true; U.gorselSec(); return; }
+    if (!g && bridge.mobil) { secimBekliyor = true; U.gorselSec(); return false; }
     // Göz Teması şeridinde panel görünmez: okunacak metin şeride yazılır, tam kart Stüdyo'da bekler
     const serit = document.documentElement.classList.contains('goz') ? showCard('Fatura kaydı', 'Ekran alınıyor...', 'screen', 'FİŞ', 'yok') : null; if (!serit) U.ac();
     const durum = (m) => { durumEl.textContent = m; if (serit) setAnswerText(serit.ansEl, m); };
@@ -66,23 +66,26 @@ if (typeof document !== 'undefined' && typeof store !== 'undefined' && window.FA
         s = F.uzlastir(a.belge, b && b.belge); if (!b && s.tamam) s.uyarilar.unshift('İkinci okuma yapılamadı; tutarları belgeyle göz ucuyla karşılaştır.');
       }
       durum(''); sonucKarti(s, {}, null, ekranKaydi(s)); if (serit) setAnswerText(serit.ansEl, s.tamam ? s.okuma : `Kayıt yazılmadı. ${s.hatalar.map((x) => x.mesaj).join(' ')}`);
-      if (s.tamam && istek.excel) excel(s); if (s.tamam && istek.doldur) doldur(s);
+      if (s.tamam && istek.excel) excel(s); if (s.tamam && istek.doldur) doldur(s, {}, true); if (s.tamam && istek.doldurIstendi) showToast('Fişi programa yazmak için "Windows, fişi doldur" de ya da kartın düğmesine bas.', 'info');
+      return !!s.tamam;
     } catch (e) {
       durum(e.name === 'AbortError' ? (sure ? 'Zaman aşımı. "Alan Kırp" ile yalnız belgeyi seçip yeniden dene.' : 'Okuma durduruldu.') : `Belge okunamadı: ${U.hataMetni(e)}`);
+      return false;
     } finally { clearTimeout(t); calisan = null; btn.disabled = false; durBtn.style.display = 'none'; }
   }
-  btn.addEventListener('click', () => isle());
+  btn.addEventListener('click', () => isBildir(btn, isle()));
   durBtn.addEventListener('click', () => { if (calisan) calisan.abort(); });
   // Ekran Rehberi'ndeki sesli komut (ana süreç yalnız ana pencereye gönderir)
-  bridge.on('belge-isle', (o) => { const y = o && typeof o === 'object' ? o : {}; isle({ ekran: true, komut: String(y.komut || '').slice(0, 300), yon: ['alis', 'satis'].includes(y.yon) ? y.yon : '', excel: !!y.excel, doldur: !!y.doldur }); });
+  bridge.on('belge-isle', (o) => { const y = o && typeof o === 'object' ? o : {}; isle({ ekran: true, komut: String(y.komut || '').slice(0, 300), yon: ['alis', 'satis'].includes(y.yon) ? y.yon : '', excel: !!y.excel, doldur: !!y.doldur, doldurIstendi: !!y.doldurIstendi }); }); // doldur yalnız "Windows ..." diye söylendiyse true gelir (main/rehber_pencere.js)
 
   /* ---------- Çıktılar ---------- */
   const dosyaAd = (s) => `Yevmiye Fişi ${s.belge.no || s.turAd}`.slice(0, 50);
   function excel(s, b = {}, u = null) { const l = F.excelSayfalari(s, XY); if (u) { l[3].satirlar.push(...X.bilgi(u), ['İmza', 'Mali mühür / e-imza bu uygulamada doğrulanmadı']); l.push(X.satirSayfasi([u])); } return U.indir('xlsx-write', { ad: dosyaAd(s), sayfalar: l }, b); }
-  async function doldur(s, b = {}) {
+  // sesli: düğmeye elle basılmadı; ana süreç "Windows ..." iznini arar (index.js fis-ekran)
+  async function doldur(s, b = {}, sesli = false) {
     b.disabled = true;
     // KDV-2 ödeme fişi başka tarihlidir: ekrandaki fişe karışmasın diye gönderilmez
-    try { await bridge.invoke('fis-ekran', { tarih: s.belge.tarih, satirlar: s.satirlar.filter((x) => !s.fisTarih[x.fis]).map(({ fis, kod, ad, borc, alacak, not }) => ({ fis, kod, ad, borc, alacak, not })) }); } catch (e) { showToast(`Ekranda gösterilemedi: ${U.hataMetni(e)}`, 'err'); } finally { b.disabled = false; }
+    try { await bridge.invoke('fis-ekran', { ...(sesli ? { sesli } : {}), tarih: s.belge.tarih, satirlar: s.satirlar.filter((x) => !s.fisTarih[x.fis]).map(({ fis, kod, ad, borc, alacak, not }) => ({ fis, kod, ad, borc, alacak, not })) }); return true; } catch (e) { return showToast(`Ekranda gösterilemedi: ${U.hataMetni(e)}`, 'err'); } finally { b.disabled = false; }
   }
 
   /* ---------- Yevmiye fişi kartı ---------- */
@@ -125,11 +128,11 @@ if (typeof document !== 'undefined' && typeof store !== 'undefined' && window.FA
     // Belgede yalnız vergi/ödeme kuru varsa kullanıcı onaylamadan TL'ye çevrilmez
     const ka = !s.tamam && kotu.has('kur') && !b.kur && kyt && kyt.u && kyt.u.kurAday; if (ka) d.appendChild(dugme(`${ka.ad[0].toLocaleUpperCase('tr-TR')}${ka.ad.slice(1)} ${ka.v.toLocaleString('tr-TR', { maximumFractionDigits: 6 })}: doğru, bununla hesapla`, 'purple', () => { kyt.not.unshift(`Kur, belgedeki ${ka.ad} alanından senin onayınla alındı.`); const y = F.duzelt(b, { kur: String(ka.v).replace('.', ',') }); sonucKarti(F.isle(y, secim), secim, k, kyt); }));
     const yl = el('label', 'chk'); const yok = el('input'); yok.type = 'checkbox'; yok.checked = b.kdvYok; yl.append(yok, ' Belgede KDV yok'); d.appendChild(yl);
-    d.appendChild(dugme('Düzelt ve Yeniden Hesapla', 'teal', () => { try { const y = F.duzelt(b, Object.fromEntries(Object.entries(giris).map(([a, i]) => [a, i.value])), yok.checked); sonucKarti(F.isle(y, secim), secim, k, kyt); } catch (e) { showToast(e.message, 'err'); } }));
+    d.appendChild(dugme('Düzelt ve Yeniden Hesapla', 'teal', () => { try { const y = F.duzelt(b, Object.fromEntries(Object.entries(giris).map(([a, i]) => [a, i.value])), yok.checked); sonucKarti(F.isle(y, secim), secim, k, kyt); return true; } catch (e) { return showToast(e.message, 'err'); } }));
 
     if (s.tamam) {
       const r = ekle(el('div', 'row st-dugme')); r.appendChild(dugme('Formüllü .xlsx İndir', 'teal', (e) => excel(s, e.currentTarget, kyt && kyt.u)));
-      if (masaustu) { const e = dugme('Ekranda Göster / Doldur', 'purple', (x) => doldur(s, x.currentTarget)); e.title = 'Öndeki Excel ya da muhasebe ekranında satırların yerini işaretler; sen onaylayınca yazar. Ekran görüntüsü Gemini\'ye gider, kaydetmeyi sen yaparsın'; r.appendChild(e); }
+      if (masaustu) { const e = dugme('Ekranda Göster / Doldur', 'purple', (x) => doldur(s, x.currentTarget, x.isTrusted === false)); e.title = 'Öndeki Excel ya da muhasebe ekranında satırların yerini işaretler; sen onaylayınca yazar. Ekran görüntüsü Gemini\'ye gider, kaydetmeyi sen yaparsın'; r.appendChild(e); }
       if (window.vakaDugme) r.appendChild(window.vakaDugme(() => ({ tur: 'fatura', s })));
     }
     k.scrollIntoView({ block: 'nearest' });
@@ -166,7 +169,7 @@ if (typeof document !== 'undefined' && typeof store !== 'undefined' && window.FA
     k.appendChild(el('div', 'hint', 'Dosyalar bu cihazdan çıkmaz ve kaydedilmez. Mükerrer kontrolü bu oturumu kapsar; liste temizlenince ya da uygulama kapanınca sıfırlanır.')); kok.appendChild(k);
   }
   async function xmlYukle(dosyalar) {
-    const l = [...dosyalar]; if (!l.length) return; if (yukleniyor) { showToast('XML dosyaları okunuyor; bitmesini bekle.', 'info'); return; } yukleniyor = true; xBtn.disabled = true; const yeni = []; const oncekiOlay = olaylar.length; const f0 = firmaYaz(); if (f0 && !X.vknGecerli(f0)) showToast('Firmanın VKN/TCKN\'si hatalı görünüyor; yön belgelerden bulunacak.', 'info');
+    const l = [...dosyalar]; if (!l.length) return false; if (yukleniyor) { showToast('XML dosyaları okunuyor; bitmesini bekle.', 'info'); return false; } yukleniyor = true; xBtn.disabled = true; const yeni = []; const oncekiOlay = olaylar.length; const f0 = firmaYaz(); if (f0 && !X.vknGecerli(f0)) showToast('Firmanın VKN/TCKN\'si hatalı görünüyor; yön belgelerden bulunacak.', 'info');
     try {
       for (let i = 0; i < l.length; i++) {
         const d = l[i]; const ad = String(d.name || 'dosya.xml').slice(0, 80); durumEl.textContent = `XML okunuyor: ${i + 1} / ${l.length}`; const red = (o) => { if (olaylar.length < EN_COK) olaylar.push({ dosya: ad, ...o }); };
@@ -181,6 +184,7 @@ if (typeof document !== 'undefined' && typeof store !== 'undefined' && window.FA
       }
     } finally { yukleniyor = false; xBtn.disabled = false; durumEl.textContent = ''; }
     hesapla(); const m = olaylar.slice(oncekiOlay).filter((x) => x.mukerrer).length; if (m) showToast(`${m} mükerrer belge: ikinci kez fiş üretilmedi.`, 'err'); if (yeni.length === 1) kartAc(yeni[0]);
+    if (!m && !yeni.length) return showToast('Seçilen dosyalardan hiçbiri okunamadı; nedeni listede.', 'err'); return !m; // mükerrer belge sesli zinciri durdurur
   }
-  if (X && xBtn) { xBtn.addEventListener('click', () => { xSec.value = ''; xSec.click(); }); xSec.addEventListener('change', (e) => xmlYukle(e.target.files || [])); [xYon, xFirma].forEach((x) => x.addEventListener('change', () => { if (xmller().length) hesapla(); })); }
+  if (X && xBtn) { xBtn.addEventListener('click', () => { xSec.value = ''; xSec.click(); }); xSec.addEventListener('change', (e) => isBildir(e.target, xmlYukle(e.target.files || []))); [xYon, xFirma].forEach((x) => x.addEventListener('change', () => { if (xmller().length) hesapla(); })); }
 })();

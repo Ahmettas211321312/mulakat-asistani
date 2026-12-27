@@ -60,6 +60,8 @@ html.pwa, html.pwa body { height: 100vh; height: 100dvh; background: #121216; ov
 
   .pwa #studyoPanel summary, .pwa #beyanPanel summary, .pwa #komutPanel summary { min-height: 44px; display: flex; align-items: center; font-size: 15px; }
   .pwa #komutPanel { font-size: 14.5px; }
+  .pwa #sesliKart { position: fixed; z-index: 51; top: calc(122px + env(safe-area-inset-top)); left: 12px; right: 12px; margin: 0; font-size: 15px; padding: 12px; gap: 10px; box-shadow: 0 8px 24px rgba(0, 0, 0, 0.6); }
+  .pwa .sk-dugme button { min-height: 44px; font-size: 15px; flex: 1 1 auto; }
   .pwa .st-form label, .pwa .st-ozet span, .pwa .st-alt, .pwa .st-rozet, .pwa .grafik-ipucu, .pwa .grafik-baslik { font-size: 13px; }
   .pwa .st-tablo table { font-size: 13px; }
   /* Yevmiye fişi telefona sığsın: Alacak sütunu kaydırmadan görünür */
@@ -104,3 +106,4 @@ html.pwa, html.pwa body { height: 100vh; height: 100dvh; background: #121216; ov
 .pwa.goz #kurtarma { min-height: 0; padding: 3px 8px; white-space: normal; line-height: 1.35; }
 .pwa.goz #gozKenar { width: 44px; right: calc(7px + env(safe-area-inset-right)); top: 6px; bottom: calc(6px + env(safe-area-inset-bottom)); gap: 6px; }
 .pwa.goz #toastBar { position: fixed; top: auto; bottom: calc(214px + env(safe-area-inset-bottom)); left: 12px; right: 12px; }
+.pwa.goz #sesliKart { position: fixed; top: auto; bottom: calc(214px + env(safe-area-inset-bottom)); left: 12px; right: 12px; padding: 12px; }

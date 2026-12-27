@@ -4,7 +4,7 @@
  * ve yalnız anonim metni görür. Canlı mülakat hattına dokunmaz. */
 (() => {
   const V = window.VAKA; const kutu = $('vakaKutu'); if (!V || !kutu) return;
-  const el = (t, c, m) => { const e = document.createElement(t); if (c) e.className = c; if (m !== undefined) e.textContent = m; return e; }; const dugme = (m, c, f) => { const b = el('button', c, m); b.type = 'button'; b.addEventListener('click', f); return b; };
+  const el = (t, c, m) => { const e = document.createElement(t); if (c) e.className = c; if (m !== undefined) e.textContent = m; return e; }; const dugme = (m, c, f) => { const b = el('button', c, m); b.type = 'button'; b.addEventListener('click', (e) => isBildir(b, f(e))); return b; };
   const liste = []; const sayac = new Map(); const EN_COK = 60; let simdi = null; let calisan = null;
 
   function ekle(kaynak) {
@@ -16,7 +16,7 @@
   window.vakaDugme = (kaynak, ad = 'Provaya Ekle') => {
     let e = null; const b = dugme(ad, 'purple', () => {
       if (e && e.l.some((x) => liste.some((y) => y.id === x.id))) { window.provaAc(liste.find((y) => y.id === e.l[0].id) || e.l[0]); return; }
-      try { e = ekle(kaynak()); b.textContent = 'Provada Aç'; showToast(`Prova'ya eklendi (Türkçe ve İngilizce soru). ${maskeMetni(e.v)}`, 'ok'); } catch (x) { showToast(x.message, 'err'); }
+      try { e = ekle(kaynak()); b.textContent = 'Provada Aç'; showToast(`Prova'ya eklendi (Türkçe ve İngilizce soru). ${maskeMetni(e.v)}`, 'ok'); } catch (x) { return showToast(x.message, 'err'); }
     }); b.title = 'Unvan, numara ve tarih taşınmaz, tutarlar yuvarlanır. Vaka cihazda kurulur ve yalnız bu oturumda durur'; return b;
   };
 
@@ -31,15 +31,15 @@
   };
 
   async function zengin(b) {
-    const g = simdi; const U = window.STUDYO_ARAC; if (!g || calisan) return; if (!U || !store.get('gmKey', '')) { showToast('Zenginleştirme için Ayarlar (⚙) kısmından Gemini API anahtarını gir. Vaka modelsiz de kullanılır.', 'info'); return; }
+    const g = simdi; const U = window.STUDYO_ARAC; if (!g || calisan) return false; if (!U || !store.get('gmKey', '')) { showToast('Zenginleştirme için Ayarlar (⚙) kısmından Gemini API anahtarını gir. Vaka modelsiz de kullanılır.', 'info'); return false; }
     const c = new AbortController(); calisan = c; const t = setTimeout(() => c.abort(), 45000); b.disabled = true; b.textContent = 'Yazılıyor...'; let son = 'Yanıt alınamadı.';
     try {
       for (const m of U.modeller()) {
         const r = await U.gonder(m, V.istekKur(g.vaka, g.vaka.dil), c.signal); if (!r.ok) { son = r.hata || `HTTP ${r.status}`; if (r.status === 401 || r.status === 403) break; continue; }
         const a = r.json && r.json.candidates && r.json.candidates[0]; const metin = ((a && a.content && a.content.parts) || []).filter((x) => typeof x.text === 'string' && !x.thought).map((x) => x.text).join('');
-        const v = V.zenginlestir(g.vaka, g.vaka.dil, metin); const s = /_(\d+)$/.exec(g.id); const y = V.provaKalemi(v, g.vaka.dil, s ? Number(s[1]) : 1); const i = liste.findIndex((x) => x.id === g.id); if (i >= 0) liste[i] = y; if (simdi === g) window.provaAc(y); showToast('Vaka modelle yeniden yazıldı; rakamlar ve kayıt aynı.', 'ok'); return;
+        const v = V.zenginlestir(g.vaka, g.vaka.dil, metin); const s = /_(\d+)$/.exec(g.id); const y = V.provaKalemi(v, g.vaka.dil, s ? Number(s[1]) : 1); const i = liste.findIndex((x) => x.id === g.id); if (i >= 0) liste[i] = y; if (simdi === g) window.provaAc(y); return showToast('Vaka modelle yeniden yazıldı; rakamlar ve kayıt aynı.', 'ok');
       }
-      showToast(`Zenginleştirilemedi: ${son}`, 'err');
-    } catch (e) { showToast(e.name === 'AbortError' ? 'Zaman aşımı; şablon korundu.' : e.message, 'err'); } finally { clearTimeout(t); calisan = null; b.disabled = false; b.textContent = 'Modelle Zenginleştir'; }
+      return showToast(`Zenginleştirilemedi: ${son}`, 'err');
+    } catch (e) { return showToast(e.name === 'AbortError' ? 'Zaman aşımı; şablon korundu.' : e.message, 'err'); } finally { clearTimeout(t); calisan = null; b.disabled = false; b.textContent = 'Modelle Zenginleştir'; }
   }
 })();

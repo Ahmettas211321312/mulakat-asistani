@@ -10,7 +10,7 @@ contextBridge.exposeInMainWorld('rehber', {
   },
   komut(s) { ipcRenderer.send('rehber-komut', String(s)); },
   onay(no) { ipcRenderer.send('rehber-onay', Number(no)); },
-  iptal() { ipcRenderer.send('rehber-iptal'); },
+  iptal(neden) { ipcRenderer.send('rehber-iptal', neden === 'sure' ? 'sure' : ''); }, // 'sure': 8 sn söz gelmedi
   dinle() { ipcRenderer.send('rehber-dinle'); },
   fare(v) { ipcRenderer.send('rehber-fare', !!v); }
 });

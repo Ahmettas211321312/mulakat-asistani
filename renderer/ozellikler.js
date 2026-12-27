@@ -59,7 +59,8 @@ if (_hasDOM) (() => {
     if (starInput.value.trim() && !starInput.dataset.confirmReplace) {
       starInput.dataset.confirmReplace = '1';
       setTimeout(() => { delete starInput.dataset.confirmReplace; }, 4000);
-      return showToast('Kutuda hikâye var. Üzerine yazmak için 4 sn içinde tekrar bas.', 'info');
+      showToast('Kutuda hikâye var. Üzerine yazmak için 4 sn içinde tekrar bas.', 'info');
+      return false;
     }
     delete starInput.dataset.confirmReplace;
     starDraftBtn.disabled = true;
@@ -74,9 +75,9 @@ if (_hasDOM) (() => {
         }
       });
       starInput.value = text.replace(/^•\s*/gm, '').trim();
-      showToast('Taslak hazır. Gözden geçir, rakamları düzelt ve "Kaydet ve Kapat"a bas.', 'ok');
+      return showToast('Taslak hazır. Gözden geçir, rakamları düzelt ve "Kaydet ve Kapat"a bas.', 'ok');
     } catch (err) {
-      showToast('STAR taslağı oluşturulamadı: ' + (err && err.message ? err.message : err), 'err');
+      return showToast('STAR taslağı oluşturulamadı: ' + (err && err.message ? err.message : err), 'err');
     } finally {
       starDraftBtn.disabled = false;
       starDraftBtn.textContent = old;
@@ -226,8 +227,10 @@ async function generateThankYouMail(history, btn) {
     });
     setAnswerText(ansEl, text);
     scrollCardIntoView(card);
+    return true;
   } catch (err) {
     setAnswerText(ansEl, 'Hata: ' + (err && err.message ? err.message : err));
+    return false;
   } finally {
     if (btn) btn.disabled = false;
   }
@@ -437,7 +440,8 @@ if (_hasDOM) (() => {
   }
   $('provaNextBtn').onclick = () => {
     const g = provaPick(topicSel.value);
-    if (g) soruYaz(g);
+    if (!g) return false;
+    soruYaz(g);
   };
 
   const synth = window.speechSynthesis;
@@ -446,7 +450,7 @@ if (_hasDOM) (() => {
     speakBtn.title = 'Bu sistemde sesli okuma yok';
   } else {
     speakBtn.onclick = () => {
-      if (!provaCurrent) return;
+      if (!provaCurrent) return false;
       try {
         synth.cancel();
         const u = new SpeechSynthesisUtterance(provaCurrent.q);
@@ -458,17 +462,17 @@ if (_hasDOM) (() => {
         u.rate = 1;
         synth.speak(u);
       } catch (err) {
-        showToast('Sesli okuma başlatılamadı.', 'err');
+        return showToast('Sesli okuma başlatılamadı.', 'err');
       }
     };
   }
 
   $('provaScoreBtn').onclick = () => {
-    if (!provaCurrent) return showToast('Önce "Yeni Soru"ya bas.', 'info');
+    if (!provaCurrent) { showToast('Önce "Yeni Soru"ya bas.', 'info'); return false; }
     const text = ans.value.trim();
-    if (text.split(/\s+/).filter(Boolean).length < 3) return showToast('Puanlamak için cevabını yaz (en az birkaç kelime).', 'info');
+    if (text.split(/\s+/).filter(Boolean).length < 3) { showToast('Puanlamak için cevabını yaz (en az birkaç kelime).', 'info'); return false; }
     const r = provaRenderResult(provaCurrent, text);
-    if (!r) return;
+    if (!r) return false;
     const h = provaHistory();
     h.push({ id: provaCurrent.id, score: r.score, pass: r.pass, ts: Date.now() });
     store.set(PROVA_HISTORY_KEY, h.slice(-PROVA_HISTORY_MAX));
@@ -873,11 +877,11 @@ const MZ_429_WAIT_MS = 15000;  // 429 sonrası tek tekrar öncesi bekleme
 async function runMevzuatCheck() {
   const btn = $('mevzuatCheckBtn');
   const out = $('mevzuatResult');
-  if (mzRunning || !btn || !out) return;
+  if (mzRunning || !btn || !out) return false;
   if (!_MUH || !_MUH.BLOCKS || !_MUH.blockFullText) return showToast('Mevzuat modülü yüklenemedi.', 'err');
   if (!store.get('gmKey', '')) return showToast('Önce Gemini API anahtarını gir ve kaydet.', 'err');
   // 16 aramalı istek kotayı zorlar: görüşme sırasında canlı cevaplarla yarışmasın
-  if (isListening) return showToast('Mevzuat kontrolünü görüşme dışında çalıştır (önce Dinlemeyi durdur).', 'info');
+  if (isListening) { showToast('Mevzuat kontrolünü görüşme dışında çalıştır (önce Dinlemeyi durdur).', 'info'); return false; }
   mzRunning = true;
   btn.disabled = true;
   const ids = _MUH.BLOCKS.filter((b) => !b.noCheck).map((b) => b.id); // Excel gibi mevzuat dışı bloklar atlanır
@@ -934,6 +938,7 @@ async function runMevzuatCheck() {
       : `${done}: düzeltme önerisi yok.`;
     mzStatus = (stopReason ? stopReason + '\n' : '') + status + (errors.length ? `\nKontrol edilemeyen: ${errors.join(' | ')}` : '');
     mzRender(out, suggestions, mzStatus);
+    return !stopReason;
   } finally {
     mzRunning = false;
     btn.disabled = false;
@@ -1133,12 +1138,13 @@ if (_hasDOM) (() => {
   const btn = $('updateInstallBtn');
   if (btn) {
     btn.onclick = async () => {
-      if (isListening) return showToast('Önce Dinlemeyi durdur; güncelleme görüşme sırasında kurulmaz.', 'info');
+      if (isListening) { showToast('Önce Dinlemeyi durdur; güncelleme görüşme sırasında kurulmaz.', 'info'); return false; }
       if (typeof flushAllPendingSaves === 'function') flushAllPendingSaves();
       btn.disabled = true;
       let ok = false;
       try { ok = await bridge.invoke('update-install'); } catch {}
       if (!ok) { btn.disabled = false; showToast('Güncelleme şu an kurulamadı; uygulamayı kapatınca otomatik kurulur.', 'info'); }
+      return !!ok;
     };
   }
   refreshUpdateStatus();
@@ -1430,7 +1436,7 @@ function renderSectorPanel() {
   roleIn.addEventListener('change', saveLabels);
   const btn = sectorEl('button', { className: 'teal', textContent: busy ? 'Hazırlanıyor...' : 'Profili Yenile', disabled: !name || busy });
   btn.title = 'Şirket özeti + iş ilanından (ve elle yazdığın sektör/rol ile) 60-80 kelimelik özet ve 6-8 soru üretir (1 Gemini isteği).';
-  btn.onclick = () => refreshSectorProfile(name, { manual: { sector: secIn.value, roleFocus: roleIn.value } });
+  btn.onclick = () => refreshSectorProfile(name, { manual: { sector: secIn.value, roleFocus: roleIn.value } }).then((p) => !!p); // null: yapılamadı
   row.append(secIn, roleIn, btn);
   el.appendChild(row);
 

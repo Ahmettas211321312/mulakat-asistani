@@ -109,6 +109,8 @@
     .goz #kurtarma { font-size: 13px; line-height: 20px; padding: 0 8px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; box-shadow: none; }
     .goz #toastBar { position: absolute; left: 6px; right: 40px; bottom: 3px; margin: 0; z-index: 7; }
     .goz #toastBar:not(.err):not(.komut) { display: none !important; } /* sesli komutun kısa bildirimi şeritte de görünür */
+    .goz .popup > #sesliKart.acik:not(#toastBar):not(#answerBox):not(#kurtarmaYuva):not(#gozKenar) { display: flex !important; } /* onay ve seçim kartı da: yukarıdaki kuraldan daha özgül */
+    .goz #sesliKart { position: absolute; left: 6px; right: 40px; top: 3px; bottom: 3px; margin: 0; padding: 5px 8px; gap: 4px; z-index: 8; overflow: hidden; -webkit-app-region: no-drag; }
     .goz #gozKenar { display: flex; flex-direction: column; gap: 4px; position: absolute; right: 6px; top: 5px; bottom: 5px; width: 28px; }
     #gozKenar button { flex: 1; display: flex; align-items: center; justify-content: center; padding: 0; }
     /* 2. Tur raporu */
@@ -135,6 +137,11 @@
     #memoryStatus { color: #60a5fa; font-weight: 600; }
     #latStatus { font-weight: 600; margin-right: 6px; cursor: pointer; }
     #latPanel { display: none; flex-direction: column; gap: 6px; background: #0f172a; padding: 8px 9px; border-radius: 8px; margin-bottom: 6px; border: 1px solid #0ea5e9; flex-shrink: 0; max-height: 45vh; overflow-y: auto; font-size: 11.5px; }
+    /* Sesli komutun onay ve seçim kartı (renderer/sesli_komut.js): süreli, düğmeli; şeritte de görünür */
+    #sesliKart { display: none; flex-direction: column; gap: 5px; background: #1c1917; border: 1px solid #f59e0b; border-radius: 8px; padding: 7px 9px; margin-bottom: 6px; font-size: 12px; line-height: 1.4; color: #fef3c7; flex-shrink: 0; }
+    #sesliKart.secim { background: #0c1a2b; border-color: #38bdf8; color: #e0f2fe; }
+    .sk-ust { display: flex; justify-content: space-between; gap: 8px; } .sk-sure { font-variant-numeric: tabular-nums; opacity: 0.8; } .sk-metin { overflow-wrap: anywhere; }
+    .sk-dugme { display: flex; flex-wrap: wrap; gap: 6px; } .sk-dugme button { font-size: 12px; padding: 5px 10px; } .sk-dugme .sk-onay { background: #b91c1c; border-color: #ef4444; }
     /* Sesli komut listesi (renderer/sesli_komut.js) ve dosya seçmek için dokunulacak düğmenin işareti */
     #komutPanel { display: none; flex-direction: column; gap: 6px; background: #0f172a; padding: 8px 9px; border-radius: 8px; margin-bottom: 6px; border: 1px solid #14b8a6; flex: 0 1 auto; max-height: 72vh; overflow-y: auto; font-size: 11.5px; color-scheme: dark; }
     #komutPanel > * { flex-shrink: 0; }
@@ -291,6 +298,7 @@
   <div class="popup" id="popupRoot">
     <div id="ghostBanner">HAYALET MOD AÇIK (Tıklamalar arkaya geçer) — Kapatmak için: Ctrl + Shift + T</div>
     <div id="toastBar"></div>
+    <div id="sesliKart" role="alertdialog" aria-label="Sesli komut: onay ya da seçim"></div>
 
     <div class="topbar">
       <span>Copilot PRO</span>
@@ -609,7 +617,7 @@
       <div id="editsList" class="mevzuat-result" style="display:none;"></div>
       <div id="rehberAyar" style="display:flex; flex-direction:column; gap:6px;">
         <div class="row">
-          <span class="hint" style="flex:1;" title="Sesle ya da yazıyla site ve uygulama açar, pencere, sekme ve sesi yönetir, ekrandaki yeri işaretler; tıklama ve yazmayı onayınla yapar. Aşağıdaki örnekler yerelde çözülür; ekrana bakması gereken komutlarda ekran görüntüsü Google'a gider.">Ekran Rehberi (Ctrl+Shift+R) · Esc durdurur</span>
+          <span class="hint" style="flex:1;" title="Sesle ya da yazıyla site ve uygulama açar, pencere, sekme ve sesi yönetir, ekrandaki yeri işaretler; tıklama ve yazmayı onayınla yapar. Bilgisayar komutları yalnız başında Windows denince çalışır. Aşağıdaki örnekler yerelde çözülür; ekrana bakması gereken Windows komutlarında ekran görüntüsü Google'a gider.">Ekran Rehberi (Ctrl+Shift+R) · Esc durdurur</span>
           <select id="rehberProfil" title="Rehber profili">
             <option value="">Profil: otomatik</option>
             <option value="muhasebe">Muhasebe &amp; ERP</option>
@@ -633,11 +641,12 @@
           <summary style="cursor:pointer; font-size:11.5px; color:#7dd3fc;">Sesli komut örnekleri</summary>
           <div class="hint" style="line-height:1.6;">
             <div>Copilot PRO: "göz temasını aç", "hızı yavaşa al ve yazıyı büyüt", "mizan yükle", "Kaya Tekstil şirketini kaydet ve kapat" (tamamı: Sesli Komut Listesi)</div>
-            <div>Site ve arama: "Twitter aç", "YouTube'da KDV tevkifatı ara", "Google'da ... ara", "GİB aç", "İnteraktif Vergi Dairesi aç", "TCMB kurlarını aç"</div>
-            <div>Pencere ve sekme: "tam ekran yap", "küçült", "pencere değiştir", "Excel'e geç", "yeni sekme", "sekmeyi kapat", "geri", "yenile"</div>
-            <div>Ses: "sesi aç", "sesi biraz kıs", "sustur", "müziği durdur", "sonraki şarkı"</div>
-            <div>Sayfa ve yazı: "aşağı kaydır", "en alta in", "şunu yaz: ..." (yazmadan önce onay sorar)</div>
             <div>Belge: "ekrandaki faturayı işle", "yevmiye fişini çıkar ve Excel'e aktar"</div>
+            <div><b>Bilgisayar komutları "Windows" diye başlar.</b> Ön ek yoksa hiçbiri çalışmaz.</div>
+            <div>Site ve arama: "Windows, Twitter aç", "Windows, YouTube'da KDV tevkifatı ara", "Windows, GİB aç", "Windows, TCMB kurlarını aç"</div>
+            <div>Pencere ve sekme: "Windows, tam ekran yap", "Windows, Excel'e geç", "Windows, yeni sekme", "Windows, sekmeyi kapat"</div>
+            <div>Ses: "Windows, sesi biraz kıs", "Windows, sustur", "Windows, müziği durdur"</div>
+            <div>Sayfa ve yazı: "Windows, aşağı kaydır", "Windows, şunu yaz: ..." (yazmadan önce onay sorar)</div>
           </div>
         </details>
       </div>
@@ -693,7 +702,8 @@
         <b>Sesli Komutlar</b>
         <button id="komutKapat" title="Kapat (Esc)">✕</button>
       </div>
-      <div class="hint">"Hey Copilot" de, ardından komutu söyle. Komutları "ve", "sonra", "ardından" ile bağlayabilirsin: "göz temasını aç ve hızı yavaşa al". İngilizce karşılıkları da çalışır ("slow down", "close settings").</div>
+      <div class="hint">"Hey Copilot" de, ardından komutu söyle. Kendi sözlerinle de söyleyebilirsin; emin olunmazsa 8 sn seçenek gösterilir: "birinci", "mikrofon" ya da "iptal" de. Komutları "ve", "sonra", "ardından" ile bağlayabilirsin: "göz temasını aç ve hızı yavaşa al". İngilizce karşılıkları da çalışır ("slow down", "close settings").</div>
+      <div class="hint">Bütün sözler Copilot PRO içindir. Bilgisayarı yönetmek için cümleye "Windows" diye başla: "Windows, Excel'i aç" (yalnız bilgisayar sürümünde). Silen, yedekten yükleyen ve ekran korumasını kapatan işler "Hey Copilot, onayla" ister. Tek mikrofonda karşı taraf da duyulduğu için bunlar ve "uygulamayı kapat", karttaki kodla ya da düğmeyle onaylanır.</div>
       <div id="komutListe"></div>
     </div>
     <div id="answerBox" class="box">Soru duyulduğunda cevap anında burada akacak...</div>
@@ -747,6 +757,7 @@
   <script src="renderer/donem_sonu.js"></script>
   <script src="renderer/vaka.js"></script>
   <script src="renderer/vaka_akis.js"></script>
+  <script src="renderer/sesli_niyet.js"></script>
   <script src="renderer/sesli_komut.js"></script>
 </body>
 </html>

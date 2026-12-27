@@ -341,8 +341,12 @@ test('Dinle açıkken yalnız aday kanalı tetikler: görüşmeci ve hoparlörde
   aday.result('Hey Copilot', { is_final: true });
   assert.equal(tetik(), 2);
   h.advance(20000);
-  gorusmeci.result('We use Copilot in our team', { is_final: true }); aday.result('hey copilot', { is_final: true });
+  gorusmeci.result('Did you say hey Copilot just now', { is_final: true }); aday.result('hey copilot', { is_final: true });
   assert.equal(tetik(), 2, 'görüşmecinin sözü mikrofona sızmış olabilir');
+  h.advance(20000);
+  gorusmeci.result('We use Copilot in our team', { is_final: true }); aday.result('hey copilot', { is_final: true });
+  assert.equal(tetik(), 3, 'görüşmecinin yalnız "Copilot" demesi kullanıcının sözünü kilitlemez');
+  for (const ek of [{ is_final: false }, { is_final: true, speech_final: false }]) { h.advance(20000); gorusmeci.result('so you say hey Copilot', ek); aday.result('hey copilot', { is_final: true }); assert.equal(tetik(), 3, `görüşmecinin henüz bitmemiş cümlesi de sayılır: ${JSON.stringify(ek)}`); }
   assert.equal(h.sockets.length, 2, 'ana pencerede yeni soket yok');
   const kapali = cift({ uyandirma: false }); kapali.aday.result('Hey Copilot', { is_final: true });
   assert.equal(kapali.tetik(), 0);
@@ -391,7 +395,7 @@ test('Uyanınca rehber açılıp dinler; iş üstündeyken dokunulmaz, sonuç ek
   await o.r.komut('dosyayı sil'); assert.deepEqual([o.r.durum(), o.durumlar.at(-1)], ['bitti', 'bitti']);
   assert.equal(o.r.uyan(), true);
   assert.deepEqual([o.pencereler.length, o.son().log.at(-1).durum, o.son().log.at(-1).uyandirma], [1, 'dinliyor', true]);
-  o.r.komut("Hey Copilot, YouTube'da KDV ara"); await tick(); await tick();
+  o.r.komut("Hey Copilot, Windows, YouTube'da KDV ara"); await tick(); await tick();
   assert.deepEqual(o.acilan, ['https://www.youtube.com/results?search_query=KDV']);
   o.r.kapat(); assert.equal(o.durumlar.at(-1), 'kapali');
   o.r.ac(); o.tik('rehber-hazir'); assert.equal(o.son().log.find((x) => x.basla).uyandirma, undefined, 'kısayolla açılınca süre sınırı yok'); o.r.kapat();
@@ -399,7 +403,7 @@ test('Uyanınca rehber açılıp dinler; iş üstündeyken dokunulmaz, sonuç ek
 
 // renderer/rehber.js gerçek kodu, sahte sayfa ve sahte Deepgram ile
 function rehberSayfasi() {
-  const el = {}; const soket = []; const zaman = new Map(); let id = 0; let durum; const giden = [];
+  const el = {}; const soket = []; const zaman = new Map(); let id = 0; let durum; const giden = []; const nedenler = [];
   const eleman = (k) => (el[k] ||= { id: k, value: '', textContent: '', hidden: false, firstChild: null, classList: { add() {}, remove() {}, toggle() {} }, addEventListener(o, f) { this['on_' + o] = f; }, focus() {}, setAttribute() {}, appendChild() {} });
   class WS { constructor(u) { this.url = new URL(u); this.readyState = 0; soket.push(this); } send() {} close() { this.readyState = 3; } yazi(t, x = {}) { this.onmessage({ data: JSON.stringify({ type: 'Results', channel: { alternatives: [{ transcript: t }] }, ...x }) }); } }
   const ctx = vm.createContext({ console, URL, URLSearchParams, WebSocket: WS, innerWidth: 1000, innerHeight: 600, MediaRecorder: Object.assign(class { start() {} stop() {} }, { isTypeSupported: () => true }),
@@ -407,11 +411,13 @@ function rehberSayfasi() {
     document: { getElementById: eleman, addEventListener() {}, createElementNS: () => ({ setAttribute() {} }), createElement: () => ({}) }, addEventListener() {},
     setTimeout: (f, ms) => { zaman.set(++id, { f, ms }); return id; }, clearTimeout: (k) => zaman.delete(k) });
   ctx.window = ctx;
-  ctx.rehber = { durum: (f) => { durum = f; return () => {}; }, komut: (s) => giden.push(['komut', s]), iptal: () => giden.push(['iptal']), onay() {}, dinle() {}, fare() {} };
+  ctx.rehber = { durum: (f) => { durum = f; return () => {}; }, komut: (s) => giden.push(['komut', s]), iptal: (neden) => { giden.push(['iptal']); nedenler.push(neden || ''); }, onay() {}, dinle() {}, fare() {} };
   new vm.Script(src('renderer/rehber.js')).runInContext(ctx);
   // 8 sn'lik sessizlik sınırı; aynı süredeki "bağlantı kurulamadı" sayacı soket açılınca etkisizdir
   const sekizSn = () => { for (const [k, z] of [...zaman]) if (z.ms === 8000) { zaman.delete(k); z.f(); } };
-  return { soket, giden, el, sekizSn, durum: (o) => durum(o) };
+  // Sayfadaki ms süreli zamanlayıcıları elle çalıştırır; kaç tane çalıştığını döndürür
+  const calis = (ms) => { let n = 0; for (const [k, z] of [...zaman]) if (z.ms === ms) { zaman.delete(k); z.f(); n++; } return n; };
+  return { soket, giden, nedenler, el, sekizSn, calis, durum: (o) => durum(o) };
 }
 
 test('Komut dinlemesi mülakat dilinden bağımsız Türkçedir (language=tr); uyanınca 8 sn söz gelmezse kapanır, söz gelirse beklenir', async () => {
@@ -436,6 +442,27 @@ test('Komut dinlemesi mülakat dilinden bağımsız Türkçedir (language=tr); u
   const e = rehberSayfasi();
   e.durum({ durum: 'dinliyor', basla: true, dgKey: 'd' }); await tick(); e.soket[0].readyState = 1; e.soket[0].onopen(); e.sekizSn();
   assert.deepEqual([e.giden, e.soket[0].url.searchParams.get('language')], [[], 'tr'], 'kısayolla açılınca eski davranış');
+});
+
+test('P1-11: Deepgram bağlantısı koparsa rehber yeniden bağlanır; söylenen söz ve "speech_final" kaybı komutu düşürmez', async () => {
+  const ac = async (ek = {}) => { const s = rehberSayfasi(); s.durum({ durum: 'dinliyor', basla: true, dgKey: 'd', ...ek }); await tick(); s.soket[0].readyState = 1; s.soket[0].onopen(); return s; }; const kop = (w) => { w.readyState = 3; w.onclose(); };
+  { const s = await ac(); kop(s.soket[0]); assert.match(s.el.bilgi.textContent, /yeniden bağlanıyor/); assert.equal(s.calis(400), 1); await tick(); assert.equal(s.soket.length, 2, 'yeni bağlantı'); s.soket[1].readyState = 1; s.soket[1].onopen(); s.soket[1].yazi('hızı yavaşa al', { is_final: true, speech_final: true }); assert.deepEqual(s.giden, [['komut', 'hızı yavaşa al']]); }
+  { const s = await ac(); s.soket[0].yazi('ayarları', { is_final: true }); kop(s.soket[0]); assert.deepEqual(s.giden, [['komut', 'ayarları']], 'kopmadan önce söylenen söz işlenir'); }
+  { const s = await ac(); s.soket[0].yazi('ayarları aç', { is_final: true }); assert.deepEqual(s.giden, []); assert.equal(s.calis(1500), 1); assert.deepEqual(s.giden, [['komut', 'ayarları aç']], 'speech_final gelmedi'); s.soket[0].yazi('', { is_final: true, speech_final: true }); assert.equal(s.giden.length, 1, 'geç gelen işaret ikinci kez çalıştırmaz'); }
+  { const s = await ac(); s.soket[0].yazi('ayarları', {}); s.soket[0].yazi('ayarları kapat', {}); assert.equal(s.calis(4000), 1); assert.deepEqual(s.giden, [['komut', 'ayarları kapat']], 'kesin metin hiç gelmedi'); }
+  { const s = await ac(); for (const ms of [400, 1200, 3000]) { kop(s.soket.at(-1)); assert.equal(s.calis(ms), 1, String(ms)); await tick(); s.soket.at(-1).readyState = 1; s.soket.at(-1).onopen(); } kop(s.soket.at(-1)); assert.match(s.el.bilgi.textContent, /sürekli kopuyor/); assert.equal(s.soket.length, 4, 'sınırsız yeniden bağlanma yok'); }
+  { const s = await ac(); for (const ms of [400, 1200]) { kop(s.soket.at(-1)); assert.equal(s.calis(ms), 1); await tick(); s.soket.at(-1).readyState = 1; s.soket.at(-1).onopen(); } s.soket.at(-1).yazi('ayarları', {}); kop(s.soket.at(-1)); assert.equal(s.calis(400), 1, 'söz duyulan bağlantı sağlamdır: sayaç baştan başlar'); }
+  { const s = await ac(); s.durum({ durum: 'dusunuyor' }); for (const w of s.soket) w.onclose?.(); for (const ms of [400, 1200, 3000]) assert.equal(s.calis(ms), 0, 'dinlemeyen çubuk yeniden bağlanmaz'); assert.equal(s.soket.length, 1); }
+  { const s = await ac({ uyandirma: true }); s.soket[0].yazi('ses kanalını değiştir', { is_final: true, speech_final: true }); s.durum({ bilgi: 'Hangisi? 1 · Yalnız mikrofon' }); assert.match(s.el.bilgi.textContent, /Hangisi/); assert.equal(s.soket.length, 1, 'aynı bağlantı dinlemeyi sürdürür'); s.soket[0].yazi('birinci', { is_final: true, speech_final: true }); assert.deepEqual(s.giden.at(-1), ['komut', 'birinci']); s.sekizSn(); assert.deepEqual([s.giden.at(-1), s.nedenler], [['iptal'], ['sure']], 'süre dolması Esc\'ten ayrıdır'); }
+});
+
+test('P1-12: motor hazırlanırken çökerse ya da yanıt vermezse nöbet yeniden denenir; 10 dakikada üç çökmede durur', async (t) => {
+  const f = nobetci({ acilmaz: true }); const r = []; for (let i = 0; i < 3; i++) r.push(await f.n.basla('orta')); assert.deepEqual([r.map((x) => x.durum), r.map((x) => x.yeniden), f.surecler.length], [['hata', 'hata', 'hata'], [true, true, false], 3]); assert.match(r[0].mesaj, /açılamadı/);
+  const { h, bekle, iz, etiket } = arayuz(); const cevap = [{ durum: 'hata', mesaj: 'Uyandırma motoru açılamadı.', yeniden: true }, { durum: 'nobet', mesaj: '' }]; const asil = h.bridge.invoke; let n = 0; h.bridge.invoke = async (k, v) => (k === 'uyandirma-basla' ? cevap[Math.min(n++, 1)] : asil(k, v));
+  await bekle(1600); assert.deepEqual([n, iz.mikrofon.length, etiket()], [1, 0, 'Uyandırma motoru açılamadı.']); await bekle(5100); assert.equal(n, 2, 'arayüz 5 sn sonra yeniden dener'); assert.match(etiket(), /^Nöbette/); const k = arayuz(); let m = 0; k.h.bridge.invoke = async (x) => { if (x === 'uyandirma-basla') { m++; return { durum: 'hata', mesaj: 'Olmadı.', yeniden: false }; } return {}; }; await k.bekle(60000); assert.equal(m, 1, 'sınır dolduysa denenmez');
+  // Süreç açılır ama hiç yanıt vermez: 20 sn sonra kapatılır, yeniden denenir ve aynı sınıra sayılır
+  t.mock.timers.enable({ apis: ['setTimeout', 'Date'], now: 1e12 }); const y = nobetci({ d: { fork: () => { const p = Object.assign(new EventEmitter(), { postMessage() {}, kill() { p.oldu = true; } }); y.acilan = [...(y.acilan || []), p]; return p; } } }); const s = [];
+  for (let i = 0; i < 3; i++) { const b = y.n.basla('orta'); t.mock.timers.tick(20000); s.push(await b); } assert.deepEqual([s.map((x) => x.yeniden), y.acilan.map((p) => p.oldu)], [[true, true, false], [true, true, true]]); assert.match(s[0].mesaj, /yanıt vermedi/);
 });
 
 test('Yerel komut sözlüğü yalnız Türkçe komutları çözer', () => {

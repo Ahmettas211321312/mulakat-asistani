@@ -178,3 +178,118 @@ test('Kapanış: pencere Ekran Rehberi açıkken kapatılırsa (Alt+F4) rehber v
   const w = await app.browserWindow(pencere);
   await kapat(app, () => w.evaluate((x) => x.close()));
 });
+
+/* ---------- Sesli komutlar: söz, ana sürecin gerçek kanalından ("sesli-komut") gelir; ses tanımanın kendisi denenmez ---------- */
+// Sıra numarası, ana sürecin her rehber açılışında verdiği numaradır: aynı sözün gerçekten yeniden söylendiğini gösterir
+let sira = 0;
+const soyle = (app, soz) => app.evaluate(({ BrowserWindow }, [m, no]) => { BrowserWindow.getAllWindows().find((w) => /index\.html$/.test(w.webContents.getURL())).webContents.send('sesli-komut', m, { no }); }, [soz, ++sira]);
+// Bilgisayara dokunan her yol sayılır: adres ve dosya açma (gerçekten açılmaz), alt süreç, ekran görüntüsü
+const osSayaci = async (app) => {
+  await app.evaluate(({ shell, desktopCapturer }) => {
+    const iz = global.__osIzi = { adres: [], surec: [], goruntu: 0 }; const surec = process.mainModule.require('child_process').ChildProcess.prototype; const { spawn } = surec; const { getSources } = desktopCapturer;
+    shell.openExternal = async (u) => { iz.adres.push(u); }; shell.openPath = async (p) => { iz.adres.push(p); return ''; };
+    surec.spawn = function say(o) { iz.surec.push(o.file); return spawn.call(this, o); }; // modüllerin yüklenirken aldığı spawn da buradan geçer
+    desktopCapturer.getSources = function say(...a) { iz.goruntu++; return getSources.apply(this, a); };
+  });
+  return () => app.evaluate(() => global.__osIzi);
+};
+const rehberYaz = async (rehber, soz) => { await rehber.locator('#komut').fill(soz); await kapatarak(rehber.locator('#komut').press('Enter')); };
+
+test('Sesli komut: gerçek düğmelere bağlanır; seçim kartı ve onay fareyle, klavyeyle ve sözle çalışır, şirket değişince onay düşer', async ({ uyg: { app, pencere } }) => {
+  const kart = pencere.locator('#sesliKart'); const bildirim = pencere.locator('#toastBar'); const deger = (id) => pencere.locator(id).inputValue();
+  await soyle(app, 'göz temasını aç ve yazıyı büyüt');
+  await expect(pencere.locator('html')).toHaveClass(/\bgoz\b/);
+  await expect.poll(() => pencere.evaluate(() => window.copilot.loadDbSync().ansFontSize)).toBe('14px');
+
+  await test.step('Seçim kartı (şeritte ve normal görünümde)', async () => {
+    await soyle(app, 'ses kanalını değiştir');
+    await expect(kart).toBeVisible();
+    await expect(kart.locator('button')).toHaveText(['1 · Yalnız mikrofon', '2 · Yalnız sistem sesi', '3 · Çift kanal', 'İptal']);
+    await soyle(app, 'yazıyı büyüt'); // seçim açıkken başka komut kabul edilmez
+    await expect(bildirim).toContainText('Önce seç');
+    await kart.getByText('3 · Çift kanal').click();
+    await expect(kart).toBeHidden();
+    await expect.poll(() => deger('#audioSource')).toBe('both');
+    expect(await deger('#fontSizeSelect')).toBe('14px');
+    await soyle(app, 'göz temasını kapat');
+    await expect(pencere.locator('html')).not.toHaveClass(/\bgoz\b/);
+    await soyle(app, 'hızı değiştir'); await expect(kart).toBeVisible(); await pencere.keyboard.press('1');
+    await expect.poll(() => deger('#paceSelect')).toBe('slow');
+    await soyle(app, 'ses kanalını değiştir'); await expect(kart).toBeVisible(); await soyle(app, 'mikrofon');
+    await expect.poll(() => deger('#audioSource')).toBe('mic');
+  });
+  await test.step('Onay', async () => {
+    for (const ad of ['Kaya Tekstil', 'Deniz Gıda']) { await soyle(app, `${ad} şirketini kaydet`); await expect(bildirim).toContainText(`Şirket kaydedildi: ${ad}`); }
+    await soyle(app, 'Kaya Tekstil şirketini sil'); await expect(kart).toContainText('Kaya Tekstil profili');
+    await kart.getByText('Vazgeç').click(); await expect(kart).toBeHidden();
+    await soyle(app, 'Kaya Tekstil şirketini sil'); await expect(kart).toBeVisible();
+    await ayarlariAc(pencere); await pencere.locator('#profileSelect').selectOption('Kaya Tekstil'); // onay başka şirket açıkken istenmişti
+    await expect(kart).toBeHidden(); await soyle(app, 'onayla'); await expect(bildirim).toContainText('Onay bekleyen işlem yok');
+    expect(await pencere.evaluate(() => Object.keys(window.copilot.loadDbSync().companyProfiles).sort())).toEqual(['Deniz Gıda', 'Kaya Tekstil']);
+    await soyle(app, 'Deniz Gıda şirketini sil'); await expect(kart).toBeVisible(); await soyle(app, 'onayla');
+    await expect(bildirim).toContainText('Şirket silindi: Deniz Gıda');
+    await expect.poll(() => pencere.evaluate(() => Object.keys(window.copilot.loadDbSync().companyProfiles))).toEqual(['Kaya Tekstil']);
+  });
+});
+
+test('Windows yalıtımı: ön eksiz söz 0 bilgisayar eylemi yapar; rehber açmak yetki vermez, "Windows" yalnız kendi sözünü yetkilendirir', async ({ uyg: { app, pencere } }) => {
+  const iz = await osSayaci(app); const TEMIZ = { adres: [], surec: [], goruntu: 0 };
+  for (const soz of ["YouTube'u aç", 'sesi kıs', "Excel'i aç", 'fişi ekranda göster', "göz temasını aç ve YouTube'u aç"]) await soyle(app, soz);
+  await expect(pencere.locator('#toastBar')).toContainText(/Windows|Hiçbir adım/);
+  expect(await pencere.evaluate(() => window.copilot.invoke('sesli-islem', 'windows', "YouTube'u aç"))).toMatchObject({ ok: false });
+
+  const [rehber] = await Promise.all([app.waitForEvent('window'), soyle(app, 'ekran rehberini aç')]);
+  await expect(rehber.locator('#komut')).toBeVisible();
+  for (const soz of ["YouTube'u aç", 'sesi kıs', 'şu hatayı işaretle']) { await rehberYaz(rehber, soz); await expect(rehber.locator('#bilgi')).toContainText('"Windows'); }
+  expect(await iz()).toEqual(TEMIZ);
+  await rehberYaz(rehber, "Windows, YouTube'u aç");
+  await expect.poll(iz).toEqual({ ...TEMIZ, adres: ['https://www.youtube.com/'] });
+  if (!rehber.isClosed()) await rehber.waitForEvent('close');
+
+  await pencere.evaluate(() => window.copilot.send('uyandirma-tetik', "Twitter'ı aç")); // ön eksiz söz ana süreçten de geçmez: çubuk boş açılır
+  await expect.poll(() => app.windows().length).toBe(2);
+  await bekle(800);
+  expect(await iz()).toEqual({ ...TEMIZ, adres: ['https://www.youtube.com/'] });
+});
+
+test('Dinlerken: komut sözü transkripte, hafızaya ve modele girmez; zincir gerçek mikrofon hattı yenilenmeden ilerlemez', async ({ uyg: { app, pencere } }) => {
+  // Deepgram yerine sahte soket: gerçek mikrofon, AudioWorklet ve ileti işleyicisi çalışır
+  await pencere.evaluate(() => {
+    window.__soket = []; window.__model = 0;
+    window.WebSocket = Object.assign(class { constructor() { this.readyState = 0; this.bufferedAmount = 0; this.bayt = 0; window.__soket.push(this); setTimeout(() => { this.readyState = 1; this.onopen?.(); }, 20); } send(b) { this.bayt += b.byteLength || 0; } close() { this.readyState = 3; this.onclose?.({ code: 1000 }); } de(metin) { this.onmessage({ data: JSON.stringify({ type: 'Results', is_final: true, speech_final: true, channel: { alternatives: [{ transcript: metin }] } }) }); } }, { CONNECTING: 0, OPEN: 1 });
+    /* eslint-disable no-undef */ store.set('uyandirma', true); store.set('dgKey', 'demo'); $('audioSource').value = 'mic'; store.set('audioSource', 'mic'); geminiRequest = async () => { window.__model++; throw new Error('model kapalı'); };
+  });
+  await pencere.locator('#listenBtn').click();
+  await expect.poll(() => pencere.evaluate(() => window.__soket.at(-1)?.bayt || 0), { message: 'gerçek mikrofon hattı ses gönderir' }).toBeGreaterThan(3000);
+  const de = (metin) => pencere.evaluate((m) => window.__soket.at(-1).de(m), metin);
+  await de('Hey Copilot, göz temasını aç.');
+  await expect(pencere.locator('html')).toHaveClass(/\bgoz\b/);
+  await de('Hey Copilot, göz temasını kapat.');
+  await expect(pencere.locator('#toastBar')).toContainText('Göz Teması kapandı');
+  await de('Hey Copilot, zambak lale menekşe papatya karanfil sümbül nergis yasemin orkide begonya petunya sardunya zinya kadife.');
+  await expect(pencere.locator('#toastBar')).toContainText('tanımadım');
+  expect(await pencere.evaluate(() => JSON.stringify([$('transcriptBox').textContent, pendingTranscript, latestInterimText, recentFinals, sessionHistory, recentStatementContext, GORUSME_HAFIZA.durum(), window.__model]))).not.toMatch(/copilot|zambak|göz temas|\b[1-9]\d*\]$/i);
+
+  await de('Hey Copilot, uygulamayı kapat.'); // tek mikrofon: karşı tarafın sesi de olabilir
+  await expect(pencere.locator('#sesliKart')).toContainText(/kod \d\d/);
+  await pencere.locator('#sesliKart').getByText('Vazgeç').click();
+
+  await pencere.evaluate(() => { const asil = refreshAudioOnly; window.__sira = []; refreshAudioOnly = async (...a) => { const r = await asil(...a); window.__sira.push(`ses ${r}`); return r; }; fontSizeSelect.addEventListener('change', () => window.__sira.push('yazı')); });
+  await de('Hey Copilot, sesi yenile ve yazıyı büyüt.');
+  await expect.poll(() => pencere.evaluate(() => window.__sira)).toEqual(['ses true', 'yazı']);
+  await pencere.locator('#listenBtn').click();
+  await expect(pencere.locator('#listenBtn')).toHaveText('Dinle');
+  expect(app.windows()).toHaveLength(1);
+});
+
+test('Kaydet ve kapat: kayıt diske yazılamazsa uygulama kapanmaz ve nedeni yazar; yazılınca kapanır, şirket diskte kalır', async ({ uyg: { app, pencere, hatalar, db } }) => {
+  await app.evaluate(() => { const { promises: f } = process.mainModule.require('fs'); global.__yaz = f.writeFile; f.writeFile = async () => { throw new Error('disk dolu (deneme)'); }; });
+  await soyle(app, 'Kaya Tekstil şirketini kaydet ve kapat');
+  await expect(pencere.locator('#toastBar')).toContainText(/diske kaydedilemedi.*Sonraki adım çalıştırılmadı: Uygulamayı kapat/);
+  await bekle(800);
+  expect(app.windows()).toHaveLength(1);
+  await app.evaluate(() => { process.mainModule.require('fs').promises.writeFile = global.__yaz; });
+  expect(hatalar.splice(0).filter((h) => !/\[DB\] Yazma hatası: disk dolu \(deneme\)/.test(h)), 'yalnız beklenen hata').toEqual([]);
+  await kapat(app, () => soyle(app, 'Kaya Tekstil şirketini kaydet ve kapat'));
+  expect(JSON.parse(fs.readFileSync(db, 'utf8'))).toMatchObject({ lastCompany: 'Kaya Tekstil' });
+});
