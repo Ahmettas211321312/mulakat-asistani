@@ -108,13 +108,23 @@ const audioRefreshBtn = $('audioRefreshBtn');
 const PLACEHOLDER_TEXT = 'Soru duyulduğunda cevap anında burada akacak...';
 
 let toastTimer = null;
+let sonBildirim = null; // son bildirimin kendisi { msg, type }: sesli komut bunun yalnız METNİNİ gösterir
 function showToast(msg, type = 'info') {
   msg = veri.redact(msg, secretValues());
+  sonBildirim = { msg, type };
   toastBar.textContent = msg;
   toastBar.className = type === 'err' ? 'err' : (type === 'ok' ? 'ok' : '');
   toastBar.style.display = 'block';
   clearTimeout(toastTimer);
   toastTimer = setTimeout(() => { toastBar.style.display = 'none'; }, type === 'err' ? 5000 : 3200);
+  return type !== 'err'; // işleyiciden "return showToast(..., 'err')" ile çıkılırsa sonuç false olur: iş yapılmadı
+}
+/* Düğmenin başlattığı işin GERÇEK sonucu: işleyici sözünü (Promise) ya da değerini döndürür veya burada bildirir. false = yapılmadı.
+ * Sesli komut zinciri sonraki adımı buna göre başlatır; ekrandaki yazıdan ya da bildirimin renginden tahmin yürütülmez */
+const isSonuclari = new WeakMap();
+function isBildir(dugme, sonuc) {
+  if (dugme && typeof dugme === 'object') isSonuclari.set(dugme, sonuc);
+  return sonuc;
 }
 toastBar.onclick = () => {
   clearTimeout(toastTimer);
@@ -129,7 +139,7 @@ function armConfirm(btn, idleLabel, onConfirm, armedLabel = 'Emin?') {
       clearTimeout(timer);
       btn.dataset.armed = '';
       btn.textContent = idleLabel;
-      onConfirm();
+      return onConfirm();
     } else {
       btn.dataset.armed = '1';
       btn.textContent = armedLabel;
@@ -1392,7 +1402,7 @@ function renderModelNotice() {
 
 async function switchToLatestModel(plan, btn) {
   const key = gmKeyInput.value.trim() || String(store.get('gmKey', '') || '');
-  if (!key) { showToast('Önce Gemini API anahtarını gir.', 'err'); return; }
+  if (!key) return showToast('Önce Gemini API anahtarını gir.', 'err');
   btn.disabled = true;
   btn.textContent = 'Doğrulanıyor...';
   const done = [];
@@ -1405,6 +1415,7 @@ async function switchToLatestModel(plan, btn) {
   }
   if (done.length) showToast(`Güncel modele geçildi ve kaydedildi: ${done.join(', ')}`, 'ok');
   renderModelNotice();
+  return done.length > 0;
 }
 
 function refreshModelNotice(force = false) {
@@ -1707,13 +1718,13 @@ function buildRecentContext(currentQ = '') {
 }
 
 /* ---------- Ayar / profil / not panelleri ---------- */
-audioSourceSelect.onchange = () => {
+// Sonuç, yeni kaynak gerçekten dinlemeye başlayınca (ya da başlatılamayınca) belli olur: sesli komut zinciri bunu bekler
+audioSourceSelect.onchange = async () => {
   store.set('audioSource', audioSourceSelect.value);
   refreshAllCodeTrackers();
-  if (isListening || isStarting) {
-    stopListening();
-    startListening();
-  }
+  if (!isListening && !isStarting) return true;
+  stopListening();
+  return startListening();
 };
 
 paceSelect.onchange = () => {
@@ -1965,12 +1976,13 @@ companyNameInput.addEventListener('input', () => {
   fillCompanyFields(name);
 });
 async function withBusyButton(btn, busyLabel, fn) {
-  if (btn.disabled) return;
+  if (btn.disabled) return false;
   const idle = btn.textContent;
   btn.disabled = true;
   btn.textContent = busyLabel;
-  try { await fn(); } catch (err) {
+  try { return await fn(); } catch (err) {
     if (err?.name !== 'AbortError') showToast(stripIpcPrefix(err && err.message ? err.message : err), 'err');
+    return false;
   } finally {
     btn.disabled = false;
     btn.textContent = idle;
@@ -1992,7 +2004,7 @@ fetchCompanyBtn.onclick = () => withBusyButton(fetchCompanyBtn, 'Çekiliyor...',
   const scope = profileLife.signal;
   const target = profileTargetName();
   const r = await bridge.invoke('web-fetch', { url, kind: 'company' });
-  if (scope.aborted || target !== profileTargetName()) return;
+  if (scope.aborted || target !== profileTargetName()) return false;
   if (!r || !r.ok) return showToast(fetchFailMessage(r), 'err');
   fetchCompanyBtn.textContent = 'Özetleniyor...';
   const { text } = await geminiGenerateText({
@@ -2002,7 +2014,7 @@ fetchCompanyBtn.onclick = () => withBusyButton(fetchCompanyBtn, 'Çekiliyor...',
       generationConfig: { maxOutputTokens: 400, temperature: 0.2 }
     }
   });
-  if (scope.aborted || target !== profileTargetName() || companyUrlInput.value.trim() !== url) return;
+  if (scope.aborted || target !== profileTargetName() || companyUrlInput.value.trim() !== url) return false;
   companyInfoInput.value = text;
   saveCompanyProfile(name, { companyInfo: text, companyUrl: r.url || url });
   showToast(`Şirket bilgisi kaydedildi (${name}${r.hasAbout ? ', Hakkımızda sayfası dahil' : ''}). Sektör profili hazırlanıyor...`, 'ok');
@@ -2017,7 +2029,7 @@ fetchJdBtn.onclick = () => withBusyButton(fetchJdBtn, 'Çekiliyor...', async () 
   const scope = profileLife.signal;
   const target = profileTargetName();
   const r = await bridge.invoke('web-fetch', { url, kind: 'jd' });
-  if (scope.aborted || target !== profileTargetName()) return;
+  if (scope.aborted || target !== profileTargetName()) return false;
   if (!r || !r.ok) return showToast(fetchFailMessage(r), 'err');
   fetchJdBtn.textContent = 'Özetleniyor...';
   const { text } = await geminiGenerateText({
@@ -2027,7 +2039,7 @@ fetchJdBtn.onclick = () => withBusyButton(fetchJdBtn, 'Çekiliyor...', async () 
       generationConfig: { maxOutputTokens: 450, temperature: 0.1 }
     }
   });
-  if (scope.aborted || target !== profileTargetName() || jdUrlInput.value.trim() !== url) return;
+  if (scope.aborted || target !== profileTargetName() || jdUrlInput.value.trim() !== url) return false;
   if (/^ILAN_YOK/i.test(text.trim())) return showToast('Sayfada iş ilanı metni bulunamadı. İlanı JD kutusuna yapıştırabilirsin.', 'err');
   jdInput.value = text;
   if (!target) store.set('jdText', text);
@@ -2204,11 +2216,12 @@ $('saveSettings').onclick = () => {
   settingsDiv.style.display = 'none';
   let starTodo = 0;
   try { if (typeof starPlaceholderCount === 'function') starTodo = starPlaceholderCount(); } catch {}
-  refreshHealth(true).then(state => {
-    if (!state || state.readOnly || state.writeFailed || state.pending) showToast('Disk kaydı doğrulanamadı. Ayarlar bu oturumda geçerli.', 'err');
+  return refreshHealth(true).then(state => {
+    if (!state || state.readOnly || state.writeFailed || state.pending) return showToast('Disk kaydı doğrulanamadı. Ayarlar bu oturumda geçerli.', 'err');
     else if (state.temporary?.some(k => store.get(k))) showToast('Anahtarlar yalnız RAM’de. Yeniden açılışta tekrar gir.', 'info');
     else if (starTodo) showToast(`Ayarlar kaydedildi. ${starTodo} STAR hikâyesinde rakam eksik.`, 'info');
     else showToast('Ayarlar kaydedildi.', 'ok');
+    return true;
   });
 };
 
@@ -2272,7 +2285,7 @@ testApiBtn.onclick = async () => {
   tests.push(deepgramTest);
   const results = (await Promise.allSettled(tests)).map(r => r.status === 'fulfilled' ? r.value : 'Bağlantı ✗ (test tamamlanamadı)');
   const avail = await modelList;
-  if (gmKeyInput.value.trim() !== gmKey || dgKeyInput.value.trim() !== dgKey) { testApiBtn.disabled = false; return; }
+  if (gmKeyInput.value.trim() !== gmKey || dgKeyInput.value.trim() !== dgKey) { testApiBtn.disabled = false; return false; }
   if (Array.isArray(avail)) { store.set(MODEL_SCAN_KEY, buildModelScan(avail)); try { renderModelNotice(); } catch {} }
   const state = await refreshHealth(true);
   const parts = [state && !state.readOnly && !state.writeFailed && !state.pending ? 'DB ✓' : 'DB ✗ (disk kaydı doğrulanamadı)', ...results];
@@ -2290,6 +2303,7 @@ testApiBtn.onclick = async () => {
     testResult.appendChild(b);
   }
   testApiBtn.disabled = false;
+  return allOk;
 };
 
 /* ============================================================
@@ -2423,9 +2437,9 @@ exportBtn.onclick = async () => {
       exportBtn.textContent = 'Kaydet';
       exportBtn.classList.remove('auto-on');
     }, 2000);
-    showToast(`${bridge.mobil ? 'İndirilenler’e' : 'Masaüstüne'} kaydedildi: ${fileName}`, 'ok');
+    return showToast(`${bridge.mobil ? 'İndirilenler’e' : 'Masaüstüne'} kaydedildi: ${fileName}`, 'ok');
   } catch (err) {
-    showToast('Kaydetme hatası: ' + stripIpcPrefix(err.message || err), 'err');
+    return showToast('Kaydetme hatası: ' + stripIpcPrefix(err.message || err), 'err');
   } finally {
     exportBtn.disabled = false;
   }
@@ -2718,9 +2732,9 @@ tpBtn.onclick = () => {
 
 async function refineAnswer(q, action, ansEl, card, historyEntry, actionBtns) {
   if (!store.get('gmKey', '')) return showToast('Önce Ayarlar (⚙) kısmından Gemini API anahtarını gir.', 'err');
-  if (card.classList.contains('busy')) return;
+  if (card.classList.contains('busy')) return false;
   const currentAns = getRaw(ansEl).trim();
-  if (!currentAns) return;
+  if (!currentAns) return false;
 
   const forced = langSelect.value === 'en' || langSelect.value === 'tr' ? langSelect.value : '';
   const ansLang = NLP.detectLang(currentAns, '', NLP.detectLang(q, '', lastDetectedLang));
@@ -2782,7 +2796,7 @@ async function refineAnswer(q, action, ansEl, card, historyEntry, actionBtns) {
       }
     });
     let text = typeof kilitle === 'function' ? kilitle(hamMetin, { q, isEn: outEn, isTech: techQ, mevzuat: refCtx }) : hamMetin;
-    if (previousScope?.aborted) return;
+    if (previousScope?.aborted) return false;
     if (!text.trim()) throw new Error('Kimlik denetimi metni engelledi.');
     if (typeof ingTerim === 'function') text = ingTerim(text, outEn);
     card._showUndo?.(currentAns);
@@ -2799,9 +2813,11 @@ async function refineAnswer(q, action, ansEl, card, historyEntry, actionBtns) {
       historyEntry.a = text;
       saveCompanyHistory();
     }
+    return true;
   } catch (err) {
     setAnswerText(ansEl, currentAns);
     if (!previousScope?.aborted) showToast(`Güncelleme başarısız: ${err.message}`, 'err');
+    return false;
   } finally {
     card.removeAttribute?.('aria-busy');
     card.classList.remove('busy');
@@ -2820,7 +2836,7 @@ function attachActions(card, questionText, ansEl, simpleCopyOnly = false, histor
   let copyTimer = null;
   copyBtn.onclick = () => {
     const txt = getRaw(ansEl).trim();
-    if (!txt) return;
+    if (!txt) return false;
     bridge.send('clipboard-write', txt);
     copyBtn.textContent = 'Kopyalandı';
     clearTimeout(copyTimer);
@@ -2837,7 +2853,8 @@ function attachActions(card, questionText, ansEl, simpleCopyOnly = false, histor
   };
   freezeBtn.onclick = () => {
     if (!card.classList.contains('pinned') && answerBox.querySelectorAll('.qa-card.pinned').length >= 6) {
-      return showToast('En fazla 6 kart dondurabilirsin.', 'info');
+      showToast('En fazla 6 kart dondurabilirsin.', 'info');
+      return false;
     }
     const pinned = card.classList.toggle('pinned');
     syncFreeze();
@@ -2876,7 +2893,7 @@ function attachActions(card, questionText, ansEl, simpleCopyOnly = false, histor
       undo.hidden = false;
       undo.onclick = () => {
         const restored = kilitle(previous, { q: questionText, isEn: ingilizceMi(previous) });
-        if (!restored) return;
+        if (!restored) return false;
         card._tpDoneIdx = -1;
         setAnswerText(ansEl, restored);
         if (historyEntry && sessionHistory.includes(historyEntry)) {
@@ -2902,7 +2919,7 @@ function attachActions(card, questionText, ansEl, simpleCopyOnly = false, histor
     const regenBtn = document.createElement('button');
     regenBtn.textContent = 'Yeniden Üret';
     regenBtn.title = 'Kayıtlı düzeltmeyi kullanmadan sıfırdan yapay zekâ cevabı al';
-    regenBtn.onclick = () => { generateAnswer(questionText, true, '', false, { skipEdits: true }); };
+    regenBtn.onclick = () => generateAnswer(questionText, true, '', false, { skipEdits: true });
     actions.appendChild(regenBtn);
     const delEditBtn = document.createElement('button');
     delEditBtn.textContent = 'Kaydı Sil';
@@ -3060,9 +3077,9 @@ function startInlineEdit(card, questionText, ansEl, historyEntry, btns = []) {
   cancelBtn.onclick = close;
   saveBtn.onclick = () => {
     const text = ta.value.replace(/\r/g, '').trim();
-    if (!text) { showToast('Boş cevap kaydedilemez.', 'err'); return; }
+    if (!text) return showToast('Boş cevap kaydedilemez.', 'err');
     close();
-    applyEditedAnswer(card, questionText, ansEl, historyEntry, text);
+    return applyEditedAnswer(card, questionText, ansEl, historyEntry, text);
   };
   ta.addEventListener('keydown', (e) => {
     if (e.key === 'Escape') { e.preventDefault(); e.stopPropagation(); close(); }
@@ -3103,7 +3120,7 @@ function applyEditedAnswer(card, questionText, ansEl, historyEntry, text) {
   markCardEdited(card);
   recheckAnswer(card, questionText, text, historyEntry);
   if (typeof card._refreshEditBtns === 'function') card._refreshEditBtns();
-  showToast(saved ? 'Düzeltme kaydedildi — bu soru tekrar gelince bu cevap anında gelir.' : 'Cevap güncellendi.', 'ok');
+  return showToast(saved ? 'Düzeltme kaydedildi — bu soru tekrar gelince bu cevap anında gelir.' : 'Cevap güncellendi.', 'ok');
 }
 // Kayıtlı düzeltmeyi Gemini'yi beklemeden kart olarak gösterir
 function showSavedEdit(q, saved) {
@@ -4288,7 +4305,7 @@ async function generateAnswer(textToAnswer, isManual = false, capturedHint = '',
   if (!store.get('gmKey', '')) {
     cancelSpeculation();
     showCard(cleanQ, 'Ayarlar (⚙) kısmından Gemini API anahtarını gir.', 'screen', 'HATA', 'simple');
-    return;
+    return false;
   }
 
   let job = null;
@@ -4313,7 +4330,7 @@ async function generateAnswer(textToAnswer, isManual = false, capturedHint = '',
 // "Soru" düğmesi: renderer/sorularim.js (görüşme hafızası + ilan)
 async function solveScreen() {
   if (!store.get('gmKey', '')) return showToast('Önce Ayarlar (⚙) kısmından Gemini API anahtarını gir.', 'err');
-  if (screenBtn.disabled) return;
+  if (screenBtn.disabled) return false;
   screenBtn.disabled = true;
   const { card, ansEl } = showCard('Ekran Görüntüsü Analizi', 'Ekran taranıyor...', 'screen', 'EKRAN', 'simple');
   const ctrl = new AbortController();
@@ -4356,6 +4373,7 @@ async function solveScreen() {
     const finalText = ingTerim(cleanResponseText(fullReply), langSelect.value === 'en');
     setAnswerText(ansEl, finalText || (meta.error || meta.blockReason ? emptyReplyMessage(meta) : 'Ekranda çözülecek soru bulunamadı.'));
     scrollCardIntoView(card);
+    return !!finalText;
   } catch (err) {
     renderer.cancel();
     const partial = cleanResponseText(fullReply);
@@ -4363,6 +4381,7 @@ async function solveScreen() {
       ? (timedOut ? 'Ekran analizi zaman aşımına uğradı. Tekrar dene.' : 'Ekran analizi iptal edildi.')
       : 'Ekran analizi hatası: ' + stripIpcPrefix(err.message || err);
     setAnswerText(ansEl, partial ? `${partial}\n[${reason}]` : reason);
+    return false;
   } finally {
     clearTimeout(tId);
     screenBtn.disabled = false;
@@ -4372,7 +4391,7 @@ async function solveScreen() {
 summaryBtn.onclick = async () => {
   if (!sessionHistory.some((x) => x.q || x.spoken)) return showToast('Henüz cevaplanan soru yok.', 'err');
   if (!store.get('gmKey', '')) return showToast('Önce Ayarlar (⚙) kısmından Gemini API anahtarını gir.', 'err');
-  if (summaryBtn.disabled) return;
+  if (summaryBtn.disabled) return false;
   summaryBtn.disabled = true;
   const historyRef = sessionHistory;
   const { card, ansEl } = showCard('Mülakat Performans Özeti', 'Özet hazırlanıyor...', 'screen', 'RAPOR', 'simple');
@@ -4396,8 +4415,10 @@ summaryBtn.onclick = async () => {
     setAnswerText(ansEl, full);
     try { if (typeof decorateSummaryCard === 'function') decorateSummaryCard(card, historyRef); } catch (err) { console.warn('[Rapor]', err); }
     scrollCardIntoView(card);
+    return true;
   } catch (err) {
     setAnswerText(ansEl, 'Hata: ' + err.message);
+    return false;
   } finally {
     summaryBtn.disabled = false;
   }
@@ -4552,7 +4573,7 @@ function triggerNow(isManual = false, timing = null) {
 
   if (rawCombined.length < 4 && !NLP.shortQuestion(rawCombined)) {
     if (isManual) showToast('Henüz cevaplanacak soru metni yok.', 'info');
-    return;
+    return false;
   }
 
   const analysis = analysisFor(rawCombined);
@@ -4594,7 +4615,7 @@ function triggerNow(isManual = false, timing = null) {
   dgLangHint = '';
   specAttempts = 0;
   renderTranscript();
-  generateAnswer(candidateQ, isManual, capturedHint, compound, { takip, ...timing });
+  return generateAnswer(candidateQ, isManual, capturedHint, compound, { takip, ...timing });
 }
 
 // Ucu açık biten cümlede ("yoksa hani", "nasıl bir kariyer") sessizlik işareti beklemeyi kısaltmaz: devamı gelebilir
@@ -5027,8 +5048,47 @@ function fluxQueue(h, buf) {
   }
 }
 
+/* İngilizce dinleyen kanal, "Hey Copilot" sözünden sonra Türkçe söylenen komutu yanlış yazar. Bu yüzden (yalnız İngilizce kanalda ve sesli komut açıkken)
+ * son ~15 saniyenin sesi bellekte tutulur; komut anlaşılmazsa aynı ses bir kez Türkçe yazıya dökülür. Ses diske yazılmaz. */
+const SON_SES_BAYT = 2 * PCM_SAMPLE_RATE * 15;
+function sonSesTut(s, buf) {
+  s.l.push({ t: Date.now(), buf });
+  s.bayt += buf.byteLength;
+  while (s.bayt > SON_SES_BAYT) s.bayt -= s.l.shift().buf.byteLength;
+}
+// bas–son: komutun söylendiği aralık (son bilinmiyorsa şimdiye kadar). → Promise<metin> | null (tutulan ses yok)
+// Dinle kapalıyken soket açılmaz; Dinle durunca açık olan hemen kapanır ve kalan ses gönderilmez (stopListening)
+const SON_SES_PAY = 300; // son parça, sözün bitişinden biraz sonra gelir
+const sonSesDurdur = new Set();
+function sonSesiYaz(role, bas, son = NaN, sure = 4000) {
+  const key = String(store.get('dgKey', '') || '');
+  const l = (isListening && key && pipelines[role]?.sonSes?.l.filter((x) => x.t >= bas && !(x.t > son + SON_SES_PAY))) || [];
+  if (!l.length) return null;
+  return new Promise((coz) => {
+    let metin = '';
+    let ws;
+    const bitir = () => { sonSesDurdur.delete(durdur); clearTimeout(saat); ws.onopen = ws.onmessage = ws.onclose = null; try { ws.close(); } catch {} coz(metin.trim()); };
+    const durdur = () => { metin = ''; bitir(); };
+    const saat = setTimeout(bitir, sure);
+    ws = new WebSocket(`wss://api.deepgram.com/v1/listen?model=nova-3&language=tr&smart_format=true&encoding=linear16&sample_rate=${PCM_SAMPLE_RATE}&channels=1`, ['token', key]);
+    sonSesDurdur.add(durdur);
+    ws.onopen = () => {
+      l.forEach((x) => ws.send(x.buf));
+      ws.send(JSON.stringify({ type: 'CloseStream' }));
+    };
+    ws.onmessage = (msg) => {
+      try {
+        const d = JSON.parse(msg.data);
+        if (d.type === 'Results' && d.is_final) metin += ` ${d.channel?.alternatives?.[0]?.transcript || ''}`;
+      } catch {}
+    };
+    ws.onclose = bitir;
+  });
+}
+
 function pipelineSend(p, buf) {
   if (p.closed || pipelines[p.role] !== p) return;
+  if (p.sonSes) sonSesTut(p.sonSes, buf);
   const h = channelHandles[p.role];
   if (h && h.state === 'open' && h.socket.readyState === WebSocket.OPEN &&
       (h.socket.bufferedAmount || 0) < DG_BIRIKME_BAYT) {
@@ -5228,6 +5288,7 @@ async function refreshAudioOnly(reason = '') {
       np.ring = op.ring;            // bekleyen tampon kaybolmaz
       np.ringBytes = op.ringBytes;
       np.lostBytes = op.lostBytes || 0;
+      np.sonSes = op.sonSes;
       op.closed = true;
       if (op.graph) oldGraphs.add(op.graph);
       oldStreams.push(op.stream);
@@ -5259,8 +5320,11 @@ async function refreshAudioOnly(reason = '') {
   }
 }
 
+// → ses gerçekten yeniden dinleniyorsa true. Tam yeniden başlatma gerekiyorsa söz, o bitince sonuçlanır
+let recoverCoz = null;
+function recoverBitir(sonuc) { const f = recoverCoz; recoverCoz = null; if (f) f(sonuc); }
 async function autoRecover(label, quiet = false) {
-  if (!isListening || audioRefreshing) return;
+  if (!isListening || audioRefreshing) return false;
   const now = Date.now();
   recoverAttempts = recoverAttempts.filter((t) => now - t < 60000);
   if (recoverAttempts.length >= 3) {
@@ -5268,18 +5332,18 @@ async function autoRecover(label, quiet = false) {
     connStatus.textContent = `● ${label} kesildi`;
     connStatus.style.color = '#ef4444';
     showToast(`${label} tekrar tekrar kesiliyor. Cihazı / ses çıkışını kontrol edip Dinle'ye bas.`, 'err');
-    return;
+    return false;
   }
   recoverAttempts.push(now);
   if (!quiet) showToast(`${label} kesildi — yalnızca ses akışı yenileniyor...`, 'info');
   const current = listenGen;
   const ok = await refreshAudioOnly(label);
-  if (current !== listenGen) return;
+  if (current !== listenGen) return false;
   if (ok) {
     if (!quiet) showToast(`${label} yenilendi.`, 'ok');
-    return;
+    return true;
   }
-  if (!isListening) return;
+  if (!isListening) return false;
   // Sadece-ses yenileme olmadıysa: tam yeniden başlatma (eski davranış)
   stopListening();
   recoverPending = true;
@@ -5288,9 +5352,12 @@ async function autoRecover(label, quiet = false) {
     recoverTimer = null;
     if (nextGen === listenGen && recoverPending && !isListening && !isStarting) {
       recoverPending = false;
-      startListening();
-    }
+      const f = recoverCoz;
+      recoverCoz = null; // startListening bekleyen toparlanmayı iptal eder; bu, onun kendisidir
+      Promise.resolve(startListening()).then((r) => f?.(r !== false), () => f?.(false));
+    } else recoverBitir(false);
   }, 700);
+  return new Promise((coz) => { recoverCoz = coz; });
 }
 
 // Saniyede bir: akış durdu mu (çerçeve yok) / görüşmeci kanalı dijital sıfır mı?
@@ -5373,8 +5440,8 @@ setInterval(() => {
 // "Sesi yenile" ve ↻: yalnız kopan kanal yeniden bağlanır; bağlantılar sağlamsa ses kaynağı yenilenir. Açık soketler, kartlar ve transkript kalır
 if ($('repairAudio')) $('repairAudio').onclick = repairAudio;
 async function repairAudio() {
-  if (!isListening) return showToast('Önce Dinle’ye bas.', 'info');
-  if (isStarting || audioRefreshing) return;
+  if (!isListening) { showToast('Önce Dinle’ye bas.', 'info'); return false; }
+  if (isStarting || audioRefreshing) return false;
   const gen = listenGen;
   const dgKey = store.get('dgKey', '');
   if (!dgKey) return showToast('Deepgram anahtarını gir.', 'err');
@@ -5382,12 +5449,28 @@ async function repairAudio() {
   if (weak.length) {
     for (const role of weak) connectChannel(role, dgKey);
     showToast('Kesilen ses bağlantısı yeniden kuruluyor.', 'info');
+    refreshHealth();
+    isBildir(audioRefreshBtn, kanallarAcilsin(weak, gen)); // düğme beklemez; sesli zincir kanal gerçekten açılana kadar bekler
+    return true;
   } else if (Object.values(pipelines).every(p => p.kind === 'pcm')) {
     const ok = await refreshAudioOnly('Elle yenileme');
-    if (gen !== listenGen) return;
+    if (gen !== listenGen) return false;
     showToast(ok ? 'Ses yenilendi.' : 'Ses yenilenemedi. Önceki akış korundu.', ok ? 'ok' : 'err');
-  } else autoRecover(audioSourceSelect.value === 'mic' ? 'Mikrofon' : 'Sistem sesi'); // yedek kayıt yolu (MediaRecorder): dinleme kendiliğinden yeniden başlar
+    refreshHealth();
+    return ok;
+  }
+  // Yedek kayıt yolu (MediaRecorder): dinleme kendiliğinden yeniden başlar; düğme beklemez, sesli zincir toparlanma bitene kadar bekler
+  isBildir(audioRefreshBtn, autoRecover(audioSourceSelect.value === 'mic' ? 'Mikrofon' : 'Sistem sesi'));
   refreshHealth();
+  return true;
+}
+// Yeniden bağlanan kanallar gerçekten açıldı mı (en çok 10 sn beklenir)
+async function kanallarAcilsin(roller, gen) {
+  for (let i = 0; i < 100 && isListening && gen === listenGen; i++) {
+    if (roller.every((r) => channelHandles[r]?.state === 'open')) return true;
+    await new Promise((r) => setTimeout(r, 100));
+  }
+  return false;
 }
 function refreshConnStatus() {
   if (!isListening) return;
@@ -5653,6 +5736,7 @@ function connectChannel(role, dgKey, retryCount = 0) {
     trMulti: candidate ? candidateMulti : trMulti, usedHints: hints.length > 0,
     fluxV15: flux && !fluxV15Broken, sonMesajAt: 0, acilisTimer: null, asildi: false
   };
+  pipeline.sonSes = lang === 'en' && window.sesliKomutAcik?.() ? pipeline.sonSes || { l: [], bayt: 0 } : null; // Türkçe komut için (sonSesiYaz)
   // Ayar imzası: aynı ayarla daha önce açıldıysa açılamama ret değil ağ sorunudur
   handle.imza = [role, lang, flux, handle.fluxV15, useTerms, diarize && (diarizeEski ? 'eski' : 'yeni'), handle.usedHints].join('|');
   channelHandles[role] = handle;
@@ -5883,6 +5967,8 @@ function stopListening() {
   clearTimeout(recoverTimer);
   recoverTimer = null;
   recoverPending = audioRefreshing = false;
+  recoverBitir(false);
+  sonSesDurdur.forEach((f) => f());
   const wasActive = isListening || isStarting;
   isListening = false;
   isStarting = false;
@@ -5910,11 +5996,13 @@ function stopListening() {
   if (wasActive && typeof window !== 'undefined') window.uyandirmaDon?.();
 }
 
+// → true: seçili kaynak dinleniyor · false: başlatılamadı ya da araya başka bir başlat/durdur girdi
 async function startListening() {
-  if (isStarting || isListening) return;
+  if (isStarting || isListening) return isListening && !isStarting;
   clearTimeout(recoverTimer);
   recoverTimer = null;
   recoverPending = false;
+  recoverBitir(false);
   const dgKey = String(store.get('dgKey', '') || '');
   if (!dgKey) {
     if (typeof bridge.takeAudioContext === 'function') bridge.takeAudioContext()?.close().catch(() => {});
@@ -5963,7 +6051,7 @@ async function startListening() {
       if (stale()) {
         stopStream(stream);
         acquired.forEach(([, s]) => stopStream(s));
-        return;
+        return false;
       }
       acquired.push([role, stream]);
       activeStreams.push(stream);
@@ -5975,12 +6063,12 @@ async function startListening() {
     if (stale()) {
       Object.values(built).forEach((p) => { if (p.graph) closeGraph(p.graph); });
       acquired.forEach(([, s]) => stopStream(s));
-      return;
+      return false;
     }
 
     Object.values(built).forEach((p) => { pipelines[p.role] = p; });
     const currentKey = store.get('dgKey', '');
-    if (!currentKey) { stopListening(); return; }
+    if (!currentKey) { stopListening(); return false; }
     Object.values(built).forEach((p) => connectChannel(p.role, currentKey, 0));
 
     listenBtn.textContent = 'Durdur';
@@ -5988,6 +6076,7 @@ async function startListening() {
     lastSilentToastAt = Date.now(); // başlangıçta ilk 5 sn sessizlik uyarısı verme
     probeThinkingOnce();
     renderTranscript();
+    return true;
   } catch (err) {
     if (!stale()) {
       stopListening();
@@ -5999,6 +6088,7 @@ async function startListening() {
     } else {
       acquired.forEach(([, s]) => stopStream(s));
     }
+    return false;
   } finally {
     if (!stale()) {
       isStarting = false;
@@ -6020,7 +6110,7 @@ listenBtn.onclick = (e) => {
     recoverAttempts = [];
     // Kısa durdur/başlat görüşmeyi bölmez; uzun aradan sonra önceki görüşme karışmasın
     if (GORUSME_HAFIZA && GORUSME_HAFIZA.durum().son && Date.now() - GORUSME_HAFIZA.durum().son > GORUSME_ARA_MS) GORUSME_HAFIZA.temizle();
-    startListening();
+    return startListening();
   }
 };
 

@@ -170,29 +170,38 @@ if (typeof document !== 'undefined' && typeof store !== 'undefined') (() => {
   if (bridge.mobil) { chk.disabled = true; chk.checked = false; chk.title = 'Geçici anahtarlar aktarılmaz.'; }
   const say = (msg, type) => showToast(stripIpcPrefix(msg), type);
 
-  outBtn.addEventListener('click', async () => {
+  outBtn.addEventListener('click', () => isBildir(outBtn, disaAktar()));
+  async function disaAktar() {
     const withKeys = chk.checked && !bridge.mobil;
     outBtn.disabled = true;
     try {
       flushAllPendingSaves();
       const name = await bridge.invoke('export-backup', Y.create(store.data, { includeKeys: withKeys }));
       const where = bridge.mobil ? 'İndirilenler’e' : 'Masaüstüne';
-      say(`${where} kaydedildi: ${name}${withKeys ? ' — içinde API anahtarların var; aktardıktan sonra dosyayı sil.' : ' (API anahtarları dahil değil)'}`, 'ok');
+      return say(`${where} kaydedildi: ${name}${withKeys ? ' — içinde API anahtarların var; aktardıktan sonra dosyayı sil.' : ' (API anahtarları dahil değil)'}`, 'ok');
     } catch (err) {
-      say(`Yedek alınamadı: ${err && err.message ? err.message : err}`, 'err');
+      return say(`Yedek alınamadı: ${err && err.message ? err.message : err}`, 'err');
     } finally {
       outBtn.disabled = false;
       chk.checked = false; // sonraki yedek yine anahtarsız başlasın
     }
-  });
+  }
+
+  // Ekrandaki önizlemenin kimliği (0: yok). Her yeni dosyada ve temizlemede değişir; sesli onay istendiği önizlemeye bununla bağlanır
+  let sonNo = 0;
+  let onizleme = 0;
+  window.YEDEK_ONIZLEME = () => onizleme;
 
   function clearPreview() {
+    onizleme = 0;
     box.textContent = '';
     box.style.display = 'none';
   }
 
   function preview(y) {
     clearPreview();
+    const bu = onizleme = ++sonNo;
+    const gecerli = () => { if (onizleme !== bu) throw new Error('Yedek önizlemesi değişti. İçe aktarım durdu.'); };
     const info = document.createElement('div');
     const when = new Date(y.tarih);
     info.textContent = `Yedek${Number.isNaN(when.getTime()) ? '' : ` (${when.toLocaleString('tr-TR')})`}: ${Y.summary(y.veri)}. Aynı adlı kayıtta yedekteki (düzenlenmiş cevapta en yenisi) geçerli olur, diğerleri kalır.`;
@@ -205,30 +214,34 @@ if (typeof document !== 'undefined' && typeof store !== 'undefined') (() => {
     const no = document.createElement('button');
     no.textContent = 'Vazgeç';
     no.addEventListener('click', clearPreview);
-    ok.addEventListener('click', async () => {
-      if (isListening) return say('Önce Dinlemeyi durdur.', 'info');
+    ok.addEventListener('click', () => isBildir(ok, iceAktar()));
+    async function iceAktar() {
+      if (isListening) { say('Önce Dinlemeyi durdur.', 'info'); return false; }
+      if (onizleme !== bu) return say('Yedek önizlemesi değişti. İçe aktarım durdu.', 'err');
       ok.disabled = no.disabled = true;
       try {
         flushAllPendingSaves();
         const before = await bridge.invoke('db-flush');
         if (!before || before.readOnly || before.writeFailed || before.pending) throw new Error('Mevcut ayarlar yazılamadı. İçe aktarım başlatılmadı.');
         if (isListening) throw new Error('Dinleme başladı. Aktarım durdu.');
+        gecerli(); // kayıt beklenirken başka dosya seçildiyse eski yedek uygulanmaz
         const patch = Y.mergeInto(store.data, y.veri);
         store.merge(patch);
         const after = await bridge.invoke('db-flush');
         if (!after || after.readOnly || after.writeFailed || after.pending) throw new Error('Yazma tamamlanamadı. Depolama alanını kontrol et ve yeniden dene.');
         say(bridge.mobil ? 'Yedek yüklendi. Yenilemeden sonra anahtarları yeniden gir.' : 'Yedek içe aktarıldı, uygulama yenileniyor...', 'ok');
         sessionRefresh();
+        return true;
       } catch (err) {
-        say(err.message || String(err), 'err');
         ok.disabled = no.disabled = false;
+        return say(err.message || String(err), 'err');
       }
       function sessionRefresh() {
         if (isListening) return say('Yedek yazıldı. Dinlemeyi durdurduktan sonra uygulamayı yeniden aç.', 'info');
         try { sessionStorage.removeItem('oturum'); } catch {}
         bridge.send('reload-app');
       }
-    });
+    }
     row.append(ok, no);
     box.append(info, row);
     box.style.display = 'flex';
@@ -237,15 +250,18 @@ if (typeof document !== 'undefined' && typeof store !== 'undefined') (() => {
 
   inBtn.addEventListener('click', () => { file.value = ''; file.click(); });
   let selection = 0;
-  file.addEventListener('change', async () => {
+  file.addEventListener('change', () => isBildir(file, sec()));
+  async function sec() {
     const id = ++selection;
     const f = file.files && file.files[0];
-    if (!f) return;
+    if (!f) return false;
     clearPreview();
     if (f.size > 50 * 1024 * 1024) return say('Yedek 50 MB sınırını aşıyor.', 'err');
     try {
       const raw = await f.text();
-      if (id === selection) preview(Y.parse(raw));
-    } catch (err) { if (id === selection) say(err.message || String(err), 'err'); }
-  });
+      if (id !== selection) return false;
+      preview(Y.parse(raw));
+      return true;
+    } catch (err) { if (id === selection) say(err.message || String(err), 'err'); return false; }
+  }
 })();

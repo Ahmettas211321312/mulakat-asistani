@@ -29,7 +29,9 @@
   let ses = null; let sesNo = 0;
   // "Hey Copilot" ile açıldıysa 8 sn söz gelmeyince kapanır: yanlış uyanmada mikrofon ve Deepgram açık kalmaz, nöbet döner
   let sessiz = null; const sessizDur = () => { clearTimeout(sessiz); sessiz = null; };
-  const sessizKur = () => { clearTimeout(sessiz); sessiz = setTimeout(() => { sessiz = null; if (durum === 'dinliyor') window.rehber.iptal(); }, 8000); };
+  const sessizKur = () => { clearTimeout(sessiz); sessiz = setTimeout(() => { sessiz = null; if (durum === 'dinliyor') window.rehber.iptal('sure'); }, 8000); };
+  const dinlerMi = () => durum === 'dinliyor' || durum === 'onizleme'; // kulağın açık olması gereken durumlar
+  const YENIDEN_MS = [400, 1200, 3000]; let kopma = 0; // art arda bu kadar kez yeniden bağlanılır; söz duyulunca sayaç sıfırlanır
   function sesKapat() { sesNo++; mik.classList.remove('acik'); if (!ses) return; const s = ses; ses = null; try { if (s.kayit && s.kayit.state !== 'inactive') s.kayit.stop(); } catch { /* yoksay */ } s.akis.getTracks().forEach((t) => t.stop()); try { if (s.ws.readyState === 1) s.ws.send(JSON.stringify({ type: 'CloseStream' })); s.ws.close(); } catch { /* yoksay */ } }
   async function sesAc(terimli = true) {
     sesKapat(); const no = ++sesNo;
@@ -39,7 +41,16 @@
     const q = new URLSearchParams({ model: 'nova-3', language: 'tr', smart_format: 'true', interim_results: 'true', endpointing: '600' });
     if (terimli) ['Excel', 'Word', 'Chrome', 'Edge', 'GİB', 'Logo', 'Orka', 'Luca', 'SAP', 'Spotify', 'PowerShell', 'Google', 'YouTube', 'Twitter', 'LinkedIn', 'Gmail', 'WhatsApp Web', 'İnteraktif Vergi Dairesi', 'e-Defter', 'TCMB', 'sekme', 'sustur', 'fatura', 'yevmiye fişi', 'muhasebe kaydı', 'onayla', 'iptal', 'Göz Teması', 'Stüdyo', 'Beyanname', 'Prova', 'prompter', 'opaklık', 'mizan', 'muavin', 'ters kayıt', 'hızı yavaşa al', 'şirketini kaydet', 'ayarlar'].forEach((t) => q.append('keyterm', t));
     let ws; try { ws = new WebSocket(`wss://api.deepgram.com/v1/listen?${q}`, ['token', dgKey]); } catch { akis.getTracks().forEach((t) => t.stop()); yaz('Deepgram anahtarı geçersiz biçimde.', true); return; }
-    const bu = { akis, ws, kayit: null }; ses = bu; let acildi = false; let kesin = '';
+    const bu = { akis, ws, kayit: null }; ses = bu; let acildi = false; let kesin = ''; let ara = ''; let bitis = null;
+    // Ara metin 4 sn sonra gönderildiyse aynı sesin kesin metni sonradan yine gelir. tuketilen: gönderilen sesin bittiği an ve metni; yalnız devamı işlenir
+    let araSes = null; let tuketilen = null; const sade = (x) => x.toLocaleLowerCase('tr-TR').replace(/[^\p{L}\p{N}]/gu, ''); const sozler = (x) => x.split(/\s+/).filter(sade);
+    const devami = (m, bas, kelimeler) => {
+      if (!tuketilen || !(bas < tuketilen.son - 0.05)) return m; // başka ses: aynı söz yeniden söylense de yeni komuttur
+      const l = sozler(m); const g = sozler(tuketilen.metin); if (g.every((x, i) => l[i] && sade(x) === sade(l[i]))) return l.slice(g.length).join(' ');
+      return (Array.isArray(kelimeler) && kelimeler.length ? kelimeler.filter((x) => (x.start + x.end) / 2 >= tuketilen.son).map((x) => x.punctuated_word || x.word) : l.slice(g.length)).join(' '); // kesin metin baştaki sözcükleri değiştirmiş
+    };
+    // Cümle bitti: "speech_final" gelmezse (paket kaybı, kopma) kesin metin 1,5 sn, yalnız ara metin varsa 4 sn sessizlikten sonra yine de işlenir
+    const soyle = () => { clearTimeout(bitis); const s = `${kesin} ${ara}`.trim(); const a = ara && araSes; kesin = ara = ''; if (s && dinlerMi()) { if (a) tuketilen = a; window.rehber.komut(s); } };
     setTimeout(() => { if (ses === bu && !acildi) { sesKapat(); yaz('Ses bağlantısı 8 sn içinde kurulamadı (internet?); komutu yazabilirsin.', true); } }, 8000); // ağ kesikken mikrofon açık kalmasın
     ws.onopen = () => {
       if (ses !== bu) return; acildi = true; mik.classList.add('acik');
@@ -48,13 +59,19 @@
     };
     ws.onmessage = (e) => {
       if (ses !== bu) return; let j; try { j = JSON.parse(e.data); } catch { return; } if (j.type !== 'Results') return;
-      const m = (j.channel && j.channel.alternatives && j.channel.alternatives[0] && j.channel.alternatives[0].transcript) || '';
-      if (j.is_final && m) kesin = `${kesin} ${m}`.trim();
+      const alt = (j.channel && j.channel.alternatives && j.channel.alternatives[0]) || {}; const ham = alt.transcript || ''; const bas = Number(j.start); const son = bas + (Number(j.duration) || 0);
+      const m = ham && devami(ham, bas, alt.words); if (m && !j.is_final) araSes = Number.isFinite(son) ? { son, metin: ham } : null;
+      if (m) { kopma = 0; if (j.is_final) { kesin = `${kesin} ${m}`.trim(); ara = ''; } else ara = m; clearTimeout(bitis); bitis = setTimeout(() => { if (ses === bu) soyle(); }, j.is_final ? 1500 : 4000); }
       if (m && sessiz) sessizKur();
-      const g = j.is_final ? kesin : `${kesin} ${m}`.trim(); if (g && durum === 'dinliyor') giris.value = g;
-      if (j.speech_final && kesin) { const s = kesin; kesin = ''; window.rehber.komut(s); }
+      const g = `${kesin} ${ara}`.trim(); if (g && durum === 'dinliyor') giris.value = g;
+      if (j.speech_final && kesin) { ara = ''; soyle(); }
     };
-    ws.onclose = () => { if (ses !== bu) return; sesKapat(); if (!acildi && terimli) sesAc(false); else if (!acildi) yaz('Deepgram’a bağlanılamadı; komutu yazabilirsin.', true); };
+    ws.onclose = () => {
+      clearTimeout(bitis); if (ses !== bu) return; sesKapat(); if (!acildi && terimli) { sesAc(false); return; }
+      if (acildi) soyle(); // bağlantı kopmadan söylenen söz kaybolmaz
+      if (!dinlerMi()) return; const ms = YENIDEN_MS[kopma++]; if (ms === undefined) { kopma = 0; yaz(acildi ? 'Ses bağlantısı sürekli kopuyor; komutu yazabilirsin.' : 'Deepgram’a bağlanılamadı; komutu yazabilirsin.', true); return; }
+      const bekleyen = sesNo; yaz('Ses bağlantısı koptu; yeniden bağlanıyor...', true); setTimeout(() => { if (sesNo === bekleyen && !ses && dinlerMi()) { yaz(''); sesAc(acildi || terimli); } }, ms);
+    };
   }
 
   /* ---------- Durum ---------- */
@@ -62,6 +79,7 @@
     if (o.uyandirma) sessizKur(); else if (o.durum) sessizDur();
     if (o.basla) { dgKey = o.dgKey || ''; altDolu = !!o.altDolu; cubuk.classList.toggle('ust', altDolu); if (!o.sessiz) { giris.focus(); sesAc(); } }
     if (o.uyari) yaz(o.uyari, true);
+    if (o.bilgi) { yaz(o.bilgi, !!o.uyar); giris.value = ''; if (sessiz || ses) sessizKur(); } // çubuk dinlemeyi sürdürür: devamı, seçim ya da düzeltilmiş komut beklenir; 8 sn söz gelmezse kapanır
     if (o.cizim) ciz(o.cizim);
     if (o.toplam) toplam = o.toplam;
     if (o.adim) { yaz(`Adım ${o.adim}/${toplam} yapılıyor...`); return; }

@@ -287,8 +287,8 @@ if (typeof document !== 'undefined' && typeof showCard === 'function') (() => {
     const txt = el('button', '', 'TXT İndir');
     txt.onclick = async () => {
       txt.disabled = true;
-      try { showToast(`Kaydedildi: ${await bridge.invoke('export-log', k.metin, '2tur')}`, 'ok'); }
-      catch (err) { showToast('Rapor kaydedilemedi: ' + stripIpcPrefix(err && err.message ? err.message : String(err)), 'err'); }
+      try { return showToast(`Kaydedildi: ${await bridge.invoke('export-log', k.metin, '2tur')}`, 'ok'); }
+      catch (err) { return showToast('Rapor kaydedilemedi: ' + stripIpcPrefix(err && err.message ? err.message : String(err)), 'err'); }
       finally { txt.disabled = false; }
     };
     k.dugmeler = [kopya, txt, mesaj];
@@ -320,7 +320,7 @@ if (typeof document !== 'undefined' && typeof showCard === 'function') (() => {
   }
 
   dugme.onclick = async () => {
-    if (dugme.disabled) return;
+    if (dugme.disabled) return false;
     const satirlar = TUR2.sonGorusme(sessionHistory);
     if (!satirlar.length) return showToast('Henüz görüşme kaydı yok. Görüşmeden sonra tekrar bas.', 'err');
     const gecmis = sessionHistory;
@@ -337,7 +337,9 @@ if (typeof document !== 'undefined' && typeof showCard === 'function') (() => {
     const sesYok = !satirlar.some((s) => s.sen);
     const bitir = (r, not) => {
       r.riskBos = !sesYok ? 'Kayıtta riskli bir cümle bulunmadı.' : bridge.mobil ? 'Telefonda senin sesin ayrı kaydedilmez; riskli an çıkarılamadı.' : 'Senin söylediklerin kayıtlı değil (Ses: Çift seçiliyken kaydedilir); riskli an çıkarılamadı.';
-      if (gecerli()) ciz(k, r, not);
+      if (!gecerli()) return false;
+      ciz(k, r, not);
+      return true;
     };
     try {
       const yerel = TUR2.yerel(satirlar, ctx);
@@ -350,13 +352,14 @@ if (typeof document !== 'undefined' && typeof showCard === 'function') (() => {
         const ham = await modeldenAl(istem, gecerli);
         const m = TUR2.ayristir(ham, satirlar);
         if (!m.sorular.length && !m.mesaj) throw new Error('modelin çıktısı kullanılamadı');
-        bitir(TUR2.birlestir(yerel, m, ctx), 'Kaynak: görüşme kaydın · Helium');
+        return bitir(TUR2.birlestir(yerel, m, ctx), 'Kaynak: görüşme kaydın · Helium');
       } catch (err) {
-        if (gecerli()) bitir(yerel, `Yerel rapor (${kisaHata(err)})`);
+        return gecerli() && bitir(yerel, `Yerel rapor (${kisaHata(err)})`);
       }
     } catch (err) {
       console.warn('[2. Tur]', err && err.message);
       setAnswerText(k.ansEl, 'Rapor hazırlanamadı. Tekrar dene.');
+      return false;
     } finally {
       dugme.disabled = false;
     }

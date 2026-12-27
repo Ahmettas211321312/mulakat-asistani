@@ -83,6 +83,8 @@ function olustur({ fork, uyandi, bildir = () => {}, kok = path.join(__dirname, '
   let nobette = false;     // yalnız bu sırada gelen ses motora iletilir
   let son = -Infinity;
   let cokmeler = [];
+  // Hazırlık sırasındaki çökme ve yanıtsız kalma da sayılır: 10 dakikada COKME_SINIRI'na kadar yeniden denenir
+  const coktu = () => { cokmeler = [...cokmeler.filter((t) => Date.now() - t < 600000), Date.now()]; return cokmeler.length < COKME_SINIRI; };
 
   const cozum = (komut) => (paketli ? `Projede ${komut} ve npm run dist çalıştırıp yeniden kur.` : `Proje klasöründe ${komut} çalıştır.`);
   // '' ya da Ayarlar'da gösterilecek tek satır
@@ -96,9 +98,9 @@ function olustur({ fork, uyandi, bildir = () => {}, kok = path.join(__dirname, '
 
   function baslat(hassasiyet) {
     const p = fork(path.join(__dirname, 'uyandirma_surec.js'));
-    const bu = surec = { p, hassasiyet, hazir: null };
+    const bu = surec = { p, hassasiyet, hazir: null, yeniden: false };
     bu.hazir = new Promise((coz) => {
-      const sure = setTimeout(() => { if (surec === bu) dur(); coz('Uyandırma motoru yanıt vermedi.'); }, HAZIR_MS);
+      const sure = setTimeout(() => { if (surec === bu) { dur(); bu.yeniden = coktu(); } coz('Uyandırma motoru yanıt vermedi.'); }, HAZIR_MS);
       const bitti = (hata) => { clearTimeout(sure); coz(hata); };
       p.on('message', (m) => {
         if (surec !== bu || !m) return;
@@ -108,12 +110,12 @@ function olustur({ fork, uyandi, bildir = () => {}, kok = path.join(__dirname, '
       p.on('error', () => {}); // ardından 'exit' gelir
       p.on('exit', () => {
         if (surec !== bu) return bitti(''); // bilerek kapatıldı
-        bitti(`Uyandırma motoru açılamadı. ${cozum('npm install ve npm run wake:indir')}`);
         surec = null;
         const calisiyordu = nobette;
         nobette = false;
-        cokmeler = [...cokmeler.filter((t) => Date.now() - t < 600000), Date.now()];
-        if (calisiyordu) bildir({ hata: 'Uyandırma motoru kapandı.', yeniden: cokmeler.length < COKME_SINIRI });
+        bu.yeniden = coktu();
+        bitti(`Uyandırma motoru açılamadı. ${cozum('npm install ve npm run wake:indir')}`); // hazırlanırken çöktüyse basla() bunu "yeniden" ile döndürür
+        if (calisiyordu) bildir({ hata: 'Uyandırma motoru kapandı.', yeniden: bu.yeniden });
       });
     });
     p.postMessage({ t: 'kur', ayar: motorAyari(kok, hassasiyet) });
@@ -131,13 +133,13 @@ function olustur({ fork, uyandi, bildir = () => {}, kok = path.join(__dirname, '
     }
     const bu = surec;
     const hata = await bu.hazir;
-    if (hata) return { durum: 'hata', mesaj: hata };
+    if (hata) return { durum: 'hata', mesaj: hata, yeniden: bu.yeniden };
     if (surec !== bu) return { durum: 'kapali', mesaj: '' };
     nobette = true;
     return { durum: 'nobet', mesaj: '' };
   }
 
-  // Tek tetikleme noktası: nöbetteki motor ve Dinle açıkken aday kanalı (soz: "Hey Copilot"tan sonra aynı nefeste söylenen masaüstü komutu)
+  // Tek tetikleme noktası: nöbetteki motor ve Dinle açıkken aday kanalı (soz: aynı nefeste söylenen, başında "Windows" olan söz; kapsamı rehber denetler)
   function tetikle(soz = '') {
     const t = Date.now();
     if (t - son < TEKRAR_MS || !uyandi(soz)) return false; // uyandi: rehber açılamadıysa ya da iş üstündeyse false, nöbet sürer
