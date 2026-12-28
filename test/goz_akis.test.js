@@ -42,6 +42,7 @@ test('Sığdırma: tavana ulaşınca yazı 13 px’e kadar küçülür; yine sı
   assert.equal(uzun.akis, true);
   assert.equal(uzun.font, A.AKIS_FONT);
   assert.ok(uzun.yukseklik <= 240 && uzun.yukseklik > 200, String(uzun.yukseklik));
+  assert.ok(uzun.yukseklik - 28 >= uzun.gorunen && uzun.yukseklik - 28 - uzun.gorunen <= 2, 'şerit görünen alandan en çok 2 px fazladır (ekran ölçeği payı)');
   assert.equal(uzun.gorunen % uzun.satir, 0, 'hiçbir satır ortadan kesilmez');
   assert.ok(metin(2600)(uzun.font, uzun.satir) > uzun.gorunen);
 });
@@ -75,13 +76,13 @@ test('Okuma hızı: metin sesli okuma temposunda baştan sona akar; çarpanla h�
 /* ================= 2) Kaygan akış ================= */
 // Sahte ekran: 60 kare/sn. kareler(n) n kare ilerletir; her karede kaydırma konumu kaydedilir
 function ekran({ icerik = 600, yuk = 200 } = {}) {
-  const e = { t: 0, ust: 0, yuk, icerik, sira: new Map(), no: 0, iz: [], durumlar: [] };
+  const e = { t: 0, ust: 0, yuk, icerik, sira: new Map(), no: 0, iz: [], durumlar: [], yuvarla: (v) => v };
   e.k = A.kaydirici({
     simdi: () => e.t,
     kare: (f) => { e.sira.set(++e.no, f); return e.no; },
     kareIptal: (k) => e.sira.delete(k),
     oku: () => ({ ust: e.ust, yuk: e.yuk, icerik: e.icerik }),
-    yaz: (konum) => { e.kesirli = konum; e.ust = Math.floor(konum); return e.ust; },
+    yaz: (konum) => { e.kesirli = konum; e.ust = e.yuvarla(Math.floor(konum)); return e.ust; },
     degisti: (d) => e.durumlar.push(d)
   });
   e.kareler = (n = 1, ms = 1000 / 60) => { for (let i = 0; i < n; i++) { e.t += ms; const [[k, f]] = e.sira; e.sira.delete(k); f(); e.iz.push(e.kesirli); } };
@@ -143,11 +144,37 @@ test('Akış: sona gelince durur ve taşmaz; cevap uzarsa sürer; "sürdür" ba�
   assert.equal(e.k.elle(), false, 'akış yokken düğme iş yapmaz');
 });
 
+test('Akış: ekran ölçeği kaydırma konumunu kesirli / yuvarlanmış geri verse de (Windows %125, %150) akış durmaz ve geri sıçramaz', () => {
+  for (const yuvarla of [(v) => Math.round(v * 1.25) / 1.25, (v) => Math.round(v * 1.5) / 1.5, (v) => Math.floor(v * 1.75) / 1.75, (v) => Math.max(0, v - 1), (v) => v + 0.9]) {
+    const e = ekran({ icerik: 3000 }); e.yuvarla = yuvarla; e.k.basla({ hiz: 4, gecikme: 0 }); e.iz.length = 0; e.sure(5000);
+    const adim = e.iz.slice(1).map((v, i) => v - e.iz[i]);
+    assert.ok(adim.every((d) => d > 0.06 && d < 0.07), `her karede 4 px/sn ÷ 60 ilerler: ${Math.min(...adim)}–${Math.max(...adim)}`);
+    assert.ok(Math.abs(e.kesirli - 20) < 0.2, String(e.kesirli));
+  }
+});
+
 test('Akış: uyuyan sekme uyanınca metin sıçramaz; şerit açılırken okunan yerden sürer (başa sarmaz)', () => {
   const e = ekran({ icerik: 2000 }); e.k.basla({ hiz: 60, gecikme: 0 }); e.sure(500);
   const yer = e.kesirli; e.kareler(1, 30000); assert.ok(e.kesirli - yer <= 6.01, `30 sn'lik tek kare en çok 0,1 sn sayılır: ${e.kesirli - yer}`);
   const y = ekran({ icerik: 2000 }); y.ust = 300; y.k.basla({ hiz: 60, gecikme: 0, bastan: false }); y.sure(1000);
   assert.ok(y.ust >= 355 && y.ust <= 365, String(y.ust));
+});
+
+test('Fare: şerit duran imlecin altında açılırsa ya da büyürse akış kilitlenmez; imleç birkaç piksel oynayınca "üstüne geldi" sayılır', () => {
+  const f = A.fareIzleyici();
+  assert.equal(f.gor(900, 1000), false, 'ilk olay (pencere imlecin altına geldi) yalnız çıpadır');
+  for (let i = 0; i < 50; i++) assert.equal(f.gor(900, 1000), false, 'duran imleçten gelen yinelenen olaylar sayılmaz');
+  assert.deepEqual([f.gor(901, 1000), f.gor(899, 1001), f.gor(902, 998)], [false, false, false], 'titreme (3 px altı) sayılmaz');
+  assert.equal(f.gor(900, 1004), true, 'kullanıcı imleci oynattı'); assert.equal(f.gor(900, 1004), false); assert.equal(f.gor(930, 1004), true);
+  f.unut(); assert.equal(f.gor(500, 500), false, 'şeritten çıkıp yeniden girince çıpa yenilenir'); assert.equal(f.gor(520, 500), true);
+  assert.deepEqual([f.gor(NaN, 1), f.gor(undefined, undefined)], [false, false]);
+
+  // Uçtan uca: imleç şeridin üstünde dururken gelen cevap kendiliğinden akar; imleç oynayınca durur, çıkınca sürer
+  const e = ekran(); const iz = A.fareIzleyici(); const olay = (x, y) => { if (iz.gor(x, y)) e.k.tut('fare'); };
+  olay(900, 1000); e.k.basla({ hiz: 60, gecikme: 0 }); olay(900, 1000); e.sure(1000); assert.ok(e.ust > 50, `duran imleç akışı tutmaz: ${e.ust}`);
+  olay(905, 1000); const yer = e.kesirli; olay(910, 1000); e.sure(2000); assert.equal(e.kesirli, yer, 'oynayan imleç anında durdurur');
+  iz.unut(); e.k.birak('fare'); e.sure(1000); assert.ok(e.kesirli > yer);
+  assert.match(src('renderer/gozmodu.js'), /fare\.gor\(e\.screenX, e\.screenY\)/); assert.doesNotMatch(src('renderer/gozmodu.js'), /'(?:pointerenter|mouseenter)', \(\) => kaydir\.tut/);
 });
 
 /* ================= 3) Ana süreç: şerit yüksekliği ================= */
@@ -187,6 +214,12 @@ test('Şerit yüksekliği: kullanıcının sürüklediği yer korunur; ekran dı
   w.b = { ...w.b, y: 20 }; iste(240); assert.deepEqual(w.b, { x: 100, y: 0, width: 640, height: 240 }, 'üstten taşmaz');
   h.run('ensureOnScreen()'); assert.equal(w.b.height, 240, 'ekran olayı yüksekliği 120’ye düşürmez'); assert.equal(w.b.x, 100);
 
+  // Kesirli ekran ölçeği: pencere her yerleştirmede 1 px sola ve yukarı yuvarlansa da şerit cevaptan cevaba kaymaz
+  const d = main(); const dw = pencere(d); d.run('gozModuDegistir()'); const ham = dw.setBounds; dw.setBounds = (b) => ham({ ...b, x: b.x - 1, y: b.y - 1 });
+  for (let i = 0; i < 12; i++) d.ipc['goz-yukseklik']({ sender: dw.webContents }, i % 2 ? 120 : 230);
+  assert.ok(Math.abs(dw.b.x - 640) <= 1 && Math.abs(dw.b.y - 912) <= 1 && dw.b.height === 120, `12 cevaptan sonra: ${JSON.stringify(dw.b)}`);
+  dw.b = { ...dw.b, x: 300, y: 500 }; d.ipc['goz-yukseklik']({ sender: dw.webContents }, 200); assert.ok(Math.abs(dw.b.x - 300) <= 1 && Math.abs(dw.b.y + dw.b.height - 620) <= 1, 'kullanıcı taşıdıysa yeni yeri esas alınır');
+
   const k = main(); const kw = pencere(k, undefined, { x: 0, y: 0, width: 800, height: 200 }); k.run('gozModuDegistir()');
   k.ipc['goz-yukseklik']({ sender: kw.webContents }, 240); assert.ok(kw.b.height <= 200 && kw.b.y >= 0, JSON.stringify(kw.b));
 });
@@ -211,6 +244,7 @@ test('Görünüm: kaydırma çubuğu gizli, üst / alt kenarda yumuşak geçiş;
   assert.match(html, /html\.goz\.goz-akis #answerBox \{[^}]*-webkit-mask-image: linear-gradient\(to bottom, transparent 0,[^}]*mask-image: linear-gradient\(to bottom, transparent 0,/);
   assert.match(html, /\.goz-yukari #answerBox \{ --goz-ust: 16px; \}/); assert.match(html, /\.goz-asagi #answerBox \{ --goz-alt: 18px; \}/);
   assert.match(html, /html\.goz \.qa-a, html\.goz \.qa-a\.tp, html\.goz \.kopru \{ font-size: var\(--goz-font, calc\(var\(--ans-font\) \+ 4\.5px\)\); line-height: var\(--goz-satir, 1\.28\); \}/);
+  assert.match(html, /html\.goz\.goz-akis #answerBox \{ max-height: var\(--goz-gorunen, none\); \}/);
   assert.match(html, /^\s*#gozAkisBtn \{ display: none; \}/m);
   assert.match(html, /\.goz\.goz-akis \.popup > #gozAkisBtn[^{]*\{ display: flex !important; \}/);
   assert.match(html, /\.goz #gozAkisBtn \{[^}]*-webkit-app-region: no-drag;/);
@@ -234,7 +268,7 @@ test('Arayüz: Göz Teması masaüstünde ve PWA’da hatasız açılıp kapanı
     assert.match(h.el('gozAkisBtn').title, /Boşluk/); assert.ok(!kokEl.classList.contains('goz-akis') && !kokEl.classList.contains('goz-durdu'));
     let n = 0; h.el('listenBtn').click = () => { n++; }; h.el('gozDinleBtn').onclick(); assert.equal(n, 1);
     h.el('gozNormalBtn').click(); h.ilerlet(200); assert.ok(!kokEl.classList.contains('goz'));
-    assert.deepEqual(['--goz-font', '--goz-satir', '--goz-yuk'].map((v) => kokEl.style[v] || ''), ['', '', ''], 'şerit kapanınca ölçüler temizlenir');
+    assert.deepEqual(['--goz-font', '--goz-satir', '--goz-yuk', '--goz-gorunen'].map((v) => kokEl.style[v] || ''), ['', '', '', ''], 'şerit kapanınca ölçüler temizlenir');
   }
   // Betik yüklenemese de (GOZ_AKIS yok) şerit eskisi gibi çalışır: canlı akış etkilenmez
   const r = renderer({ jdProfiles: { NAZALI: 'x' } }); r.run('window.GOZ_AKIS = undefined');

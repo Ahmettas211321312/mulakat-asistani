@@ -163,3 +163,30 @@ test('Ekstre tarihleri: "1.3.26", "01.03.26", "1/3/26" ve "1-3-2026" okunur; 30 
   assert.deepEqual(oku(['30.02.2026', '30.02.26', '31.04.26', '29.02.26', '26-03-01', '12/31/26', '1.13.26', 'dün', '0.1.26']), [['', '30.02.2026'], ['', '30.02.26'], ['', '31.04.26'], ['', '29.02.26'], ['', '26-03-01'], ['', '12/31/26'], ['', '1.13.26'], ['', 'dün'], ['', '0.1.26']]);
   const s = B.isle(B.oku(D.csvOku('Tarih;Açıklama;Tutar;Bakiye\n30.02.26;GİDEN EFT;-10,00;90,00\n1.3.26;GİDEN EFT;-10,00;80,00'), 'e')); assert.deepEqual(s.hareketler.map((x) => [x.tarih, x.durum]), [['', 'tarih'], ['2026-03-01', 'hazir']]); assert.match(s.hareketler[0].dikkat, /Tarih okunamadı: "30\.02\.26" takvimde yok/); assert.equal(s.fis.fisler.length, 1, 'tarihi okunamayan harekete fiş çıkmaz');
 });
+
+test('dist:dogrula: asarUnpack ile app.asar.unpacked içine açılan ve iç içe klasördeki dosyalar doğru yerden okunur (Windows ayracı dahil)', async () => {
+  const P = require('../scripts/paket-dogrula.js'); const asar = require('@electron/asar'); const t = fs.mkdtempSync(path.join(os.tmpdir(), 'paket-acik-')); const p = (...a) => path.join(t, ...a);
+  const MODEL = 'assets/wake/sherpa-kws/decoder-epoch-12-avg-2-chunk-16-left-64.int8.onnx';
+  try {
+    const w = (f, s) => { fs.mkdirSync(path.dirname(p('proje', f)), { recursive: true }); fs.writeFileSync(p('proje', f), s); }; fs.mkdirSync(p('dist'), { recursive: true });
+    w('package.json', JSON.stringify({ name: 'x', version: '1.4.0', main: 'index.js' })); w('index.js', '1'); w('preload.js', '2'); w('index.html', '<script src="renderer/a.js"></script>'); w('renderer/a.js', 'a');
+    w(MODEL, Buffer.from([0, 1, 2, 255, 254])); w('assets/wake/sherpa-kws/tokens.txt', 'a 1\n'); w('main/win_helper.ps1', 'Write-Output 1'); w('main/alt/derin/x.js', 'derin');
+    const paketle = async () => { if (asar.uncacheAll) asar.uncacheAll(); fs.rmSync(p('dist', 'app.asar.unpacked'), { recursive: true, force: true }); await asar.createPackageWithOptions(p('proje'), p('dist', 'app.asar'), { unpack: '*.ps1', unpackDir: 'assets/wake/**' }); };
+    await paketle(); const A = { asarDosya: p('dist', 'app.asar'), asar };
+    assert.ok(fs.existsSync(p('dist', 'app.asar.unpacked', ...MODEL.split('/'))) && fs.existsSync(p('dist', 'app.asar.unpacked', 'main', 'win_helper.ps1')), 'model ve betik arşivin dışına açıldı');
+    assert.deepEqual(P.asarDenetle({ kok: p('proje'), ...A }), { surum: '1.4.0', dosya: 9 });
+    assert.deepEqual([...P.paketDosyasi({ ...A, ad: MODEL })], [0, 1, 2, 255, 254]);
+
+    // Windows: @electron/asar iç içe klasörü yalnız ters eğik çizgiyle bulur; dışarı açılan dosya arşivde hiç aranmaz
+    const sorulan = []; const win = { listPackage: asar.listPackage, extractFile: (dosya, ad) => { sorulan.push(ad); if (ad.includes('/')) throw new Error(`"${ad}" was not found in this archive`); return asar.extractFile(dosya, ad.split('\\').join(path.sep)); } };
+    assert.deepEqual(P.asarDenetle({ kok: p('proje'), asarDosya: A.asarDosya, asar: win, ayrac: '\\' }), { surum: '1.4.0', dosya: 9 });
+    assert.ok(sorulan.includes('main\\alt\\derin\\x.js') && sorulan.includes('renderer\\a.js')); assert.ok(!sorulan.some((x) => /assets|win_helper/.test(x)), `dışarı açılanlar klasörden okunur: ${sorulan}`);
+
+    // Dışarı açılan dosya kaynaktan farklıysa ya da derlemeden sonra değiştiyse yakalanır
+    w(MODEL, Buffer.from([9, 9, 9])); assert.throws(() => P.asarDenetle({ kok: p('proje'), ...A }), /Kaynaktan farklı: assets\/wake\/sherpa-kws\/decoder-epoch-12-avg-2-chunk-16-left-64\.int8\.onnx/);
+    await paketle(); assert.equal(P.asarDenetle({ kok: p('proje'), ...A }).dosya, 9);
+    fs.writeFileSync(p('dist', 'app.asar.unpacked', 'main', 'win_helper.ps1'), 'Write-Output 2'); assert.throws(() => P.asarDenetle({ kok: p('proje'), ...A }), /Kaynaktan farklı: main\/win_helper\.ps1/);
+    // Gerçek paket kuralları: bu iki yol asarUnpack listesindedir
+    const b = JSON.parse(src('package.json')).build; assert.ok(b.asarUnpack.includes('assets/wake/**') && b.asarUnpack.includes('main/win_helper.ps1') && b.files.includes('assets/wake/**'));
+  } finally { fs.rmSync(t, { recursive: true, force: true }); }
+});

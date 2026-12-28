@@ -103,12 +103,13 @@
     kare: (f) => requestAnimationFrame(f),
     kareIptal: (k) => cancelAnimationFrame(k),
     oku: () => ({ ust: answerBox.scrollTop, yuk: answerBox.clientHeight, icerik: answerBox.scrollHeight }),
-    // Tam piksel kaydırma çubuğuna, kesri karta yazılır: düşük hızda da 60 kare/sn pürüzsüz akar
+    // Tam piksel kaydırma çubuğuna yazılır; ekranın gerçekten uyguladığı değerle (Windows'ta %125 / %150 ölçekte kesirli ya da
+    // yuvarlanmış olabilir) asıl konum arasındaki fark karta transform olarak verilir: görünen yer her karede tam olarak "konum"dur
     yaz: (konum) => {
-      const tam = Math.floor(konum);
-      answerBox.scrollTop = tam;
+      answerBox.scrollTop = Math.floor(konum);
       const gercek = answerBox.scrollTop;
-      kesirYaz(akisKart, Math.abs(gercek - tam) < 1 ? konum - tam : 0);
+      const fark = konum - gercek;
+      kesirYaz(akisKart, Math.abs(fark) < 2 ? fark : 0);
       return gercek;
     },
     degisti: (d) => {
@@ -136,6 +137,7 @@
   function olcuTemizle() {
     kok.style.setProperty('--goz-font', '');
     kok.style.setProperty('--goz-satir', '');
+    kok.style.setProperty('--goz-gorunen', '');
   }
   function sigdirSimdi() {
     sigdirKare = null;
@@ -150,6 +152,7 @@
     if (card === olculenKart && imza === sonImza) return;
     olculenKart = card; sonImza = imza;
 
+    kok.style.setProperty('--goz-gorunen', ''); // çerçeve payı kısıtsız kutuyla ölçülür: yeniden ölçümde satır sayısı azalmasın
     const gecerli = masaustu ? window.innerHeight : (istenen || taban);
     const cerceve = Math.max(0, Math.round(gecerli - answerBox.clientHeight));
     const tavan = masaustu ? OLCU.masaustu.tavan : Math.max(taban, Math.min(OLCU.pwa.tavan, Math.round(window.innerHeight * 0.6)));
@@ -163,6 +166,7 @@
     });
     kok.style.setProperty('--goz-font', `${r.font}px`);
     kok.style.setProperty('--goz-satir', `${r.satir}px`);
+    kok.style.setProperty('--goz-gorunen', r.akis ? `${r.gorunen}px` : ''); // akarken cevap kutusu tam satır yüksekliğindedir
     yukseklikYaz(r.yukseklik);
     if (!r.akis || !kaydir) { if (akisKart) { akisDur(); answerBox.scrollTop = 0; } return; }
     kok.classList.add('goz-akis');
@@ -226,9 +230,13 @@
   // Otomatik akış: fare üstündeyken, tekerlekte ve dokununca anında durur; bırakınca kısa süre sonra sürer
   if (kaydir && typeof answerBox.addEventListener === 'function') {
     const dinle = (ad, f) => answerBox.addEventListener(ad, f, { passive: true });
-    // Yalnız gerçek fare: dokunmatik ekranda parmak kalkınca "üstünde" durumu takılı kalmasın
-    dinle('pointerenter', (e) => { if (e.pointerType === 'mouse') kaydir.tut('fare'); });
-    dinle('pointerleave', (e) => { if (e.pointerType === 'mouse') kaydir.birak('fare'); });
+    // Yalnız gerçek fare: dokunmatik ekranda parmak kalkınca "üstünde" durumu takılı kalmasın.
+    // Şerit duran imlecin altında açılır ya da yükselirse akış kilitlenmez: kullanıcı imleci oynatınca durur (ekran konumu ölçülür)
+    const fare = A.fareIzleyici();
+    const fareGor = (e) => { if (e.pointerType === 'mouse' && fare.gor(e.screenX, e.screenY)) kaydir.tut('fare'); };
+    dinle('pointerenter', fareGor);
+    dinle('pointermove', fareGor);
+    dinle('pointerleave', (e) => { if (e.pointerType === 'mouse') { fare.unut(); kaydir.birak('fare'); } });
     dinle('wheel', () => kaydir.ara('teker'));
     dinle('touchstart', () => kaydir.ara('dokun'));
     dinle('touchmove', () => kaydir.ara('dokun'));

@@ -314,6 +314,7 @@ let win = null;
 let isCamMode = false;
 let gozOnce = null;                   // Göz Teması açıkken: pencerenin önceki konum ve boyutu (null = kapalı)
 let gozYuk = GOZ_SIZE.height;         // şeridin o anki yüksekliği: cevaba göre GOZ_SIZE.height–GOZ_MAX_YUKSEKLIK arasında
+let gozSon = null;                    // şeride en son verilen konum ve boyut: kesirli ekran ölçeğinde (%125, %175) okunan değer 1 px kayabilir
 let gozTasindi = false;               // şerit bu açılışta fareyle taşındı mı? Yalnız bellekte durur, kaydedilmez
 let buyuk = false;                    // pencere büyütülmüş mü ('maximize' / 'unmaximize' olayları yazar)
 let kucuk = false;                    // pencere görev çubuğuna indirilmiş mi ('minimize' / 'restore' olayları yazar)
@@ -445,6 +446,7 @@ function gozModuDegistir() {
   if (kucuk) showWindowInactive();
   gozTasindi = false;
   gozYuk = GOZ_SIZE.height;
+  gozSon = null;
   if (!gozOnce) {
     gozBuyuktu = buyuk;
     if (buyuk) pencereBuyut(false);
@@ -476,14 +478,17 @@ function gozModuDegistir() {
 // (kullanıcının sürüklediği yer) korunur; yükseklik GOZ_SIZE.height ile GOZ_MAX_YUKSEKLIK arasında tutulur
 function gozYukseklikAyarla(istenen) {
   if (!winAlive() || !gozOnce || kucuk) return;
-  const b = win.getBounds();
+  const okunan = win.getBounds();
+  // Kullanıcı taşımadıysa son verilen değerler esas alınır: ölçek yuvarlaması her cevapta şeridi 1 px kaydırıp biriktirmesin
+  const b = gozSon && ['x', 'y', 'width', 'height'].every((k) => Math.abs(okunan[k] - gozSon[k]) <= 2) ? gozSon : okunan;
   const wa = screen.getDisplayMatching(b).workArea;
   const height = Math.max(GOZ_SIZE.height, Math.min(GOZ_MAX_YUKSEKLIK, wa.height, Math.round(Number(istenen)) || GOZ_SIZE.height));
   gozYuk = height;
   if (height === b.height) return;
   const y = Math.max(wa.y, Math.min(b.y + b.height, wa.y + wa.height) - height);
+  gozSon = { x: b.x, y, width: b.width, height };
   win.setResizable(true); // boyutlandırması kapalı pencere bazı sistemlerde programla da büyümez
-  yerlestir({ x: b.x, y, width: b.width, height });
+  yerlestir(gozSon);
   win.setResizable(false);
 }
 

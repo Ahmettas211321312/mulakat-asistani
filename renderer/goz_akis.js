@@ -12,6 +12,8 @@
  *  kaydirici({ simdi, kare, kareIptal, oku, yaz, degisti }) → requestAnimationFrame ile çalışan durum makinesi.
  *     tut(neden) anında durdurur (fare üstünde); birak(neden, ms) gecikmeyle sürdürür; ara(neden, ms) süreli durdurur (tekerlek, dokunma).
  *     Fare, akış başlamadan önce şeridin üstündeyse de sayılır: tutmalar akış kapalıyken de kaydedilir.
+ *  fareIzleyici() → fare gerçekten oynadı mı? Şerit duran imlecin altında açılır ya da büyürse (Windows bu durumda da fare olayı yollar)
+ *     akış kilitlenmez; yalnız kullanıcının imleci birkaç piksel oynatması "üstüne geldi" sayılır.
  *     elle(v) kullanıcının kendi duraklatmasıdır, yeni cevaba kadar kalır.
  * ============================================================ */
 (function (root, factory) {
@@ -30,6 +32,9 @@
   const KARE_MAX_MS = 100;    // sekme uyuyup uyanınca metin sıçramasın
   const BASLA_MS = 900;       // cevap taştıktan sonra akış başlamadan önceki bekleme (+ ilk satırın okunma süresi)
   const BIRAK_MS = { fare: 450, teker: 2500, dokun: 2500, konusma: 4000, klavye: 4000 };
+
+  const AKIS_PAY = 2;         // px: kaydırmalı durumda şerit bu kadar fazla istenir; ekran ölçeği (%125, %175) yuvarlaması satırı kırpmasın
+  const FARE_ESIK = 3;        // px: imleç en az bu kadar oynarsa kullanıcı şeridin üstüne gelmiş sayılır (titreme sayılmaz)
 
   const sinirla = (v, a, b) => Math.min(b, Math.max(a, v));
   const sayi = (v, yoksa) => (Number.isFinite(Number(v)) ? Number(v) : yoksa);
@@ -56,9 +61,10 @@
     // 4) Uzun cevap: tam satıra oturan pencere + otomatik kaydırma
     const f = Math.min(t, Math.max(enKucuk, AKIS_FONT));
     const satir = satirYuksekligi(f, oran);
-    const satirSayisi = Math.max(1, Math.floor(tavanAlan / satir));
+    const satirSayisi = Math.max(1, Math.floor((tavanAlan - AKIS_PAY) / satir));
     icerik(f); // ölçüm son boyda bırakılır
-    return sonuc(f, satirSayisi * satir + cerceve, true);
+    // Görünen alan tam satırdır (cevap kutusuna en çok yükseklik olarak verilir); şerit AKIS_PAY kadar pay ile istenir
+    return { ...sonuc(f, satirSayisi * satir + cerceve + AKIS_PAY, true), gorunen: satirSayisi * satir };
   }
 
   // Metin kaç saniyede okunur → içerik o sürede baştan sona akar
@@ -142,7 +148,7 @@
         kareNo = null; acik = false; bitti = false; elleDurdu = false; sureliSil();
         bildir();
       },
-      tut(neden) { tutma.set(neden, Infinity); if (acik) bildir(); },
+      tut(neden) { if (tutma.get(neden) === Infinity) return; tutma.set(neden, Infinity); if (acik) bildir(); },
       birak(neden, ms = BIRAK_MS[neden] || 0) { if (!tutma.has(neden)) return; if (!acik) { tutma.delete(neden); return; } tutma.set(neden, simdi() + ms); calis(); },
       // Kısa süreli tutma: tut + birak (tekerlek, cümle takibi, klavye)
       ara(neden, ms = BIRAK_MS[neden] || 0) { if (!acik || tutma.get(neden) === Infinity) return; tutma.set(neden, simdi() + ms); bildir(); calis(); },
@@ -160,5 +166,20 @@
     };
   }
 
-  return { sigdir, okumaHizi, kaydirici, satirYuksekligi, sonrakiHiz, hizEtiketi, gecerliHiz, HIZLAR, EN_KUCUK, EN_BUYUK, AKIS_FONT, HARF_SN, BASLA_MS, BIRAK_MS };
+  // gor(x, y): ilk görülen yer çıpa olur (false); imleç çıpadan FARE_ESIK kadar uzaklaşınca true. unut(): imleç şeritten çıktı
+  function fareIzleyici(esik = FARE_ESIK) {
+    let cx = null; let cy = null;
+    return {
+      gor(x, y) {
+        if (!Number.isFinite(x) || !Number.isFinite(y)) return false;
+        if (cx === null) { cx = x; cy = y; return false; }
+        if (Math.abs(x - cx) < esik && Math.abs(y - cy) < esik) return false;
+        cx = x; cy = y;
+        return true;
+      },
+      unut() { cx = cy = null; }
+    };
+  }
+
+  return { sigdir, okumaHizi, kaydirici, fareIzleyici, satirYuksekligi, sonrakiHiz, hizEtiketi, gecerliHiz, HIZLAR, EN_KUCUK, EN_BUYUK, AKIS_FONT, HARF_SN, BASLA_MS, BIRAK_MS };
 }));

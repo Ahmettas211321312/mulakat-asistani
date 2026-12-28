@@ -484,7 +484,7 @@ test('Göz Teması: cevap tek bakışta sığar (yazı boyu + şerit yüksekliğ
     return { sinif: document.documentElement.className, font: parseFloat(cs.fontSize), satir: parseFloat(cs.lineHeight), ust: a.scrollTop, konum: a.scrollTop - kesir, yuk: a.clientHeight, icerik: a.scrollHeight,
       kart: kart.getBoundingClientRect().height, cubuk: a.offsetWidth - a.clientWidth, maske: getComputedStyle(a).maskImage || getComputedStyle(a).webkitMaskImage, dugme: getComputedStyle(document.getElementById('gozAkisBtn')).display };
   });
-  const once = await kutu();
+  const once = await kutu(); let orta = { x: 0, y: 0 };
   await pencere.locator('#gozBtn').click();
   await expect(pencere.locator('html')).toHaveClass(/\bgoz\b/);
   await expect.poll(async () => yakin(await kutu(), { width: 640, height: 120 })).toBe(true);
@@ -504,7 +504,7 @@ test('Göz Teması: cevap tek bakışta sığar (yazı boyu + şerit yüksekliğ
     await expect.poll(async () => (await kutu()).height).toBeGreaterThan(150);
     await expect.poll(async () => { const o = await olcu(); return o.kart <= o.yuk + 0.5; }, { message: 'cevabın tamamı tek bakışta' }).toBe(true);
     const k = await kutu(); const o = await olcu();
-    expect(k.height).toBeLessThanOrEqual(244); expect(Math.abs(k.y + k.height - alt)).toBeLessThanOrEqual(4); expect(k.x).toBe(serit.x); expect(k.width).toBe(serit.width);
+    expect(k.height).toBeLessThanOrEqual(244); expect(Math.abs(k.y + k.height - alt)).toBeLessThanOrEqual(4); expect(yakin(k, { x: serit.x, width: serit.width }), 'yatay yer ve genişlik aynı').toBe(true);
     expect(o.font).toBeGreaterThanOrEqual(13); expect(o.font).toBeLessThanOrEqual(18); expect(o.ust).toBe(0); expect(o.cubuk).toBe(0); expect(o.sinif).not.toMatch(/goz-akis/);
   });
 
@@ -516,6 +516,9 @@ test('Göz Teması: cevap tek bakışta sığar (yazı boyu + şerit yüksekliğ
     const ilk = await olcu();
     expect((await kutu()).height).toBeLessThanOrEqual(244); expect(ilk.icerik).toBeGreaterThan(ilk.yuk + 20); expect(ilk.cubuk).toBe(0); expect(ilk.maske).toMatch(/linear-gradient/); expect(ilk.font).toBeGreaterThanOrEqual(13);
     expect(ilk.ust, 'akış hemen değil, kısa bir süre sonra başlar').toBe(0);
+    // İmleç şeridin üstünde hareketsiz duruyor (şerit imlecin altında açıldı / yükseldi): akış yine kendiliğinden başlar
+    const alan = await pencere.locator('#answerBox').boundingBox(); orta = { x: Math.round(alan.x + alan.width / 2), y: Math.round(alan.y + alan.height / 2) };
+    await pencere.mouse.move(orta.x, orta.y);
     await expect.poll(async () => (await olcu()).konum, { timeout: 20000, message: 'akış kendiliğinden başlar' }).toBeGreaterThan(2);
     await expect(pencere.locator('html')).toHaveClass(/\bgoz-yukari\b/);
     // Bir saniye boyunca her karede konum: geri gitmez, sıçramaz, ekran tazeleme hızında ilerler
@@ -534,8 +537,9 @@ test('Göz Teması: cevap tek bakışta sığar (yazı boyu + şerit yüksekliğ
   const akiyor = (mesaj) => expect.poll(async () => { const a = (await olcu()).konum; await bekle(400); return (await olcu()).konum - a; }, { timeout: 15000, message: mesaj }).toBeGreaterThan(0.2);
 
   await test.step('Fare üstüne gelince ve tekerlekte anında durur; ayrılınca sürer', async () => {
-    await pencere.locator('#answerBox').hover();
-    expect(await duruyor(), 'fare üstündeyken durur').toBe(true);
+    await akiyor('hareketsiz imleç akışı tutmaz');
+    await pencere.mouse.move(orta.x + 60, orta.y + 10, { steps: 8 }); // kullanıcı imleci şeridin üstünde oynattı
+    expect(await duruyor(), 'fare üstünde oynayınca durur').toBe(true);
     const tekerOnce = (await olcu()).ust;
     await pencere.mouse.wheel(0, -30); await bekle(600); // tekerleğin kendi kaydırması bitsin
     expect((await olcu()).ust, 'tekerlek kullanıcının istediği yöne kaydırır').toBeLessThan(tekerOnce);
@@ -553,7 +557,9 @@ test('Göz Teması: cevap tek bakışta sığar (yazı boyu + şerit yüksekliğ
     await pencere.keyboard.press('Space');
     await expect(pencere.locator('html')).not.toHaveClass(/\bgoz-durdu\b/); await akiyor('Boşluk sürdürür');
     await expect(pencere.locator('#gozHizEtiket')).toHaveText('1×');
+    const satirOnce = (await olcu()).yuk;
     await dugme.click({ button: 'right' }); await expect(pencere.locator('#gozHizEtiket')).toHaveText('1.25×'); await pencere.mouse.move(2, 2);
+    await bekle(300); expect((await olcu()).yuk, 'yeniden ölçümde görünen satır sayısı değişmez').toBe(satirOnce);
     await expect(pencere.locator('html')).not.toHaveClass(/\bgoz-durdu\b/); await akiyor('hız değişince akış sürer');
     await expect(pencere.locator('#gozDinleBtn')).toBeVisible(); await expect(pencere.locator('#gozNormalBtn')).toBeVisible();
     const [d, n, a] = await Promise.all(['#gozDinleBtn', '#gozNormalBtn', '#gozAkisBtn'].map((s) => pencere.locator(s).boundingBox()));

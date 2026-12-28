@@ -237,6 +237,7 @@
     html.goz .qa-a, html.goz .qa-a.tp, html.goz .kopru { font-size: var(--goz-font, calc(var(--ans-font) + 4.5px)); line-height: var(--goz-satir, 1.28); }
     html.goz.goz-akis #answerBox { --goz-ust: 0px; --goz-alt: 0px; -webkit-mask-image: linear-gradient(to bottom, transparent 0, #000 var(--goz-ust), #000 calc(100% - var(--goz-alt)), transparent 100%); mask-image: linear-gradient(to bottom, transparent 0, #000 var(--goz-ust), #000 calc(100% - var(--goz-alt)), transparent 100%); }
     html.goz.goz-akis.goz-yukari #answerBox { --goz-ust: 16px; } html.goz.goz-akis.goz-asagi #answerBox { --goz-alt: 18px; } /* üstte ve altta devamı varsa yumuşak geçiş */
+    html.goz.goz-akis #answerBox { max-height: var(--goz-gorunen, none); } /* tam satır: ekran ölçeği yuvarlaması son satırı kırpmaz */
     html.goz.goz-akis #answerBox > .qa-card:last-child { will-change: transform; }
     #gozAkisBtn { display: none; }
     .goz.goz-akis .popup > #gozAkisBtn:not(#toastBar):not(#answerBox):not(#kurtarmaYuva):not(#gozKenar) { display: flex !important; } /* yalnız uzun cevap akarken görünür */
