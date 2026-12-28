@@ -483,3 +483,38 @@ test('P1-28 | kapanış kartı ve geçici metni görüşme geçmişine veya yede
   assert.equal(h.run('pendingQuestion'), null);
   assert.ok(h.run('lastAnsweredNorm'));
 });
+
+test('P1-26b | mobilde kalici anahtar aciksa diske yazilir, acilista korunur ve kapatilinca silinir', async () => {
+  const fs = require('node:fs'), vm = require('node:vm');
+  const code = fs.readFileSync(require.resolve('../pwa/kopru'), 'utf8').replace(/\r\n/g, '\n');
+  const disk = new Map();
+  const makeEnv = () => {
+    const storage = {
+      get length() { return disk.size; },
+      key(i) { return [...disk.keys()][i] ?? null; },
+      getItem(k) { return disk.has(k) ? disk.get(k) : null; },
+      setItem(k, v) { disk.set(k, String(v)); },
+      removeItem(k) { disk.delete(k); }
+    };
+    const window = { localStorage: storage };
+    const document = { documentElement: { classList: { add() {} } }, querySelector() { return null; }, addEventListener() {} };
+    window.window = window;
+    vm.runInNewContext(code, { window, document });
+    return window.copilot;
+  };
+  const b1 = makeEnv();
+  b1.useSessionKeys();
+  b1.setPersistKeys(true, { gmKey: 'gm-1', dgKey: 'dg-1' });
+  assert.equal(disk.get('copilotpro:gmKey'), '"gm-1"');
+  assert.equal(disk.get('copilotpro:dgKey'), '"dg-1"');
+  const b2 = makeEnv();
+  const loaded = b2.loadDbSync();
+  b2.useSessionKeys();
+  assert.equal(loaded.gmKey, 'gm-1');
+  assert.equal(loaded.dgKey, 'dg-1');
+  assert.equal(b2.getPersistKeys(), true);
+  assert.equal((await b2.invoke('db-health')).temporary.length, 0);
+  b2.setPersistKeys(false);
+  assert.equal(disk.has('copilotpro:gmKey'), false);
+  assert.equal(disk.has('copilotpro:dgKey'), false);
+});

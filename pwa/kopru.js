@@ -46,11 +46,34 @@
   const isDbKey = (k) => typeof k === 'string' && !!k && !/Enc$|^(?:__proto__|constructor|prototype|masraf:)/.test(k);
   // Masaüstündeki safeStorage mobilde bulunmaz. Uygulama açılışta geçici anahtar kipini seçer.
   let sessionKeys = false;
+  const PERSIST_FLAG = 'copilotpro_persist_keys';
+  let persistKeys = false;
+  try { persistKeys = root.localStorage.getItem(PERSIST_FLAG) === '1'; } catch {}
+  function setPersistKeys(enabled, current) {
+    if (enabled) {
+      try { root.localStorage.setItem(PERSIST_FLAG, '1'); }
+      catch (err) { storageFail(err); return false; }
+      persistKeys = true;
+      sessionKeys = false;
+      if (current && typeof current === 'object') {
+        for (const key of privateKeys) {
+          if (typeof current[key] === 'string' && current[key]) writeKey(key, current[key]);
+        }
+      }
+      return true;
+    }
+    persistKeys = false;
+    sessionKeys = true;
+    try { root.localStorage.removeItem(PERSIST_FLAG); } catch (err) { storageFail(err); }
+    for (const key of privateKeys) writeKey(key, undefined);
+    return false;
+  }
   const failedWrites = new Set();
   const neden = {}; // anahtar → yazılamama nedeni (ekranda söylenir)
-  const dbStatus = () => ({ temporary: [...privateKeys], writeFailed: failedWrites.size > 0, failed: [...failedWrites], neden: { ...neden } });
+  const dbStatus = () => ({ temporary: persistKeys ? [] : [...privateKeys], writeFailed: failedWrites.size > 0, failed: [...failedWrites], neden: { ...neden } });
   const privateKeys = new Set(['gmKey', 'dgKey']);
   function useSessionKeys() {
+    if (persistKeys) return;
     sessionKeys = true;
     for (const key of privateKeys) writeKey(key, undefined);
   }
@@ -359,6 +382,8 @@
   root.copilot = {
     mobil: true,
     useSessionKeys,
+    setPersistKeys,
+    getPersistKeys: () => persistKeys,
     loadDbSync,
     send(channel, ...args) { if (Object.prototype.hasOwnProperty.call(SEND, channel)) SEND[channel](...args); },
     invoke(channel, ...args) {

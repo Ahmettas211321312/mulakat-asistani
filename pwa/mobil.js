@@ -138,6 +138,34 @@
   }
 
   /* ---------- 4) Mikrofon: AudioContext'i dokunuşun içinde uyandır ---------- */
+  /* ---------- 3d) PWA: Anahtarlari cihazda hatirla ---------- */
+  const anahtarRow = document.querySelector('#settings .row.anahtarlar');
+  if (anahtarRow && typeof kopru.setPersistKeys === 'function') {
+    const row = document.createElement('div');
+    row.className = 'row';
+    const lbl = document.createElement('label');
+    lbl.style.cssText = 'display:flex; align-items:center; gap:8px; font-size:13px; cursor:pointer; user-select:none;';
+    const chk = document.createElement('input');
+    chk.id = 'pwaPersistKeysChk';
+    chk.type = 'checkbox';
+    chk.checked = !!kopru.getPersistKeys?.();
+    chk.addEventListener('change', () => {
+      const on = chk.checked;
+      const gm = (el('gmKey') && el('gmKey').value || '').trim();
+      const dg = (el('dgKey') && el('dgKey').value || '').trim();
+      const ok = kopru.setPersistKeys(on, { gmKey: gm, dgKey: dg });
+      if (on && !ok) { chk.checked = false; return; }
+      if (typeof refreshHealth === 'function') refreshHealth(true);
+      toast(on ? 'Anahtarlar bu telefonda kal\u0131c\u0131 saklanacak.' : 'Anahtarlar cihaz belle\u011finden silindi; yaln\u0131z RAM\u2019de.', on ? 'ok' : 'info');
+    });
+    const span = document.createElement('span');
+    span.textContent = 'Anahtarlar\u0131 bu cihazda hat\u0131rla (yeniden a\u00e7\u0131l\u0131\u015fta tekrar sorma)';
+    lbl.appendChild(chk);
+    lbl.appendChild(span);
+    row.appendChild(lbl);
+    anahtarRow.insertAdjacentElement('afterend', row);
+  }
+
   const listen = el('listenBtn');
   if (listen) listen.addEventListener('click', () => {
     if (!listen.classList.contains('active') && !listen.disabled) { try { kopru.wakeAudio(); } catch { /* app.js kendi bağlamını kurar */ } }
