@@ -43,7 +43,7 @@
         : 'Tarayıcı kayıt yapmaya izin vermiyor; değişiklikler uygulama kapanınca kaybolur. Gizli sekmede olmadığından emin ol.');
     }, 300);
   }
-  const isDbKey = (k) => typeof k === 'string' && !!k && !/Enc$/.test(k);
+  const isDbKey = (k) => typeof k === 'string' && !!k && !/Enc$|^(?:__proto__|constructor|prototype|masraf:)/.test(k);
   // Masaüstündeki safeStorage mobilde bulunmaz. Uygulama açılışta geçici anahtar kipini seçer.
   let sessionKeys = false;
   const failedWrites = new Set();
@@ -63,17 +63,31 @@
   const eskiHarita = () => { try { const j = JSON.parse(root.localStorage.getItem(ESKI)); return j && typeof j === 'object' && !Array.isArray(j) ? j : null; } catch { return null; } };
   const eskiYaz = (m) => (Object.keys(m).length ? root.localStorage.setItem(ESKI, JSON.stringify(m)) : root.localStorage.removeItem(ESKI));
   const temizMetin = (ad, v) => { const m = root.VERI ? root.VERI.clean('masraf', { [ad]: v }) : { [ad]: v }; return JSON.stringify(m[ad]); }; // app.js'in göndereceği biçim: değişmeyen şirket değişmiş görünmez
+  const guvenliAd = ad => !!ad && !['__proto__', 'constructor', 'prototype'].includes(ad);
+  const sirketKaydi = (v) => v && typeof v === 'object' && !Array.isArray(v);
   function masrafOku() {
     const depo = root.localStorage; const out = {}; const adlar = []; bilinen.clear();
     for (let i = 0; i < depo.length; i++) { const k = depo.key(i); if (k && k.startsWith(MASRAF)) adlar.push(k.slice(MASRAF.length)); }
     adlar.forEach((ad) => {
       const ham = depo.getItem(MASRAF + ad); const surum = surumu(ham); let v;
-      try { v = JSON.parse(ham.slice(ham.indexOf('|') + 1)); } catch { /* bozuk kayıt atlanır, silinmez */ }
+      if (!guvenliAd(ad)) return;
+      try {
+        if (surum !== 'bozuk') v = JSON.parse(ham.slice(ham.indexOf('|') + 1));
+        if (!sirketKaydi(v)) v = undefined;
+      } catch { /* bozuk kayıt atlanır, silinmez */ }
       bilinen.set(ad, { surum, metin: v === undefined ? undefined : temizMetin(ad, v) }); if (v !== undefined) out[ad] = v;
     });
     const eski = eskiHarita(); if (!eski) return adlar.length ? out : undefined;
     Object.keys(eski).forEach((ad) => {
-      const v = eski[ad]; if (adlar.includes(ad)) { delete eski[ad]; return; } // yarım kalmış geçiş: şirket kaydı geçerlidir
+      if (!guvenliAd(ad)) return;
+      const v = eski[ad]; if (Object.hasOwn(out, ad)) { delete eski[ad]; return; } // yarım kalmış geçiş: şirket kaydı geçerlidir
+      if (!sirketKaydi(v)) return;
+      // Bozuk yeni kaydı koru. Eski kopya ancak ilk başarılı kullanıcı kaydında kaldırılır.
+      if (bilinen.has(ad)) {
+        out[ad] = v;
+        bilinen.get(ad).metin = temizMetin(ad, v);
+        return;
+      }
       out[ad] = v; const ham = `1.${damga()}|${JSON.stringify(v)}`; let surum = ''; const kalan = { ...eski }; delete kalan[ad];
       try { depo.setItem(MASRAF + ad, ham); surum = surumu(ham); } catch { // iki kopyaya yer yok: önce eskisi küçülür, olmazsa geri konur
         try { eskiYaz(kalan); depo.setItem(MASRAF + ad, ham); surum = surumu(ham); } catch { try { eskiYaz(eski); } catch { /* yoksay */ } }
@@ -86,7 +100,7 @@
   const damga = () => Math.random().toString(36).slice(2, 10);
   function masrafYaz(harita) {
     const depo = root.localStorage; const m = harita && typeof harita === 'object' ? harita : {}; const is = [];
-    Object.keys(m).forEach((ad) => { const metin = JSON.stringify(m[ad]); const b = bilinen.get(ad); if (metin !== undefined && (!b || b.metin !== metin)) is.push({ ad, metin, surum: b ? b.surum : '' }); });
+    Object.keys(m).filter(guvenliAd).forEach((ad) => { const metin = JSON.stringify(m[ad]); const b = bilinen.get(ad); if (metin !== undefined && (!b || b.metin !== metin)) is.push({ ad, metin, surum: b ? b.surum : '' }); });
     bilinen.forEach((b, ad) => { if (b.metin !== undefined && !Object.prototype.hasOwnProperty.call(m, ad)) is.push({ ad, metin: undefined, surum: b.surum }); });
     is.forEach((x) => { x.once = depo.getItem(MASRAF + x.ad); });
     const cakisan = is.find((x) => surumu(x.once) !== x.surum);
@@ -122,7 +136,7 @@
     try {
       for (let i = 0; i < root.localStorage.length; i++) {
         const k = root.localStorage.key(i);
-        if (!k || !k.startsWith(PREFIX) || k === ESKI || k.startsWith(MASRAF)) continue;
+        if (!k || !k.startsWith(PREFIX) || k === ESKI || !isDbKey(k.slice(PREFIX.length))) continue;
         try { db[k.slice(PREFIX.length)] = JSON.parse(root.localStorage.getItem(k)); } catch { /* bozuk kayıt atlanır, silinmez */ }
       }
       const masraf = masrafOku();
@@ -137,8 +151,9 @@
   function urlAllowed(url, method) {
     try {
       const u = new URL(url);
-      if (u.protocol !== 'https:' || u.hostname !== LLM_HOST) return false;
-      return method !== 'GET' || u.pathname === '/v1beta/models';
+      if (u.protocol !== 'https:' || u.host !== LLM_HOST || u.username || u.password) return false;
+      return method === 'GET' ? u.pathname === '/v1beta/models'
+        : /^\/v1beta\/models\/[\w.-]+:(?:generateContent|streamGenerateContent)$/.test(u.pathname);
     } catch { return false; }
   }
   function safeHeaders(h) {
@@ -160,7 +175,7 @@
     const ctrl = new AbortController();
     jobs.set(id, ctrl);
     try {
-      const init = { method, headers: safeHeaders(req.headers), signal: ctrl.signal, cache: 'no-store', credentials: 'omit', referrerPolicy: 'no-referrer' };
+      const init = { method, redirect: 'error', headers: safeHeaders(req.headers), signal: ctrl.signal, cache: 'no-store', credentials: 'omit', referrerPolicy: 'no-referrer' };
       if (method === 'POST') init.body = typeof req.body === 'string' ? req.body : JSON.stringify(req.body || {});
       const res = await root.fetch(req.url, init);
       ctrl.signal.throwIfAborted();

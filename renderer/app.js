@@ -5079,14 +5079,25 @@ function sonSesiYaz(role, bas, son = NaN, sure = 4000) {
   return new Promise((coz) => {
     let metin = '';
     let ws;
-    const bitir = () => { sonSesDurdur.delete(durdur); clearTimeout(saat); ws.onopen = ws.onmessage = ws.onclose = null; try { ws.close(); } catch {} coz(metin.trim()); };
+    try {
+      ws = new WebSocket('wss://api.deepgram.com/v1/listen?model=nova-3&language=tr&smart_format=true&encoding=linear16&sample_rate=' + PCM_SAMPLE_RATE + '&channels=1', ['token', key]);
+    } catch { coz(''); return; }
+    const bitir = () => {
+      if (!sonSesDurdur.delete(durdur)) return;
+      clearTimeout(saat);
+      ws.onopen = ws.onmessage = ws.onerror = ws.onclose = null;
+      try { ws.close(); } catch {}
+      coz(metin.trim());
+    };
     const durdur = () => { metin = ''; bitir(); };
     const saat = setTimeout(bitir, sure);
-    ws = new WebSocket(`wss://api.deepgram.com/v1/listen?model=nova-3&language=tr&smart_format=true&encoding=linear16&sample_rate=${PCM_SAMPLE_RATE}&channels=1`, ['token', key]);
+    ws.onerror = durdur;
     sonSesDurdur.add(durdur);
     ws.onopen = () => {
-      l.forEach((x) => ws.send(x.buf));
-      ws.send(JSON.stringify({ type: 'CloseStream' }));
+      try {
+        l.forEach((x) => ws.send(x.buf));
+        ws.send(JSON.stringify({ type: 'CloseStream' }));
+      } catch { durdur(); }
     };
     ws.onmessage = (msg) => {
       try {

@@ -6,12 +6,12 @@
  * Oranlar alan olarak açıktır: kullanıcı kendi durumuna göre değiştirebilir.
  * ============================================================ */
 (function (root, factory) {
-  const api = factory();
+  const api = factory(typeof module === 'object' && module.exports ? require('./finans.js') : root.FINANS);
   if (typeof module === 'object' && module.exports) module.exports = api;
   else root.SEKTOR = api;
-}(typeof self !== 'undefined' ? self : this, function () {
+}(typeof self !== 'undefined' ? self : this, function (FIN) {
   'use strict';
-  const r2 = (x) => { const y = Math.round((Math.abs(x) + 1e-9) * 100) / 100; return x < 0 ? -y : y; };
+  const { r2 } = FIN;
   const y = (tutar, yuzde) => r2(tutar * yuzde / 100);
   const KDV = ['kdv', 'KDV (%)', 20];
 

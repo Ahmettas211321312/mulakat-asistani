@@ -457,7 +457,7 @@ function showWindowInactive() {
  * ============================================================ */
 // Bu kanallar yalnız ana pencereye aittir (rehber ve kırpma pencerelerinin kendi kanalları ayrıdır)
 function yabanci(e) {
-  return !!win && !win.isDestroyed() && !!e && !!e.sender && !!win.webContents && e.sender !== win.webContents;
+  return !winAlive() || e?.sender !== win.webContents || !e.senderFrame || e.senderFrame !== win.webContents.mainFrame;
 }
 
 function safeOn(channel, fn) {
@@ -544,14 +544,26 @@ safeHandle('capture-screen', async () => {
   return { mime: 'image/jpeg', data: src.thumbnail.toJPEG(85).toString('base64') };
 });
 
+// Çakışma denetimi ile yazım tek işlem olmalı. Adı doluysa mevcut dosyayı açma.
+async function yeniDosya(dizin, ad, veri) {
+  const { name, ext } = path.parse(ad);
+  for (let i = 1; i <= 1000; i++) {
+    const dosya = i === 1 ? ad : name + '_' + i + ext;
+    try {
+      await fsp.writeFile(path.join(dizin, dosya), veri, { flag: 'wx', mode: 0o600 });
+      return dosya;
+    } catch (err) { if (err.code !== 'EEXIST') throw err; }
+  }
+  throw new Error('Boş dosya adı bulunamadı. Lütfen yeniden deneyin.');
+}
+
 safeHandle('export-log', async (e, content, tur) => {
   if (typeof content !== 'string' || !content) throw new Error('Kaydedilecek içerik yok.');
   const now = new Date();
   const pad = (n) => String(n).padStart(2, '0');
   const stamp = `${now.getFullYear()}-${pad(now.getMonth() + 1)}-${pad(now.getDate())}_${pad(now.getHours())}-${pad(now.getMinutes())}-${pad(now.getSeconds())}`;
   const fileName = `CopilotPRO_${tur === '2tur' ? '2Tur' : 'Mulakat'}_${stamp}.txt`;
-  await fsp.writeFile(path.join(app.getPath('desktop'), fileName), V.redact(content, kasa.keys()), 'utf8');
-  return fileName;
+  return yeniDosya(app.getPath('desktop'), fileName, V.redact(content, kasa.keys()));
 });
 
 // Yedek (renderer/yedek.js üretir) → Masaüstü. Anahtarlar yalnızca kullanıcı kutuyu işaretlediyse içeriktedir.
@@ -570,9 +582,7 @@ safeHandle('export-backup', async (e, content) => {
   const d = new Date();
   const pad = (n) => String(n).padStart(2, '0');
   const kok = `CopilotPRO_${Object.keys(data).join() === 'masraf' ? 'Masraf_' : ''}Yedek_${d.getFullYear()}-${pad(d.getMonth() + 1)}-${pad(d.getDate())}_${pad(d.getHours())}-${pad(d.getMinutes())}-${pad(d.getSeconds())}`;
-  let fileName = `${kok}.json`; for (let i = 2; fs.existsSync(path.join(app.getPath('desktop'), fileName)); i++) fileName = `${kok}_${i}.json`; // aynı saniyede yazılan parçalar birbirini ezmesin
-  await fsp.writeFile(path.join(app.getPath('desktop'), fileName), content, 'utf8');
-  return fileName;
+  return yeniDosya(app.getPath('desktop'), kok + '.json', content);
 });
 
 /* ============================================================
@@ -654,8 +664,7 @@ async function masaustuneYaz(ad, uzanti, veri) {
   const d = new Date();
   const pad = (n) => String(n).padStart(2, '0');
   const dosya = `CopilotPRO ${xlsxYaz.dosyaAdi(ad)} ${d.getFullYear()}-${pad(d.getMonth() + 1)}-${pad(d.getDate())} ${pad(d.getHours())}-${pad(d.getMinutes())}-${pad(d.getSeconds())}.${uzanti}`;
-  await fsp.writeFile(path.join(app.getPath('desktop'), dosya), veri);
-  return dosya;
+  return yeniDosya(app.getPath('desktop'), dosya, veri);
 }
 safeHandle('xlsx-write', async (e, belge) => masaustuneYaz(belge && belge.ad, 'xlsx', Buffer.from(await xlsxYaz.yaz(excelJs(), belge))));
 safeHandle('xlsx-read', async (e, veri) => {
@@ -845,27 +854,18 @@ const llmJobs = new Map(); // id → { ctrl, reader, aborted }
 let lastWarmAt = 0;
 
 function doFetch(url, init) {
+  init = { ...init, redirect: 'error', credentials: 'omit' };
   if (net && typeof net.fetch === 'function') return net.fetch(url, init);
   return fetch(url, init);
 }
 
-function isAllowedLlmUrl(url) {
+function isAllowedLlmUrl(url, method = 'POST') {
   try {
     const u = new URL(url);
-    return u.protocol === 'https:' && u.hostname === LLM_HOST;
-  } catch {
-    return false;
-  }
-}
-
-// GET yalnızca model listesi için (API testinde "bu anahtarla hangi modeller var" kontrolü)
-function isModelListUrl(url) {
-  try {
-    const u = new URL(url);
-    return u.protocol === 'https:' && u.hostname === LLM_HOST && u.pathname === '/v1beta/models';
-  } catch {
-    return false;
-  }
+    if (u.origin !== LLM_ORIGIN || u.username || u.password) return false;
+    return method === 'GET' ? u.pathname === '/v1beta/models'
+      : /^\/v1beta\/models\/[\w.-]+:(?:generateContent|streamGenerateContent)$/.test(u.pathname);
+  } catch { return false; }
 }
 
 function sanitizeHeaders(h) {
@@ -886,7 +886,7 @@ async function runLlmJob(sender, id, req) {
     try { if (!sender.isDestroyed()) sender.send('llm-event', id, msg); } catch {} // pencere yenilenirken çerçeve kapanmış olabilir
   };
   const method = req && req.method === 'GET' ? 'GET' : 'POST';
-  if (!req || !isAllowedLlmUrl(req.url) || (method === 'GET' && !isModelListUrl(req.url))) {
+  if (!req || !isAllowedLlmUrl(req.url, method)) {
     send({ t: 'error', name: 'TypeError', message: 'İzin verilmeyen LLM adresi.' });
     return;
   }
@@ -914,7 +914,7 @@ async function runLlmJob(sender, id, req) {
     while (true) {
       if (job.aborted) throw Object.assign(new Error('Aborted'), { name: 'AbortError' });
       const { done, value } = await reader.read();
-      if (done) break;
+      if (job.aborted || done) break;
       if (value && value.length) send({ t: 'data', d: value });
     }
     send({ t: 'end' });
@@ -923,6 +923,7 @@ async function runLlmJob(sender, id, req) {
     send({ t: 'error', name: aborted ? 'AbortError' : (err && err.name) || 'Error', message: V.redact(err?.message || err, kasa.keys()) });
   } finally {
     if (llmJobs.get(id) === job) llmJobs.delete(id);
+    job.reader?.releaseLock?.();
   }
 }
 
@@ -1279,9 +1280,11 @@ safeHandle('web-fetch', async (e, req) => {
  * ============================================================ */
 function setupDisplayMediaHandler() {
   session.defaultSession.setDisplayMediaRequestHandler((request, callback) => {
+    const yetkili = () => winAlive() && !!request.frame && request.frame === win.webContents.mainFrame;
+    if (!yetkili()) return callback({});
     desktopCapturer.getSources({ types: ['screen'], thumbnailSize: { width: 0, height: 0 } })
       .then((sources) => {
-        if (sources && sources.length > 0) callback({ video: sources[0], audio: 'loopback' });
+        if (yetkili() && sources && sources.length > 0) callback({ video: sources[0], audio: 'loopback' });
         else callback({});
       })
       .catch((err) => {
@@ -1290,8 +1293,13 @@ function setupDisplayMediaHandler() {
       });
   });
   // Yalnızca mikrofon / ekran izinleri; diğer her şey reddedilir
-  session.defaultSession.setPermissionRequestHandler((wc, permission, cb) => {
-    cb(['media', 'display-capture', 'clipboard-sanitized-write'].includes(permission));
+  session.defaultSession.setPermissionRequestHandler((wc, permission, cb, details = {}) => {
+    const ana = winAlive() && wc === win.webContents;
+    const yardim = rehber?.pencere();
+    const rehberMi = !!yardim && !yardim.isDestroyed() && wc === yardim.webContents;
+    if (!details.isMainFrame || !(ana || rehberMi)) return cb(false);
+    if (permission === 'media') return cb(details.mediaTypes?.length === 1 && details.mediaTypes[0] === 'audio');
+    cb((ana && permission === 'display-capture') || permission === 'clipboard-sanitized-write');
   });
 }
 

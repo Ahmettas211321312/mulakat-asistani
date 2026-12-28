@@ -2374,6 +2374,8 @@
   function hadBul(anahtar, tarih) {
     const h = HADLER[anahtar]; if (!h) throw new Error(`Tanımsız had: ${anahtar}`);
     const t = String(tarih || ''); if (!/^\d{4}-\d{2}-\d{2}$/.test(t)) return null;
+    const gun = new Date(t + 'T00:00:00Z');
+    if (!Number.isFinite(gun.getTime()) || gun.toISOString().slice(0, 10) !== t) return null;
     const k = h.kayit.find((x) => t >= x.baslangic && (!x.bitis || t <= x.bitis)); return k ? { ...k, anahtar, ad: h.ad, birim: h.birim } : null;
   }
   // Yalnız kesinleşmiş değer; bekleyen ya da tanımsız dönemde null

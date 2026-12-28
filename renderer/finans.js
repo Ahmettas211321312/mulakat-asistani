@@ -12,7 +12,13 @@
 }(typeof self !== 'undefined' ? self : this, function (MUH) {
   'use strict';
 
-  const r2 = (x) => { const y = Math.round((Math.abs(x) + 1e-9) * 100) / 100; return x < 0 ? -y : y; };
+  // Büyük tutarlarda sabit epsilon kaybolur. Ondalık basamakları çarpmadan kaydır.
+  function r2(x) {
+    const a = Math.abs(x);
+    if (a >= 1e14) return Number(x); // bu büyüklükte Number'ın çözünürlüğü bir kuruştan büyük
+    const y = Math.round(a >= 1e7 ? Number(String(a) + 'e2') : (a + 1e-9) * 100) / 100;
+    return x < 0 ? -y : y;
+  }
 
   function yilOran(yil) {
     const d = (k) => MUH.hadDegeri(k, `${yil}-01-01`); const tarife = d('gv.tarifeUcret'); const brut = d('ucret.brut'); const damga = Math.round(d('damga.ucret') * 100) / 1e5;

@@ -261,6 +261,38 @@ test('mikrofon: dokunuşta uyanan bağlam bir kez devredilir; kısıt desteklenm
   assert.ok(/izni verilmedi/.test(await msg({ gum: async () => { throw Object.assign(new Error(), { name: 'NotAllowedError' }); } })));
   assert.ok(/başka bir uygulamada/.test(await msg({ gum: async () => { throw Object.assign(new Error(), { name: 'NotReadableError' }); } })));
 });
+test('Bozuk şirket kaydında sağlam tek parça geri alınır ve doğrulanana kadar saklanır', () => {
+  for (const bozuk of ['2.xyz|{', '2.xyz|null', '2.xyz|[]', '{"sira":0}']) {
+    const eski = JSON.stringify({ A: { sira: 7 }, B: { sira: 8 } });
+    const { w, m } = loadBridge({ seed: { 'copilotpro:masraf': eski, 'copilotpro:masraf:A': bozuk, 'copilotpro:masraf:B': '2.x|{"sira":9}' } });
+    const a = w.copilot;
+    assert.strictEqual(a.loadDbSync().masraf.A.sira, 7);
+    assert.strictEqual(a.loadDbSync().masraf.B.sira, 9);
+    assert.strictEqual(m.get('copilotpro:masraf:A'), bozuk);
+    assert.strictEqual(JSON.parse(m.get('copilotpro:masraf')).A.sira, 7);
+    a.send('db-set', 'masraf', { A: { sira: 10 }, B: { sira: 9 } });
+    assert.strictEqual(a.loadDbSync().masraf.A.sira, 10);
+    assert.ok(!m.has('copilotpro:masraf'));
+  }
+});
+test('PWA doğrudan şirket alt anahtarına ve nesne prototipine yazmaz', () => {
+  const { w, m } = loadBridge({ seed: { 'copilotpro:__proto__': '{"kabul":true}', 'copilotpro:gmKeyEnc': '"eski"' } });
+  const db = w.copilot.loadDbSync();
+  assert.strictEqual(db.kabul, undefined);
+  assert.strictEqual(db.gmKeyEnc, undefined);
+  w.copilot.send('db-set', 'masraf:A', { sira: 1 });
+  assert.ok(!m.has('copilotpro:masraf:A'));
+});
+test('PWA Gemini bağlantısı özel port, kimlik bilgisi ve yönlendirmeye kapalıdır', async () => {
+  const { w } = loadBridge({ fetchImpl: async () => new Response('ok') });
+  const host = 'generativelanguage.googleapis.com';
+  for (const [i, u] of [host + ':8443', 'ad@' + host, host].entries()) {
+    w.copilot.send('llm-start', i, { url: 'https://' + u + '/v1beta/models/m:generateContent' });
+  }
+  await tick(10);
+  assert.strictEqual(w.calls.length, 1);
+  assert.strictEqual(w.calls[0][1].redirect, 'error');
+});
 test('masraf şirket şirket saklanır: eski tek kayıt taşınır, iki sekme birbirinin şirketini ezmez, aynı şirkette eski kopya reddedilir', async () => {
   const eski = { A: { sira: 1 }, B: { sira: 1 } };
   const bir = loadBridge({ seed: { 'copilotpro:masraf': JSON.stringify(eski), 'copilotpro:cvText': '"cv"' } });
