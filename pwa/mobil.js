@@ -166,6 +166,292 @@
     anahtarRow.insertAdjacentElement('afterend', row);
   }
 
+  /* ---------- 3e) PWA: Hibrit sesli komut (Yerel + Gemini) ve sesli okuma (TTS) ---------- */
+  const SR = root.SpeechRecognition || root.webkitSpeechRecognition;
+  const TTS_FLAG = 'copilotpro_pwa_tts';
+  let ttsEnabled = true;
+  try { const v = root.localStorage.getItem(TTS_FLAG); if (v === '0') ttsEnabled = false; } catch {}
+  const normCmd = (s) => String(s || '').toLocaleLowerCase('tr-TR').replace(/[.,!?;:'"\u2019]+/g, ' ').replace(/\s+/g, ' ').trim();
+  const isLiveListening = () => !!(el('listenBtn') && el('listenBtn').classList.contains('active'));
+  function stopSpeak() { try { if ('speechSynthesis' in root) root.speechSynthesis.cancel(); } catch {} }
+  function cleanForTts(text) {
+    return String(text || '').replace(/[*_`#>]+/g, ' ').replace(/\u2192/g, ', ').replace(/\s+/g, ' ').trim().slice(0, 1200);
+  }
+  function speak(text, force) {
+    if ((!ttsEnabled && !force) || isLiveListening() || !('speechSynthesis' in root)) return;
+    const clean = cleanForTts(text);
+    if (!clean) return;
+    try {
+      root.speechSynthesis.cancel();
+      const u = new SpeechSynthesisUtterance(clean);
+      const en = !/[\u00e7\u011f\u0131\u00f6\u015f\u00fc\u00c7\u011e\u0130\u00d6\u015e\u00dc]/.test(clean) && /\b(the|is|are|and|with|for|of|to)\b/i.test(clean);
+      u.lang = en ? 'en-US' : 'tr-TR';
+      u.rate = 1.04;
+      root.speechSynthesis.speak(u);
+    } catch {}
+  }
+  const clickById = (id) => { const b = el(id); if (b && !b.disabled) { b.click(); return true; } return false; };
+  const clickByText = (labels) => {
+    const wanted = labels.map(normCmd);
+    for (const b of document.querySelectorAll('button')) {
+      if (b.disabled || b.hidden) continue;
+      const t = normCmd(b.textContent);
+      const a = normCmd(b.getAttribute('aria-label') || b.title || '');
+      if (wanted.includes(t) || wanted.some((w) => a && a.includes(w))) { b.click(); return true; }
+    }
+    return false;
+  };
+  function getLatestAnswerText() {
+    if (typeof sessionHistory === 'undefined' || !Array.isArray(sessionHistory) || !sessionHistory.length) return '';
+    const first = sessionHistory[0];
+    const last = sessionHistory[sessionHistory.length - 1];
+    const ft = Number(first && (first.ts || first.at || 0));
+    const lt = Number(last && (last.ts || last.at || 0));
+    const item = lt > ft ? last : first;
+    return (item && typeof item.a === 'string') ? item.a.trim() : '';
+  }
+  let answerWatchTimer = null;
+  function watchAndReadNewAnswer(prevLen, prevFirst) {
+    if (answerWatchTimer) { clearInterval(answerWatchTimer); answerWatchTimer = null; }
+    if (!ttsEnabled) return;
+    let ticks = 0, lastText = '', stable = 0;
+    answerWatchTimer = setInterval(() => {
+      ticks++;
+      if (ticks > 40 || isLiveListening()) { clearInterval(answerWatchTimer); answerWatchTimer = null; return; }
+      if (typeof sessionHistory === 'undefined' || !Array.isArray(sessionHistory) || sessionHistory.length <= prevLen) return;
+      const entry = sessionHistory[0] !== prevFirst ? sessionHistory[0] : sessionHistory[sessionHistory.length - 1];
+      const txt = (entry && typeof entry.a === 'string') ? entry.a.trim() : '';
+      if (!txt) return;
+      if (txt === lastText) {
+        if (++stable >= 2) { clearInterval(answerWatchTimer); answerWatchTimer = null; speak(txt); }
+      } else { lastText = txt; stable = 0; }
+    }, 450);
+  }
+  function askQuestionInApp(question) {
+    const q = String(question || '').trim();
+    if (!q) return false;
+    if (typeof closePanels === 'function') closePanels();
+    clickById('canliBtn') || clickByText(['canl\u0131']);
+    const prevLen = (typeof sessionHistory !== 'undefined' && Array.isArray(sessionHistory)) ? sessionHistory.length : -1;
+    const prevFirst = prevLen > 0 ? sessionHistory[0] : null;
+    const box = el('transcriptBox');
+    if (box) {
+      if ('value' in box) { box.value = q; box.dispatchEvent(new Event('input', { bubbles: true })); }
+      else box.textContent = q;
+    }
+    const sent = clickByText(['cevapla']);
+    if (sent && prevLen >= 0) watchAndReadNewAnswer(prevLen, prevFirst);
+    return sent;
+  }
+  let syncTtsBtn = () => {};
+  function setTtsEnabled(on) {
+    ttsEnabled = !!on;
+    try { root.localStorage.setItem(TTS_FLAG, ttsEnabled ? '1' : '0'); } catch {}
+    if (!ttsEnabled) stopSpeak();
+    syncTtsBtn();
+  }
+  function runAction(act, arg) {
+    switch (act) {
+      case 'fis_kamera': clickByText(['masraf']); setTimeout(() => clickById('masrafKameraBtn'), 140); return 'Fi\u015f kameras\u0131 a\u00e7\u0131l\u0131yor.';
+      case 'masraf': return clickByText(['masraf']) ? 'Masraf a\u00e7\u0131ld\u0131.' : '';
+      case 'beyan': return clickByText(['beyan']) ? 'Beyan a\u00e7\u0131ld\u0131.' : '';
+      case 'studyo': return clickByText(['st\u00fcdyo']) ? 'St\u00fcdyo a\u00e7\u0131ld\u0131.' : '';
+      case 'prova': return clickByText(['prova']) ? 'Prova a\u00e7\u0131ld\u0131.' : '';
+      case 'ayarlar': return (clickById('settingsBtn') || clickByText(['ayarlar', 'ayar'])) ? 'Ayarlar a\u00e7\u0131ld\u0131.' : '';
+      case 'notlar': return (clickById('notesBtn') || clickByText(['not'])) ? 'Notlar a\u00e7\u0131ld\u0131.' : '';
+      case 'ozet': return (clickById('summaryBtn') || clickByText(['\u00f6zet'])) ? '\u00d6zet haz\u0131rlan\u0131yor.' : '';
+      case 'soru_uret': return (clickById('qGenBtn') || clickByText(['soru'])) ? 'Soru \u00fcretiliyor.' : '';
+      case 'cevapla': return clickByText(['cevapla']) ? 'Cevaplan\u0131yor.' : '';
+      case 'dinle': return clickById('listenBtn') ? 'Dinleme de\u011fi\u015ftirildi.' : '';
+      case 'kaydet': return (clickById('exportBtn') || clickByText(['kaydet'])) ? 'Kaydedildi.' : '';
+      case 'goz_temasi': return (clickById('gozBtn') || clickByText(['g\u00f6z temas\u0131'])) ? 'G\u00f6z temas\u0131 de\u011fi\u015ftirildi.' : '';
+      case 'tur2': return (clickById('tur2Btn') || clickByText(['2. tur'])) ? '2. Tur a\u00e7\u0131ld\u0131.' : '';
+      case 'api_test': return clickById('testApiBtn') ? 'API testi ba\u015flad\u0131.' : '';
+      case 'sil': return clickByText(['sil']) ? 'Temizlendi.' : '';
+      case 'kapat':
+      case 'canli': if (typeof closePanels === 'function') closePanels(); clickById('canliBtn') || clickByText(['canl\u0131']); return 'Canl\u0131 ekrana d\u00f6n\u00fcld\u00fc.';
+      case 'sus': stopSpeak(); return 'Okuma durduruldu.';
+      case 'tts_ac': setTtsEnabled(true); return 'Sesli okuma a\u00e7\u0131ld\u0131.';
+      case 'tts_kapat': setTtsEnabled(false); return 'Sesli okuma kapat\u0131ld\u0131.';
+      case 'oku_son_cevap': { const a = getLatestAnswerText(); if (!a) return 'Okunacak cevap yok.'; speak(a, true); return 'Son cevap okunuyor.'; }
+      case 'sor': return askQuestionInApp(arg) ? 'Cevap haz\u0131rlan\u0131yor.' : '';
+      default: return '';
+    }
+  }
+  function runLocalFastCommand(raw) {
+    const norm = normCmd(raw);
+    if (!norm) return null;
+    const words = norm.split(' ');
+    if (words.length > 4 || /(ne zaman|nedir|nas\u0131l|ka\u00e7|hangi|fark|\u00f6rnek|\?)/i.test(norm)) return null;
+    const t = ' ' + norm + ' ';
+    const has = (list) => list.some((w) => t.includes(' ' + normCmd(w) + ' '));
+    const hasPref = (list) => list.some((w) => t.includes(' ' + normCmd(w)));
+    if (has(['sus', 'sessiz', 'okumay\u0131 durdur'])) return { steps: [{ a: 'sus' }], silent: true };
+    if (hasPref(['sesli okuma a\u00e7', 'sesli okumay\u0131 a\u00e7'])) return { steps: [{ a: 'tts_ac' }] };
+    if (hasPref(['sesli okuma kapat', 'sesli okumay\u0131 kapat'])) return { steps: [{ a: 'tts_kapat' }], silent: true };
+    if (hasPref(['son cevab\u0131 oku', 'tekrar oku', 'cevab\u0131 oku'])) return { steps: [{ a: 'oku_son_cevap' }], silent: true };
+    if (hasPref(['fi\u015fi foto\u011frafla', 'fi\u015f \u00e7ek', 'foto\u011fraf \u00e7ek'])) return { steps: [{ a: 'fis_kamera' }] };
+    if (hasPref(['masraf'])) return { steps: [{ a: 'masraf' }] };
+    if (hasPref(['beyan', 'mizan'])) return { steps: [{ a: 'beyan' }] };
+    if (hasPref(['st\u00fcdyo', 'studyo'])) return { steps: [{ a: 'studyo' }] };
+    if (hasPref(['prova'])) return { steps: [{ a: 'prova' }] };
+    if (hasPref(['ayar'])) return { steps: [{ a: 'ayarlar' }] };
+    if (hasPref(['notlar', 'not a\u00e7']) || has(['not'])) return { steps: [{ a: 'notlar' }] };
+    if (hasPref(['\u00f6zet', 'ozet'])) return { steps: [{ a: 'ozet' }] };
+    if (hasPref(['soru \u00fcret']) || has(['soru'])) return { steps: [{ a: 'soru_uret' }] };
+    if (hasPref(['cevapla'])) return { steps: [{ a: 'cevapla' }] };
+    if (hasPref(['dinle'])) return { steps: [{ a: 'dinle' }], silent: true };
+    if (hasPref(['kaydet'])) return { steps: [{ a: 'kaydet' }] };
+    if (hasPref(['g\u00f6z temas', 'goz temas'])) return { steps: [{ a: 'goz_temasi' }] };
+    if (hasPref(['ikinci tur', '2 tur'])) return { steps: [{ a: 'tur2' }] };
+    if (hasPref(['canl\u0131', 'ana ekran', 'kapat'])) return { steps: [{ a: 'canli' }] };
+    if (has(['sil', 'temizle'])) return { steps: [{ a: 'sil' }] };
+    return null;
+  }
+  function askGeminiVoiceRouter(raw) {
+    const gmKey = ((el('gmKey') && el('gmKey').value) || (typeof store !== 'undefined' && store.get('gmKey', '')) || '').trim();
+    if (!gmKey || root.navigator.onLine === false) return Promise.resolve(null);
+    const pMod = typeof primaryModel === 'function' ? primaryModel() : '';
+    const fMod = typeof fallbackModel === 'function' ? fallbackModel() : '';
+    const model = (pMod && !/neon/i.test(pMod)) ? pMod : (fMod || pMod || 'gemini-3-flash-preview');
+    const id = 'pwa-vcmd-' + Date.now() + '-' + Math.random().toString(36).slice(2, 6);
+    const sys = [
+      'Sen Copilot PRO mobil uygulamasinin sesli komut yonlendiricisisin. SADECE gecerli JSON dondur:',
+      '{"steps":[{"a":"EYLEM","q":"ISTEGE_BAGLI_SORU"}],"reply":"Kisa Turkce onay cumlesi"}',
+      'Izinli EYLEM listesi: masraf, fis_kamera, beyan, studyo, prova, ayarlar, notlar, kapat, canli, dinle, cevapla, ozet, soru_uret, kaydet, sil, goz_temasi, tur2, api_test, oku_son_cevap, sus, tts_ac, tts_kapat, sor.',
+      'Kurallar: Kullanici bir uygulama islemi istiyorsa 1-3 adimlik steps yaz. Kullanici muhasebe, mulakat veya genel bilgi sorusu soruyorsa (ornegin KDV nedir, ortulu sermaye anlat) {"steps":[{"a":"sor","q":"<sorunun kendisi>"}],"reply":""} dondur. Uygulama disi telefon eylemi (Spotify, arama vb.) istenirse steps:[] ve kisa kibarca aciklayan reply dondur.'
+    ].join('\n');
+    const payload = {
+      systemInstruction: { parts: [{ text: sys }] },
+      contents: [{ role: 'user', parts: [{ text: String(raw || '') }] }],
+      generationConfig: { responseMimeType: 'application/json', maxOutputTokens: 1024 }
+    };
+    return new Promise((resolve) => {
+      const chunks = [];
+      let status = 200, done = false;
+      const finish = (val) => { if (done) return; done = true; clearTimeout(timer); off(); resolve(val); };
+      const timer = setTimeout(() => { kopru.send('llm-abort', id); finish(null); }, 9000);
+      const off = kopru.on('llm-event', (eid, msg) => {
+        if (eid !== id || !msg) return;
+        if (msg.t === 'head') status = msg.status || 200;
+        else if (msg.t === 'data' && msg.d) chunks.push(msg.d);
+        else if (msg.t === 'error') finish(null);
+        else if (msg.t === 'end') {
+          if (status >= 400) return finish(null);
+          try {
+            const total = chunks.reduce((n, c) => n + c.length, 0);
+            const buf = new Uint8Array(total);
+            let pos = 0; chunks.forEach((c) => { buf.set(c, pos); pos += c.length; });
+            const parsed = JSON.parse(new TextDecoder().decode(buf));
+            const txt = (parsed?.candidates?.[0]?.content?.parts || []).map((x) => x.text || '').join('').trim();
+            const clean = txt.replace(/^```(?:json)?\s*/i, '').replace(/\s*```$/, '');
+            const out = JSON.parse(clean);
+            finish(out && typeof out === 'object' ? out : null);
+          } catch { finish(null); }
+        }
+      });
+      kopru.send('llm-start', id, {
+        method: 'POST',
+        url: `https://generativelanguage.googleapis.com/v1beta/models/${encodeURIComponent(model)}:generateContent`,
+        headers: { 'content-type': 'application/json', 'x-goog-api-key': gmKey },
+        body: JSON.stringify(payload)
+      });
+    });
+  }
+  function executePlan(plan, said) {
+    const steps = Array.isArray(plan?.steps) ? plan.steps.slice(0, 3) : [];
+    if (!steps.length) {
+      const rep = String(plan?.reply || '').trim();
+      if (rep) { toast(rep, 'info'); speak(rep); }
+      else toast(`Komut anla\u015f\u0131lamad\u0131: "${said}"`, 'info');
+      return;
+    }
+    const msgs = [];
+    steps.forEach((st, idx) => {
+      setTimeout(() => {
+        const m = runAction(st && st.a, st && st.q);
+        if (m) msgs.push(m);
+        if (idx === steps.length - 1) {
+          const hasAsk = steps.some((x) => x && x.a === 'sor');
+          const finalMsg = String(plan?.reply || '').trim() || msgs[msgs.length - 1] || '';
+          if (finalMsg) toast(`${finalMsg} (${said})`, 'ok');
+          if (!plan.silent && !hasAsk && finalMsg) speak(finalMsg);
+        }
+      }, idx * 160);
+    });
+  }
+  if (document.body && !el('pwaVoiceCmdBtn')) {
+    const tbtn = document.createElement('button');
+    tbtn.id = 'pwaTtsBtn';
+    tbtn.type = 'button';
+    tbtn.setAttribute('aria-label', 'Sesli okumay\u0131 a\u00e7 veya kapat');
+    tbtn.style.cssText = 'position:fixed; right:20px; bottom:calc(74px + env(safe-area-inset-bottom, 0px)); z-index:90; width:40px; height:40px; border-radius:50%; border:1px solid rgba(255,255,255,0.16); background:#18181b; color:#fff; font-size:17px; display:flex; align-items:center; justify-content:center; box-shadow:0 4px 14px rgba(0,0,0,0.4); cursor:pointer;';
+    syncTtsBtn = () => {
+      tbtn.textContent = ttsEnabled ? '\ud83d\udd0a' : '\ud83d\udd07';
+      tbtn.title = ttsEnabled ? 'Sesli okuma A\u00c7IK (dokun: kapat/durdur)' : 'Sesli okuma KAPALI (dokun: a\u00e7)';
+      tbtn.style.borderColor = ttsEnabled ? '#2563eb' : 'rgba(255,255,255,0.16)';
+      tbtn.setAttribute('aria-pressed', ttsEnabled ? 'true' : 'false');
+    };
+    syncTtsBtn();
+    tbtn.addEventListener('click', () => {
+      if ('speechSynthesis' in root && root.speechSynthesis.speaking) { stopSpeak(); toast('Okuma durduruldu.', 'info'); return; }
+      setTtsEnabled(!ttsEnabled);
+      toast(ttsEnabled ? 'Sesli okuma a\u00e7\u0131ld\u0131.' : 'Sesli okuma kapat\u0131ld\u0131.', 'info');
+      if (ttsEnabled) speak('Sesli okuma a\u00e7\u0131ld\u0131.');
+    });
+    document.body.appendChild(tbtn);
+
+    const vbtn = document.createElement('button');
+    vbtn.id = 'pwaVoiceCmdBtn';
+    vbtn.type = 'button';
+    vbtn.textContent = '\ud83c\udfa4';
+    vbtn.setAttribute('aria-label', 'Sesli komut ver');
+    vbtn.title = 'Bas ve do\u011fal konu\u015f (komut veya soru)';
+    vbtn.style.cssText = 'position:fixed; right:16px; bottom:calc(16px + env(safe-area-inset-bottom, 0px)); z-index:90; width:48px; height:48px; border-radius:50%; border:1px solid rgba(255,255,255,0.16); background:#2563eb; color:#fff; font-size:20px; display:flex; align-items:center; justify-content:center; box-shadow:0 6px 20px rgba(0,0,0,0.45); cursor:pointer;';
+    let activeRec = null;
+    const setVisual = (state) => {
+      vbtn.style.background = state === 'rec' ? '#dc2626' : state === 'think' ? '#7c3aed' : '#2563eb';
+      vbtn.setAttribute('aria-pressed', state === 'rec' ? 'true' : 'false');
+    };
+    vbtn.addEventListener('click', () => {
+      if (!SR) return toast('Bu taray\u0131c\u0131 sesli komutu desteklemiyor. Android Chrome ile a\u00e7.', 'err');
+      stopSpeak();
+      if (activeRec) { try { activeRec.abort(); } catch {} activeRec = null; setVisual('idle'); return; }
+      if (isLiveListening()) return toast('\u00d6nce Dinle\u2019yi durdur (mikrofon kullan\u0131mda).', 'info');
+      const rec = new SR();
+      rec.lang = 'tr-TR';
+      rec.continuous = false;
+      rec.interimResults = false;
+      rec.maxAlternatives = 1;
+      activeRec = rec;
+      setVisual('rec');
+      toast('Dinliyorum... komut ver ya da soru sor', 'info');
+      rec.onresult = async (ev) => {
+        const said = (ev.results?.[0]?.[0]?.transcript || '').trim();
+        if (!said) return;
+        const fast = runLocalFastCommand(said);
+        if (fast) return executePlan(fast, said);
+        setVisual('think');
+        toast(`Anl\u0131yorum: "${said}"`, 'info');
+        const plan = await askGeminiVoiceRouter(said);
+        setVisual('idle');
+        if (plan) return executePlan(plan, said);
+        if (askQuestionInApp(said)) toast(`Soru olarak g\u00f6nderildi: "${said}"`, 'info');
+        else toast(`Komut anla\u015f\u0131lamad\u0131: "${said}"`, 'info');
+      };
+      rec.onerror = (ev) => {
+        const err = ev && ev.error;
+        if (err === 'aborted') return;
+        if (err === 'not-allowed' || err === 'service-not-allowed') toast('Mikrofon izni verilmedi. Chrome site ayarlar\u0131ndan izin ver.', 'err');
+        else if (err === 'no-speech') toast('Ses alg\u0131lanmad\u0131; tekrar dokunup s\u00f6yle.', 'info');
+        else toast('Sesli komut hatas\u0131: ' + (err || 'bilinmeyen'), 'err');
+      };
+      rec.onend = () => { if (activeRec === rec) { activeRec = null; if (vbtn.style.background === 'rgb(220, 38, 38)') setVisual('idle'); } };
+      try { rec.start(); } catch { activeRec = null; setVisual('idle'); toast('Ses tan\u0131ma ba\u015flat\u0131lamad\u0131.', 'err'); }
+    });
+    document.body.appendChild(vbtn);
+  }
+
   const listen = el('listenBtn');
   if (listen) listen.addEventListener('click', () => {
     if (!listen.classList.contains('active') && !listen.disabled) { try { kopru.wakeAudio(); } catch { /* app.js kendi bağlamını kurar */ } }
