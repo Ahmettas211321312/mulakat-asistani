@@ -133,7 +133,7 @@ function renderer(seed = {}) {
   return { run, events, db, sockets, advance, handlers, bridge, element, context };
 }
 
-function main(files = {}) {
+function main(files = {}, ek = {}) { // ek: electron taklidinin değişecek parçaları (örn. BrowserWindow, globalShortcut)
   const calls = [], ipc = {}, olay = {}, docs = new Map(Object.entries(files));
   const write = (file, text) => { docs.set(path.basename(file), text); calls.push([file, text]); };
   const disk = {
@@ -174,7 +174,7 @@ function main(files = {}) {
     app: { getPath: () => root, setPath: noop, commandLine: { appendSwitch: noop }, on: (k, f) => { olay[k] = f; }, requestSingleInstanceLock: () => true, whenReady: () => new Promise(noop) },
     ipcMain: { on: kaydet, handle: kaydet },
     screen: { getPrimaryDisplay: () => ({ workArea: { x: 0, y: 0, width: 1440, height: 900 } }) },
-    BrowserWindow: Win, powerSaveBlocker: {}, safeStorage: { isEncryptionAvailable: () => false }, net: {}, desktopCapturer: { getSources: async () => [] }
+    BrowserWindow: Win, powerSaveBlocker: {}, safeStorage: { isEncryptionAvailable: () => false }, net: {}, desktopCapturer: { getSources: async () => [] }, ...ek
   };
   const req = createRequire(path.join(root, 'index.js'));
   const ctx = vm.createContext({

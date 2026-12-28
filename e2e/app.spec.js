@@ -65,6 +65,69 @@ test('Açılış: pencere temiz profille, 0 sayfa hatası ve 0 konsol hatasıyla
   expect(fs.existsSync(db), 'ayar dosyası geçici profilde').toBe(true);
 });
 
+test('Üst başlık: = ana görünüme döner, alt şerit açılıp kapanır, ❐ büyütüp aynı yere döner, — görev çubuğuna indirir', async ({ uyg: { app, pencere } }) => {
+  const arac = pencere.locator('.aracbar'); const cevaplar = pencere.locator('#answerBox'); const serit = pencere.locator('#altSeritBtn'); const buyut = pencere.locator('#buyutBtn');
+  const bak = (ad) => app.evaluate(({ BrowserWindow, screen }, x) => { const w = BrowserWindow.getAllWindows()[0]; return x === 'kucuk' ? w.isMinimized() : x === 'alan' ? screen.getDisplayMatching(w.getBounds()).workArea : w.getBounds(); }, ad);
+
+  await test.step('Mod seçici ve =', async () => {
+    for (const [dugme, panel] of [['#masrafBtn', '#masrafPanel'], ['#beyanBtn', '#beyanPanel'], ['#studyoBtn', '#studyoPanel']]) {
+      await pencere.locator(dugme).click(); await expect(pencere.locator(panel)).toBeVisible(); await expect(pencere.locator(dugme)).toHaveAttribute('aria-pressed', 'true');
+      await expect(arac).toBeHidden(); await expect(cevaplar).toBeHidden(); // mülakat düğmeleri ve cevap alanı çalışma ekranını daraltmaz
+      await pencere.locator('#anaMenuBtn').click(); await expect(pencere.locator(panel)).toBeHidden(); await expect(arac).toBeVisible(); await expect(cevaplar).toBeVisible();
+    }
+  });
+  await test.step('Alt şerit: kapalıyken gelen cevap sayılır, açılınca son cevap görünür', async () => {
+    await pencere.locator('#masrafBtn').click(); await pencere.evaluate(() => { /* eslint-disable no-undef */ for (let i = 1; i < 9; i++) showCard(`Soru ${i}`, `Cevap ${i}`, 'tech', 'TEKNİK', 'full'); });
+    await expect(serit).toHaveText('Cevaplar (8 yeni)'); await serit.click(); await expect(pencere.getByText('Cevap 8')).toBeInViewport(); await expect(serit).toHaveText('Cevaplar');
+    await serit.click(); await expect(cevaplar).toBeHidden(); await pencere.locator('#canliBtn').click(); await expect(cevaplar).toBeVisible();
+  });
+  await test.step('Dört düğme her genişlikte pencerenin içinde ve görünür kalır', async () => {
+    const boyut = (g) => app.evaluate(({ BrowserWindow }, x) => { const w = BrowserWindow.getAllWindows()[0]; w.setBounds({ ...w.getBounds(), width: x }); }, g); const { width } = await bak('kutu');
+    for (const g of [320, 460, 580, 680, 840, 1100, width]) {
+      await boyut(g); await expect.poll(() => pencere.evaluate((x) => { const r = ['anaMenuBtn', 'kucultBtn', 'buyutBtn', 'hideBtn'].map((id) => document.getElementById(id).getBoundingClientRect()); return Math.abs(innerWidth - x) <= 4 && r.every((k) => k.width >= 20 && k.left >= 0 && k.right <= innerWidth); }, g), { message: `${g} px` }).toBe(true);
+    }
+  });
+  await test.step('Büyüt / eski boyut ve küçült', async () => {
+    const once = await bak('kutu'); await buyut.click(); const buyudu = await expect(buyut).toHaveAttribute('title', 'Eski boyuta dön', { timeout: 5000 }).then(() => true, () => false);
+    if (!buyudu && process.platform === 'linux') { test.info().annotations.push({ type: 'atlandı', description: 'Bu sanal ekranda pencere yöneticisi yok: büyütme ve küçültme işletim sisteminde çalışmaz' }); return; }
+    expect(buyudu).toBe(true); await expect.poll(async () => yakin(await bak('kutu'), await bak('alan'))).toBe(true);
+    await buyut.click(); await expect(buyut).toHaveAttribute('title', 'Büyüt'); await expect.poll(async () => yakin(await bak('kutu'), once)).toBe(true);
+    await pencere.evaluate(() => { window.sayac = 0; setInterval(() => { window.sayac++; }, 50); }); const say = () => pencere.evaluate(() => window.sayac);
+    await pencere.locator('#kucultBtn').click(); await expect.poll(() => bak('kucuk')).toBe(true); const n = await say(); await expect.poll(say).toBeGreaterThan(n + 10); // küçükken sayfa durmaz
+    await app.evaluate(({ app: a }) => { a.emit('second-instance'); }); await expect.poll(() => bak('kucuk')).toBe(false); await expect.poll(async () => yakin(await bak('kutu'), once)).toBe(true); // ikinci açılış, Ctrl+Shift+H ile aynı yoldan geri getirir
+  });
+});
+
+test('Opaklık: kutu yalnız düğmesiyle açılır; tutamaç dışarı sürüklenip bırakılınca ve pencere odağı gidince açık kalır; dış basış, ikinci tıklama ve Esc kapatır', async ({ uyg: { app, pencere, db } }) => {
+  const [dugme, kutu, kaydirici, yazi] = ['#opaklikBtn', '#opaklikKutu', '#opacitySlider', '#opaklikDeger'].map((x) => pencere.locator(x)); const fare = pencere.mouse; const deger = async () => Number(await kaydirici.inputValue());
+  const esit = async () => { const v = await deger(); await expect(yazi).toHaveText(`%${Math.round(v * 100)}`); return v; }; const acikKal = async (ne) => { await bekle(350); await expect(kutu, ne).toBeVisible(); await expect(dugme).toHaveAttribute('aria-expanded', 'true'); };
+
+  await test.step('Üzerine gelmek açmaz, tıklamak açar; fare uzaklaşınca ve odak gidince açık kalır', async () => {
+    await expect(kutu).toBeHidden(); await dugme.hover(); await bekle(350); await expect(kutu).toBeHidden(); await dugme.click(); await expect(kutu).toBeVisible(); await esit();
+    await fare.move(40, 420, { steps: 8 }); await acikKal('fare uzaklaştı'); await fare.move(2, 2); await acikKal('fare pencere kenarında');
+    await pencere.evaluate(() => { document.activeElement.blur(); window.dispatchEvent(new Event('blur')); }); await acikKal('odak gitti'); await app.evaluate(({ BrowserWindow }) => { BrowserWindow.getAllWindows()[0].blur(); }); await acikKal('pencere odağı gitti');
+  });
+  await test.step('Çerçeveli ve gölgeli kutu her şeyin üstünde; kutu, kaydırıcı ve açıkken başlık pencereyi sürüklemez', async () => {
+    const g = await pencere.evaluate(() => { const st = (x) => getComputedStyle(document.querySelector(x)); const bolge = (x) => st(x).getPropertyValue('-webkit-app-region'); const k = opaklikKutu.getBoundingClientRect(); const r = opacitySlider.getBoundingClientRect(); const c = st('#opaklikKutu'); // eslint-disable-line no-undef
+      return { zemin: c.backgroundColor, cizgi: c.borderTopWidth, golge: c.boxShadow !== 'none', z: Number(c.zIndex), bolge: ['#opaklikKutu', '#opacitySlider', '.topbar', '.aracbar'].map(bolge), ustte: [0.02, 0.5, 0.98].map((x) => document.elementFromPoint(r.left + r.width * x, r.top + r.height / 2).id), icinde: k.left >= 0 && k.right <= innerWidth && k.top >= dugmeAlt(), tutma: [r.width, r.height] }; function dugmeAlt() { return document.getElementById('opaklikBtn').getBoundingClientRect().bottom; } });
+    expect(g).toMatchObject({ zemin: expect.stringMatching(/^rgb\(/), cizgi: '1px', golge: true, bolge: ['no-drag', 'no-drag', 'no-drag', 'no-drag'], ustte: ['opacitySlider', 'opacitySlider', 'opacitySlider'], icinde: true }); expect(g.z).toBeGreaterThanOrEqual(100); expect(Math.min(...g.tutma)).toBeGreaterThanOrEqual(30);
+  });
+  await test.step('Tutamaç tutulup kutunun dışına sürüklenir ve orada bırakılır: değer ve yüzde birlikte değişir, kutu kapanmaz', async () => {
+    const r = await kaydirici.boundingBox(); const y = r.y + r.height / 2; const once = await deger(); await fare.move(r.x + 9 + (r.width - 18) * ((once - 0.35) / 0.65), y); await fare.down();
+    for (const x of [0.8, 0.6, 0.45]) { await fare.move(r.x + r.width * x, y, { steps: 6 }); await expect(kutu).toBeVisible(); expect(await esit()).toBeLessThan(once); }
+    await fare.move(r.x + r.width * 0.5, y + 220, { steps: 10 }); await acikKal('basılıyken kutunun dışında'); await fare.up(); await acikKal('dışarıda bırakıldı'); const v = await esit(); expect(v).toBeGreaterThan(0.6); expect(v).toBeLessThan(0.75);
+    await expect.poll(() => Number(JSON.parse(fs.readFileSync(db, 'utf8')).windowOpacity), { message: 'disk' }).toBe(v);
+    await pencere.locator('#opacitySlider').focus(); await pencere.keyboard.press('ArrowRight'); await expect(yazi).toHaveText(`%${Math.round(v * 100) + 1}`); await acikKal('ok tuşu');
+  });
+  await test.step('Dışarı basış, bırakmayı beklemeden kapatır; ikinci tıklama kapatır', async () => {
+    await fare.move(120, 480); await fare.down(); await expect(kutu).toBeHidden(); await fare.up(); await expect(kutu).toBeHidden();
+    await dugme.click(); await expect(kutu).toBeVisible(); await dugme.click(); await expect(kutu).toBeHidden(); expect(await pencere.evaluate(() => getComputedStyle(document.querySelector('.topbar')).getPropertyValue('-webkit-app-region'))).toBe('drag'); // kapanınca başlık yine taşır
+  });
+  await test.step('Esc önce yalnız kutuyu kapatır, altındaki panel açık kalır', async () => {
+    const panel = pencere.locator('#masrafPanel'); await pencere.locator('#masrafBtn').click(); await dugme.click(); await expect(kutu).toBeVisible(); await pencere.keyboard.press('Escape'); await expect(kutu).toBeHidden(); await expect(panel).toBeVisible(); await pencere.keyboard.press('Escape'); await expect(panel).toBeHidden();
+  });
+});
+
 test('Güvenlik: electronAPI var; require ve Node erişimi yok, izinsiz kanal ve eval çalışmaz', async ({ uyg: { app, pencere } }) => {
   const sayfa = await pencere.evaluate(async () => ({
     kopru: [typeof window.electronAPI, typeof window.copilot],

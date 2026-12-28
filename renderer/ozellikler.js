@@ -1388,7 +1388,7 @@ function ensureSectorPanel() {
   if (!jd || !jd.parentElement) return null;
   el = document.createElement('div');
   el.id = 'sectorPanel';
-  el.style.cssText = 'display:flex; flex-direction:column; gap:4px; padding:5px 6px; background:#111; border:1px solid #333; border-radius:4px;';
+  el.className = 'mz-item';
   jd.parentElement.insertBefore(el, jd.nextSibling);
   return el;
 }
@@ -1452,7 +1452,7 @@ function renderSectorPanel() {
   el.appendChild(lab);
 
   if (p.sectorAccountingBrief) {
-    el.appendChild(sectorEl('div', { className: 'hint', textContent: p.sectorAccountingBrief }, 'line-height:1.45; color:#cbd5e1;'));
+    el.appendChild(sectorEl('div', { className: 'hint', textContent: p.sectorAccountingBrief }, 'color:var(--yazi-2);'));
   }
   const qs = Array.isArray(p.sectorQuestions) ? p.sectorQuestions : [];
   if (qs.length) {
@@ -1530,11 +1530,11 @@ function openEditMenu(x, y, items) {
   const m = document.createElement('div');
   m.id = 'editMenu';
   m.setAttribute('role', 'menu');
-  m.style.cssText = 'position:fixed; left:0; top:0; z-index:2147483647; min-width:150px; padding:4px 0; background:#1b1f27; border:1px solid #3a4150; border-radius:6px; box-shadow:0 6px 18px rgba(0,0,0,.5); font-size:12px; -webkit-app-region:no-drag; user-select:none;';
+  m.style.cssText = 'position:fixed; left:0; top:0; z-index:2147483647; min-width:150px; padding:4px 0; background:var(--y3); border:1px solid var(--cizgi-2); border-radius:8px; box-shadow:0 8px 24px rgba(0,0,0,.5); font-size:12px; -webkit-app-region:no-drag; user-select:none;';
   for (const it of items) {
     if (it.sep) {
       const hr = document.createElement('div');
-      hr.style.cssText = 'height:1px; margin:4px 0; background:#3a4150;';
+      hr.style.cssText = 'height:1px; margin:4px 0; background:var(--cizgi-2);';
       m.appendChild(hr);
       continue;
     }
@@ -1542,9 +1542,9 @@ function openEditMenu(x, y, items) {
     b.setAttribute('role', 'menuitem');
     b.dataset.cmd = it.cmd;
     b.textContent = it.label;
-    b.style.cssText = 'padding:5px 14px; cursor:default; white-space:nowrap; color:' + (it.enabled ? '#e5e7eb' : '#6b7280') + ';';
+    b.style.cssText = 'padding:5px 14px; cursor:default; white-space:nowrap; color:' + (it.enabled ? 'var(--yazi)' : 'var(--yazi-3)') + ';';
     if (it.enabled) {
-      b.addEventListener('mouseenter', () => { b.style.background = '#2d3646'; });
+      b.addEventListener('mouseenter', () => { b.style.background = 'var(--vurgu)'; });
       b.addEventListener('mouseleave', () => { b.style.background = ''; });
       b.addEventListener('click', () => {
         closeEditMenu();

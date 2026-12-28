@@ -5,7 +5,7 @@ html.pwa, html.pwa body { height: 100vh; height: 100dvh; background: #121216; ov
   height: 100vh; height: 100dvh; background: #121216; border: 0; border-radius: 0; box-shadow: none;
   padding: calc(8px + env(safe-area-inset-top)) calc(8px + env(safe-area-inset-right)) calc(8px + env(safe-area-inset-bottom)) calc(8px + env(safe-area-inset-left));
 }
-.pwa .topbar { -webkit-app-region: none; }
+.pwa :is(.topbar, .aracbar) { -webkit-app-region: none; }
 .pwa button { touch-action: manipulation; -webkit-tap-highlight-color: transparent; }
 .pwa .box { overscroll-behavior: contain; }
 #menuBtn { display: none; }
@@ -23,24 +23,32 @@ html.pwa, html.pwa body { height: 100vh; height: 100dvh; background: #121216; ov
   .pwa .chk { min-height: 44px; font-size: 14px; gap: 10px; white-space: normal; }
   .pwa .chk input { width: 22px; height: 22px; flex: 0 0 22px; }
 
-  /* Üst çubuk */
-  .pwa .topbar { display: block; padding-bottom: 6px; }
-  .pwa .topbar > span { display: none; }
+  /* Üst başlık: mod seçici, ayarlar ve = (ana görünüm) tek satır */
+  .pwa .topbar { flex-wrap: nowrap; gap: 4px; margin: 0 0 8px; padding: 0; }
+  .pwa .marka { display: none; }
+  .pwa .mod-secici { order: 0; flex: 1 1 auto; min-width: 0; padding: 0; }
+  .pwa .mod-secici button { flex: 1 1 auto; min-width: 0; padding: 8px 2px; font-size: 13.5px; }
+  .pwa .pencere-dugmeleri { padding-left: 0; border-left: 0; }
+  .pwa :is(.ust-araclar, .pencere-dugmeleri) button { padding: 0; } .pwa :is(.ust-araclar, .pencere-dugmeleri) svg { width: 20px; height: 20px; }
+  /* Araç çubuğu: beş düğme, gerisi ☰ içinde; panel açıkken yer kaplamaz */
+  .pwa .aracbar { display: block; margin: 0 0 8px; padding: 0; border: 0; }
   .pwa .controls { display: grid; grid-template-columns: repeat(12, minmax(0, 1fr)); gap: 6px; }
-  .pwa .controls > button { padding: 8px 2px; min-width: 0; white-space: nowrap; }
-  .pwa #listenBtn, .pwa #askBtn { grid-column: span 3; font-weight: 600; }
-  .pwa #provaBtn, .pwa #settingsBtn, .pwa #menuBtn { grid-column: span 2; }
+  .pwa .controls > button { padding: 8px 2px; min-width: 0; margin: 0; white-space: nowrap; border-color: var(--cizgi-2); }
+  .pwa #listenBtn, .pwa #askBtn { grid-column: span 3; font-weight: 600; justify-content: center; }
+  .pwa #qGenBtn, .pwa #notesBtn, .pwa #menuBtn { grid-column: span 2; }
   .pwa #menuBtn { display: block; font-size: 18px; }
-  .pwa #settingsBtn { font-size: 18px; }
-  .pwa #qGenBtn, .pwa #notesBtn, .pwa #exportBtn, .pwa #summaryBtn, .pwa #resetBtn, .pwa .subbar { display: none; }
-  .pwa.menu-acik #qGenBtn, .pwa.menu-acik #notesBtn, .pwa.menu-acik #exportBtn { display: block; grid-column: span 4; }
-  .pwa.menu-acik #summaryBtn, .pwa.menu-acik #resetBtn { display: block; grid-column: span 6; }
-  .pwa.menu-acik .subbar { display: grid; grid-template-columns: repeat(6, minmax(0, 1fr)); gap: 6px; }
-  .pwa .subbar > select { grid-column: span 2; padding: 8px 4px; }
+  .pwa :is(#summaryBtn, #tur2Btn, #exportBtn, #resetBtn), .pwa .subbar { display: none; }
+  .pwa.menu-acik :is(#summaryBtn, #tur2Btn, #exportBtn, #resetBtn) { display: block; grid-column: span 3; }
+  .pwa.menu-acik .subbar { display: grid; grid-template-columns: repeat(6, minmax(0, 1fr)); gap: 6px; margin-top: 6px; }
+  .pwa .subbar > select { grid-column: span 2; padding: 8px 4px; field-sizing: fixed; text-align: center; }
   .pwa .subbar > button { grid-column: span 2; }
+  .pwa.panel-acik .aracbar { display: none; }
+  .pwa .controls #resetBtn { margin: 0; } .pwa #transcriptLabel .mini { min-height: 44px; }
 
   /* Bildirim: düzeni itmesin, klavye açıkken de görünsün */
-  .pwa #toastBar { position: fixed; z-index: 50; top: calc(62px + env(safe-area-inset-top)); /* Dinle/Cevapla kapanmasın */ left: 12px; right: 12px; margin: 0; font-size: 14px; line-height: 1.4; padding: 12px; border-radius: 10px; box-shadow: 0 8px 24px rgba(0, 0, 0, 0.6); }
+  .pwa #toastBar { position: fixed; z-index: 50; top: calc(116px + env(safe-area-inset-top)); /* Dinle/Cevapla kapanmasın */ bottom: auto; left: 12px; right: 12px; width: auto; max-width: none; margin: 0; font-size: 14px; line-height: 1.4; padding: 12px; border-radius: 10px; box-shadow: 0 8px 24px rgba(0, 0, 0, 0.6); }
+
+  .pwa.panel-acik #toastBar { top: calc(64px + env(safe-area-inset-top)); }
 
   /* Panel açıkken panel kalan ekranın tamamını kullanır */
   .pwa.panel-acik #settings, .pwa.panel-acik #notesPanel, .pwa.panel-acik #provaPanel, .pwa.panel-acik #studyoPanel, .pwa.panel-acik #beyanPanel, .pwa.panel-acik #masrafPanel, .pwa.panel-acik #komutPanel { flex: 1 1 auto; min-height: 0; max-height: none; margin-bottom: 0; gap: 10px; overscroll-behavior: contain; }
@@ -60,7 +68,7 @@ html.pwa, html.pwa body { height: 100vh; height: 100dvh; background: #121216; ov
 
   .pwa #studyoPanel summary, .pwa #beyanPanel summary, .pwa #masrafPanel summary, .pwa #komutPanel summary { min-height: 44px; display: flex; align-items: center; font-size: 15px; }
   .pwa #komutPanel { font-size: 14.5px; }
-  .pwa #sesliKart { position: fixed; z-index: 51; top: calc(122px + env(safe-area-inset-top)); left: 12px; right: 12px; margin: 0; font-size: 15px; padding: 12px; gap: 10px; box-shadow: 0 8px 24px rgba(0, 0, 0, 0.6); }
+  .pwa #sesliKart { position: fixed; z-index: 51; top: calc(116px + env(safe-area-inset-top)); left: 12px; right: 12px; margin: 0; font-size: 15px; padding: 12px; gap: 10px; box-shadow: 0 8px 24px rgba(0, 0, 0, 0.6); }
   .pwa .sk-dugme button { min-height: 44px; font-size: 15px; flex: 1 1 auto; }
   .pwa .st-form label, .pwa .st-ozet span, .pwa .st-alt, .pwa .st-rozet, .pwa .grafik-ipucu, .pwa .grafik-baslik { font-size: 13px; }
   .pwa .st-tablo table { font-size: 13px; }
@@ -70,23 +78,27 @@ html.pwa, html.pwa body { height: 100vh; height: 100dvh; background: #121216; ov
   .pwa .fis-tablo .st-tablo td { padding: 4px; min-width: 0; }
   .pwa .st-form select { width: 100%; }
   /* Masraf: iki büyük yükleme düğmesi, iki satırlı kalem (ad + kategori, oran + tutar + sil), okunur etiketler */
-  .pwa #masrafYukleBtn, .pwa #masrafKameraBtn { flex: 1 1 46%; min-height: 48px; font-size: 15px; font-weight: 600; }
+  .pwa #masrafYukleBtn, .pwa #masrafKameraBtn { flex: 1 1 46%; min-height: 48px; font-size: 15px; font-weight: 600; } .pwa #faturaBtn { min-height: 48px; font-size: 15px; }
+  .pwa #masrafKameraBtn { color: var(--vurgu-acik); background: var(--vurgu-zemin); border-color: var(--vurgu-cizgi); } .pwa #masrafYukleBtn { color: var(--yazi); background: var(--y2); border-color: var(--cizgi-2); }
+  .pwa .ms-aktar button { min-width: 0; padding: 8px 4px; font-size: 12.5px; } .pwa .ms-ust button { margin: -6px -6px 0 0; }
+  .pwa .ms-yevmiye :is(th, td) { padding-inline: 4px; } .pwa .ms-yevmiye :is(th, td):not(:nth-child(2)) { width: 56px; min-width: 56px; } .pwa .st-tablo td.alacakli { padding-left: 14px; }
+  .pwa .by-donem { grid-template-columns: repeat(2, minmax(0, 1fr)); } .pwa .by-donem label { grid-column: span 1; }
   .pwa .ms-sekme button { flex: 1 1 22%; padding: 8px 4px; font-size: 13px; }
   .pwa .ms-durum, .pwa .ms-ihlal, .pwa .ms-gecmis, .pwa .ms-cubuk > div:first-child { font-size: 13px; } .pwa .ms-etiket, .pwa .ms-fis small, .pwa .st-ozet small { font-size: 12px; }
   .pwa .ms-tablo table { font-size: 13px; } .pwa .ms-tablo td { padding: 6px 4px; min-width: 0; } .pwa .ms-tablo th { padding: 6px 4px; }
-  .pwa .ms-kalem { grid-template-columns: minmax(0, 1fr) minmax(0, 1fr) 44px; padding-bottom: 8px; border-bottom: 1px solid #263349; } .pwa .ms-kalem > :nth-child(2) { grid-column: span 2; } .pwa .ms-kalem > button { margin: 0; }
+  .pwa .ms-kalem { grid-template-columns: minmax(0, 1fr) minmax(0, 1fr) 44px; padding-bottom: 8px; border-bottom: 1px solid var(--cizgi); } .pwa .ms-kalem > :nth-child(2) { grid-column: span 2; } .pwa .ms-kalem > button { margin: 0; }
 
   /* Cevap kartları */
   .pwa .label { align-items: center; }
   .pwa #transcriptBox { flex: 0 0 auto !important; min-height: 48px; max-height: 24vh; max-height: 24dvh; font-size: 15px; padding: 10px; overflow-wrap: anywhere; }
-  .pwa #answerBox { flex: 1 1 auto; font-size: 15px; padding: 8px; }
+  .pwa #answerBox { flex: 1 1 auto; margin-right: 0; font-size: 15px; padding: 0; }
   .pwa .qa-card { padding: 12px; margin-bottom: 10px; border-radius: 10px; overflow-wrap: anywhere; }
   .pwa .qa-q { font-size: 13.5px; line-height: 1.4; flex-wrap: wrap; }
   .pwa .ceviri { font-size: 13px; line-height: 18px; min-height: 18px; }
   .pwa .qa-a { line-height: 1.6; }
   .pwa .qa-strip { font-size: 13px; line-height: 1.45; padding: 6px 8px; }
   .pwa .badge, .pwa .lat, .pwa .code-tracker, .pwa .takip-lab, .pwa .vu-wrap { font-size: 11.5px; }
-  .pwa .card-actions { gap: 8px; }
+  .pwa .card-actions { gap: 0 4px; margin-bottom: -8px; }
   .pwa .takip { gap: 8px; }
   .pwa .soru-dayanak { font-size: 12.5px; }
   .pwa .takip-q { flex: 1 1 100%; }
@@ -98,11 +110,11 @@ html.pwa, html.pwa body { height: 100vh; height: 100dvh; background: #121216; ov
 @media (max-height: 420px) and (pointer: coarse) {
   .pwa .popup { padding-top: calc(4px + env(safe-area-inset-top)); padding-bottom: calc(4px + env(safe-area-inset-bottom)); }
   .pwa #transcriptBox { max-height: 72px; }
-  .pwa .topbar { margin-bottom: 2px; padding-bottom: 4px; }
+  .pwa :is(.topbar, .aracbar) { margin-bottom: 4px; }
 }
 
 /* Göz Teması: telefonda pencere boyutlandırılmaz; ekranın altında (gezinme çubuğunun üstünde) kompakt şerit kalır */
-.pwa.goz .popup { position: fixed; left: 0; right: 0; top: auto; bottom: 0; width: min(100vw, 720px); margin: 0 auto; height: calc(204px + env(safe-area-inset-bottom)); max-height: 100dvh; border-radius: 14px 14px 0 0; border-top: 1px solid #2a2a2a; padding: 4px calc(58px + env(safe-area-inset-right)) calc(4px + env(safe-area-inset-bottom)) calc(12px + env(safe-area-inset-left)); -webkit-app-region: none; }
+.pwa.goz .popup { position: fixed; left: 0; right: 0; top: auto; bottom: 0; width: min(100vw, 720px); margin: 0 auto; height: calc(204px + env(safe-area-inset-bottom)); max-height: 100dvh; border-radius: 14px 14px 0 0; border-top: 1px solid var(--cizgi-2); padding: 4px calc(58px + env(safe-area-inset-right)) calc(4px + env(safe-area-inset-bottom)) calc(12px + env(safe-area-inset-left)); -webkit-app-region: none; }
 .pwa.goz .popup::before { display: none; } /* telefonda taşıma tutamacı yok */
 .pwa.goz #answerBox { margin: 26px 0 0; padding: 0; }
 .pwa.goz .qa-card { padding: 0; margin: 0; }

@@ -62,7 +62,7 @@
   const acik = () => store.get('uyandirma', false) === true;
   // '' → nöbet tutulabilir; değilse Ayarlar'da gösterilecek neden
   const engel = () => (!acik() ? 'Kapalı.' : isListening || isStarting ? 'Dinle açık: nöbet durdu, Dinle durunca kendiliğinden döner.' : mesgul ? 'Ekran Rehberi çalışıyor; bitince nöbet döner.' : '');
-  const yaz = (metin, hata = false) => { etiket.textContent = metin; etiket.style.color = hata ? '#f87171' : ''; };
+  const yaz = (metin, hata = false) => { etiket.textContent = metin; etiket.classList.toggle('by-hata', hata); };
   const sonra = (ms) => { clearTimeout(zaman); zaman = setTimeout(nobet, ms); };
 
   // Mikrofon ve ses grafiği eşzamanlı bırakılır; bekleyen istekler geçersizleşir

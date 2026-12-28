@@ -9,12 +9,13 @@ const { contextBridge, ipcRenderer } = require('electron');
 const SEND = new Set([
   'db-set', 'db-merge', 'set-opacity', 'hide-window', 'quit-app', 'set-protection', 'toggle-cam-mode',
   'clipboard-write', 'edit-cmd', 'llm-start', 'llm-abort', 'web-abort', 'net-warm', 'listening-state', 'reload-app', 'rehber-ac', 'goz-modu',
+  'pencere-kucult', 'pencere-buyut',
   'uyandirma-ses', 'uyandirma-dur', 'uyandirma-tetik'
 ]);
 const INVOKE = new Set(['db-health', 'db-flush', 'db-path', 'capture-screen', 'export-log', 'export-backup', 'crop-screen', 'xlsx-write', 'xlsx-read', 'studio-save', 'belge-yakala', 'fis-ekran', 'rapor-pdf', 'app-info', 'web-fetch', 'update-status', 'update-install', 'uyandirma-durum', 'uyandirma-basla', 'sesli-islem']);
 const RECEIVE = new Set([
   'shortcut-conflict', 'cam-mode-changed', 'click-through-changed', 'trigger-screen-solve', 'trigger-ask',
-  'trigger-cancel', 'trigger-refine', 'scroll-answers', 'llm-event', 'window-shown', 'update-status', 'goz-modu-changed', 'belge-isle', 'uyandirma-olay', 'sesli-komut'
+  'trigger-cancel', 'trigger-refine', 'scroll-answers', 'llm-event', 'window-shown', 'update-status', 'goz-modu-changed', 'pencere-buyuk-changed', 'belge-isle', 'uyandirma-olay', 'sesli-komut'
 ]);
 
 // Electron'a özel pencere özellikleri arayüzde bununla ayrılır (PWA'da window.electronAPI yoktur). İşlev ya da kanal taşımaz.

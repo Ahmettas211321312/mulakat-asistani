@@ -310,6 +310,11 @@ let win = null;
 let isCamMode = false;
 let gozOnce = null;                   // Göz Teması açıkken: pencerenin önceki konum ve boyutu (null = kapalı)
 let gozTasindi = false;               // şerit bu açılışta fareyle taşındı mı? Yalnız bellekte durur, kaydedilmez
+let buyuk = false;                    // pencere büyütülmüş mü ('maximize' / 'unmaximize' olayları yazar)
+let kucuk = false;                    // pencere görev çubuğuna indirilmiş mi ('minimize' / 'restore' olayları yazar)
+let gozBuyuktu = false;               // Göz Teması ve kamera modu büyük pencereden açıldıysa kapanınca yine büyük döner
+let camBuyuktu = false;
+let ekranDegisti = false;             // pencere görev çubuğundayken monitör düzeni değişti: geri gelince yeri denetlenir
 let isClickThrough = false;
 let isContentProtected = true;
 let normalBounds = null;
@@ -367,11 +372,11 @@ function camBoundsFor(display) {
 }
 
 function rememberNormalBounds() {
-  if (!winAlive() || isCamMode || gozOnce || win.isMinimized()) return;
+  if (!winAlive() || isCamMode || gozOnce || buyuk || win.isMinimized()) return;
   clearTimeout(boundsSaveTimer);
   boundsSaveTimer = setTimeout(() => {
     boundsSaveTimer = null;
-    if (!winAlive() || isCamMode || gozOnce) return;
+    if (!winAlive() || isCamMode || gozOnce || buyuk || kucuk) return;
     normalBounds = win.getBounds();
     readDB().windowBounds = normalBounds;
     scheduleWrite();
@@ -391,17 +396,55 @@ function yerlestir(hedef) {
   win.setBounds(hedef);
   if (!ayniKutu(win.getBounds(), hedef)) win.setBounds(hedef); // farklı ölçekli (DPI) monitöre geçişte ilk çağrı eski ölçekle uygulanabilir
 }
+// Monitör bu arada çıkarıldıysa pencere görünür bir yere alınır; aksi hâlde konum ve boyut birebir
+const donusYeri = (b) => (isVisibleOnSomeDisplay(b) ? b : normalizeNormalBounds(b));
+
+/* ---------- Pencere düğmeleri: küçült, büyüt / eski boyut ----------
+ * Pencere normalde görev çubuğunda durmaz (skipTaskbar). Küçültülünce oraya girer, geri gelince çıkar: küçültülen pencere kaybolmaz.
+ * Küçükken dinleme, zamanlayıcılar ve kısayollar sürer (backgroundThrottling: false). Büyükken normal konum ve boyut ayrıca saklıdır. */
+const ekranda = () => win.isVisible() && !kucuk; // küçültülmüş pencere Windows'ta gizli, başka sistemlerde görünür sayılır
+const gorevCubugu = () => { if (winAlive()) win.setSkipTaskbar(!kucuk); };
+function pencereKucult() {
+  if (!winAlive() || kucuk) return;
+  win.setSkipTaskbar(false); // önce görev çubuğuna girer: inecek yeri hazır olsun
+  win.minimize();
+}
+function pencereBuyut(ac = !buyuk) {
+  if (!winAlive() || kucuk || gozOnce) return; // görev çubuğundayken ve şeritteyken boyut değişmez
+  if (ac && isCamMode) kameraModuDegistir();
+  if (ac === buyuk) return;
+  if (ac) {
+    clearTimeout(boundsSaveTimer);
+    boundsSaveTimer = null;
+    normalBounds = win.getBounds(); // büyükken kapanırsa sonraki açılış bu boyutta olur
+    readDB().windowBounds = normalBounds;
+    scheduleWrite();
+    win.maximize();
+    return;
+  }
+  // Saydam pencere "büyütülmüş" sayılmak için çalışma alanıyla birebir aynı olmalıdır; %125 gibi ölçeklerde bir piksel kayabilir
+  if (win.isMaximized()) win.unmaximize(); else buyukYaz(false);
+  yerlestir(donusYeri(normalBounds));
+}
+function buyukYaz(v) {
+  if (buyuk === v) return;
+  buyuk = v;
+  sendToRenderer('pencere-buyuk-changed', v);
+}
 
 // Şerit açılırken konum ve boyut saklanır; kapanınca pencere aynı yere aynı boyutla döner. Ekran paylaşımı koruması değişmez.
 // Şerit her açılışta alt ortadan başlar: fareyle taşınan yer geçicidir, hiçbir yere yazılmaz.
 function gozModuDegistir() {
   if (!winAlive()) return;
-  if (gozOnce && !win.isVisible()) return showWindowInactive(); // Ctrl+Shift+H ile gizlenen şerit: ilk basış şeridi geri getirir
+  if (gozOnce && !ekranda()) return showWindowInactive(); // Ctrl+Shift+H ile gizlenen şerit: ilk basış şeridi geri getirir
+  if (kucuk) showWindowInactive();
   gozTasindi = false;
   if (!gozOnce) {
+    gozBuyuktu = buyuk;
+    if (buyuk) pencereBuyut(false);
     clearTimeout(boundsSaveTimer);
     boundsSaveTimer = null;
-    gozOnce = win.getBounds();
+    gozOnce = gozBuyuktu ? normalBounds : win.getBounds();
     if (!isCamMode) { // şeritteyken kapanırsa ya da çökerse bir sonraki açılış normal boyutta olur
       normalBounds = gozOnce;
       readDB().windowBounds = normalBounds;
@@ -412,10 +455,10 @@ function gozModuDegistir() {
     win.setResizable(false); // kenardaki boyutlandırma payı tutamacı kapatmasın; şerit yalnız taşınır
   } else {
     win.setResizable(true);
-    // Monitör bu arada çıkarıldıysa pencere görünür bir yere alınır; aksi hâlde konum ve boyut birebir
-    yerlestir(isVisibleOnSomeDisplay(gozOnce) ? gozOnce : normalizeNormalBounds(gozOnce));
+    yerlestir(donusYeri(gozOnce));
     win.setMinimumSize(MIN_SIZE.width, MIN_SIZE.height);
     gozOnce = null;
+    if (gozBuyuktu) { gozBuyuktu = false; pencereBuyut(true); }
   }
   win.setContentProtection(isContentProtected);
   win.setAlwaysOnTop(true, 'screen-saver');
@@ -433,6 +476,7 @@ function tiklamaGecisi(acik) {
 
 function ensureOnScreen() {
   if (!winAlive()) return;
+  if (kucuk) { ekranDegisti = true; return; }
   if (gozOnce) {
     // Taşınmamış şerit yeni alt ortaya oturur; elle taşınan yerinde kalır, yalnız ekran dışına taştıysa içeri alınır
     const b = win.getBounds();
@@ -441,12 +485,14 @@ function ensureOnScreen() {
     return win.setBounds(gozTasindi ? clampToWorkArea({ ...alt, x: b.x, y: b.y }, display.workArea) : alt);
   }
   if (isCamMode) win.setBounds(camBoundsFor(screen.getDisplayMatching(win.getBounds())));
+  else if (buyuk) win.setBounds(screen.getDisplayMatching(win.getBounds()).workArea);
   else win.setBounds(normalizeNormalBounds(win.getBounds()));
 }
 
 function showWindowInactive() {
   if (!winAlive()) return;
   win.showInactive(); // odak çalmadan göster (Teams/Zoom'da yazı yazarken klavye kaybolmaz)
+  if (kucuk && win.isMinimized()) win.restore(); // görev çubuğundan geri getir
   win.setContentProtection(isContentProtected); // Windows DWM gizlilik bayrağını tazele
   win.setAlwaysOnTop(true, 'screen-saver');
   sendToRenderer('window-shown');
@@ -687,7 +733,7 @@ let rehber = null;
 let anaGizlendi = false; // fiş ekrana yazılırken ana pencere hedefin üstünü kapatmasın
 function anaPencereGizle(gizle) {
   if (!winAlive()) return;
-  if (gizle) { anaGizlendi = win.isVisible(); if (anaGizlendi) win.hide(); } else if (anaGizlendi) { anaGizlendi = false; showWindowInactive(); }
+  if (gizle) { anaGizlendi = ekranda(); if (anaGizlendi) win.hide(); } else if (anaGizlendi) { anaGizlendi = false; showWindowInactive(); }
 }
 function rehberKur() {
   if (!rehber) {
@@ -697,9 +743,9 @@ function rehberKur() {
       istek: (url, init) => { if (!isAllowedLlmUrl(url)) throw new Error('İzin verilmeyen LLM adresi.'); return doFetch(url, init); },
       ayar: () => decryptedView(readDB()),
       korumali: () => isContentProtected,
-      serit: () => (gozOnce && winAlive() && win.isVisible() ? win.getBounds() : null),
+      serit: () => (gozOnce && winAlive() && ekranda() ? win.getBounds() : null),
       anaPencere: anaPencereGizle,
-      belge: (istek) => { if (istek.doldur) fisIzni = Date.now(); if (winAlive() && !win.isVisible()) showWindowInactive(); sendToRenderer('belge-isle', istek); }, // "ekrandaki faturayı işle" sesli komutu
+      belge: (istek) => { if (istek.doldur) fisIzni = Date.now(); if (winAlive() && !ekranda()) showWindowInactive(); sendToRenderer('belge-isle', istek); }, // "ekrandaki faturayı işle" sesli komutu
       uygulama: (soz, ek) => sendToRenderer('sesli-komut', soz, ek), // Copilot PRO'nun kendi düğmelerine ait söz (renderer/sesli_komut.js)
       degisti: rehberMesgulYaz,
       dilKurali: () => { try { return require('./renderer/tr_muhasebe_2026.js').PROMPT_RULES.lang.tr.short; } catch { return ''; } }
@@ -743,7 +789,7 @@ let fisIzni = 0; // "Windows, fişi doldur" denince verilen tek kullanımlık iz
 const FIS_IZNI_MS = 300000; // fatura okunup fiş çıkana kadar yeter
 const SESLI_ISLEM = {
   gizle: () => { win.hide(); return !win.isVisible(); },
-  goster: () => { if (!win.isVisible()) showWindowInactive(); return win.isVisible(); },
+  goster: () => { if (!ekranda()) showWindowInactive(); return win.isVisible(); },
   tiklama: (acik) => { tiklamaGecisi(!!acik); return isClickThrough === !!acik; },
   rehber: (zorla) => { if (rehber) rehber.birak(zorla === true); return true; }, // komut ana pencerede çalıştı ya da seçim bitti: aynı sözü bekleyen çubuk kapanır
   'rehber-ac': () => { if (!rehberKur().pencere()) rehber.ac(); return !!rehber.pencere(); }, // yalnız arayüz açılır; bilgisayara yetki vermez
@@ -751,7 +797,7 @@ const SESLI_ISLEM = {
   'fis-izni': (soz) => { fisIzni = windowsSozu(soz) ? Date.now() : 0; return !!fisIzni; },
   dosya: async (id) => {
     if (!SESLI_DOSYA.has(id)) throw new Error('Bilinmeyen dosya düğmesi.');
-    if (!win.isVisible()) showWindowInactive();
+    if (!ekranda()) showWindowInactive();
     win.focus();
     await win.webContents.executeJavaScript(`document.getElementById('${id}').click()`, true);
     return true;
@@ -828,20 +874,29 @@ function releaseRenderer() {
 // Göz Teması şeridi yalnız ana pencereden açılır (kısayol: Ctrl+Shift+G)
 safeOn('goz-modu', (e) => { if (winAlive() && e.sender === win.webContents) gozModuDegistir(); });
 
-safeOn('toggle-cam-mode', () => {
+function kameraModuDegistir() {
   if (!winAlive() || gozOnce) return; // şeritteyken pencere boyutu değişmez
+  if (kucuk) showWindowInactive();
   if (!isCamMode) {
+    camBuyuktu = buyuk;
+    if (buyuk) pencereBuyut(false);
     clearTimeout(boundsSaveTimer);
-    normalBounds = win.getBounds();
+    if (!camBuyuktu) normalBounds = win.getBounds();
     isCamMode = true;
     win.setBounds(camBoundsFor(screen.getDisplayMatching(normalBounds)));
   } else {
     isCamMode = false;
     win.setBounds(normalizeNormalBounds(normalBounds));
+    if (camBuyuktu) { camBuyuktu = false; pencereBuyut(true); }
   }
   win.setAlwaysOnTop(true, 'screen-saver');
   sendToRenderer('cam-mode-changed', isCamMode);
-});
+}
+safeOn('toggle-cam-mode', kameraModuDegistir);
+
+// Üst çubuktaki — ve ❐ düğmeleri. safeOn yalnız ana pencerenin ana çerçevesini kabul eder
+safeOn('pencere-kucult', () => pencereKucult());
+safeOn('pencere-buyut', () => pencereBuyut());
 
 /* ============================================================
  * LLM ağ köprüsü
@@ -1323,8 +1378,8 @@ function registerShortcuts() {
 
   safeRegister('CommandOrControl+Shift+H', () => {
     if (!winAlive()) return;
-    if (win.isVisible()) win.hide();
-    else showWindowInactive();
+    if (ekranda()) win.hide();
+    else showWindowInactive(); // küçültülmüş pencereyi de geri getirir
   });
   safeRegister('CommandOrControl+Shift+S', () => sendToRenderer('trigger-screen-solve'));
   safeRegister('CommandOrControl+Shift+G', gozModuDegistir);
@@ -1346,6 +1401,7 @@ function registerShortcuts() {
 /* ============================================================
  * Pencere
  * ============================================================ */
+const PENCERE_SIMGESI = path.join(__dirname, 'build', process.platform === 'win32' ? 'icon.ico' : 'icon.png');
 function createWindow() {
   const db = readDB();
   const savedOpacity = parseFloat(db.windowOpacity);
@@ -1354,6 +1410,8 @@ function createWindow() {
 
   win = new BrowserWindow({
     ...normalBounds,
+    title: 'Copilot PRO', // küçültülünce görev çubuğunda bu ad ve simge görünür; kurulu sürümde simge .exe'den gelir
+    ...(!app.isPackaged && fs.existsSync(PENCERE_SIMGESI) ? { icon: PENCERE_SIMGESI } : {}),
     minWidth: MIN_SIZE.width,
     minHeight: MIN_SIZE.height,
     alwaysOnTop: true,
@@ -1390,14 +1448,28 @@ function createWindow() {
   win.on('moved', rememberNormalBounds);
   win.on('resized', rememberNormalBounds);
   // Göz Teması şeridi tutamacından (üst satır, sol kenar) fareyle serbestçe taşınır; boyutu sabittir
-  win.on('will-move', () => { if (gozOnce) gozTasindi = true; });
-  win.on('will-resize', (e) => { if (gozOnce) e.preventDefault(); });
+  win.on('will-move', (e) => { if (gozOnce) gozTasindi = true; else if (buyuk) e.preventDefault(); }); // büyük pencere yerinde durur
+  win.on('will-resize', (e) => { if (gozOnce || buyuk) e.preventDefault(); });
+  win.on('page-title-updated', (e) => e.preventDefault()); // sayfanın başlığı yok; ad "index.html" olmasın
+  win.on('maximize', () => buyukYaz(true));
+  win.on('unmaximize', () => buyukYaz(false));
+  win.on('minimize', () => { kucuk = true; gorevCubugu(); }); // Win+M gibi dışarıdan küçültmede de görev çubuğunda yeri olur
+  win.on('restore', () => {
+    kucuk = false;
+    gorevCubugu();
+    setTimeout(gorevCubugu, 500); // geri gelme canlandırması bitince bir kez daha eşitlenir
+    win.setContentProtection(isContentProtected);
+    win.setAlwaysOnTop(true, 'screen-saver');
+    if (ekranDegisti) { ekranDegisti = false; ensureOnScreen(); }
+    sendToRenderer('window-shown');
+  });
   win.on('session-end', () => { shuttingDown = true; flushSync(true); }); // Windows oturum kapanışı
   win.on('closed', () => {
     releaseRenderer();
     if (rehber) rehber.kapat(); // rehber açıkken ana pencere kapanırsa uygulama arkada kalmasın
     clearTimeout(boundsSaveTimer);
     gozOnce = null;
+    buyuk = kucuk = gozBuyuktu = camBuyuktu = false;
     win = null;
   });
 
@@ -1428,6 +1500,7 @@ function createWindow() {
     if (failedShortcuts.length) sendToRenderer('shortcut-conflict', failedShortcuts.slice());
     if (isCamMode) sendToRenderer('cam-mode-changed', true);
     if (gozOnce) sendToRenderer('goz-modu-changed', true);
+    if (buyuk) sendToRenderer('pencere-buyuk-changed', true);
     if (isClickThrough) sendToRenderer('click-through-changed', true);
   });
 
@@ -1436,7 +1509,7 @@ function createWindow() {
 
 app.on('second-instance', () => {
   if (!winAlive()) return;
-  if (!win.isVisible()) showWindowInactive();
+  if (!ekranda()) showWindowInactive();
   else win.setAlwaysOnTop(true, 'screen-saver');
 });
 
@@ -1511,7 +1584,7 @@ app.on('before-quit', (event) => {
     return;
   }
   updater?.dispose?.();
-  if (winAlive() && !isCamMode && !gozOnce && !win.isMinimized()) {
+  if (winAlive() && !isCamMode && !gozOnce && !buyuk && !win.isMinimized()) {
     readDB().windowBounds = win.getBounds();
     dirty = true;
   }
