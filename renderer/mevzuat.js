@@ -30,10 +30,15 @@
     } catch {}
     return '';
   }
-  function getModel() {
-    const pMod = typeof root.primaryModel === 'function' ? root.primaryModel() : '';
-    const fMod = typeof root.fallbackModel === 'function' ? root.fallbackModel() : '';
-    return (pMod && !/neon/i.test(pMod)) ? pMod : (fMod || pMod || 'gemini-2.5-flash');
+  function getCandidateModels() {
+    const pMod = typeof root.primaryModel === 'function' ? String(root.primaryModel() || '').trim() : '';
+    const fMod = typeof root.fallbackModel === 'function' ? String(root.fallbackModel() || '').trim() : '';
+    const list = [];
+    const add = (m) => { if (m && !/neon/i.test(m) && !list.includes(m)) list.push(m); };
+    add('gemini-2.5-flash');
+    add(pMod);
+    add(fMod);
+    return list;
   }
   function escHtml(s) {
     return String(s || '').replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;').replace(/"/g, '&quot;');
@@ -57,21 +62,27 @@
     return `<div style="margin-top:8px;padding-top:8px;border-top:1px solid rgba(255,255,255,0.08);"><div style="font-size:11px;color:#94a3b8;margin-bottom:2px;">Doğrulanan Kaynak Bağlantıları:</div>${items}</div>`;
   }
 
-  function callGeminiGrounded(sys, userPrompt) {
+  function callGeminiOnce(model, sys, userPrompt, disableThinking) {
     const gmKey = getGmKey();
     if (!gmKey) return Promise.reject(new Error('Gemini API anahtarı bulunamadı. Ayarlar panelinden kaydedin.'));
     if (root.navigator && root.navigator.onLine === false) return Promise.reject(new Error('İnternet bağlantısı yok.'));
-    const model = getModel();
     const url = `https://generativelanguage.googleapis.com/v1beta/models/${encodeURIComponent(model)}:generateContent`;
+    const genCfg = { temperature: 0.1, maxOutputTokens: 8192 };
+    if (disableThinking && /^gemini-2\.5-flash/i.test(model)) {
+      genCfg.thinkingConfig = { thinkingBudget: 0 };
+    }
     const payload = {
       systemInstruction: { parts: [{ text: sys }] },
       contents: [{ role: 'user', parts: [{ text: userPrompt }] }],
       tools: [{ google_search: {} }],
-      generationConfig: { temperature: 0.1, maxOutputTokens: 2048 }
+      generationConfig: genCfg
     };
     const parseResp = (parsed) => {
-      const cand = parsed?.candidates?.[0];
-      const text = (cand?.content?.parts || []).map((p) => p.text || '').join('').trim();
+      const obj = Array.isArray(parsed) ? parsed[parsed.length - 1] : parsed;
+      const cand = obj?.candidates?.[0];
+      const parts = Array.isArray(cand?.content?.parts) ? cand.content.parts : [];
+      const visible = parts.filter((p) => !p.thought && typeof p.text === 'string').map((p) => p.text).join('').trim();
+      const text = visible || parts.filter((p) => typeof p.text === 'string').map((p) => p.text).join('').trim();
       const seen = new Set();
       const links = [];
       (cand?.groundingMetadata?.groundingChunks || []).forEach((ch) => {
@@ -81,7 +92,10 @@
           links.push({ uri, title: ch?.web?.title || uri });
         }
       });
-      if (!text) throw new Error('Model boş yanıt döndürdü.');
+      if (!text) {
+        const reason = cand?.finishReason || obj?.promptFeedback?.blockReason || 'BOS';
+        throw new Error(`Model boş yanıt döndürdü (${model} / ${reason}).`);
+      }
       return { text, links };
     };
 
@@ -91,7 +105,7 @@
         const chunks = [];
         let status = 200, done = false;
         const finish = (err, val) => { if (done) return; done = true; clearTimeout(timer); off(); err ? reject(err) : resolve(val); };
-        const timer = setTimeout(() => { root.kopru.send('llm-abort', id); finish(new Error('Zaman aşımı (30 sn).')); }, 30000);
+        const timer = setTimeout(() => { root.kopru.send('llm-abort', id); finish(new Error('Zaman aşımı (60 sn).')); }, 60000);
         const off = root.kopru.on('llm-event', (eid, msg) => {
           if (eid !== id || !msg) return;
           if (msg.t === 'head') status = msg.status || 200;
@@ -102,8 +116,7 @@
               const total = chunks.reduce((n, c) => n + c.length, 0);
               const buf = new Uint8Array(total);
               let pos = 0; chunks.forEach((c) => { buf.set(c, pos); pos += c.length; });
-              const rawStr = new TextDecoder().decode(buf);
-              const parsed = JSON.parse(rawStr);
+              const parsed = JSON.parse(new TextDecoder().decode(buf));
               if (status >= 400) return finish(new Error(parsed?.error?.message || `HTTP ${status}`));
               finish(null, parseResp(parsed));
             } catch (e) { finish(e); }
@@ -129,29 +142,73 @@
     });
   }
 
+  async function callGeminiGrounded(sys, userPrompt) {
+    const models = getCandidateModels();
+    const attempts = [];
+    models.forEach((m) => {
+      if (/^gemini-2\.5-flash/i.test(m)) attempts.push({ m, nt: true });
+      attempts.push({ m, nt: false });
+    });
+    let lastErr = null;
+    for (const a of attempts) {
+      try {
+        return await callGeminiOnce(a.m, sys, userPrompt, a.nt);
+      } catch (e) {
+        lastErr = e;
+        if (/API anahtarı bulunamadı|İnternet bağlantısı yok/i.test(String(e && e.message))) throw e;
+      }
+    }
+    throw lastErr || new Error('Mevzuat sorgusu başarısız.');
+  }
+
   function sendOsNotification(title, body) {
     if (!('Notification' in root) || root.Notification.permission !== 'granted') return;
     try { new root.Notification(title, { body: String(body || '').slice(0, 180) }); } catch {}
   }
 
-  function mount() {
+  function findAnchorButton() {
+    const byIds = ['masrafBtn', 'tabMasraf', 'navMasraf', 'beyanBtn', 'tabBeyan', 'navBeyan'];
+    for (const id of byIds) {
+      const b = byId(id);
+      if (b && b.parentElement) return b;
+    }
+    const allBtns = Array.from(document.querySelectorAll('button, [role="tab"]'));
+    const norm = (s) => String(s || '').toLocaleLowerCase('tr-TR').replace(/\s+/g, ' ').trim();
+    const inBar = (b) => b.parentElement && b.parentElement.querySelectorAll('button, [role="tab"]').length >= 3;
+    return allBtns.find((b) => inBar(b) && /masraf/.test(norm(b.textContent)))
+      || allBtns.find((b) => inBar(b) && /beyan/.test(norm(b.textContent)))
+      || allBtns.find((b) => inBar(b) && /stüdyo|studyo/.test(norm(b.textContent)))
+      || allBtns.find((b) => /masraf/.test(norm(b.textContent)))
+      || allBtns.find((b) => /beyan/.test(norm(b.textContent)))
+      || null;
+  }
+
+  function mount(attempt) {
     if (byId('mevzuatBtn')) return;
-    const allBtns = Array.from(document.querySelectorAll('button'));
-    const anchorBtn = allBtns.find((b) => /^masraf$/i.test((b.textContent || '').trim()))
-      || allBtns.find((b) => /^beyan$/i.test((b.textContent || '').trim()));
-    if (!anchorBtn || !anchorBtn.parentElement) return;
+    const anchorBtn = findAnchorButton();
+    const tries = attempt || 0;
+    if (!anchorBtn && tries < 10) {
+      setTimeout(() => mount(tries + 1), 300);
+      return;
+    }
 
     const navBtn = document.createElement('button');
     navBtn.id = 'mevzuatBtn';
     navBtn.type = 'button';
-    navBtn.className = (anchorBtn.className || '').replace(/\bactive\b/g, '').trim();
-    navBtn.style.position = 'relative';
     navBtn.innerHTML = 'Mevzuat<span id="mevzuatBadge" style="display:none;position:absolute;top:2px;right:2px;width:7px;height:7px;border-radius:50%;background:#ef4444;"></span>';
-    anchorBtn.parentElement.insertBefore(navBtn, anchorBtn.nextSibling);
+
+    if (anchorBtn && anchorBtn.parentElement) {
+      navBtn.className = (anchorBtn.className || '').replace(/\bactive\b/g, '').trim();
+      navBtn.style.position = 'relative';
+      anchorBtn.parentElement.insertBefore(navBtn, anchorBtn.nextSibling);
+    } else {
+      navBtn.style.cssText = 'position:fixed;top:8px;right:12px;z-index:96;padding:6px 10px;border-radius:8px;border:1px solid #3f3f46;background:#18181b;color:#fff;font-size:12px;cursor:pointer;';
+      document.body.appendChild(navBtn);
+    }
 
     const panel = document.createElement('div');
     panel.id = 'mevzuatPanel';
-    panel.style.cssText = 'display:none;position:fixed;inset:52px 0 0 0;z-index:85;background:#09090b;color:#e4e4e7;overflow-y:auto;padding:14px 14px 88px;font-family:inherit;font-size:13px;line-height:1.5;';
+    panel.style.cssText = 'display:none;position:fixed;inset:52px 0 0 0;z-index:95;background:#09090b;color:#e4e4e7;overflow-y:auto;padding:14px 14px 88px;font-family:inherit;font-size:13px;line-height:1.5;';
     panel.innerHTML = [
       '<div style="max-width:860px;margin:0 auto;">',
       '  <div style="display:flex;flex-wrap:wrap;gap:8px;align-items:center;justify-content:space-between;margin-bottom:12px;">',
@@ -280,13 +337,14 @@
       notifyToast(p === 'granted' ? 'Kritik mevzuat bildirimleri açıldı.' : 'Bildirim izni verilmedi.', p === 'granted' ? 'ok' : 'info');
     });
 
-    Array.from(anchorBtn.parentElement.querySelectorAll('button')).forEach((b) => {
-      if (b !== navBtn) b.addEventListener('click', closePanel);
-    });
+    if (anchorBtn && anchorBtn.parentElement) {
+      Array.from(anchorBtn.parentElement.querySelectorAll('button, [role="tab"]')).forEach((b) => {
+        if (b !== navBtn) b.addEventListener('click', closePanel);
+      });
+    }
 
     renderFromState();
 
-    // Otomatik kontrol: acilista (6 sn sonra) ve saatlik
     function autoCheck() {
       if (!getGmKey()) return;
       const st = loadState();
@@ -301,6 +359,6 @@
     setInterval(autoCheck, 60 * 60 * 1000);
   }
 
-  if (document.readyState === 'loading') document.addEventListener('DOMContentLoaded', mount);
-  else mount();
+  if (document.readyState === 'loading') document.addEventListener('DOMContentLoaded', () => mount(0));
+  else mount(0);
 })(window);
