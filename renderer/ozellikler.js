@@ -409,6 +409,7 @@ if (_hasDOM) (() => {
   // Kartlardaki "Provaya Ekle" ile kurulan vaka: panel açılır, konu seçilir, soru ekrana gelir
   window.provaAc = (g) => {
     if (panel.style.display !== 'flex') { closePanels(); panel.style.display = 'flex'; provaBtn.classList.add('auto-on'); provaUpdateStats(); }
+    if (window.MODUL) window.MODUL.ana('prova'); // Başvurular alt sekmesi açık kaldıysa soru gizli bölümde kalmasın
     topics();
     topicSel.value = g.konu;
     soruYaz(g);
@@ -623,6 +624,7 @@ if (_hasDOM) (() => {
   btn.onclick = () => show(box.style.display !== 'flex');
   if (fromJd) fromJd.onclick = () => {
     if ($('provaPanel').style.display !== 'flex') $('provaBtn').click();
+    if (window.MODUL) window.MODUL.ana('prova'); // plan ana görünümdedir; Başvurular açık kaldıysa görünmezdi
     show(true);
   };
   // Prova puanlanınca açık plan güncellensin

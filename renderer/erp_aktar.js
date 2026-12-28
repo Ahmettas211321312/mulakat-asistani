@@ -52,7 +52,7 @@
   function dosyalar(hedef, satirlar, o = {}) {
     const h = HEDEF[hedef]; if (!h) throw new Error('Program seçilmedi.'); const bicim = o.bicim || h.bicim; const ad = o.ad || 'Yevmiye'; const p = bol(duzle(satirlar, o), h.enCokFis);
     return p.map((l, i) => {
-      O.dogrula(l); const dosya = `${h.ad} ${ad}${p.length > 1 ? ` ${i + 1}-${p.length}` : ''}`.slice(0, 60);
+      O.dogrula(l); const sira = p.length > 1 ? ` ${i + 1}-${p.length}` : ''; const dosya = `${`${h.ad} ${ad}`.slice(0, 60 - sira.length).trim()}${sira}`; // uzun adda "1-3" eki kesilmez: parçalar aynı adı almaz, yükleme sırası belli kalır
       return bicim === 'csv' ? { ad: dosya, csv: csv(h, l) } : { ad: dosya, belge: { ad: dosya, sayfalar: [{ ad: 'Fiş Aktarım', sutunlar: h.sutun.map(({ ad: a, tur }) => ({ ad: a, tur })), satirlar: l.map((x) => h.sutun.map((s) => { const v = s.al(x); return s.tur === 'sayi' && ['Borç', 'Alacak', 'Tutar Borç', 'Tutar Alacak'].includes(s.ad) ? v || 0 : v; })) }] } };
     });
   }

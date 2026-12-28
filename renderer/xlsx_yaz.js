@@ -25,7 +25,8 @@
     return s.replace(/(^|[^.\w])(XLOOKUP|DAYS)(?=\s*\()/gi, (h, a, b) => `${a}_xlfn.${b.toUpperCase()}`); // dosyada bu adla saklanır; öneksiz yazılırsa Excel #AD? gösterir
   }
   const harf = (n) => { let s = ''; for (let k = n; k > 0; k = Math.floor((k - 1) / 26)) s = String.fromCharCode(65 + (k - 1) % 26) + s; return s; };
-  const sayfaAdi = (ad, var_) => { const t = String(ad || 'Sayfa').replace(/[\\/?*[\]:']/g, ' ').replace(/\s+/g, ' ').trim().slice(0, 28) || 'Sayfa'; let s = t; for (let i = 2; var_.has(s.toLowerCase()); i++) s = `${t.slice(0, 25)} ${i}`; var_.add(s.toLowerCase()); return s; };
+  // Excel "History" adını kendine ayırır (ExcelJS böyle sayfada hata fırlatır, dosya hiç çıkmazdı); kesilen adın sonunda boşluk kalmaz
+  const sayfaAdi = (ad, var_) => { let t = String(ad || 'Sayfa').replace(/[\\/?*[\]:']/g, ' ').replace(/\s+/g, ' ').trim().slice(0, 28).trim() || 'Sayfa'; if (t.toLowerCase() === 'history') t = `${t} 1`; let s = t; for (let i = 2; var_.has(s.toLowerCase()); i++) s = `${t.slice(0, 25)} ${i}`; var_.add(s.toLowerCase()); return s; };
   const dosyaAdi = (ad) => (String(ad || 'Tablo').normalize('NFC').replace(/[^\p{L}\p{N} _.-]+/gu, ' ').replace(/\s+/g, ' ').replace(/^[. ]+|[. ]+$/g, '').slice(0, 60) || 'Tablo');
 
   function kontrol(b) {
@@ -37,7 +38,7 @@
     const o = x !== null && typeof x === 'object' && !(x instanceof Date) ? x : { v: x };
     const t = o.t || tur || 'metin'; let v = o.v;
     if (typeof v === 'number' && !Number.isFinite(v)) v = null;
-    if (t === 'tarih' && typeof v === 'string' && /^\d{4}-\d{2}-\d{2}$/.test(v)) v = new Date(`${v}T00:00:00Z`);
+    if (t === 'tarih' && typeof v === 'string' && /^\d{4}-\d{2}-\d{2}$/.test(v)) { const d = new Date(`${v}T00:00:00Z`); if (!Number.isNaN(d.getTime()) && d.toISOString().slice(0, 10) === v) v = d; } // takvimde olmayan gün (30 Şubat) sessizce 2 Mart'a kaymaz: metin olarak kalır, göze çarpar
     const f = formulTemiz(o.f);
     if (f) h.value = { formula: f, result: v === undefined ? undefined : v };
     else if (v === null || v === undefined || v === '') h.value = null;

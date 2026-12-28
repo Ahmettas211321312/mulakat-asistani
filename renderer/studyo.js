@@ -144,6 +144,8 @@ if (typeof document !== 'undefined' && typeof store !== 'undefined' && document.
 
   /* ---------- Panel ---------- */
   function ac() { closePanels(); panel.style.display = 'flex'; btn.classList.add('auto-on'); }
+  // Kısayol, ekran kırpma ya da belge akışı paneli açınca sonuç ana görünüme yazılır: alt sekme (ör. Hesaplayıcı) açık kaldıysa ana görünüme dönülür
+  function anaAc() { ac(); if (window.MODUL) window.MODUL.ana('studyo'); }
   function kapat() { panel.style.display = 'none'; btn.classList.remove('auto-on'); }
   window.closeStudyoPanel = kapat;
   btn.addEventListener('click', () => { if (panel.style.display === 'flex') kapat(); else ac(); });
@@ -164,13 +166,13 @@ if (typeof document !== 'undefined' && typeof store !== 'undefined' && document.
     return new Promise((coz) => { const r = new FileReader(); r.onload = () => { gorselAyarla({ mime: f.type, data: String(r.result).split(',')[1] }); coz(true); }; r.onerror = () => coz(showToast('Görsel okunamadı.', 'err')); r.readAsDataURL(f); });
   }
   async function kirp() {
-    if (bridge.mobil) { ac(); showToast('Telefonda "Görsel Seç" ile ekran görüntüsü ya da fotoğraf ekle.', 'info'); return false; }
+    if (bridge.mobil) { anaAc(); showToast('Telefonda "Görsel Seç" ile ekran görüntüsü ya da fotoğraf ekle.', 'info'); return false; }
     if (screenBtn.disabled) return false;
     screenBtn.disabled = true; $('studyoKirp').disabled = true;
     try {
       const g = await bridge.invoke('crop-screen');
       if (!g) return false;
-      ac(); gorselAyarla(g);
+      anaAc(); gorselAyarla(g);
       if ($('studyoOto').checked) analiz(); else $('studyoSoru').focus();
       return true;
     } catch (e) { return showToast(`Ekran kırpılamadı: ${hataMetni(e)}`, 'err'); } finally { screenBtn.disabled = false; $('studyoKirp').disabled = false; }
@@ -328,5 +330,5 @@ if (typeof document !== 'undefined' && typeof store !== 'undefined' && document.
   $('studyoDosya').addEventListener('change', (e) => isBildir(e.target, denetle(e.target.files[0])));
 
   // Fatura kayıt akışı (renderer/fatura_akis.js) aynı kart, tablo, indirme ve istek yolunu kullanır
-  window.STUDYO_ARAC = { ac, el, dugme, kart, rozet, tabloCiz, goster, indir, gonder, hataMetni, modeller: () => ST.modelZinciri(primaryModel(), fallbackModel()), gorsel: () => gorsel, gorselSec: () => $('studyoGorselBtn').click(), mesgul: () => !!calisan };
+  window.STUDYO_ARAC = { ac: anaAc, el, dugme, kart, rozet, tabloCiz, goster, indir, gonder, hataMetni, modeller: () => ST.modelZinciri(primaryModel(), fallbackModel()), gorsel: () => gorsel, gorselSec: () => $('studyoGorselBtn').click(), mesgul: () => !!calisan };
 })();

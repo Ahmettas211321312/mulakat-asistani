@@ -395,3 +395,51 @@ test('Masraf: sesle açılan panelde yüklenen fişin kırmızı uyarısı ve de
     expect(fs.readFileSync(db, 'utf8')).not.toMatch(/iVBORw0KGgo|base64/); // belge görüntüsü saklanmaz
   });
 });
+
+// Yeni modüller gerçek pencerede: dosya seçici, sürükle-bırak alanı, Excel yazımı ve disk gerçektir; internet ve yapay zekâ kullanılmaz
+const gonder = (app, kanal) => app.evaluate(({ BrowserWindow }, k) => { BrowserWindow.getAllWindows().find((w) => /index\.html$/.test(w.webContents.getURL())).webContents.send(k); }, kanal);
+const dosyaSec = async (pencere, dugme, ad, metin) => { const [secici] = await Promise.all([pencere.waitForEvent('filechooser'), dugme.click()]); await secici.setFiles({ name: ad, mimeType: 'text/csv', buffer: Buffer.from(metin) }); };
+test('Banka ve mutabakat: ekstre fişlenir; .xlsx ile Logo, Orka ve Luca dosyaları diske denk yazılır; fark raporu iner', async ({ uyg: { app, pencere, profil } }) => {
+  const ExcelJS = require('exceljs'); const bildirim = pencere.locator('#toastBar'); const banka = pencere.locator('#bolum_banka'); const masaustu = await app.evaluate(({ app: a }) => a.getPath('desktop')); expect(path.relative(profil, masaustu)).not.toMatch(/^\.\./);
+  const dosya = (re) => fs.readdirSync(masaustu).filter((x) => re.test(x));
+  await pencere.locator('#masrafBtn').click(); await pencere.locator('#alt_banka').click(); await expect(banka).toBeVisible(); await expect(pencere.locator('#masrafYukleBtn')).toBeHidden(); // alt sekmede yalnız kendi bölümü görünür
+
+  await test.step('Ekstre: sınıflandırma, elle hesap, kredi taksiti ayrımı', async () => {
+    await dosyaSec(pencere, banka.getByRole('button', { name: 'Banka Ekstresi Seç' }), 'ekstre.csv', 'Tarih;Açıklama;Tutar;Bakiye\n01.12.2026;GİDEN EFT ABC LTD;-10,00;90,00\n02.12.2026;TUHAF İŞLEM;-5,00;85,00\n03.12.2026;POS GÜN SONU;250,00;335,00\n04.12.2026;KREDİ TAKSİT ANAPARA 80,00 FAİZ 15,00 BSMV 5,00;-100,00;235,00');
+    await expect(banka).toContainText('1 hareket için fiş çıkmadı'); await banka.locator('.bf-kod').first().fill('770'); await banka.locator('.bf-kod').first().press('Tab');
+    await expect(banka).not.toContainText('için fiş çıkmadı'); await expect(banka).toContainText('Toplam Borç = Toplam Alacak: 365,00 TL');
+  });
+  await test.step('Dört dosya: borç = alacak, tarih ve ondalık biçimi', async () => {
+    await banka.getByText('Banka Fişleri (.xlsx)').click(); await expect.poll(() => dosya(/Banka Fişleri.*\.xlsx$/).length).toBe(1);
+    const satir = banka.locator('.erp-satir');
+    for (const [hedef, re] of [['logo', /Logo Tiger Banka.*\.xlsx$/], ['orka', /Orka Banka.*\.csv$/], ['luca', /Luca Banka.*\.xlsx$/]]) { await satir.locator('select').first().selectOption(hedef); await satir.getByText('ERP’ye Aktar').click(); await expect.poll(() => dosya(re).length, { message: hedef }).toBe(1); await expect(bildirim).toContainText('Masaüstüne kaydedildi'); }
+    const kitap = async (re) => { const w = new ExcelJS.Workbook(); await w.xlsx.readFile(path.join(masaustu, dosya(re)[0])); return w; };
+    const logo = (await kitap(/Logo Tiger/)).worksheets[0]; const baslik = logo.getRow(1).values.slice(1); const B = baslik.indexOf('Borç') + 1; const A = baslik.indexOf('Alacak') + 1; let borc = 0; let alacak = 0; logo.eachRow((r, i) => { if (i > 1) { borc += Number(r.getCell(B).value) || 0; alacak += Number(r.getCell(A).value) || 0; } });
+    expect([Math.round(borc * 100), Math.round(alacak * 100)]).toEqual([36500, 36500]); expect(logo.getRow(2).getCell(baslik.indexOf('Fiş Tarihi') + 1).value).toBeInstanceOf(Date);
+    const orka = fs.readFileSync(path.join(masaustu, dosya(/Orka Banka/)[0]), 'utf8'); expect(orka.charCodeAt(0)).toBe(0xFEFF); expect(orka).toContain('01.12.2026;M;320;Satıcılar;01.12.2026;00001;'); expect(orka).toMatch(/;10\.00;0\.00\r\n/);
+    expect((await kitap(/Luca Banka/)).worksheets[0].getRow(2).getCell(1).value).toBe(1);
+  });
+  await test.step('Mutabakat: iki dosya, fark raporu', async () => {
+    const m = pencere.locator('#bolum_mutabakat'); await pencere.locator('#beyanBtn').click(); await pencere.locator('#alt_mutabakat').click();
+    await dosyaSec(pencere, m.getByRole('button', { name: 'Bizim Muavin / Ekstre' }), 'biz.csv', 'Tarih;Belge No;Borç;Alacak\n01.12.2026;A1;100,00;0\n02.12.2026;A2;50,00;0'); await dosyaSec(pencere, m.getByRole('button', { name: 'Karşı Tarafın Ekstresi' }), 'karsi.csv', 'Tarih;Belge No;Borç;Alacak\n01.12.2026;A1;0;100,00');
+    await expect(m).toContainText('Bizde Var Karşıda Yok (1)'); await m.getByText('Fark Raporu (.xlsx)').click(); await expect.poll(() => dosya(/Cari Mutabakat.*\.xlsx$/).length).toBe(1);
+  });
+});
+
+test('Alt sekme açık kalmışken bildirim ve sesli komut ana görünümü açar; takvim, kapanış listesi ve başvuru kaydı diske yazılır', async ({ uyg: { app, pencere, db } }) => {
+  const mevzuat = pencere.locator('#mevzuatPanel'); const kayit = () => JSON.parse(fs.readFileSync(db, 'utf8'));
+  await pencere.locator('#mevzuatBtn').click(); await pencere.locator('#alt_takvim').click(); await expect(pencere.locator('#bolum_takvim .tk-kalem').first()).toBeVisible();
+  await pencere.locator('#alt_kapanis').click(); await pencere.locator('#bolum_kapanis input[type=checkbox]').first().check(); await expect.poll(() => Object.keys((kayit().kapanisListesi || {}).donem || {}).length, { message: 'kapanış listesi diskte' }).toBe(1);
+  await expect(pencere.locator('#mevzuatKritikBtn')).toBeHidden(); // Kapanış Listesi açıkken duyurular gizlidir
+
+  await test.step('Bildirime tıklanınca (mevzuat-ac) duyurular görünür: kapalı panelde de açık panelde de', async () => {
+    await pencere.locator('#mevzuatKapat').click(); await expect(mevzuat).toBeHidden(); await gonder(app, 'mevzuat-ac'); await expect(mevzuat).toBeVisible(); await expect(pencere.locator('#mevzuatKritikBtn')).toBeVisible(); await expect(pencere.locator('#bolum_kapanis')).toBeHidden();
+    await pencere.locator('#alt_takvim').click(); await expect(pencere.locator('#mevzuatKritikBtn')).toBeHidden(); await gonder(app, 'mevzuat-ac'); await expect(pencere.locator('#mevzuatKritikBtn')).toBeVisible();
+  });
+  await test.step('Başvuru kaydedilir; sesle açılan Prova ana görünümdedir', async () => {
+    const b = pencere.locator('#bolum_basvuru'); await pencere.locator('#provaBtn').click(); await pencere.locator('#alt_basvuru').click(); await b.getByText('Yeni Başvuru').click();
+    await b.locator('label', { hasText: 'Şirket adı' }).locator('input').fill('Kaya A.Ş.'); await b.locator('label', { hasText: 'Pozisyon' }).locator('input').fill('Finans Uzmanı'); await b.getByText('Başvuruyu Kaydet').click();
+    await expect(pencere.locator('#toastBar')).toContainText('Başvuru kaydedildi'); await expect.poll(() => (kayit().basvurular || []).map((x) => x.sirket), { message: 'başvuru diskte' }).toEqual(['Kaya A.Ş.']);
+    await pencere.locator('#anaMenuBtn').click(); await soyle(app, 'provayı aç'); await expect(pencere.locator('#provaPanel')).toBeVisible(); await expect(pencere.locator('#provaNextBtn')).toBeVisible(); await expect(b).toBeHidden();
+  });
+});

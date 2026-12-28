@@ -186,7 +186,7 @@ if (typeof document !== 'undefined' && typeof store !== 'undefined' && window.ME
   btn.addEventListener('click', () => { if (acikMi()) kapat(); else ac(); }); $('mevzuatKapat').addEventListener('click', kapat);
   ['settingsBtn', 'notesBtn', 'provaBtn', 'screenBtn'].forEach((id) => { if ($(id)) $(id).addEventListener('click', kapat); }); document.addEventListener('keydown', (e) => { if (e.key === 'Escape' && acikMi()) kapat(); });
   const onceki = window.closeStudyoPanel; window.closeStudyoPanel = () => { if (onceki) onceki(); kapat(); }; // closePanels() bunu çağırır
-  bridge.on('mevzuat-ac', () => { if (!acikMi()) ac(); }); // bildirime tıklandı
+  bridge.on('mevzuat-ac', () => { if (!acikMi()) ac(); if (window.MODUL) window.MODUL.ana('mevzuat'); }); // bildirime tıklandı: Vergi Takvimi ya da Kapanış Listesi açık kaldıysa duyurulara dönülür (takvim bildirimi kendi sekmesini sonra açar)
 
   /* ---------- Çizim ---------- */
   function baglanti(url, metin, sinif) {
@@ -230,7 +230,7 @@ if (typeof document !== 'undefined' && typeof store !== 'undefined' && window.ME
     if (!store.get('gmKey', '')) return sessiz ? false : showToast('Önce Gemini API anahtarını gir ve kaydet.', 'err');
     if (isListening || isStarting) { if (!sessiz) showToast('Mevzuat taramasını görüşme dışında çalıştır (önce Dinlemeyi durdur).', 'info'); return false; }
     if (navigator.onLine === false) return sessiz ? false : showToast('İnternet bağlantısı yok.', 'err');
-    calisan = tur; Object.values(TUR).forEach((t) => { t.dugme.disabled = true; }); const c = new AbortController(); const s = setTimeout(() => c.abort(), TOPLAM_MS);
+    calisan = tur; Object.values(TUR).forEach((t) => { t.dugme.disabled = true; }); const c = new AbortController(); const s = setTimeout(() => c.abort(), TOPLAM_MS); let gorusme = false; birak = () => { gorusme = true; c.abort(); };
     try {
       const r = await M.calistir({ gonder: (m, g) => gonder(m, g, c.signal), modeller: M.modelZinciri(primaryModel(), fallbackModel()), tur, an: Date.now(), durum: (m) => durum(`${x.ad} — ${m}`), cevrimici: () => navigator.onLine !== false, iptal: () => c.signal.aborted });
       const d = veri_(); const deneme = { ...d.deneme }; delete deneme[tur]; const ek = { [tur]: r, deneme }; let yeni = [];
@@ -239,9 +239,12 @@ if (typeof document !== 'undefined' && typeof store !== 'undefined' && window.ME
       if (yeni.length) { showToast(`Yeni kritik mevzuat duyurusu: ${yeni[0].baslik}`, 'info'); if (d.bildirim) await bildir(yeni); } else if (!sessiz) showToast(`${x.ad} güncellendi.`, 'ok');
       return true;
     } catch (e) {
+      if (gorusme) { durum(`${x.ad} görüşme başladığı için durduruldu; dinleme bitince yeniden denenir.`); return false; } // hata sayılmaz: bir saatlik bekleme başlamaz, görüşmede bildirim çıkmaz
       const hata = String((e && e.message) || e).slice(0, 700); yaz({ deneme: { ...veri_().deneme, [tur]: { an: Date.now(), hata } } }); durum(`${x.ad} yapılamadı.`, true); return sessiz ? false : showToast(`${x.ad} yapılamadı: ${hata}`, 'err');
-    } finally { clearTimeout(s); calisan = ''; Object.values(TUR).forEach((t) => { t.dugme.disabled = false; }); ciz(); }
+    } finally { clearTimeout(s); birak = null; calisan = ''; Object.values(TUR).forEach((t) => { t.dugme.disabled = false; }); ciz(); }
   }
+  // Dinle'ye basılınca süren tarama bırakılır (app.js startListening): Google aramalı uzun istek, canlı cevapla aynı Gemini kotasını ve bağlantıyı paylaşmasın
+  let birak = null; window.mevzuatSus = () => { if (birak) birak(); };
   Object.keys(TUR).forEach((tur) => { const b = TUR[tur].dugme; b.addEventListener('click', () => isBildir(b, tara(tur, false))); });
 
   /* ---------- Bildirim ----------

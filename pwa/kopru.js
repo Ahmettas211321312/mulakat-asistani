@@ -67,8 +67,14 @@
     persistKeys = false;
     sessionKeys = true;
     try { root.localStorage.removeItem(PERSIST_FLAG); } catch (err) { storageFail(err); }
+    const pat = kayitliPat(); // diskten silinir ama bu oturumda kalır: Ayarlar "kayıtlı" derken senkron "belirteç yok" demesin
     for (const key of privateKeys) writeKey(key, undefined);
+    oturumPat = pat;
     return false;
+  }
+  function kayitliPat() {
+    if (oturumPat) return oturumPat;
+    try { const v = JSON.parse(root.localStorage.getItem(`${PREFIX}gistPat`)); return typeof v === 'string' ? v : ''; } catch { return ''; }
   }
   const failedWrites = new Set();
   const neden = {}; // anahtar → yazılamama nedeni (ekranda söylenir)
@@ -77,7 +83,9 @@
   function useSessionKeys() {
     if (persistKeys) return;
     sessionKeys = true;
+    const pat = kayitliPat(); // eski sürümden kalan düz kayıt: Gemini/Deepgram anahtarı gibi bir kez RAM'e alınır
     for (const key of privateKeys) writeKey(key, undefined);
+    oturumPat = pat;
   }
   /* Masraf kayıtları şirket şirket saklanır: copilotpro:masraf:<şirket> = "<sürüm>|<json>". Yalnız değişen şirket yazılır; başka sekmede
    * değişmiş şirketin üstüne eski kopya yazılmaz (sürüm tutmaz, kayıt reddedilir). Eski tek parça kayıt açılışta şirketlere ayrılır */
@@ -371,10 +379,16 @@
   async function gistIstek(o) {
     const yol = String(o && o.yol); const tek = /^\/gists\/[0-9a-f]{20,40}$/.test(yol); const izin = { GET: tek || yol === '/gists?per_page=100', PATCH: tek, POST: yol === '/gists' };
     if (izin[o.yontem] !== true) throw new Error('İzin verilmeyen Gist isteği.');
-    let pat = oturumPat; if (!pat) { try { pat = JSON.parse(root.localStorage.getItem(`${PREFIX}gistPat`)) || ''; } catch { pat = ''; } }
+    const pat = kayitliPat();
     if (!pat) throw new Error('GitHub belirteci kayıtlı değil.');
-    const res = await root.fetch(`https://api.github.com${yol}`, { method: o.yontem, redirect: 'error', cache: 'no-store', credentials: 'omit', referrerPolicy: 'no-referrer', headers: { accept: 'application/vnd.github+json', authorization: `Bearer ${pat}`, 'x-github-api-version': '2022-11-28', ...(o.govde ? { 'content-type': 'application/json' } : {}) }, ...(o.govde ? { body: JSON.stringify(o.yontem === 'POST' ? { ...o.govde, public: false } : o.govde) } : {}) });
-    let json = null; try { json = await res.json(); } catch { /* hata sayfası */ } return { status: res.status, json };
+    // Masaüstündeki gibi 90 saniye sınırı: yanıt vermeyen bağlantıda "Gönderiliyor..." sonsuza dek kalmasın
+    const c = new AbortController(); const sure = setTimeout(() => c.abort(), 90000);
+    try {
+      const res = await root.fetch(`https://api.github.com${yol}`, { method: o.yontem, redirect: 'error', cache: 'no-store', credentials: 'omit', referrerPolicy: 'no-referrer', signal: c.signal, headers: { accept: 'application/vnd.github+json', authorization: `Bearer ${pat}`, 'x-github-api-version': '2022-11-28', ...(o.govde ? { 'content-type': 'application/json' } : {}) }, ...(o.govde ? { body: JSON.stringify(o.yontem === 'POST' ? { ...o.govde, public: false } : o.govde) } : {}) });
+      let json = null; try { json = await res.json(); } catch (err) { if (c.signal.aborted) throw err; /* hata sayfası */ } return { status: res.status, json };
+    } catch (err) {
+      throw new Error(c.signal.aborted ? 'GitHub zamanında yanıt vermedi.' : root.navigator.onLine === false ? 'İnternet bağlantısı yok.' : (err && err.message) || String(err));
+    } finally { clearTimeout(sure); }
   }
 
   const versionMeta = document.querySelector('meta[name="application-version"]');

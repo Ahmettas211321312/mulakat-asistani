@@ -6035,6 +6035,7 @@ async function startListening() {
   isStarting = true;
   isListening = true;
   if (typeof window !== 'undefined') window.uyandirmaSus?.(); // "Hey Copilot" nöbeti mikrofonu hemen bırakır (renderer/uyandirma.js)
+  if (typeof window !== 'undefined') window.mevzuatSus?.(); // süren mevzuat taraması canlı cevabın Gemini kotasını paylaşmasın (renderer/mevzuat.js)
   keytermsBroken = false;
   diarizeEski = false;
   dgAcilan.clear();

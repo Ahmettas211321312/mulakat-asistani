@@ -144,7 +144,7 @@
     const row = document.createElement('div');
     row.className = 'row';
     const lbl = document.createElement('label');
-    lbl.style.cssText = 'display:flex; align-items:center; gap:8px; font-size:13px; cursor:pointer; user-select:none;';
+    lbl.className = 'chk'; // öbür ayar kutularıyla aynı ölçü (mobil.css: 22px kutu, 44px satır); satır içi stil kutuyu satıra yayıyordu
     const chk = document.createElement('input');
     chk.id = 'pwaPersistKeysChk';
     chk.type = 'checkbox';
@@ -191,10 +191,12 @@
     } catch {}
   }
   const clickById = (id) => { const b = el(id); if (b && !b.disabled) { b.click(); return true; } return false; };
+  // Kapalı paneldeki ya da gizli menüdeki düğme sesle tıklanmaz: "sil" sözü Ayarlar'daki profil silme düğmesine gidebiliyordu
+  const gorunur = (b) => !b.hidden && (typeof b.getClientRects !== 'function' || b.getClientRects().length > 0);
   const clickByText = (labels) => {
     const wanted = labels.map(normCmd);
     for (const b of document.querySelectorAll('button')) {
-      if (b.disabled || b.hidden) continue;
+      if (b.disabled || !gorunur(b)) continue;
       const t = normCmd(b.textContent);
       const a = normCmd(b.getAttribute('aria-label') || b.title || '');
       if (wanted.includes(t) || wanted.some((w) => a && a.includes(w))) { b.click(); return true; }
@@ -237,7 +239,7 @@
       if ('value' in box) { box.value = q; box.dispatchEvent(new Event('input', { bubbles: true })); }
       else box.textContent = q;
     }
-    const sent = clickByText(['cevapla']);
+    const sent = clickById('askBtn') || clickByText(['cevapla']); // panel yeni kapandıysa araç çubuğu henüz gizli olabilir: düğme kimliğiyle bulunur
     if (sent && prevLen >= 0) watchAndReadNewAnswer(prevLen, prevFirst);
     return sent;
   }
@@ -248,25 +250,35 @@
     if (!ttsEnabled) stopSpeak();
     syncTtsBtn();
   }
+  // Paneli açar: zaten açıksa düğmesine basılmaz (ikinci basış kapatırdı). Alt sekme (Banka, Takvim...) açık kaldıysa ana görünüme dönülür
+  const PANEL_DUGME = { mevzuat: ['mevzuatPanel', 'mevzuatBtn'], masraf: ['masrafPanel', 'masrafBtn'], beyan: ['beyanPanel', 'beyanBtn'], studyo: ['studyoPanel', 'studyoBtn'], prova: ['provaPanel', 'provaBtn'], ayarlar: ['settings', 'settingsBtn'], notlar: ['notesPanel', 'notesBtn'] };
+  function panelAc(ad) {
+    const [p, b] = PANEL_DUGME[ad];
+    const acik = () => !!(el(p) && el(p).style.display === 'flex');
+    if (!acik() && !clickById(b)) return false;
+    if (root.MODUL && root.MODUL.PANEL[ad]) root.MODUL.ana(ad);
+    return acik();
+  }
   function runAction(act, arg) {
     switch (act) {
-      case 'fis_kamera': clickByText(['masraf']); setTimeout(() => clickById('masrafKameraBtn'), 140); return 'Fi\u015f kameras\u0131 a\u00e7\u0131l\u0131yor.';
-      case 'mevzuat': return (clickById('mevzuatBtn') || clickByText(['mevzuat'])) ? 'Mevzuat a\u00e7\u0131ld\u0131.' : '';
-      case 'masraf': return clickByText(['masraf']) ? 'Masraf a\u00e7\u0131ld\u0131.' : '';
-      case 'beyan': return clickByText(['beyan']) ? 'Beyan a\u00e7\u0131ld\u0131.' : '';
-      case 'studyo': return clickByText(['st\u00fcdyo']) ? 'St\u00fcdyo a\u00e7\u0131ld\u0131.' : '';
-      case 'prova': return clickByText(['prova']) ? 'Prova a\u00e7\u0131ld\u0131.' : '';
-      case 'ayarlar': return (clickById('settingsBtn') || clickByText(['ayarlar', 'ayar'])) ? 'Ayarlar a\u00e7\u0131ld\u0131.' : '';
-      case 'notlar': return (clickById('notesBtn') || clickByText(['not'])) ? 'Notlar a\u00e7\u0131ld\u0131.' : '';
+      case 'fis_kamera': if (!panelAc('masraf')) return ''; setTimeout(() => clickById('masrafKameraBtn'), 140); return 'Fi\u015f kameras\u0131 a\u00e7\u0131l\u0131yor.';
+      case 'mevzuat': return panelAc('mevzuat') ? 'Mevzuat a\u00e7\u0131ld\u0131.' : '';
+      case 'masraf': return panelAc('masraf') ? 'Masraf a\u00e7\u0131ld\u0131.' : '';
+      case 'beyan': return panelAc('beyan') ? 'Beyan a\u00e7\u0131ld\u0131.' : '';
+      case 'studyo': return panelAc('studyo') ? 'St\u00fcdyo a\u00e7\u0131ld\u0131.' : '';
+      case 'prova': return panelAc('prova') ? 'Prova a\u00e7\u0131ld\u0131.' : '';
+      case 'ayarlar': return panelAc('ayarlar') ? 'Ayarlar a\u00e7\u0131ld\u0131.' : '';
+      case 'notlar': return panelAc('notlar') ? 'Notlar a\u00e7\u0131ld\u0131.' : '';
       case 'ozet': return (clickById('summaryBtn') || clickByText(['\u00f6zet'])) ? '\u00d6zet haz\u0131rlan\u0131yor.' : '';
       case 'soru_uret': return (clickById('qGenBtn') || clickByText(['soru'])) ? 'Soru \u00fcretiliyor.' : '';
-      case 'cevapla': return clickByText(['cevapla']) ? 'Cevaplan\u0131yor.' : '';
+      case 'cevapla': return (clickById('askBtn') || clickByText(['cevapla'])) ? 'Cevaplan\u0131yor.' : '';
       case 'dinle': return clickById('listenBtn') ? 'Dinleme de\u011fi\u015ftirildi.' : '';
       case 'kaydet': return (clickById('exportBtn') || clickByText(['kaydet'])) ? 'Kaydedildi.' : '';
       case 'goz_temasi': return (clickById('gozBtn') || clickByText(['g\u00f6z temas\u0131'])) ? 'G\u00f6z temas\u0131 de\u011fi\u015ftirildi.' : '';
       case 'tur2': return (clickById('tur2Btn') || clickByText(['2. tur'])) ? '2. Tur a\u00e7\u0131ld\u0131.' : '';
       case 'api_test': return clickById('testApiBtn') ? 'API testi ba\u015flad\u0131.' : '';
-      case 'sil': return clickByText(['sil']) ? 'Temizlendi.' : '';
+      // Sil iki adımlıdır (app.js armConfirm): ilk söz düğmeyi kurar, ikincisi siler. Yalnız görüşme geçmişi düğmesine gider, metne göre aranmaz
+      case 'sil': { const b = el('resetBtn'); if (!b || b.disabled) return ''; const onayli = b.dataset.armed === '1'; b.click(); return onayli ? '' : 'Silmek i\u00e7in bir kez daha sil de.'; } // ikinci s\u00f6zde sonucu uygulaman\u0131n kendi bildirimi yazar
       case 'kapat':
       case 'canli': if (typeof closePanels === 'function') closePanels(); clickById('canliBtn') || clickByText(['canl\u0131']); return 'Canl\u0131 ekrana d\u00f6n\u00fcld\u00fc.';
       case 'sus': stopSpeak(); return 'Okuma durduruldu.';
@@ -390,7 +402,7 @@
     tbtn.id = 'pwaTtsBtn';
     tbtn.type = 'button';
     tbtn.setAttribute('aria-label', 'Sesli okumay\u0131 a\u00e7 veya kapat');
-    tbtn.style.cssText = 'position:fixed; right:20px; bottom:calc(74px + env(safe-area-inset-bottom, 0px)); z-index:90; width:40px; height:40px; border-radius:50%; border:1px solid rgba(255,255,255,0.16); background:#18181b; color:#fff; font-size:17px; display:flex; align-items:center; justify-content:center; box-shadow:0 4px 14px rgba(0,0,0,0.4); cursor:pointer;';
+    // Yer ve ölçü pwa/mobil.css'tedir (#pwaTtsBtn): Göz Teması'nda ve dinlerken gizlenir, sabit alt çubukların üstüne binmez
     syncTtsBtn = () => {
       tbtn.textContent = ttsEnabled ? '\ud83d\udd0a' : '\ud83d\udd07';
       tbtn.title = ttsEnabled ? 'Sesli okuma A\u00c7IK (dokun: kapat/durdur)' : 'Sesli okuma KAPALI (dokun: a\u00e7)';
@@ -412,7 +424,7 @@
     vbtn.textContent = '\ud83c\udfa4';
     vbtn.setAttribute('aria-label', 'Sesli komut ver');
     vbtn.title = 'Bas ve do\u011fal konu\u015f (komut veya soru)';
-    vbtn.style.cssText = 'position:fixed; right:16px; bottom:calc(16px + env(safe-area-inset-bottom, 0px)); z-index:90; width:48px; height:48px; border-radius:50%; border:1px solid rgba(255,255,255,0.16); background:#2563eb; color:#fff; font-size:20px; display:flex; align-items:center; justify-content:center; box-shadow:0 6px 20px rgba(0,0,0,0.45); cursor:pointer;';
+    // Yer ve ölçü pwa/mobil.css'tedir (#pwaVoiceCmdBtn)
     let activeRec = null, vState = 'idle';
     const setVisual = (state) => {
       vState = state;
