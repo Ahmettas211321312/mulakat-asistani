@@ -2299,7 +2299,9 @@
    *   - Tebliğ çıkınca yalnız ilgili 'bekliyor' kaydına deger ve kaynak yazılır, durum 'kesin' olur; eski yılın kaydı silinmez.
    *   - Tablo 1.1.2026'dan başlar: daha eski tarih için kayıt yoktur, hadBul null döner.
    */
-  const HAD_KONTROL = '2026-12-26'; // tablonun Resmî Gazete ile son karşılaştırıldığı gün
+  // 28.12.2026 kontrolü: 2027 gelir vergisi tarifesi, binek araç sınırları, VUK hadleri, damga üst sınırı ve harç tarifesi tebliğleri henüz yayımlanmadı
+  // (geçen yıl 31 Aralık mükerrer sayısında çıktı). Yayımlanana kadar ilgili kayıtlar 'bekliyor' kalır; yeniden değerleme oranıyla tahmin yazılmaz
+  const HAD_KONTROL = '2026-12-28'; // tablonun Resmî Gazete ile son karşılaştırıldığı gün
   const dondur = (x) => { if (x && typeof x === 'object' && !Object.isFrozen(x)) { Object.values(x).forEach(dondur); Object.freeze(x); } return x; };
   const kesin = (deger, kaynak, baslangic, bitis = null) => ({ deger, yil: Number(baslangic.slice(0, 4)), baslangic, bitis, durum: 'kesin', kaynak });
   const surekli = (deger, kaynak) => kesin(deger, kaynak, '2026-01-01');

@@ -1,0 +1,119 @@
+# Copilot PRO — Windows'ta otomatik test ve kurulum derlemesi
+#  • Her gönderimde ve çekme isteğinde: birim testleri, telefon sürümü (PWA) derlemesi, gerçek pencere (Electron) testleri, Setup .exe derlemesi
+#  • Kurulum dosyası "copilot-pro-kurulum" adıyla iş çıktısı (artifact) olarak yüklenir; içindeki app.asar kaynaklarla birebir karşılaştırılır
+#  • "v1.4.1" gibi bir etiket (tag) atılınca aynı dosyalar GitHub Release olarak yayınlanır; kurulu uygulamalar oradan güncellenir
+#  • Yayın işi ayrıdır ve yazma yetkisi yalnız ondadır; derleme işi depoyu yalnız okur. Hiçbir adım API anahtarı ya da imza sertifikası istemez
+name: Windows derleme ve test
+
+on:
+  push:
+    branches: [main, master]
+    tags: ['v*']
+  pull_request:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: windows-build-${{ github.ref }}
+  cancel-in-progress: ${{ !startsWith(github.ref, 'refs/tags/') }}
+
+jobs:
+  derle:
+    name: Test ve Setup .exe
+    runs-on: windows-latest
+    timeout-minutes: 45
+    steps:
+      - name: Kaynak
+        uses: actions/checkout@v4
+
+      - name: Node.js 22
+        uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+
+      - name: Bağımlılıklar (package-lock.json'daki sürümler)
+        run: npm ci
+
+      - name: Etiket ile package.json sürümü aynı mı
+        if: startsWith(github.ref, 'refs/tags/v')
+        shell: bash
+        run: node -e "const v='v'+require('./package.json').version; if (process.env.GITHUB_REF_NAME!==v) { console.error('Etiket '+process.env.GITHUB_REF_NAME+' ile package.json sürümü '+v+' aynı değil.'); process.exit(1); }"
+
+      - name: Birim testleri (npm test)
+        run: npm test
+
+      - name: Telefon sürümü (npm run build:pwa)
+        run: npm run build:pwa
+
+      - name: '"Hey Copilot" modeli (kurulum dosyasına girer, SHA-256 ile doğrulanır)'
+        run: npm run wake:indir
+
+      - name: Gerçek pencere testleri (Electron e2e)
+        run: npm run test:e2e
+
+      - name: Kurulum dosyası (npm run dist)
+        run: npm run dist
+
+      - name: Kurulum içeriği kaynaklarla aynı mı, yayın adları hazır mı
+        run: npm run dist:dogrula -- --yayin
+
+      - name: Kurulum dosyasını yükle
+        uses: actions/upload-artifact@v4
+        with:
+          name: copilot-pro-kurulum
+          path: |
+            dist/*.exe
+            dist/*.blockmap
+            dist/latest.yml
+          if-no-files-found: error
+          retention-days: 30
+
+      - name: Yayın dosyalarını yükle (güncelleyicinin beklediği adlarla)
+        uses: actions/upload-artifact@v4
+        with:
+          name: copilot-pro-yayin
+          path: dist/yayin/
+          if-no-files-found: error
+          retention-days: 30
+
+      - name: Telefon sürümünü yükle
+        uses: actions/upload-artifact@v4
+        with:
+          name: copilot-pro-pwa
+          path: dist-pwa/
+          if-no-files-found: error
+          retention-days: 30
+
+      - name: Düşen pencere testinin ekran görüntüleri
+        if: failure()
+        uses: actions/upload-artifact@v4
+        with:
+          name: e2e-test-sonuclari
+          path: test-results/
+          if-no-files-found: ignore
+          retention-days: 14
+
+  yayinla:
+    name: GitHub Release
+    if: startsWith(github.ref, 'refs/tags/v')
+    needs: derle
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    permissions:
+      contents: write
+    steps:
+      - name: Yayın dosyalarını indir
+        uses: actions/download-artifact@v4
+        with:
+          name: copilot-pro-yayin
+          path: yayin
+
+      - name: Sürümü yayınla
+        uses: softprops/action-gh-release@v2
+        with:
+          files: yayin/*
+          fail_on_unmatched_files: true
+          generate_release_notes: true

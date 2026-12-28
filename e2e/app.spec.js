@@ -443,3 +443,32 @@ test('Alt sekme açık kalmışken bildirim ve sesli komut ana görünümü aça
     await pencere.locator('#anaMenuBtn').click(); await soyle(app, 'provayı aç'); await expect(pencere.locator('#provaPanel')).toBeVisible(); await expect(pencere.locator('#provaNextBtn')).toBeVisible(); await expect(b).toBeHidden();
   });
 });
+
+test('Tembel yükleme ve yeni geliştirmeler: Beyan ve Masraf açılışta yüklenmez, ilk kullanımda gelir; kısa tarih, kural öğrenme, odak ve fiş no gerçek pencerede çalışır', async ({ uyg: { app, pencere, profil } }) => {
+  const ExcelJS = require('exceljs'); const bildirim = pencere.locator('#toastBar'); const banka = pencere.locator('#bolum_banka'); const masaustu = await app.evaluate(({ app: a }) => a.getPath('desktop')); expect(path.relative(profil, masaustu)).not.toMatch(/^\.\./);
+  const tur = () => pencere.evaluate(() => ['BEYANNAME', 'SOZLESME', 'CARIMUT', 'MASRAF', 'BANKA', 'UBLTOPLU'].map((k) => typeof window[k]));
+  await test.step('Açılış: ağır modüller yok, canlı hat ve her zaman gereken modüller hazır', async () => {
+    expect(await tur()).toEqual(['undefined', 'undefined', 'undefined', 'undefined', 'undefined', 'undefined']);
+    expect(await pencere.evaluate(() => [window.TEMBEL.hazir('beyan'), window.TEMBEL.hazir('masraf'), typeof window.STUDYO_ARAC, typeof window.MODUL, typeof window.HIZLI, typeof window.TAKVIM, typeof window.SENKRON, typeof window.SILME, typeof startListening])).toEqual([false, false, 'object', 'object', 'object', 'object', 'object', 'object', 'function']);
+  });
+  await test.step('Beyan düğmesine ilk basış modülü yükler ve paneli açar; Masraf dokunulmadan kalır', async () => {
+    await pencere.locator('#beyanBtn').click(); await expect(pencere.locator('#beyanPanel')).toBeVisible(); await expect(pencere.locator('#beyanKatalogIc button').first()).toBeVisible(); await expect(pencere.locator('#alt_mutabakat')).toBeVisible(); await expect(pencere.locator('#alt_sozlesme')).toBeVisible();
+    expect(await tur()).toEqual(['object', 'object', 'object', 'undefined', 'undefined', 'undefined']); await pencere.locator('#beyanBtn').click(); await expect(pencere.locator('#beyanPanel')).toBeHidden(); // ikinci basış her zamanki gibi kapatır
+  });
+  await test.step('Sesli komut Masraf modülünü yükleyip açar; alt sekmeler gelir', async () => {
+    await soyle(app, 'masraf fişi modunu aç'); await expect(pencere.locator('#masrafPanel')).toBeVisible(); expect(await tur()).toEqual(['object', 'object', 'object', 'object', 'object', 'object']); await pencere.locator('#alt_banka').click(); await expect(banka).toBeVisible();
+  });
+  await test.step('Banka: kısa tarih okunur, 30 Şubat fişlenmez; hesap yazılırken kutu yerinde kalır; tek tıkla kural öğrenilir', async () => {
+    await dosyaSec(pencere, banka.getByRole('button', { name: 'Banka Ekstresi Seç' }), 'ekstre.csv', 'Tarih;Açıklama;Tutar;Bakiye\n1.3.26;TUHAF İŞLEM 4411;-5,00;95,00\n02.03.26;GİDEN EFT ABC;-10,00;85,00\n3/3/26;TUHAF İŞLEM 4522;-7,00;78,00\n30.02.26;GİDEN EFT XYZ;-1,00;77,00');
+    await expect(banka).toContainText('3 hareket için fiş çıkmadı'); await expect(banka).toContainText('Tarih okunamadı: "30.02.26"'); await expect(banka).toContainText('01.03.2026');
+    const kutu = banka.locator('article', { hasText: 'TUHAF İŞLEM 4411' }).locator('.bf-kod'); const tutamac = await kutu.elementHandle(); await kutu.click(); await pencere.keyboard.type('770'); await pencere.keyboard.press('Tab');
+    await expect(banka).toContainText('2 hareket için fiş çıkmadı'); expect(await tutamac.evaluate((e) => e.isConnected && e.value === '770')).toBe(true); expect(await pencere.evaluate(() => document.activeElement && document.activeElement.classList.contains('bf-kod'))).toBe(true); // odak sıradaki kutuya geçti, sayfaya düşmedi
+    await banka.getByRole('button', { name: 'Bu açıklamayı hep 770 hesabına yaz' }).click(); await expect(bildirim).toContainText('Kural eklendi: "tuhaf islem" → 770'); await expect(banka).toContainText('1 hareket için fiş çıkmadı'); await expect(banka.getByRole('button', { name: 'Bu açıklamayı hep 770 hesabına yaz' })).toHaveCount(0);
+  });
+  await test.step('ERP: başlangıç fiş no ve hesap eşleme dosyaya yazılır, sıradaki numara ilerler', async () => {
+    const ayar = banka.locator('.erp-ayar'); await ayar.locator('summary').click(); await ayar.locator('.erp-esleme').fill('320 = 320.01.004'); await ayar.getByRole('button', { name: 'Eşlemeyi Kaydet' }).click(); await expect(bildirim).toContainText('1 hesap eşlemesi kaydedildi');
+    await ayar.locator('.erp-no').fill('124'); await ayar.locator('.erp-no').press('Tab'); await banka.locator('.erp-satir').getByText('ERP’ye Aktar').click(); const dosya = () => fs.readdirSync(masaustu).filter((x) => /Logo Tiger Banka.*\.xlsx$/.test(x)); await expect.poll(() => dosya().length).toBe(1);
+    const w = new ExcelJS.Workbook(); await w.xlsx.readFile(path.join(masaustu, dosya()[0])); const s = w.worksheets[0]; const satirlar = []; s.eachRow((r, i) => { if (i > 1) satirlar.push(`${r.getCell(2).value} ${r.getCell(5).value}`); });
+    expect(satirlar).toEqual(['00124 770', '00124 102', '00125 320.01.004', '00125 102', '00126 770', '00126 102']); await expect(ayar.locator('.erp-no')).toHaveValue('127'); await expect(ayar).toContainText('sıradaki fiş 00127 · 1 hesap eşlemesi kayıtlı');
+  });
+});

@@ -46,13 +46,13 @@ test('Telefonda "sil": yalnız görüşme geçmişi düğmesine gider, iki adım
   const s = src('pwa/mobil.js'); assert.match(s, /const gorunur = \(b\) => !b\.hidden && \(typeof b\.getClientRects !== 'function' \|\| b\.getClientRects\(\)\.length > 0\)/, 'metinle aranan düğme görünür olmalı'); assert.match(s, /clickById\('askBtn'\) \|\| clickByText\(\['cevapla'\]\)/);
 });
 
-test('Yüzen düğmeler: yer stil dosyasındadır; Göz Teması’nda ve dinlerken gizlenir, alta yapışan eylem çubuklarının üstüne binmez; anahtar kutusu ortak sınıfı kullanır', () => {
+test('Sesli komut ve sesli okuma düğmeleri üst başlıktadır (Ayarlar’ın solunda): içeriğin üstünde yüzmez; anahtar kutusu ortak sınıfı kullanır', () => {
+  const { h } = telefon(); const ids = h.belge.querySelector('.ust-araclar').children.map((x) => x.id); const sira = (id) => ids.indexOf(id);
+  assert.ok(sira('pwaTtsBtn') >= 0 && sira('pwaVoiceCmdBtn') > sira('pwaTtsBtn') && sira('settingsBtn') > sira('pwaVoiceCmdBtn'), ids.join(','));
   const js = src('pwa/mobil.js'); const css = src('pwa/mobil.css');
-  assert.doesNotMatch(js, /[tv]btn\.style\.cssText/); assert.doesNotMatch(js, /lbl\.style\.cssText/); assert.match(js, /lbl\.className = 'chk'/);
-  assert.match(css, /#pwaVoiceCmdBtn, #pwaTtsBtn \{ position: fixed; z-index: 90;/);
-  assert.match(css, /\.pwa\.goz :is\(#pwaVoiceCmdBtn, #pwaTtsBtn\), html\.pwa:has\(#listenBtn\.active\) :is\(#pwaVoiceCmdBtn, #pwaTtsBtn\) \{ display: none; \}/);
-  assert.match(css, /\.pwa \.ayar-alt, \.pwa \.ms-eylem \{ padding-right: calc\(68px \+ env\(safe-area-inset-right\)\); \}/);
-  const html = src('index.html'); assert.match(html, /class="row ayar-alt"/); assert.match(html, /\.ms-eylem \{ position: sticky;/); assert.doesNotMatch(html, /pwaVoiceCmdBtn|pwaTtsBtn/, 'masaüstü sayfasına sızmaz');
+  assert.doesNotMatch(js, /[tv]btn\.style\.cssText/); assert.doesNotMatch(js, /lbl\.style\.cssText/); assert.match(js, /lbl\.className = 'chk'/); assert.doesNotMatch(js, /document\.body\.appendChild\([tv]btn\)/);
+  assert.doesNotMatch(css, /#pwa(?:VoiceCmd|Tts)Btn[^{}]*\{[^}]*position:\s*fixed/, 'yüzen (sabit konumlu) düğme kalmadı'); assert.match(css, /\.pwa \.ust-araclar > #pwaVoiceCmdBtn, \.pwa \.ust-araclar > #pwaTtsBtn \{ width: 40px; min-width: 40px; height: 40px;/);
+  assert.doesNotMatch(src('index.html'), /pwaVoiceCmdBtn|pwaTtsBtn/, 'masaüstü sayfasına sızmaz');
 });
 
 function kopru({ seed = {}, fetchImpl } = {}) {

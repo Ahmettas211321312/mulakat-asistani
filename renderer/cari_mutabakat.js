@@ -14,6 +14,14 @@
   const belgeKisa = (s) => { const m = /(\d{4,})$/.exec(belgeSade(s)); return m ? m[1].slice(-6).replace(/^0+(?=\d)/, '') : ''; }; // ABC2026000000123 ile "123": seri yazılmamış ekstre
   const acikBelge = (s) => { const m = /\b([A-ZÇĞİÖŞÜ0-9]{3}20\d{2}\d{9})\b/.exec(String(s || '').toLocaleUpperCase('tr-TR')); return m ? m[1] : ''; }; // belge sütunu boşsa açıklamadaki e-Fatura numarası
 
+  // Ekstre tarihi: FINANS.tarih biçimleri (gg.aa.yyyy, g/a/yyyy, yyyy-aa-gg) ve kısa yazımlar "1.3.26", "01.03.26", "1/3/26", "1-3-2026".
+  // İki haneli yıl 00-69 → 20xx, 70-99 → 19xx. Tireyle iki haneli yıl okunmaz ("26-03-01" yıl mı gün mü belli değildir). Takvimde olmayan gün (30.02) tarih sayılmaz
+  function ekstreTarihi(s) {
+    const t = String(s === null || s === undefined ? '' : s).trim(); const d = FIN.tarih(t); if (d) return d;
+    const m = /^(\d{1,2})([./-])(\d{1,2})\2(\d{2}|\d{4})$/.exec(t); if (!m || (m[2] === '-' && m[4].length === 2)) return null;
+    const g = Number(m[1]); const a = Number(m[3]); const y = m[4].length === 2 ? (Number(m[4]) < 70 ? 2000 : 1900) + Number(m[4]) : Number(m[4]); const x = new Date(Date.UTC(y, a - 1, g));
+    return y >= 1900 && x.getUTCFullYear() === y && x.getUTCMonth() === a - 1 && x.getUTCDate() === g ? x : null;
+  }
   // Satırlar → { hareketler, hesaplar, bakiyeler }. Toplam ve ara toplam satırları alınmaz
   function oku(satirlar, ad = '') {
     const l = (satirlar || []).filter((r) => Array.isArray(r) && r.some((x) => !bos(x))); const b = DEN.basliklar(l); if (!b) throw new Error(`${ad}: başlık satırı bulunamadı (Tarih, Belge No, Borç, Alacak ya da Tutar).`); const m = b.m; const ba = m.borc !== undefined && m.alacak !== undefined; if (!ba && m.tutar === undefined) throw new Error(`${ad}: Borç/Alacak ya da Tutar sütunu yok.`);
@@ -22,8 +30,8 @@
     l.slice(b.i + 1).forEach((r, i) => {
       if (r.some((x) => /^(?:genel |ara |yekun )?(?:toplam|yekun|nakli)/.test(fold(x)) && fold(x).length < 25)) return; const say = (k) => { const x = v(r, k); if (bos(x)) return 0; const n = FIN.sayi(x); if (Number.isNaN(n)) { okunamayan++; return 0; } return n; };
       let bo; let al; if (ba) { bo = say('borc'); al = say('alacak'); if (bo < 0) { al -= bo; bo = 0; } if (al < 0) { bo -= al; al = 0; } } else { const t = say('tutar'); bo = Math.max(0, t); al = Math.max(0, -t); }
-      const net = kr(bo) - kr(al); if (!net) return; const td = v(r, 'tarih'); const d = td instanceof Date ? td : FIN.tarih(String(bos(td) ? '' : td).trim().split(/[ T]/)[0]); const ac = String(v(r, 'aciklama') || '').trim(); const belge = String(v(r, 'fis') === null || v(r, 'fis') === undefined ? '' : v(r, 'fis')).trim(); const devir = DEVIR.test(fold(`${ac} ${belge}`));
-      h.push({ no: i + 1, tarih: d && !Number.isNaN(d.getTime()) ? FIN.iso(d) : '', belge, anahtar: devir ? 'DEVIR' : belgeSade(belge || acikBelge(ac)), kisa: devir ? '' : belgeKisa(belge || acikBelge(ac)), aciklama: ac, kod: String(v(r, 'kod') || '').trim(), net, bakiye: bos(v(r, 'bakiye')) ? null : FIN.sayi(v(r, 'bakiye')), kur: KUR.test(fold(ac)) || (pbS >= 0 && !bos(r[pbS]) && !/^(?:tl|try|trl|turk lirasi)$/.test(fold(r[pbS]).trim())), doviz: dvS >= 0 && !bos(r[dvS]) ? Math.abs(FIN.sayi(r[dvS])) || null : null, devir });
+      const net = kr(bo) - kr(al); if (!net) return; const td = v(r, 'tarih'); const tm = td instanceof Date || bos(td) ? '' : String(td).trim(); const d = td instanceof Date ? td : ekstreTarihi(tm.split(/[ T]/)[0]); const ac = String(v(r, 'aciklama') || '').trim(); const belge = String(v(r, 'fis') === null || v(r, 'fis') === undefined ? '' : v(r, 'fis')).trim(); const devir = DEVIR.test(fold(`${ac} ${belge}`));
+      h.push({ no: i + 1, tarih: d && !Number.isNaN(d.getTime()) ? FIN.iso(d) : '', tarihMetin: d && !Number.isNaN(d.getTime()) ? '' : tm.slice(0, 40), belge, anahtar: devir ? 'DEVIR' : belgeSade(belge || acikBelge(ac)), kisa: devir ? '' : belgeKisa(belge || acikBelge(ac)), aciklama: ac, kod: String(v(r, 'kod') || '').trim(), net, bakiye: bos(v(r, 'bakiye')) ? null : FIN.sayi(v(r, 'bakiye')), kur: KUR.test(fold(ac)) || (pbS >= 0 && !bos(r[pbS]) && !/^(?:tl|try|trl|turk lirasi)$/.test(fold(r[pbS]).trim())), doviz: dvS >= 0 && !bos(r[dvS]) ? Math.abs(FIN.sayi(r[dvS])) || null : null, devir });
     });
     if (!h.length) throw new Error(`${ad}: tutarı olan satır bulunamadı.`); if (okunamayan) uyari.push(`${ad}: ${okunamayan} hücrede tutar okunamadı; o tutarlar karşılaştırmaya girmedi.`);
     const hesaplar = [...new Set(h.map((x) => x.kod).filter(Boolean))]; return { ad, hareketler: h, hesaplar, uyari, ba };

@@ -726,6 +726,7 @@ if (typeof document !== 'undefined' && typeof bridge !== 'undefined' && typeof s
       if ((await pencereIs('goster')) === false) return olmadi('Pencere gösterilemedi.'); if (!hala()) return IPTAL;
       if (gozAcik()) { const r = await anahtar('goz', false); if (!hala()) return IPTAL; if (!r.ok) return r; }
     }
+    if (ac && window.TEMBEL && !window.TEMBEL.hazir(ad)) { try { await window.TEMBEL.yukle(ad); } catch { return olmadi(`${etiket} yüklenemedi.`); } if (!hala()) return IPTAL; } // Beyan ve Masraf modülleri ilk kullanımda yüklenir (renderer/tembel.js)
     if (ac && !altKalsin && window.MODUL && window.MODUL.PANEL[ad]) window.MODUL.ana(ad); // komutlar panelin kendi düğmelerine basar: alt sekme açıksa ana görünüme dönülür
     if (acikMi(ad) === ac) return ok(`${etiket} zaten ${ac ? 'açık' : 'kapalı'}.`, BILGI);
     if (dugme) $(dugme).click(); else if (ac) listeAc(); else listeKapat();
@@ -945,7 +946,9 @@ if (typeof document !== 'undefined' && typeof bridge !== 'undefined' && typeof s
   const MASRAF = { fis: ['masrafFisSekme', 'Masraf fişleri'], seyahat: ['masrafSeyahatSekme', 'Seyahat ve avans dosyaları'], pano: ['masrafPanoSekme', 'Masraf panosu'], politika: ['masrafPolitikaSekme', 'Gider politikası'] };
   const masrafSekmesi = () => (acikMi('masraf') ? Object.keys(MASRAF).find((x) => $(MASRAF[x][0]).getAttribute('aria-pressed') === 'true') : '');
   // Alt sekmeler (renderer/modul_arayuz.js) ve hızlı hesap (renderer/hizli_hesap.js)
-  const modul = (id) => { const ad = window.MODUL && window.MODUL.nerede(id); if (!ad) return olmadi('Bu bölüm yüklenemedi.', BILGI); return panelde(ad, () => (window.MODUL.ac(ad, id) ? ok(`${yazi($(`alt_${id}`))} açıldı.`) : olmadi('Bölüm açılamadı.'))); };
+  const modulAc = (id) => { const ad = window.MODUL && window.MODUL.nerede(id); if (!ad) return olmadi('Bu bölüm yüklenemedi.', BILGI); return panelde(ad, () => (window.MODUL.ac(ad, id) ? ok(`${yazi($(`alt_${id}`))} açıldı.`) : olmadi('Bölüm açılamadı.'))); };
+  // Banka, toplu XML, Mutabakat ve Sözleşme bölümleri ilk kullanımda yüklenir; hazırsa bekleme eklenmez
+  const modul = (id) => (window.TEMBEL && !window.TEMBEL.altHazir(id) ? window.TEMBEL.altIcin(id).then(() => modulAc(id), () => olmadi('Bu bölüm yüklenemedi.', BILGI)) : modulAc(id));
   const hesapla = (metin) => panelde('studyo', async () => { const hala = nobetci(); try { const r = await window.HIZLI_SOYLE(metin); return !hala() ? IPTAL : r ? ok(r.ozet) : olmadi('Hesabı anlamadım.', BILGI); } catch (e) { return olmadi(stripIpcPrefix(e.message)); } });
   const mevzuat = (id, mesaj) => panelde('mevzuat', () => tikla(id, { mesaj }));
   const masraf = (ad) => panelde('masraf', async () => { const r = await tikla(MASRAF[ad][0], { mesaj: `${MASRAF[ad][1]} açıldı.` }); const d = r.ok && ad === 'seyahat' && $('masrafIcerik').querySelector('[data-ms="yeni"]'); if (d) { d.open = true; d.querySelector('input')?.focus(); } return r; });

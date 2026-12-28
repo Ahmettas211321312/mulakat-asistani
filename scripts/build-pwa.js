@@ -19,6 +19,8 @@ function replaceOnce(text, find, replacement, what) {
   return text.replace(find, () => replacement);
 }
 
+// index.html'deki bütün betikler, sırayla. <template class="tembel"> içindekiler tarayıcıda ilk kullanımda yüklenir (renderer/tembel.js);
+// burada onlar da listeye girer: dosyaları kopyalanır ve service worker kabuğuna eklenir, çevrimdışıyken de açılırlar
 function scriptList(html) {
   const body = html.replace(/<!--[\s\S]*?-->/g, '');
   const list = [];

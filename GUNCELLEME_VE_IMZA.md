@@ -4,19 +4,47 @@
 
 1. Node.js 22.12 veya üstü gerekir (`node -v` ile bak). Proje klasöründe
    `npm install` çalıştır (`package-lock.json` içindeki sürümler kurulur).
-2. GitHub'da **herkese açık** yeni bir repo aç: `copilot-pro-releases`.
-   İçine kod koyma; bu repo yalnızca kurulum dosyalarını (Releases) taşır.
-3. `package.json` içinde `build.publish` → `owner` alanındaki
-   `GITHUB_KULLANICI_ADIN` yazısını kendi GitHub kullanıcı adınla değiştir.
-   Bu alan doldurulmadan otomatik güncelleme kendini kapalı tutar (hata vermez).
-4. GitHub → Settings → Developer settings → Personal access tokens →
-   **Fine-grained token**: yalnızca `copilot-pro-releases` reposu, izin
-   *Contents: Read and write*. Token'ı hiçbir dosyaya yazma.
+2. Yayın yeri `package.json` → `build.publish` içinde ayarlıdır:
+   `Ahmettas211321312/mulakat-asistani`. Kurulu uygulama güncellemeyi bu
+   reponun **Releases** sayfasından arar. Repo gizliyse (private) kurulu
+   uygulama sürümleri göremez: güncelleme "Sürüm bulunamadı" der, uygulama
+   çalışmaya devam eder. Otomatik güncelleme için repo herkese açık olmalı
+   ya da sürümler ayrı, herkese açık bir repoda yayınlanmalıdır.
+3. `owner` alanı `GITHUB_KULLANICI_ADIN` yer tutucusuna döndürülürse otomatik
+   güncelleme kendini kapalı tutar (hata vermez). Geliştirme modunda
+   (`npm start`) güncelleme hiçbir zaman çalışmaz.
+4. Elle yayın (aşağıdaki 2. bölüm) için GitHub → Settings → Developer settings →
+   Personal access tokens → **Fine-grained token**: yalnızca `mulakat-asistani`
+   reposu, izin *Contents: Read and write*. Token'ı hiçbir dosyaya yazma.
+   Otomatik yayında (2a) token gerekmez.
 
 `npm run verify` bütün testleri çalıştırır; hepsi geçerse telefon sürümünü
 `dist-pwa` klasörüne derler. Hiçbir şey yayınlamaz.
 
-## 2) Yeni sürüm yayınlamak
+## 2a) Otomatik derleme ve yayın (GitHub Actions)
+
+İş akışının asıl kopyası `scripts\ci\windows-build.yml` dosyasıdır. GitHub onu
+yalnız `.github\workflows` klasöründe görür; depoya ilk gönderimden önce bir kez kopyala:
+
+```powershell
+New-Item -ItemType Directory -Force .github\workflows | Out-Null
+Copy-Item scripts\ci\windows-build.yml .github\workflows\windows-build.yml
+```
+
+`npm test` iki kopyanın aynı olduğunu denetler.
+
+`.github/workflows/windows-build.yml` her gönderimde `windows-latest` üzerinde
+`npm test`, `npm run build:pwa`, pencere testleri (`npm run test:e2e`) ve
+`npm run dist` çalıştırır; Setup `.exe` dosyasını iş çıktısı (artifact) olarak
+yükler. `npm run dist:dogrula` kurulumun içindeki `app.asar` dosyasını
+kaynaklarla karşılaştırır; eski ya da eksik dosya varsa iş durur.
+
+Sürüm yayınlamak için: `npm version 1.4.1 --no-git-tag-version`, değişikliği
+gönder, sonra aynı numarayla etiket at (`git tag v1.4.1 && git push origin v1.4.1`).
+Etiket `package.json` sürümüyle aynı değilse iş durur. Testler geçerse dosyalar
+güncelleyicinin beklediği adlarla GitHub Release olarak yayınlanır.
+
+## 2) Yeni sürüm yayınlamak (elle)
 
 1. Sürümü yükselt: `npm version 1.4.1 --no-git-tag-version`
    (`package.json` ile `package-lock.json` birlikte değişir, commit atmaz).
@@ -29,7 +57,7 @@
    npm run release
    ```
 
-3. GitHub'daki `copilot-pro-releases` → Releases sayfasında sürüm görünür.
+3. GitHub'daki `mulakat-asistani` → Releases sayfasında sürüm görünür.
    Kurulu uygulamalar açılıştan ~20 sn sonra (sonra 6 saatte bir) yeni sürümü
    arka planda indirir. Dinleme açıkken yeni kontrol başlatmaz ve asla yeniden
    başlatmaz; uygulama kapanınca ya da Ayarlar → "Şimdi yeniden başlat" ile kurulur.

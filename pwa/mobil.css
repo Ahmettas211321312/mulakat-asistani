@@ -10,12 +10,11 @@ html.pwa, html.pwa body { height: 100vh; height: 100dvh; background: #121216; ov
 .pwa .box { overscroll-behavior: contain; }
 #menuBtn { display: none; }
 
-/* Yüzen düğmeler: sesli komut (mikrofon) ve sesli okuma. Renkleri duruma göre pwa/mobil.js değiştirir */
-#pwaVoiceCmdBtn, #pwaTtsBtn { position: fixed; z-index: 90; display: flex; align-items: center; justify-content: center; padding: 0; border-radius: 50%; border: 1px solid rgba(255, 255, 255, 0.16); color: #fff; cursor: pointer; }
-#pwaVoiceCmdBtn { right: calc(16px + env(safe-area-inset-right)); bottom: calc(16px + env(safe-area-inset-bottom)); width: 48px; height: 48px; font-size: 20px; background: #2563eb; box-shadow: 0 6px 20px rgba(0, 0, 0, 0.45); }
-#pwaTtsBtn { right: calc(20px + env(safe-area-inset-right)); bottom: calc(74px + env(safe-area-inset-bottom)); width: 40px; height: 40px; font-size: 17px; background: #18181b; box-shadow: 0 4px 14px rgba(0, 0, 0, 0.4); }
-/* Göz Teması şeridinde "Dinle" ve "normal görünüm" düğmelerinin üstüne biniyordu; dinlerken de iki düğme çalışmaz ve cevabın köşesini kapatır: ikisinde de gizlenir */
-.pwa.goz :is(#pwaVoiceCmdBtn, #pwaTtsBtn), html.pwa:has(#listenBtn.active) :is(#pwaVoiceCmdBtn, #pwaTtsBtn) { display: none; }
+/* Sesli komut (mikrofon) ve sesli okuma düğmeleri üst başlıktadır (Ayarlar'ın solunda): içeriğin üstünde yüzmez, kayan listeyi,
+   Ayarlar'daki "Kaydet ve Kapat"ı ve Göz Teması düğmelerini kapatmaz. Renkleri duruma göre pwa/mobil.js değiştirir */
+.pwa .ust-araclar > #pwaVoiceCmdBtn, .pwa .ust-araclar > #pwaTtsBtn { font-size: 17px; line-height: 1; border-radius: 50%; }
+.pwa .ust-araclar > #pwaVoiceCmdBtn { color: #fff; background: #2563eb; }
+.pwa .ust-araclar > #pwaTtsBtn { border: 1px solid rgba(255, 255, 255, 0.16); }
 
 @media (max-width: 768px), (pointer: coarse) {
   html.pwa { font-size: 16px; -webkit-text-size-adjust: 100%; text-size-adjust: 100%; }
@@ -51,9 +50,8 @@ html.pwa, html.pwa body { height: 100vh; height: 100dvh; background: #121216; ov
   .pwa .subbar > button { grid-column: span 2; }
   .pwa.panel-acik .aracbar { display: none; }
   .pwa .controls #resetBtn { margin: 0; } .pwa #transcriptLabel .mini { min-height: 44px; }
-  .pwa #pwaVoiceCmdBtn, .pwa #pwaTtsBtn { padding: 0; border-radius: 50%; } .pwa #pwaVoiceCmdBtn { font-size: 20px; } .pwa #pwaTtsBtn { min-width: 40px; min-height: 40px; font-size: 17px; }
-  /* Alta yapışan eylem çubukları (Ayarlar: Kaydet ve Kapat, masraf fişi: Onayla) yüzen mikrofonun altında kalmasın */
-  .pwa .ayar-alt, .pwa .ms-eylem { padding-right: calc(68px + env(safe-area-inset-right)); }
+  /* Başlıktaki iki yuvarlak düğme 40 px'tir (dokunma alanı kenar boşluğuyla 44 px'i bulur); 360 px'te marka + dört düğme tek satıra sığar */
+  .pwa .ust-araclar > #pwaVoiceCmdBtn, .pwa .ust-araclar > #pwaTtsBtn { width: 40px; min-width: 40px; height: 40px; min-height: 40px; margin: 2px; padding: 0; font-size: 18px; }
 
   /* Bildirim: düzeni itmesin, klavye açıkken de görünsün */
   .pwa #toastBar { position: fixed; z-index: 50; top: calc(116px + env(safe-area-inset-top)); /* Dinle/Cevapla kapanmasın */ bottom: auto; left: 12px; right: 12px; width: auto; max-width: none; margin: 0; font-size: 14px; line-height: 1.4; padding: 12px; border-radius: 10px; box-shadow: 0 8px 24px rgba(0, 0, 0, 0.6); }

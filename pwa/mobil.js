@@ -375,8 +375,17 @@
       });
     });
   }
+  // Beyan / Masraf modülleri ilk kullanımda yüklenir (renderer/tembel.js): adımlar yükleme bitince çalışır; hazırsa hiç beklenmez
+  function tembelGerek(steps) {
+    const T = root.TEMBEL; if (!T) return [];
+    const g = new Set();
+    steps.forEach((st) => { const a = st && st.a; if (a === 'beyan' || a === 'masraf') g.add(a); else if (a === 'fis_kamera') g.add('masraf'); else if (a === 'modul' && T.ALT[st.q]) g.add(T.ALT[st.q]); });
+    return [...g].filter((x) => !T.hazir(x));
+  }
   function executePlan(plan, said) {
     const steps = Array.isArray(plan?.steps) ? plan.steps.slice(0, 3) : [];
+    const gerek = tembelGerek(steps);
+    if (gerek.length) { const sonra = () => executePlan(plan, said); Promise.all(gerek.map((x) => root.TEMBEL.yukle(x))).then(sonra, () => toast('B\u00f6l\u00fcm y\u00fcklenemedi; uygulamay\u0131 yeniden a\u00e7.', 'err')); return; }
     if (!steps.length) {
       const rep = String(plan?.reply || '').trim();
       if (rep) { toast(rep, 'info'); speak(rep); }
@@ -397,12 +406,14 @@
       }, idx * 160);
     });
   }
+  // Başlık araçlarına (Ayarlar'dan önce) eklenir; başlık bulunamazsa sayfanın sonuna düşer
+  const basligaKoy = (b) => { const kutu = document.querySelector('.ust-araclar'); const ayar = el('settingsBtn'); if (kutu && ayar && ayar.parentNode === kutu) kutu.insertBefore(b, ayar); else if (kutu) kutu.appendChild(b); else document.body.appendChild(b); };
   if (document.body && !el('pwaVoiceCmdBtn')) {
     const tbtn = document.createElement('button');
     tbtn.id = 'pwaTtsBtn';
     tbtn.type = 'button';
     tbtn.setAttribute('aria-label', 'Sesli okumay\u0131 a\u00e7 veya kapat');
-    // Yer ve ölçü pwa/mobil.css'tedir (#pwaTtsBtn): Göz Teması'nda ve dinlerken gizlenir, sabit alt çubukların üstüne binmez
+    // Üst başlıkta, Ayarlar'ın solunda durur (pwa/mobil.css): yüzen düğme değildir, kayan listeyi ve alttaki eylem çubuklarını kapatmaz
     syncTtsBtn = () => {
       tbtn.textContent = ttsEnabled ? '\ud83d\udd0a' : '\ud83d\udd07';
       tbtn.title = ttsEnabled ? 'Sesli okuma A\u00c7IK (dokun: kapat/durdur)' : 'Sesli okuma KAPALI (dokun: a\u00e7)';
@@ -416,7 +427,7 @@
       toast(ttsEnabled ? 'Sesli okuma a\u00e7\u0131ld\u0131.' : 'Sesli okuma kapat\u0131ld\u0131.', 'info');
       if (ttsEnabled) speak('Sesli okuma a\u00e7\u0131ld\u0131.');
     });
-    document.body.appendChild(tbtn);
+    basligaKoy(tbtn);
 
     const vbtn = document.createElement('button');
     vbtn.id = 'pwaVoiceCmdBtn';
@@ -424,7 +435,7 @@
     vbtn.textContent = '\ud83c\udfa4';
     vbtn.setAttribute('aria-label', 'Sesli komut ver');
     vbtn.title = 'Bas ve do\u011fal konu\u015f (komut veya soru)';
-    // Yer ve ölçü pwa/mobil.css'tedir (#pwaVoiceCmdBtn)
+    // Üst başlıkta, sesli okuma düğmesinin yanında (pwa/mobil.css)
     let activeRec = null, vState = 'idle';
     const setVisual = (state) => {
       vState = state;
@@ -467,7 +478,7 @@
       rec.onend = () => { if (activeRec === rec) { activeRec = null; if (vState === 'rec') setVisual('idle'); } };
       try { rec.start(); } catch { activeRec = null; setVisual('idle'); toast('Ses tan\u0131ma ba\u015flat\u0131lamad\u0131.', 'err'); }
     });
-    document.body.appendChild(vbtn);
+    basligaKoy(vbtn);
   }
 
   const listen = el('listenBtn');

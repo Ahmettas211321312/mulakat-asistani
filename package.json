@@ -8,7 +8,7 @@
     "start": "electron .",
     "dev": "electron . --enable-logging",
     "test": "node test/nlp.test.js && node test/muhasebe2026.test.js && node test/hesap.test.js && node test/duzeltme.test.js && node test/webfetch.test.js && node test/core.test.js && node test/gorusme.test.js && node test/studyo.test.js && node test/rehber.test.js && node test/beyanname.test.js && node test/temiz.test.js && node test/pwa.test.js && node test/guncelle.test.js",
-    "posttest": "node test/canli.test.js && node test/pro.test.js && node test/fatura.test.js && node test/ceviri.test.js && node test/bakim.test.js && node test/uyandirma.test.js && node test/guvenlik.test.js && node test/muhasebe2027.test.js && node test/faz2.test.js && node test/masraf.test.js && node test/denetim.test.js && node test/arayuz.test.js && node test/mevzuat.test.js && node test/moduller.test.js && node test/moduller_arayuz.test.js && node test/regresyon.test.js && node test/sesli_komut.test.js",
+    "posttest": "node test/canli.test.js && node test/pro.test.js && node test/fatura.test.js && node test/ceviri.test.js && node test/bakim.test.js && node test/uyandirma.test.js && node test/guvenlik.test.js && node test/muhasebe2027.test.js && node test/faz2.test.js && node test/masraf.test.js && node test/denetim.test.js && node test/arayuz.test.js && node test/mevzuat.test.js && node test/moduller.test.js && node test/moduller_arayuz.test.js && node test/regresyon.test.js && node test/gelistirme.test.js && node test/sesli_komut.test.js",
     "test:e2e": "playwright test",
     "guncelle": "node scripts/guncelle.js",
     "eval": "electron test/eval-electron.js",
@@ -19,6 +19,7 @@
     "pack": "electron-builder --dir",
     "dist": "electron-builder --win --publish never",
     "release": "electron-builder --win --publish always",
+    "dist:dogrula": "node scripts/paket-dogrula.js",
     "verify": "npm test && npm run build:pwa"
   },
   "keywords": [],
@@ -105,8 +106,8 @@
     "publish": [
       {
         "provider": "github",
-        "owner": "GITHUB_KULLANICI_ADIN",
-        "repo": "copilot-pro-releases",
+        "owner": "Ahmettas211321312",
+        "repo": "mulakat-asistani",
         "releaseType": "release"
       }
     ]
