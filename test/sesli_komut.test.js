@@ -62,7 +62,8 @@ test('Envanter: index.html\'deki her düğme, kutu, seçim ve dosya seçici ya b
     dgKey: 'API anahtarı sesle girilmez', gmKey: 'API anahtarı sesle girilmez', yedekKeysChk: 'anahtarları düz metin yazan seçenek sesle açılmaz',
     kucultBtn: '"pencereyi küçült" bilgisayar komutudur: "Windows" diye başlar ve öndeki pencereye uygulanır (main/sesli_komut.js)', buyutBtn: '"pencereyi büyüt" bilgisayar komutudur: "Windows" diye başlar ve öndeki pencereye uygulanır (main/sesli_komut.js)',
     mevzuatBildirimBtn: 'işletim sistemi izni ister: ekrandan elle açılır',
-    altSeritBtn: 'yalnız alt şeridin yüksekliğini değiştirir, iş yapmaz; cevaplar için "canlı mülakata dön" vardır'
+    altSeritBtn: 'yalnız alt şeridin yüksekliğini değiştirir, iş yapmaz; cevaplar için "canlı mülakata dön" vardır',
+    gozAkisBtn: 'yalnız Göz Teması şeridindeki otomatik kaydırmayı duraklatır ve hızını değiştirir; okurken fareyle, dokunarak ya da Boşluk tuşuyla kullanılır'
   };
   const s = src('index.html'); const govde = s.slice(s.indexOf('<body'), s.indexOf('<script src')); const hepsi = [...govde.matchAll(/<(?:button|input|select|textarea|details)\b[^>]*\bid="([^"]+)"/g)].map((m) => m[1]); const bagli = new Set(S.KAYIT.flatMap((k) => k.kontrol));
   assert.ok(hepsi.length > 100); for (const id of hepsi) assert.ok(bagli.has(id) !== Object.hasOwn(DISARIDA, id), `${id}: ${bagli.has(id) ? 'hem bağlı hem dışarıda' : 'ne komuta bağlı ne de nedeni yazılı'}`);

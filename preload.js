@@ -8,7 +8,7 @@ const { contextBridge, ipcRenderer } = require('electron');
 
 const SEND = new Set([
   'db-set', 'db-merge', 'set-opacity', 'hide-window', 'quit-app', 'set-protection', 'toggle-cam-mode',
-  'clipboard-write', 'edit-cmd', 'llm-start', 'llm-abort', 'web-abort', 'net-warm', 'listening-state', 'reload-app', 'rehber-ac', 'goz-modu',
+  'clipboard-write', 'edit-cmd', 'llm-start', 'llm-abort', 'web-abort', 'net-warm', 'listening-state', 'reload-app', 'rehber-ac', 'goz-modu', 'goz-yukseklik',
   'pencere-kucult', 'pencere-buyut',
   'uyandirma-ses', 'uyandirma-dur', 'uyandirma-tetik'
 ]);

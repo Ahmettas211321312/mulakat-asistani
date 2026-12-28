@@ -40,6 +40,7 @@ const DEFAULT_SIZE = { width: 460, height: 620 };
 const CAM_SIZE = { maxWidth: 840, height: 350 };
 const MIN_SIZE = { width: 320, height: 240 };
 const GOZ_SIZE = { width: 640, height: 120 }; // Göz Teması: ekranın altındaki ince şerit
+const GOZ_MAX_YUKSEKLIK = 240;                 // cevap sığmazsa şerit en çok buraya kadar yükselir (renderer/gozmodu.js ister)
 const GOZ_ALT_BOSLUK = 8;                      // şerit ile görev çubuğu arasındaki boşluk (px)
 const MIN_OPACITY = 0.35;
 const SCREENSHOT_MAX = { width: 1440, height: 900 };
@@ -312,6 +313,7 @@ function flushSync(force = false) {
 let win = null;
 let isCamMode = false;
 let gozOnce = null;                   // Göz Teması açıkken: pencerenin önceki konum ve boyutu (null = kapalı)
+let gozYuk = GOZ_SIZE.height;         // şeridin o anki yüksekliği: cevaba göre GOZ_SIZE.height–GOZ_MAX_YUKSEKLIK arasında
 let gozTasindi = false;               // şerit bu açılışta fareyle taşındı mı? Yalnız bellekte durur, kaydedilmez
 let buyuk = false;                    // pencere büyütülmüş mü ('maximize' / 'unmaximize' olayları yazar)
 let kucuk = false;                    // pencere görev çubuğuna indirilmiş mi ('minimize' / 'restore' olayları yazar)
@@ -387,9 +389,9 @@ function rememberNormalBounds() {
 }
 
 // Göz Teması: ekranın en alt ortası, görev çubuğunun hemen üstü (workArea görev çubuğunu dışarıda bırakır)
-function gozBoundsFor(display) {
+function gozBoundsFor(display, yukseklik = GOZ_SIZE.height) {
   const wa = display.workArea;
-  const { height } = GOZ_SIZE;
+  const height = Math.min(yukseklik, wa.height);
   const width = Math.min(GOZ_SIZE.width, wa.width);
   return { width, height, x: wa.x + Math.round((wa.width - width) / 2), y: Math.max(wa.y, wa.y + wa.height - height - GOZ_ALT_BOSLUK) };
 }
@@ -442,6 +444,7 @@ function gozModuDegistir() {
   if (gozOnce && !ekranda()) return showWindowInactive(); // Ctrl+Shift+H ile gizlenen şerit: ilk basış şeridi geri getirir
   if (kucuk) showWindowInactive();
   gozTasindi = false;
+  gozYuk = GOZ_SIZE.height;
   if (!gozOnce) {
     gozBuyuktu = buyuk;
     if (buyuk) pencereBuyut(false);
@@ -469,6 +472,21 @@ function gozModuDegistir() {
   sendToRenderer('goz-modu-changed', !!gozOnce);
 }
 
+// Cevap şeride sığsın diye yükseklik değişir: alt kenar yerinde kalır, şerit yukarı doğru büyür. Yatay konum ve genişlik
+// (kullanıcının sürüklediği yer) korunur; yükseklik GOZ_SIZE.height ile GOZ_MAX_YUKSEKLIK arasında tutulur
+function gozYukseklikAyarla(istenen) {
+  if (!winAlive() || !gozOnce || kucuk) return;
+  const b = win.getBounds();
+  const wa = screen.getDisplayMatching(b).workArea;
+  const height = Math.max(GOZ_SIZE.height, Math.min(GOZ_MAX_YUKSEKLIK, wa.height, Math.round(Number(istenen)) || GOZ_SIZE.height));
+  gozYuk = height;
+  if (height === b.height) return;
+  const y = Math.max(wa.y, Math.min(b.y + b.height, wa.y + wa.height) - height);
+  win.setResizable(true); // boyutlandırması kapalı pencere bazı sistemlerde programla da büyümez
+  yerlestir({ x: b.x, y, width: b.width, height });
+  win.setResizable(false);
+}
+
 // Tıklamalar alttaki pencereye geçer (Ctrl+Shift+T ve sesli komut)
 function tiklamaGecisi(acik) {
   if (!winAlive()) return;
@@ -484,7 +502,7 @@ function ensureOnScreen() {
     // Taşınmamış şerit yeni alt ortaya oturur; elle taşınan yerinde kalır, yalnız ekran dışına taştıysa içeri alınır
     const b = win.getBounds();
     const display = screen.getDisplayMatching(b);
-    const alt = gozBoundsFor(display);
+    const alt = gozBoundsFor(display, gozYuk);
     return win.setBounds(gozTasindi ? clampToWorkArea({ ...alt, x: b.x, y: b.y }, display.workArea) : alt);
   }
   if (isCamMode) win.setBounds(camBoundsFor(screen.getDisplayMatching(win.getBounds())));
@@ -950,6 +968,7 @@ function releaseRenderer() {
 
 // Göz Teması şeridi yalnız ana pencereden açılır (kısayol: Ctrl+Shift+G)
 safeOn('goz-modu', (e) => { if (winAlive() && e.sender === win.webContents) gozModuDegistir(); });
+safeOn('goz-yukseklik', (e, yukseklik) => { if (winAlive() && e.sender === win.webContents) gozYukseklikAyarla(yukseklik); });
 
 function kameraModuDegistir() {
   if (!winAlive() || gozOnce) return; // şeritteyken pencere boyutu değişmez

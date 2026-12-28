@@ -209,7 +209,7 @@
     #kurtarma:hover { background: #fff; }
     #kurtarma.acik { display: block; }
 
-    /* ---------- Göz Teması: ekranın altında ince şerit (640×120). Yalnız niyet etiketi, son cevabın akışı, kurtarma cümlesi ve 2 düğme ---------- */
+    /* ---------- Göz Teması: ekranın altında ince şerit (640×120; orta boy cevapta 240'a kadar yükselir). Yalnız niyet etiketi, son cevabın akışı, kurtarma cümlesi ve 2 düğme ---------- */
     #gozKenar { display: none; }
     /* Tutamaç: üst satır ve sol kenar (işaret çizgisi). Buradan tutulup taşınır; cevap alanı, düğmeler ve kurtarma cümlesi taşımaz */
     .goz .popup { position: relative; padding: 3px 40px 3px 10px; border-radius: 12px; -webkit-app-region: drag; }
@@ -231,6 +231,19 @@
     .goz #sesliKart { position: absolute; left: 6px; right: 40px; top: 3px; bottom: 3px; margin: 0; padding: 5px 8px; gap: 4px; z-index: 8; overflow: hidden; -webkit-app-region: no-drag; }
     .goz #gozKenar { display: flex; flex-direction: column; gap: 4px; position: absolute; right: 6px; top: 5px; bottom: 5px; width: 28px; }
     #gozKenar button { flex: 1; display: flex; align-items: center; justify-content: center; padding: 0; }
+    /* Akıllı sığdırma + kaygan akış (renderer/goz_akis.js, gozmodu.js): yazı boyu ve satır yüksekliği cevaba göre ayarlanır; kaydırma çubuğu hiç görünmez */
+    html.goz #answerBox { overflow-x: hidden; overflow-y: auto; overscroll-behavior: contain; scrollbar-width: none; }
+    html.goz #answerBox::-webkit-scrollbar { display: none; width: 0; height: 0; }
+    html.goz .qa-a, html.goz .qa-a.tp, html.goz .kopru { font-size: var(--goz-font, calc(var(--ans-font) + 4.5px)); line-height: var(--goz-satir, 1.28); }
+    html.goz.goz-akis #answerBox { --goz-ust: 0px; --goz-alt: 0px; -webkit-mask-image: linear-gradient(to bottom, transparent 0, #000 var(--goz-ust), #000 calc(100% - var(--goz-alt)), transparent 100%); mask-image: linear-gradient(to bottom, transparent 0, #000 var(--goz-ust), #000 calc(100% - var(--goz-alt)), transparent 100%); }
+    html.goz.goz-akis.goz-yukari #answerBox { --goz-ust: 16px; } html.goz.goz-akis.goz-asagi #answerBox { --goz-alt: 18px; } /* üstte ve altta devamı varsa yumuşak geçiş */
+    html.goz.goz-akis #answerBox > .qa-card:last-child { will-change: transform; }
+    #gozAkisBtn { display: none; }
+    .goz.goz-akis .popup > #gozAkisBtn:not(#toastBar):not(#answerBox):not(#kurtarmaYuva):not(#gozKenar) { display: flex !important; } /* yalnız uzun cevap akarken görünür */
+    .goz #gozAkisBtn { position: absolute; right: 6px; bottom: 5px; width: 28px; height: 34px; flex-direction: column; align-items: center; justify-content: center; gap: 1px; padding: 0; -webkit-app-region: no-drag; }
+    .goz.goz-akis #gozKenar { bottom: 43px; }
+    #gozAkisBtn .ak-oyna, .goz-durdu #gozAkisBtn .ak-dur { display: none; } .goz-durdu #gozAkisBtn .ak-oyna { display: block; }
+    #gozHizEtiket { font-size: 9px; line-height: 10px; font-variant-numeric: tabular-nums; color: var(--yazi-2); }
 
     /* ---------- Paneller: ortak ---------- */
     #settings, #notesPanel, #provaPanel, #studyoPanel, #beyanPanel, #masrafPanel, #mevzuatPanel, #latPanel, #komutPanel { display: none; flex-direction: column; gap: 9px; min-height: 0; margin-bottom: 7px; overflow-y: auto; }
@@ -916,6 +929,7 @@
       <button id="gozDinleBtn" type="button" title="Dinle" aria-label="Dinle"><svg viewBox="0 0 24 24" width="15" height="15" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="9" y="3" width="6" height="11" rx="3"></rect><path d="M5 11a7 7 0 0 0 14 0M12 18v3"></path></svg></button>
       <button id="gozNormalBtn" type="button" title="Normal görünüme dön (Ctrl+Shift+G)" aria-label="Normal görünüme dön"><svg viewBox="0 0 24 24" width="15" height="15" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M14 4h6v6M20 4l-7 7M10 20H4v-6M4 20l7-7"></path></svg></button>
     </div>
+    <button id="gozAkisBtn" type="button" title="Akışı duraklat (Boşluk) · Hız: sağ tık ya da uzun bas" aria-label="Otomatik kaydırmayı duraklat" aria-pressed="false"><svg class="ak-dur" viewBox="0 0 24 24" width="13" height="13" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" aria-hidden="true"><path d="M8 5v14M16 5v14"></path></svg><svg class="ak-oyna" viewBox="0 0 24 24" width="13" height="13" fill="currentColor" stroke="currentColor" stroke-width="2" stroke-linejoin="round" aria-hidden="true"><path d="M8 5l11 7-11 7z"></path></svg><span id="gozHizEtiket">1×</span></button>
   </div>
 
   <div id="beyanYazdir"></div>
@@ -943,6 +957,7 @@
   <script src="renderer/ozellikler.js"></script>
   <script src="renderer/sorularim.js"></script>
   <script src="renderer/tur2.js"></script>
+  <script src="renderer/goz_akis.js"></script>
   <script src="renderer/gozmodu.js"></script>
   <script src="renderer/yedek.js"></script>
   <script src="renderer/finans.js"></script>

@@ -6,6 +6,9 @@
  *  2) Göz Teması şeridi: masaüstünde pencereyi ana süreç ekranın alt ortasına alır (goz-modu kanalı), burada yalnız görünüm değişir.
  *     Taşıma tutamacı index.html'deki .goz stilleriyle çalışır. window.electronAPI yoksa (PWA) pencere işlemi yapılmaz,
  *     yalnız altta kompakt şerit görünümü açılır.
+ *  3) Akıllı sığdırma ve kaygan akış (goz_akis.js): cevap tek bakışta okunsun diye yazı 13–18 px arasında ayarlanır, gerekirse şerit
+ *     yukarı doğru yükselir (masaüstü: goz-yukseklik kanalı, en çok 240 px; PWA: --goz-yuk, en çok 260 px). Yine sığmayan uzun cevap
+ *     okuma hızında kendiliğinden akar; fare üstüne gelince, tekerlekte ve dokununca anında durur.
  * Dosya yüklenmezse app.js'teki isteğe bağlı çağrılar sessizce atlanır; canlı akış etkilenmez.
  * ============================================================ */
 (() => {
@@ -64,6 +67,125 @@
     return !!s;
   }
 
+  /* ---------- 3) Akıllı sığdırma + kaygan akış ---------- */
+  const A = (typeof window !== 'undefined' && window.GOZ_AKIS) || null;
+  const akisBtn = $('gozAkisBtn');
+  const hizEtiket = $('gozHizEtiket');
+  const HIZ_ANAHTAR = 'goz-akis-hiz';
+  const OLCU = { masaustu: { taban: 120, tavan: 240 }, pwa: { taban: 204, tavan: 260 } }; // masaüstü değerleri index.js'teki GOZ_SIZE / GOZ_MAX_YUKSEKLIK ile aynıdır
+  const olculur = () => !!A && typeof getComputedStyle === 'function' && typeof requestAnimationFrame === 'function' && typeof answerBox.getBoundingClientRect === 'function';
+  let carpan = 1;
+  try { if (A) carpan = A.gecerliHiz(window.localStorage.getItem(HIZ_ANAHTAR)); } catch { /* depo kapalıysa oturumluk kalır */ }
+  let sigdirKare = null;   // bekleyen ölçüm
+  let sonImza = '';        // aynı içerik yeniden ölçülmez
+  let istenen = 0;         // şeridin son istenen yüksekliği (px)
+  let akisKart = null;     // otomatik akışı kurulan kart
+  let acilisKart = null;   // şerit açılırken ekranda olan kart: okunan yerden sürer, başa sarmaz
+  let olculenKart = null;  // son ölçülen kart
+  let kesirli = null;      // kesirli piksel kaydırması uygulanan kart
+  let uzunBasisAt = 0;
+
+  function kesirYaz(card, px) {
+    if (kesirli && kesirli !== card) kesirli.style.transform = '';
+    kesirli = px ? card : null;
+    if (card) card.style.transform = px ? `translate3d(0, ${(-px).toFixed(3)}px, 0)` : '';
+  }
+  function dugmeYaz(d) {
+    if (!akisBtn) return;
+    const durdu = !!(d && (d.elleDurdu || d.bitti));
+    akisBtn.title = `${durdu ? 'Akışı sürdür' : 'Akışı duraklat'} (Boşluk) · Hız ${A.hizEtiketi(carpan)}: sağ tık ya da uzun bas`;
+    akisBtn.setAttribute('aria-label', durdu ? 'Otomatik kaydırmayı sürdür' : 'Otomatik kaydırmayı duraklat');
+    akisBtn.setAttribute('aria-pressed', String(durdu));
+    if (hizEtiket) hizEtiket.textContent = A.hizEtiketi(carpan);
+  }
+  const kaydir = A && typeof A.kaydirici === 'function' ? A.kaydirici({
+    simdi: () => performance.now(),
+    kare: (f) => requestAnimationFrame(f),
+    kareIptal: (k) => cancelAnimationFrame(k),
+    oku: () => ({ ust: answerBox.scrollTop, yuk: answerBox.clientHeight, icerik: answerBox.scrollHeight }),
+    // Tam piksel kaydırma çubuğuna, kesri karta yazılır: düşük hızda da 60 kare/sn pürüzsüz akar
+    yaz: (konum) => {
+      const tam = Math.floor(konum);
+      answerBox.scrollTop = tam;
+      const gercek = answerBox.scrollTop;
+      kesirYaz(akisKart, Math.abs(gercek - tam) < 1 ? konum - tam : 0);
+      return gercek;
+    },
+    degisti: (d) => {
+      kok.classList.toggle('goz-yukari', !!d.ust);
+      kok.classList.toggle('goz-asagi', !!d.alt);
+      kok.classList.toggle('goz-durdu', d.acik && (d.elleDurdu || d.bitti));
+      if (!d.oynuyor) kesirYaz(akisKart, 0);
+      dugmeYaz(d);
+    }
+  }) : null;
+
+  function akisDur() {
+    if (kaydir) kaydir.dur();
+    kesirYaz(null, 0);
+    akisKart = null;
+    kok.classList.remove('goz-akis', 'goz-yukari', 'goz-asagi', 'goz-durdu');
+  }
+  function yukseklikYaz(px) {
+    if (px === istenen) return;
+    istenen = px;
+    if (masaustu) bridge.send('goz-yukseklik', px);
+    else if (px) kok.style.setProperty('--goz-yuk', `${px}px`);
+    else kok.style.setProperty('--goz-yuk', '');
+  }
+  function olcuTemizle() {
+    kok.style.setProperty('--goz-font', '');
+    kok.style.setProperty('--goz-satir', '');
+  }
+  function sigdirSimdi() {
+    sigdirKare = null;
+    if (!acik || !olculur()) return;
+    const card = sonKart();
+    const taban = masaustu ? OLCU.masaustu.taban : OLCU.pwa.taban;
+    if (!card) { sonImza = ''; olculenKart = null; akisDur(); olcuTemizle(); yukseklikYaz(taban); return; }
+    const ansFont = parseFloat(getComputedStyle(kok).getPropertyValue('--ans-font')) || 13;
+    const harf = (card.textContent || '').length;
+    const pencere = masaustu ? 0 : window.innerHeight;
+    const imza = `${harf}|${answerBox.clientWidth}|${ansFont}|${pencere}`;
+    if (card === olculenKart && imza === sonImza) return;
+    olculenKart = card; sonImza = imza;
+
+    const gecerli = masaustu ? window.innerHeight : (istenen || taban);
+    const cerceve = Math.max(0, Math.round(gecerli - answerBox.clientHeight));
+    const tavan = masaustu ? OLCU.masaustu.tavan : Math.max(taban, Math.min(OLCU.pwa.tavan, Math.round(window.innerHeight * 0.6)));
+    const r = A.sigdir({
+      tercih: ansFont + (masaustu ? 4.5 : 3), oran: masaustu ? 1.28 : 1.45, cerceve, taban, tavan,
+      olc: (font, satir) => {
+        kok.style.setProperty('--goz-font', `${font}px`);
+        kok.style.setProperty('--goz-satir', `${satir}px`);
+        return card.getBoundingClientRect().height;
+      }
+    });
+    kok.style.setProperty('--goz-font', `${r.font}px`);
+    kok.style.setProperty('--goz-satir', `${r.satir}px`);
+    yukseklikYaz(r.yukseklik);
+    if (!r.akis || !kaydir) { if (akisKart) { akisDur(); answerBox.scrollTop = 0; } return; }
+    kok.classList.add('goz-akis');
+    const hiz = A.okumaHizi({ icerik: card.getBoundingClientRect().height, harf, carpan });
+    if (card === akisKart) { kaydir.hizAyarla(hiz); return; }
+    kesirYaz(null, 0);
+    akisKart = card;
+    kaydir.basla({ hiz, gecikme: Math.min(4000, A.BASLA_MS + (r.satir / hiz) * 1000), bastan: card !== acilisKart });
+    acilisKart = null;
+  }
+  function sigdirPlanla() {
+    if (!acik || sigdirKare !== null || !olculur()) return;
+    sigdirKare = requestAnimationFrame(sigdirSimdi);
+  }
+  function hizDegistir() {
+    if (!A) return;
+    carpan = A.sonrakiHiz(carpan);
+    try { window.localStorage.setItem(HIZ_ANAHTAR, String(carpan)); } catch { /* yalnız bu oturum */ }
+    sonImza = ''; // hız yeniden hesaplanır
+    dugmeYaz(kaydir && kaydir.durum());
+    sigdirPlanla();
+  }
+
   function uygula(v) {
     if (!!v === acik) return;
     acik = !!v;
@@ -72,8 +194,12 @@
     cubukSigdir();
     if (gozBtn) gozBtn.classList.toggle('auto-on', acik);
     const k = gorulenKart = sonKart();
-    if (acik) { answerBox.scrollTop = 0; cumleyeGit(k, false); } // okunan cümleden devam edilir
-    else if (k) { gorulenKart = null; scrollCardIntoView(k, true); }
+    sonImza = ''; istenen = 0;
+    if (acik) { answerBox.scrollTop = 0; acilisKart = cumleyeGit(k, false) ? k : null; sigdirPlanla(); } // okunan cümleden devam edilir
+    else {
+      akisDur(); olcuTemizle(); kok.style.setProperty('--goz-yuk', ''); acilisKart = null;
+      if (k) { gorulenKart = null; scrollCardIntoView(k, true); }
+    }
   }
   const degistir = () => { if (masaustu) bridge.send('goz-modu'); else uygula(!acik); };
 
@@ -81,19 +207,59 @@
   window.gozKart = (card) => {
     if (!acik) return false;
     if (card !== gorulenKart && card === sonKart()) { gorulenKart = card; answerBox.scrollTop = 0; }
+    sigdirPlanla(); // yazı boyu ve şerit yüksekliği büyüyen cevaba uyar; taşarsa akış başlar
     return true;
   };
   // Aday cümleyi okuyunca (Ses: Çift) şerit sıradaki cümleye geçer
-  window.gozAkis = (card) => { if (acik && card === sonKart()) cumleyeGit(card, true); };
+  window.gozAkis = (card) => { if (acik && card === sonKart() && cumleyeGit(card, true) && kaydir) kaydir.ara('konusma'); }; // söz takibi varken otomatik akış bekler
   // Ctrl+Shift+↑/↓: cümle cümle
   window.gozKaydir = (yon) => {
     if (!acik) return false;
     const k = sonKart();
     const satir = k ? [...k.querySelectorAll('.tp-line')] : [];
     const hedef = yon > 0 ? satir.find((s) => uzaklik(s) > 4) : satir.reverse().find((s) => uzaklik(s) < -4);
+    if (kaydir) kaydir.ara('klavye');
     answerBox.scrollBy({ top: hedef ? uzaklik(hedef) : yon * 52, behavior: 'auto' });
     return true;
   };
+
+  // Otomatik akış: fare üstündeyken, tekerlekte ve dokununca anında durur; bırakınca kısa süre sonra sürer
+  if (kaydir && typeof answerBox.addEventListener === 'function') {
+    const dinle = (ad, f) => answerBox.addEventListener(ad, f, { passive: true });
+    // Yalnız gerçek fare: dokunmatik ekranda parmak kalkınca "üstünde" durumu takılı kalmasın
+    dinle('pointerenter', (e) => { if (e.pointerType === 'mouse') kaydir.tut('fare'); });
+    dinle('pointerleave', (e) => { if (e.pointerType === 'mouse') kaydir.birak('fare'); });
+    dinle('wheel', () => kaydir.ara('teker'));
+    dinle('touchstart', () => kaydir.ara('dokun'));
+    dinle('touchmove', () => kaydir.ara('dokun'));
+    // Cevaba tıklamak / dokunmak: duraklat ↔ sürdür
+    answerBox.addEventListener('click', (e) => {
+      if (!acik || !kaydir.durum().acik) return;
+      if (e.target && typeof e.target.closest === 'function' && e.target.closest('button, a, input, textarea, select')) return;
+      kaydir.elle();
+    });
+    document.addEventListener('keydown', (e) => {
+      if (!acik || e.code !== 'Space' || e.ctrlKey || e.altKey || e.metaKey || !kaydir.durum().acik) return;
+      const tag = (e.target && e.target.tagName) || '';
+      if (tag === 'INPUT' || tag === 'TEXTAREA' || tag === 'SELECT' || tag === 'BUTTON') return;
+      e.preventDefault();
+      kaydir.elle();
+    });
+    if (typeof window.addEventListener === 'function') window.addEventListener('resize', sigdirPlanla);
+    if (typeof MutationObserver === 'function') {
+      new MutationObserver(sigdirPlanla).observe(answerBox, { childList: true, subtree: true, characterData: true });
+      new MutationObserver(sigdirPlanla).observe(kok, { attributes: true, attributeFilter: ['style'] }); // yazı boyutu ayarı değişince
+    }
+  }
+  if (akisBtn && kaydir) {
+    let basili = null;
+    const uzunBas = () => { basili = null; uzunBasisAt = Date.now(); hizDegistir(); };
+    akisBtn.onclick = () => { if (Date.now() - uzunBasisAt > 700) kaydir.elle(); }; // uzun basışın ardından gelen tıklama sayılmaz
+    akisBtn.oncontextmenu = (e) => { if (e && e.preventDefault) e.preventDefault(); if (Date.now() - uzunBasisAt > 700) hizDegistir(); }; // Android'de uzun basış bu olayı da üretir: hız iki kez değişmesin
+    akisBtn.onpointerdown = (e) => { if (e && e.pointerType === 'touch') { clearTimeout(basili); basili = setTimeout(uzunBas, 550); } };
+    akisBtn.onpointerup = akisBtn.onpointercancel = akisBtn.onpointerleave = () => { clearTimeout(basili); basili = null; };
+    dugmeYaz(null);
+  }
 
   if (gozBtn) gozBtn.onclick = degistir;
   if (normalBtn) normalBtn.onclick = degistir;

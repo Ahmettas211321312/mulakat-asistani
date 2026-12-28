@@ -137,14 +137,18 @@ html.pwa, html.pwa body { height: 100vh; height: 100dvh; background: #121216; ov
 }
 
 /* Göz Teması: telefonda pencere boyutlandırılmaz; ekranın altında (gezinme çubuğunun üstünde) kompakt şerit kalır */
-.pwa.goz .popup { position: fixed; left: 0; right: 0; top: auto; bottom: 0; width: min(100vw, 720px); margin: 0 auto; height: calc(204px + env(safe-area-inset-bottom)); max-height: 100dvh; border-radius: 14px 14px 0 0; border-top: 1px solid var(--cizgi-2); padding: 4px calc(58px + env(safe-area-inset-right)) calc(4px + env(safe-area-inset-bottom)) calc(12px + env(safe-area-inset-left)); -webkit-app-region: none; }
+.pwa.goz .popup { position: fixed; left: 0; right: 0; top: auto; bottom: 0; width: min(100vw, 720px); margin: 0 auto; height: calc(var(--goz-yuk, 204px) + env(safe-area-inset-bottom)); max-height: 100dvh; border-radius: 14px 14px 0 0; border-top: 1px solid var(--cizgi-2); padding: 4px calc(58px + env(safe-area-inset-right)) calc(4px + env(safe-area-inset-bottom)) calc(12px + env(safe-area-inset-left)); -webkit-app-region: none; }
 .pwa.goz .popup::before { display: none; } /* telefonda taşıma tutamacı yok */
 .pwa.goz #answerBox { margin: 26px 0 0; padding: 0; }
 .pwa.goz .qa-card { padding: 0; margin: 0; }
 .pwa.goz .radar { left: calc(12px + env(safe-area-inset-left)); top: 4px; max-width: calc(100% - 76px); font-size: 12.5px; }
-.pwa.goz .qa-a, .pwa.goz .qa-a.tp, .pwa.goz .kopru { font-size: calc(var(--ans-font) + 3px); line-height: 1.45; }
+.pwa.goz .qa-a, .pwa.goz .qa-a.tp, .pwa.goz .kopru { font-size: var(--goz-font, calc(var(--ans-font) + 3px)); line-height: var(--goz-satir, 1.45); }
 .pwa.goz #kurtarmaYuva { left: 8px; right: 58px; top: 3px; }
 .pwa.goz #kurtarma { min-height: 0; padding: 3px 8px; white-space: normal; line-height: 1.35; }
 .pwa.goz #gozKenar { width: 44px; right: calc(7px + env(safe-area-inset-right)); top: 6px; bottom: calc(6px + env(safe-area-inset-bottom)); gap: 6px; }
-.pwa.goz #toastBar { position: fixed; top: auto; bottom: calc(214px + env(safe-area-inset-bottom)); left: 12px; right: 12px; }
-.pwa.goz #sesliKart { position: fixed; top: auto; bottom: calc(214px + env(safe-area-inset-bottom)); left: 12px; right: 12px; padding: 12px; }
+.pwa.goz #toastBar { position: fixed; top: auto; bottom: calc(var(--goz-yuk, 204px) + 10px + env(safe-area-inset-bottom)); left: 12px; right: 12px; }
+.pwa.goz #sesliKart { position: fixed; top: auto; bottom: calc(var(--goz-yuk, 204px) + 10px + env(safe-area-inset-bottom)); left: 12px; right: 12px; padding: 12px; }
+/* Şerit cevaba göre 204–260 px arasında yükselir (--goz-yuk); uzun cevap akarken duraklat / hız düğmesi sağ altta durur */
+.pwa.goz #gozAkisBtn { width: 44px; height: 44px; right: calc(7px + env(safe-area-inset-right)); bottom: calc(6px + env(safe-area-inset-bottom)); }
+.pwa.goz.goz-akis #gozKenar { bottom: calc(56px + env(safe-area-inset-bottom)); }
+.pwa.goz #gozHizEtiket { font-size: 10.5px; line-height: 12px; }
