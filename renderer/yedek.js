@@ -137,9 +137,12 @@
     return out;
   }
 
-  function create(data, { includeKeys = false, now = new Date() } = {}) {
+  function create(data, options) {
+    return createPart(data, options, SECRETS.map(k => data && data[k]));
+  }
+  // Her parçanın serbest metni, anahtar alanları o dosyada bulunmasa da aynı sırlarla temizlenir.
+  function createPart(data, { includeKeys = false, now = new Date() } = {}, keys) {
     const veri = cleanData(data, includeKeys === true);
-    const keys = SECRETS.map(k => data && data[k]);
     for (const k of Object.keys(veri)) if (!SECRETS.includes(k)) veri[k] = V.scrub(veri[k], keys);
     const y = { uygulama: APP, tur: 'yedek', bicim: !masrafVar(veri) ? FORMAT : V.masrafYeniAlan(veri.masraf) ? FORMAT_ODEME : FORMAT_MASRAF, tarih: now.toISOString(), anahtarDahil: SECRETS.some((k) => !!veri[k]), veri };
     let ham = JSON.stringify(y, null, 2); if (ham.length > MAX_CHARS) ham = JSON.stringify(y); // büyük yedek girintisiz yazılır
@@ -149,14 +152,15 @@
   const masrafVar = (veri) => isObj(veri.masraf) && Object.keys(veri.masraf).length > 0;
   // Tek dosyaya sığmazsa masraf kayıtları ayrı dosyalara bölünür; öbür verilerin yedeği bundan etkilenmez. → [genel yedek, masraf yedeği...]
   function createAll(data, o = {}) {
-    const dene = (d) => { try { return [create(d, o)]; } catch (err) { if (err.code !== 'YEDEK_SINIR') throw err; return null; } };
+    const keys = SECRETS.map(k => data && data[k]);
+    const dene = (d) => { try { return [createPart(d, o, keys)]; } catch (err) { if (err.code !== 'YEDEK_SINIR') throw err; return null; } };
     const hepsi = dene(data); if (hepsi) return hepsi; const { masraf, ...genel } = data; if (!masrafVar({ masraf })) return [create(data, o)];
     const bol = (m) => {
       const l = dene({ masraf: m }); if (l) return l; const ad = Object.keys(m); const yari = (x) => [x.slice(0, Math.ceil(x.length / 2)), x.slice(Math.ceil(x.length / 2))];
-      if (ad.length > 1) return yari(ad).flatMap((x) => bol(Object.fromEntries(x.map((k) => [k, m[k]])))); const v = m[ad[0]]; if (!v || !Array.isArray(v.fisler) || v.fisler.length < 2) return [create({ masraf: m }, o)];
+      if (ad.length > 1) return yari(ad).flatMap((x) => bol(Object.fromEntries(x.map((k) => [k, m[k]])))); const v = m[ad[0]]; if (!v || !Array.isArray(v.fisler) || v.fisler.length < 2) return [createPart({ masraf: m }, o, keys)];
       return yari(v.fisler).flatMap((fisler) => bol({ [ad[0]]: { ...v, fisler } })); // seyahat dosyaları her parçada durur: birleşirken aynı kimlik tek kayıttır
     };
-    return [...(Object.keys(cleanData(genel, false)).length ? [create(genel, o)] : []), ...bol(masraf)];
+    return [...(Object.keys(cleanData(genel, o.includeKeys === true)).length ? [create(genel, o)] : []), ...bol(masraf)];
   }
 
   function parse(raw) {
@@ -165,6 +169,7 @@
     let j;
     try { j = JSON.parse(raw.replace(/^\uFEFF/, '')); } catch { throw new Error('Dosya okunamadı: geçerli bir JSON değil.'); }
     if (!isObj(j) || j.uygulama !== APP || j.tur !== 'yedek' || !isObj(j.veri)) throw new Error('Bu dosya bir Copilot PRO yedeği değil.');
+    if (Object.hasOwn(j, 'bicim') && !((isStr(j.bicim) || typeof j.bicim === 'number') && /^[1-9]\d*$/.test(String(j.bicim)))) throw new Error('Yedek biçim numarası geçersiz.');
     if (Number(j.bicim) > (masrafVar(j.veri) ? FORMAT_ODEME : FORMAT)) throw new Error('Bu yedek daha yeni bir sürümle alınmış; önce uygulamayı güncelle.');
     const veri = cleanData(j.veri, true);
     if (!Object.keys(veri).length) throw new Error('Yedekte aktarılacak veri yok.');

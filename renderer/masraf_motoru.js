@@ -255,7 +255,9 @@
       } else if (k.kural === 'kira') {
         const h = gecerliGun ? M.hadBul('binek.kira', b.tarih) : null; const gun = b.gun; if (!h) continue; if (h.durum !== 'kesin') { engel(`${h.yil} binek kira tavanı Resmî Gazete'de henüz kesinleşmedi (${h.kaynak}); KKEG ayrılamadı.`); continue; }
         if (!Number.isInteger(gun) || gun < 1) { engel('Araç kiralama gün sayısını gir: günlük tavan bununla hesaplanır.'); continue; } if (gun > 31) { engel('Bir aydan uzun kiralamayı Stüdyo\'daki fatura kaydıyla işle (aylık tavan).'); continue; }
-        const ag = ayGunu(b.tarih); const tavan = Math.round((kr(h.deger) * gun) / ag); const asan = Math.max(0, e.mat - tavan); const vk = kdvYaz(e, (v) => (e.mat ? Math.round((v * asan) / e.mat) : 0)); koy(gider, k.alt, e.mat - asan);
+        const ag = ayGunu(b.tarih);
+        if (gun > ag) { engel('Kiralama gün sayısı belge ayındaki günleri aşıyor. Ayları ayrı dönemler halinde işle.'); continue; }
+        const tavan = Math.round((kr(h.deger) * gun) / ag); const asan = Math.max(0, e.mat - tavan); const vk = kdvYaz(e, (v) => (e.mat ? Math.round((v * asan) / e.mat) : 0)); koy(gider, k.alt, e.mat - asan);
         const acik = `${gun} gün × ${P(Math.round(kr(h.deger) / ag))} (aylık ${h.deger.toLocaleString('tr-TR')} TL ÷ ${ag} gün) = ${P(tavan)}, KDV hariç`; if (asan) { kkegEkle('kira tavanını aşan', asan, 'GVK md. 40/1'); sari(`Binek kiralama tavanı aşıldı: ${acik}. Aşan ${P(asan)}${vk ? ` ve ${P(vk)} KDV'si` : ''} KKEG.`, `${h.kaynak.split(' (')[0]}, 311 S.No. GVK GT md. 13/9`); } else S.bilgi.push(`Binek kiralama tavan içinde: ${acik}.`);
       } else if (k.kural === 'kkeg') { kkegEkle(k.kisa, e.mat, k.dayanak.split(',')[0]); kkegKdv += e.kdv; red(`${adlar(e)}: ${k.gerekce}`, k.dayanak, e.top); if (e.kat === 'ceza') S.bilgi.push(`Cezayı personel üstlenecekse kalemin kategorisini "${KATEGORI.kisisel.ad}" yap: tutar 135'e yazılır.`); } else if (k.kural === 'sahsi') { pp.sahsi += e.top; red(`${adlar(e)}: ${k.gerekce}`, k.dayanak, e.top); }
     }

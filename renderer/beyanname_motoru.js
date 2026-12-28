@@ -38,7 +38,7 @@
     if (d.filter((x) => /[;\t|]/.test(x)).length > d.length / 2 || (d.length > 1 && d.slice(0, 20).every((x) => x.split(',').length > 2 && !/\s{3,}/.test(x)))) return D.csvOku(t);
     const b = l.findIndex((x) => /borc/.test(fold(x)) && /alacak/.test(fold(x))); if (b < 0) return D.csvOku(t);
     const g = l.slice(b).filter((x) => x.trim() && !/^[\s\-=_*.+]+$/.test(x) && (/\d/.test(x) || x === l[b])).map((x) => x.replace(/\t/g, '    '));
-    const W = Math.max(...g.map((x) => x.length)); const dolu = new Array(W).fill(false); g.forEach((x) => { for (let i = 0; i < x.length; i++) if (x[i] !== ' ') dolu[i] = true; });
+    const W = g.reduce((w, x) => Math.max(w, x.length), 0); const dolu = new Array(W).fill(false); g.forEach((x) => { for (let i = 0; i < x.length; i++) if (x[i] !== ' ') dolu[i] = true; });
     const ara = []; let s = -1; for (let i = 0; i <= W; i++) { if (i < W && dolu[i]) { if (s < 0) s = i; } else if (s >= 0 && (i >= W || !dolu[i + 1])) { ara.push([s, i]); s = -1; } }
     return g.map((x) => ara.map(([p, q]) => x.slice(p, q).trim()));
   }

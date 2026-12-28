@@ -148,14 +148,31 @@ function main(files = {}) {
   class Win extends EventEmitter {
     constructor() {
       super();
-      this.webContents = Object.assign(new EventEmitter(), { setWindowOpenHandler: noop, setBackgroundThrottling: noop });
+      this.webContents = Object.assign(new EventEmitter(), { mainFrame: {}, isDestroyed: () => false, send: noop, setWindowOpenHandler: noop, setBackgroundThrottling: noop });
       this.setAlwaysOnTop = this.setContentProtection = this.setVisibleOnAllWorkspaces = this.loadFile = noop;
     }
     isDestroyed() { return false; }
+    isMinimized() { return false; }
+    getBounds() { return { x: 0, y: 0, width: 800, height: 600 }; }
   }
+  // Kısa IPC çağrılarında Electron'un normalde sağladığı ana pencere ve çerçeveyi üret.
+  const kaydet = (k, f) => {
+    ipc[k] = (e, ...args) => {
+      if (!('sender' in e)) {
+        if (!run('win')) run('win = new BrowserWindow()');
+        e.sender = run('win.webContents');
+      }
+      if (e.sender && !('senderFrame' in e)) {
+        e.sender.mainFrame ??= {};
+        e.senderFrame = e.sender.mainFrame;
+      }
+      return f(e, ...args);
+    };
+  };
   const electron = {
+    session: { defaultSession: {} },
     app: { getPath: () => root, setPath: noop, commandLine: { appendSwitch: noop }, on: (k, f) => { olay[k] = f; }, requestSingleInstanceLock: () => true, whenReady: () => new Promise(noop) },
-    ipcMain: { on: (k, f) => { ipc[k] = f; }, handle: (k, f) => { ipc[k] = f; } },
+    ipcMain: { on: kaydet, handle: kaydet },
     screen: { getPrimaryDisplay: () => ({ workArea: { x: 0, y: 0, width: 1440, height: 900 } }) },
     BrowserWindow: Win, powerSaveBlocker: {}, safeStorage: { isEncryptionAvailable: () => false }, net: {}, desktopCapturer: { getSources: async () => [] }
   };
