@@ -14,7 +14,7 @@
   kopru.on('pwa-uyari', (m) => toast(m, 'err'));
 
   /* ---------- 1) Masaüstüne özel öğeler ---------- */
-  const DESKTOP_ONLY = ['screenBtn', 'camBtn', 'protectBtn', 'hideBtn', 'quitAppBtn', 'opacitySlider', 'updateInstallBtn', 'ghostBanner', 'audioSource', 'echoChk', 'studyoKirp', 'studyoTam', 'rehberAyar'];
+  const DESKTOP_ONLY = ['screenBtn', 'camBtn', 'protectBtn', 'kucultBtn', 'buyutBtn', 'hideBtn', 'quitAppBtn', 'opaklikBtn', 'opacitySlider', 'updateInstallBtn', 'ghostBanner', 'audioSource', 'echoChk', 'studyoKirp', 'studyoTam', 'rehberAyar'];
   DESKTOP_ONLY.forEach((id) => {
     const e = el(id);
     if (!e) return;
@@ -35,7 +35,7 @@
   }
   const mem = el('memoryStatus');
   const memLabel = mem && mem.closest('.label');
-  if (memLabel) memLabel.firstElementChild.textContent = 'Cevaplar:';
+  if (memLabel) memLabel.firstElementChild.textContent = 'Cevaplar';
   const pa = el('provaAnswer');
   if (pa) {
     pa.placeholder = 'Cevabını yaz ya da klavyedeki mikrofonla söyle...';
@@ -57,7 +57,7 @@
     }, true);
   });
 
-  /* ---------- 2) Mobil üst çubuk: Dinle · Cevapla · Prova · Ayarlar · Menü ---------- */
+  /* ---------- 2) Mobil araç çubuğu: Dinle · Cevapla · Soru · Not · Menü. Mod seçici, Ayarlar ve = üst başlıktadır (renderer/arayuz.js) ---------- */
   const controls = document.querySelector('.controls');
   const menuBtn = document.createElement('button');
   menuBtn.id = 'menuBtn';
@@ -70,12 +70,8 @@
     menuBtn.setAttribute('aria-expanded', open ? 'true' : 'false');
   }
   menuBtn.addEventListener('click', () => setMenu(!html.classList.contains('menu-acik')));
-  if (controls) {
-    if (el('provaBtn')) controls.insertBefore(el('provaBtn'), el('screenBtn'));
-    if (el('settingsBtn')) { controls.insertBefore(el('settingsBtn'), el('screenBtn')); el('settingsBtn').setAttribute('aria-label', 'Ayarlar'); }
-    controls.insertBefore(menuBtn, el('screenBtn'));
-  }
-  ['qGenBtn', 'notesBtn', 'exportBtn', 'summaryBtn', 'tur2Btn', 'gozBtn'].forEach((id) => { if (el(id)) el(id).addEventListener('click', () => setMenu(false)); });
+  if (controls) controls.insertBefore(menuBtn, el('summaryBtn'));
+  ['canliBtn', 'anaMenuBtn', 'qGenBtn', 'notesBtn', 'exportBtn', 'summaryBtn', 'tur2Btn', 'gozBtn'].forEach((id) => { if (el(id)) el(id).addEventListener('click', () => setMenu(false)); });
 
   /* ---------- 3) Panel açıkken tam ekran + Android geri tuşu paneli kapatır ---------- */
   const panels = ['settings', 'notesPanel', 'provaPanel', 'studyoPanel', 'beyanPanel', 'masrafPanel', 'komutPanel'].map(el).filter(Boolean);

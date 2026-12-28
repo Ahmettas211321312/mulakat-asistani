@@ -2107,7 +2107,7 @@ camBtn.onclick = () => bridge.send('toggle-cam-mode');
 
 bridge.on('cam-mode-changed', (active) => {
   camBtn.classList.toggle('auto-on', active);
-  camBtn.textContent = active ? 'Kamera: ON' : 'Kamera';
+  camBtn.setAttribute('aria-pressed', String(active));
   transcriptBox.style.display = active ? 'none' : 'block';
   transcriptLabel.style.display = active ? 'none' : 'flex';
   if (active) {
@@ -2129,14 +2129,15 @@ protectBtn.onclick = () => {
   protectBtn.textContent = isProt ? 'Gizli: AÇIK' : 'Gizli: KAPALI!';
   protectBtn.classList.toggle('auto-on', isProt);
   protectBtn.classList.toggle('warn', !isProt);
+  document.documentElement.classList.toggle('korumasiz', !isProt); // pencere kırmızı çerçevelenir
   if (!isProt) showToast('Dikkat: Ekran paylaşımında görünür durumdasın!', 'err');
 };
 
 let autoMode = true;
 autoBtn.onclick = () => {
   autoMode = !autoMode;
-  autoBtn.textContent = autoMode ? 'Oto: AÇIK' : 'Oto: KAPALI';
-  autoBtn.classList.toggle('auto-on', autoMode);
+  autoBtn.classList.toggle('auto-on', autoMode); // açık / kapalı renkten ve aria-pressed'den okunur
+  autoBtn.setAttribute('aria-pressed', String(autoMode));
   if (!autoMode) {
     cancelFallback();
     cancelSpeculation();
@@ -2244,7 +2245,7 @@ testApiBtn.onclick = async () => {
   const fModel = isNeonModel(pModel) ? NEON_FALLBACK_MODEL : cleanModel(gmFallbackInput.value);
   testApiBtn.disabled = true;
   testResult.style.display = 'block';
-  testResult.style.color = '#fbbf24';
+  testResult.className = 'surer';
   testResult.textContent = 'Test ediliyor (DB + Gemini + Yedek + Deepgram)...';
 
   const modelList = gmKey ? listGeminiModels(gmKey) : Promise.resolve(null);
@@ -2303,11 +2304,10 @@ testApiBtn.onclick = async () => {
   const parts = [state && !state.readOnly && !state.writeFailed && !state.pending ? 'DB ✓' : 'DB ✗ (disk kaydı doğrulanamadı)', ...results];
   if (Array.isArray(avail)) parts.push(`Anahtar: ${avail.length} metin modeli erişilebilir`);
   const allOk = parts.filter((p) => !p.startsWith('Anahtar:')).every((p) => p.includes('✓'));
-  testResult.style.color = allOk ? '#4ade80' : '#f87171';
+  testResult.className = allOk ? 'iyi' : 'kotu';
   testResult.textContent = veri.redact(parts.join('  |  '), [gmKey, dgKey]);
   for (const f of fixes) {
     const b = document.createElement('button');
-    b.className = 'teal';
     b.style.marginLeft = '6px';
     b.textContent = `${f.label}: ${f.model} yaz`;
     b.title = 'Model kutusuna yazar; kalıcı olması için "Kaydet ve Kapat"a bas.';
@@ -2389,7 +2389,7 @@ function setLatencyStatus(ms, note = '', sttMs = null) {
   const stt = Number.isFinite(sttMs) ? `STT ${sttMs} + yanıt ${ms} = ${sttMs + ms}ms` : `${ms}ms`;
   latStatus.textContent = `⚡ ${stt}${note ? ' · ' + note : ''}`;
   latStatus.title = 'STT son kelimenin ses zamanından (yoksa ilk gözlemden) tetiklemeye, yanıt ilk görünür metne kadar ölçülür.';
-  latStatus.style.color = ms < 600 ? '#4ade80' : (ms < 1100 ? '#fbbf24' : '#f87171');
+  latStatus.className = ms < 600 ? 'iyi' : (ms < 1100 ? 'orta' : 'kotu');
 }
 
 function clearHistory() {
@@ -2538,7 +2538,7 @@ let teleprompter = store.get('teleprompter', true) !== false;
 
 function syncTpBtn() {
   tpBtn.classList.toggle('auto-on', teleprompter);
-  tpBtn.textContent = teleprompter ? 'TP: AÇIK' : 'TP';
+  tpBtn.setAttribute('aria-pressed', String(teleprompter));
 }
 syncTpBtn();
 
@@ -2695,7 +2695,6 @@ function updateForbidWarning(card, text, mevzuatSpecs, cal) {
   if (!hits.length && !codeHits.length && !calHit) return hits;
   const box = document.createElement('div');
   box.className = 'forbid-warn';
-  box.style.cssText = 'font-size:10px; line-height:1.35; color:#fecaca; background:rgba(127,29,29,0.55); border:1px solid #ef4444; border-radius:5px; padding:3px 6px; margin-top:5px; font-weight:600;';
   box.textContent = '⚠ ' + [hits.length ? 'Mevzuat uyarısı: ' + hits.map((h) => h.label).join(' · ') : '',
     codeHits.length ? 'Hesap kodu-adı: ' + codeHits.map((h) => h.label).join(' · ') : '', calHit].filter(Boolean).join('  |  ');
   const actions = card.querySelector('.card-actions');
@@ -3357,7 +3356,6 @@ function addCalcLine(card, ansEl, text) {
   if (!card || !text) return;
   const el = document.createElement('div');
   el.className = 'qa-strip qa-calc';
-  el.style.cssText = 'color:#a7f3d0; border-color:rgba(16,185,129,0.45);';
   el.textContent = /^📅/.test(text) ? text : `🧮 ${text}`;
   if (ansEl && ansEl.parentNode === card) card.insertBefore(el, ansEl);
   else card.appendChild(el);
@@ -5353,7 +5351,7 @@ async function autoRecover(label, quiet = false) {
   if (recoverAttempts.length >= 3) {
     stopListening();
     connStatus.textContent = `● ${label} kesildi`;
-    connStatus.style.color = '#ef4444';
+    connStatus.className = 'status-dot kotu';
     showToast(`${label} tekrar tekrar kesiliyor. Cihazı / ses çıkışını kontrol edip Dinle'ye bas.`, 'err');
     return false;
   }
@@ -5502,17 +5500,17 @@ function refreshConnStatus() {
   const labelMap = { system: 'Sistem', mic: 'Mikrofon', both: 'Çift Kanal' };
   if (hs.some((h) => h.state === 'failed')) {
     connStatus.textContent = '● Deepgram anahtarı geçersiz';
-    connStatus.style.color = '#ef4444';
+    connStatus.className = 'status-dot kotu';
   } else if (hs.every((h) => h.state === 'open')) {
     connStatus.textContent = `● ${labelMap[audioSourceSelect.value] || 'Ses'} Aktif${navigator.onLine ? '' : ' (çevrimdışı?)'}`;
-    connStatus.style.color = '#4ade80';
+    connStatus.className = 'status-dot iyi';
   } else if (hs.some((h) => h.state === 'retrying')) {
     const n = Math.max(...hs.map((h) => h.retry || 0));
     connStatus.textContent = n > 0 ? `● Yeniden bağlanıyor (${n})... ses tamponlanıyor` : '● Bağlantı yenileniyor...';
-    connStatus.style.color = '#f59e0b';
+    connStatus.className = 'status-dot bekle';
   } else {
     connStatus.textContent = '● Bağlanıyor...';
-    connStatus.style.color = '#f59e0b';
+    connStatus.className = 'status-dot bekle';
   }
 }
 

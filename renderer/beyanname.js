@@ -45,7 +45,7 @@
       if (veri) { giris = {}; ek = []; acik.clear(); }
       veri = v; haric = []; son = null;
       $('beyanYazdir').textContent = ''; $('beyanKatalog').open = false; if (v.tur === 'muavin') { const t = v.hareketler.map((x) => x.t).sort().pop(); if (t && ['2026', '2027'].includes(t.slice(0, 4))) { $('beyanYil').value = t.slice(0, 4); $('beyanAy').value = String(Number(t.slice(5, 7))); } }
-      hesapla(); haber(olay); return true;
+      hesapla(); haber(olay); if (son) $('beyanDurum').scrollIntoView({ block: 'start' }); return true; // sonuçlar, dönem seçimlerinin altında kaybolmaz
     } catch (err) { if (no === surum) { showToast(`Okunamadı: ${hata(err)}`, 'err'); durum(`⚠ ${f.name} okunamadı: ${hata(err)}${veri ? ' Ekrandaki taslak önceki dosyaya ait.' : ''}`, true); } return false; } finally { b.disabled = false; } // bildirim kapanınca neden okunmadığı panelde kalır
   };
   $('beyanDosya').addEventListener('change', (e) => isBildir(e.target, dosyaOku(e.target.files[0])));
@@ -53,11 +53,11 @@
   ['beyanAy', 'beyanYil', 'beyanTur', 'beyanKapsam', 'beyanSektor'].forEach((id) => $(id).addEventListener('change', () => { if (['beyanAy', 'beyanYil', 'beyanTur', 'beyanKapsam'].includes(id)) giris = {}; hesapla(); haber('donem'); })); // dönem değişince eski dönemin elle girilen tutarları taşınmaz
 
   /* ---------- Çizim ---------- */
-  function tablo(bas, sat, sayisal) { const w = el('div', 'st-tablo'); w.tabIndex = 0; const t = el('table'); const h = el('thead'); const r = el('tr'); bas.forEach((x, i) => r.appendChild(el('th', sayisal.includes(i) ? 'sayi' : '', x))); h.appendChild(r); t.appendChild(h); const b = el('tbody'); sat.forEach((s) => { const y = el('tr', s.top ? 'top' : ''); s.h.forEach((x, i) => y.appendChild(el('td', sayisal.includes(i) ? 'sayi' : String(x).length > 18 ? 'uzun' : '', x))); b.appendChild(y); }); t.appendChild(b); w.appendChild(t); return w; }
+  function tablo(bas, sat, sayisal) { const w = el('div', 'st-tablo'); w.tabIndex = 0; const t = el('table'); const h = el('thead'); const r = el('tr'); bas.forEach((x, i) => r.appendChild(el('th', sayisal.includes(i) ? 'sayi' : '', x))); h.appendChild(r); t.appendChild(h); const b = el('tbody'); sat.forEach((s) => { const y = el('tr', s.top ? 'top' : ''); s.h.forEach((x, i) => y.appendChild(el('td', sayisal.includes(i) ? 'sayi' : `${String(x).length > 18 ? 'uzun' : ''}${s.alacakli && i === 1 ? ' alacakli' : ''}`.trim(), x))); b.appendChild(y); }); t.appendChild(b); w.appendChild(t); return w; }
   const TB = {
     satir: (b) => tablo(['Satır', 'Tutar'], b.satirlar.map((x) => ({ h: [x.ad, goster(x.v, x.t)], top: x.kalin })), [1]),
     rehber: (b) => tablo(['Kulakçık › satır', 'Yazılacak değer'], b.rehber.map((x) => ({ h: [`${x.kulakcik} › ${x.satir}`, goster(x.v)] })), b.rehber.some((x) => typeof x.v === 'string') ? [] : [1]),
-    fis: (f, notsuz) => { const n = notsuz ? 4 : 5; return tablo(['Kod', 'Hesap', 'Borç', 'Alacak', 'Not'].slice(0, n), [...f.satirlar.map((x) => ({ h: [x.kod, x.ad, x.borc ? TL(x.borc) : '', x.alacak ? TL(x.alacak) : '', x.not].slice(0, n) })), { top: true, h: ['', 'Toplam', TL(f.satirlar.reduce((t, x) => t + x.borc, 0)), TL(f.satirlar.reduce((t, x) => t + x.alacak, 0)), ''].slice(0, n) }], [2, 3]); },
+    fis: (f, notsuz) => { const n = notsuz ? 4 : 5; return tablo(['Kod', 'Hesap', 'Borç', 'Alacak', 'Not'].slice(0, n), [...f.satirlar.map((x) => ({ alacakli: !!x.alacak, h: [x.kod, x.ad, x.borc ? TL(x.borc) : '', x.alacak ? TL(x.alacak) : '', x.not].slice(0, n) })), { top: true, h: ['', 'Toplam', TL(f.satirlar.reduce((t, x) => t + x.borc, 0)), TL(f.satirlar.reduce((t, x) => t + x.alacak, 0)), ''].slice(0, n) }], [2, 3]); },
     capraz: (l) => tablo(['Kontrol', 'Durum', 'Fark', 'Beyanname', 'Mizan', 'Açıklama'], l.map((c) => ({ h: [c.ad, { tamam: '✓ Uyumlu', hata: '⚠ Fark var', eksik: 'Eksik bilgi', uyari: '⚠ Kontrol et', bilgi: '✓ Uyumlu (bilgi)' }[c.durum], c.fark === null ? '-' : TL(c.fark), goster(c.beyan), c.mizan === null ? '-' : TL(c.mizan), c.durum === 'tamam' ? '' : c.aciklama] })), [2, 3, 4])
   };
   function bolum(anahtar, baslik, ic, varsayilan) { const d = el('details'); if (acik.has(anahtar) || (varsayilan && !acik.has(`-${anahtar}`))) d.open = true; d.appendChild(el('summary', '', baslik)); ic.forEach((x) => x && d.appendChild(x)); d.addEventListener('toggle', () => { if (d.open) { acik.add(anahtar); acik.delete(`-${anahtar}`); } else { acik.delete(anahtar); acik.add(`-${anahtar}`); } }); return d; }

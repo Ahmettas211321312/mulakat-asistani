@@ -5,21 +5,22 @@
   <meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'self'; style-src 'unsafe-inline'; connect-src wss://api.deepgram.com; media-src mediastream: blob:; base-uri 'none'; form-action 'none'">
   <title>Ekran Rehberi</title>
   <style>
+    :root { color-scheme: dark; --cizgi: rgba(255, 255, 255, 0.14); --yazi: #eceef2; --yazi-2: #b0b6c2; --vurgu: #2f6be0; --vurgu-acik: #94b9ff; } /* index.html ile aynı renkler */
     html, body { margin: 0; height: 100%; overflow: hidden; background: transparent; user-select: none; font-family: 'Segoe UI', sans-serif; }
     #cizim { position: fixed; inset: 0; width: 100vw; height: 100vh; pointer-events: none; }
-    #cubuk { position: fixed; left: 50%; bottom: 28px; transform: translateX(-50%); width: min(680px, 92vw); box-sizing: border-box; background: rgba(15, 23, 42, 0.9); border: 1px solid #0ea5e9; border-radius: 14px; padding: 9px 12px; color: #e2e8f0; box-shadow: 0 10px 30px rgba(0, 0, 0, 0.5); }
+    #cubuk { position: fixed; left: 50%; bottom: 28px; transform: translateX(-50%); width: min(680px, 92vw); box-sizing: border-box; background: rgba(18, 18, 22, 0.96); border: 1px solid var(--cizgi); border-radius: 12px; padding: 9px 11px; color: var(--yazi); box-shadow: 0 12px 34px rgba(0, 0, 0, 0.55); }
     #cubuk.ust { bottom: auto; top: 28px; }
     .sira { display: flex; gap: 8px; align-items: center; }
-    #komut { flex: 1; min-width: 0; background: #0b1220; color: #f1f5f9; border: 1px solid #334155; border-radius: 8px; padding: 8px 10px; font-size: 14px; font-family: inherit; }
-    #komut:focus { outline: none; border-color: #38bdf8; }
-    button { border: 1px solid #475569; background: #1e293b; color: #f1f5f9; border-radius: 8px; padding: 7px 12px; font-size: 13px; cursor: pointer; }
-    button:focus-visible { outline: 2px solid #38bdf8; }
-    #onay { background: #15803d; border-color: #22c55e; font-weight: 600; }
-    #mik.acik { background: #b91c1c; border-color: #ef4444; }
-    #bilgi { font-size: 12.5px; line-height: 1.45; margin-top: 6px; color: #cbd5e1; } #bilgi:empty { display: none; }
-    #bilgi.hata { color: #fca5a5; }
+    #komut { flex: 1; min-width: 0; background: #0c0c10; color: var(--yazi); border: 1px solid var(--cizgi); border-radius: 7px; padding: 8px 10px; font-size: 14px; font-family: inherit; }
+    #komut:focus { outline: none; border-color: var(--vurgu-acik); }
+    button { border: 1px solid var(--cizgi); background: #202127; color: var(--yazi); border-radius: 7px; padding: 7px 12px; font: inherit; font-size: 13px; cursor: pointer; } button:hover { background: #2a2c34; }
+    button:focus-visible { outline: 2px solid var(--vurgu-acik); }
+    #onay { background: var(--vurgu); border-color: transparent; color: #fff; font-weight: 600; }
+    #mik.acik { background: rgba(74, 132, 242, 0.15); border-color: rgba(110, 160, 255, 0.4); color: var(--vurgu-acik); }
+    #bilgi { font-size: 12.5px; line-height: 1.45; margin-top: 6px; color: var(--yazi-2); } #bilgi:empty { display: none; }
+    #bilgi.hata { color: #f47f87; }
     #maddeler { margin: 7px 0 7px 20px; padding: 0; font-size: 14px; line-height: 1.5; overflow-wrap: anywhere; } #maddeler:empty { display: none; }
-    #alt { font-size: 11px; color: #94a3b8; margin-top: 5px; }
+    #alt { font-size: 11px; color: #8a919f; margin-top: 5px; }
     [hidden] { display: none !important; }
   </style>
 </head>

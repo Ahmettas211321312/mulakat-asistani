@@ -231,9 +231,10 @@ if (typeof document !== 'undefined' && typeof store !== 'undefined' && document.
   };
   function tabloCiz(s) {
     const w = el('div', 'st-tablo'); w.tabIndex = 0; const t = el('table'); const h = el('tr'); s.sutunlar.forEach((x) => h.appendChild(el('th', x.tur === 'metin' || x.tur === 'tarih' ? '' : 'sayi', x.ad))); const th = el('thead'); th.appendChild(h); t.appendChild(th);
-    const b = el('tbody'); s.satirlar.slice(0, 120).forEach((r) => { const tr = el('tr'); s.sutunlar.forEach((x, i) => { const td = el('td', '', goster(r[i], x.tur)); const v = r[i] && typeof r[i] === 'object' ? r[i].v : r[i]; if (typeof v === 'number') td.className = 'sayi'; else if (String(v || '').length > 18) td.className = 'uzun'; tr.appendChild(td); }); b.appendChild(tr); });
+    const alacak = s.yevmiye ? s.sutunlar.findIndex((x) => x.ad === 'Alacak') : -1; // yevmiye defteri düzeni: alacaklı hesabın adı içeriden başlar
+    const b = el('tbody'); s.satirlar.slice(0, 120).forEach((r) => { const tr = el('tr'); s.sutunlar.forEach((x, i) => { const td = el('td', '', goster(r[i], x.tur)); const v = r[i] && typeof r[i] === 'object' ? r[i].v : r[i]; if (typeof v === 'number') td.className = 'sayi'; else if (String(v || '').length > 18) td.className = 'uzun'; if (alacak >= 0 && r[alacak] && x.ad === 'Hesap Adı') td.classList.add('alacakli'); tr.appendChild(td); }); b.appendChild(tr); });
     if (s.toplam && s.toplam.length) { const tr = el('tr', 'top'); s.sutunlar.forEach((x, i) => { const td = el('td', '', s.toplam.includes(i) ? goster(s.satirlar.reduce((a, r) => { const v = r[i] && typeof r[i] === 'object' ? r[i].v : r[i]; return a + (typeof v === 'number' ? v : 0); }, 0), x.tur) : i === 0 ? 'Toplam' : ''); if (s.toplam.includes(i)) td.className = 'sayi'; tr.appendChild(td); }); b.appendChild(tr); }
-    t.appendChild(b); w.appendChild(t); const d = el('div'); d.appendChild(el('div', 'st-alt', s.ad)); d.appendChild(w);
+    t.appendChild(b); w.appendChild(t); const d = el('div', s.yevmiye ? 'yevmiye' : ''); d.appendChild(el('div', 'st-alt', s.ad)); d.appendChild(w);
     if (s.satirlar.length > 120) d.appendChild(el('div', 'hint', `İlk 120 satır gösteriliyor; Excel dosyasında ${s.satirlar.length} satırın tamamı var.`));
     return d;
   }
