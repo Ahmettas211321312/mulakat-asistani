@@ -251,6 +251,7 @@
   function runAction(act, arg) {
     switch (act) {
       case 'fis_kamera': clickByText(['masraf']); setTimeout(() => clickById('masrafKameraBtn'), 140); return 'Fi\u015f kameras\u0131 a\u00e7\u0131l\u0131yor.';
+      case 'mevzuat': return (clickById('mevzuatBtn') || clickByText(['mevzuat'])) ? 'Mevzuat a\u00e7\u0131ld\u0131.' : '';
       case 'masraf': return clickByText(['masraf']) ? 'Masraf a\u00e7\u0131ld\u0131.' : '';
       case 'beyan': return clickByText(['beyan']) ? 'Beyan a\u00e7\u0131ld\u0131.' : '';
       case 'studyo': return clickByText(['st\u00fcdyo']) ? 'St\u00fcdyo a\u00e7\u0131ld\u0131.' : '';
@@ -288,6 +289,7 @@
     if (hasPref(['sesli okuma kapat', 'sesli okumay\u0131 kapat'])) return { steps: [{ a: 'tts_kapat' }], silent: true };
     if (hasPref(['son cevab\u0131 oku', 'tekrar oku', 'cevab\u0131 oku'])) return { steps: [{ a: 'oku_son_cevap' }], silent: true };
     if (hasPref(['fi\u015fi foto\u011frafla', 'fi\u015f \u00e7ek', 'foto\u011fraf \u00e7ek'])) return { steps: [{ a: 'fis_kamera' }] };
+    if (hasPref(['mevzuat', 'resmi gazete', 'vergi duyuru'])) return { steps: [{ a: 'mevzuat' }] };
     if (hasPref(['masraf'])) return { steps: [{ a: 'masraf' }] };
     if (hasPref(['beyan', 'mizan'])) return { steps: [{ a: 'beyan' }] };
     if (hasPref(['st\u00fcdyo', 'studyo'])) return { steps: [{ a: 'studyo' }] };
@@ -315,7 +317,7 @@
     const sys = [
       'Sen Copilot PRO mobil uygulamasinin sesli komut yonlendiricisisin. SADECE gecerli JSON dondur:',
       '{"steps":[{"a":"EYLEM","q":"ISTEGE_BAGLI_SORU"}],"reply":"Kisa Turkce onay cumlesi"}',
-      'Izinli EYLEM listesi: masraf, fis_kamera, beyan, studyo, prova, ayarlar, notlar, kapat, canli, dinle, cevapla, ozet, soru_uret, kaydet, sil, goz_temasi, tur2, api_test, oku_son_cevap, sus, tts_ac, tts_kapat, sor.',
+      'Izinli EYLEM listesi: mevzuat, masraf, fis_kamera, beyan, studyo, prova, ayarlar, notlar, kapat, canli, dinle, cevapla, ozet, soru_uret, kaydet, sil, goz_temasi, tur2, api_test, oku_son_cevap, sus, tts_ac, tts_kapat, sor.',
       'Kurallar: Kullanici bir uygulama islemi istiyorsa 1-3 adimlik steps yaz. Kullanici muhasebe, mulakat veya genel bilgi sorusu soruyorsa {"steps":[{"a":"sor","q":"<sorunun kendisi>"}],"reply":""} dondur. Uygulama disi telefon eylemi istenirse steps:[] ve kisa kibarca aciklayan reply dondur.'
     ].join('\n');
     const payload = {
