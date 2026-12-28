@@ -170,7 +170,7 @@
   const SR = root.SpeechRecognition || root.webkitSpeechRecognition;
   const TTS_FLAG = 'copilotpro_pwa_tts';
   let ttsEnabled = true;
-  try { const v = root.localStorage.getItem(TTS_FLAG); if (v === '0') ttsEnabled = false; } catch {}
+  try { if (root.localStorage.getItem(TTS_FLAG) === '0') ttsEnabled = false; } catch {}
   const normCmd = (s) => String(s || '').toLocaleLowerCase('tr-TR').replace(/[.,!?;:'"\u2019]+/g, ' ').replace(/\s+/g, ' ').trim();
   const isLiveListening = () => !!(el('listenBtn') && el('listenBtn').classList.contains('active'));
   function stopSpeak() { try { if ('speechSynthesis' in root) root.speechSynthesis.cancel(); } catch {} }
@@ -205,9 +205,7 @@
     if (typeof sessionHistory === 'undefined' || !Array.isArray(sessionHistory) || !sessionHistory.length) return '';
     const first = sessionHistory[0];
     const last = sessionHistory[sessionHistory.length - 1];
-    const ft = Number(first && (first.ts || first.at || 0));
-    const lt = Number(last && (last.ts || last.at || 0));
-    const item = lt > ft ? last : first;
+    const item = Number(last && (last.ts || last.at || 0)) > Number(first && (first.ts || first.at || 0)) ? last : first;
     return (item && typeof item.a === 'string') ? item.a.trim() : '';
   }
   let answerWatchTimer = null;
@@ -281,8 +279,7 @@
   function runLocalFastCommand(raw) {
     const norm = normCmd(raw);
     if (!norm) return null;
-    const words = norm.split(' ');
-    if (words.length > 4 || /(ne zaman|nedir|nas\u0131l|ka\u00e7|hangi|fark|\u00f6rnek|\?)/i.test(norm)) return null;
+    if (norm.split(' ').length > 4 || /(ne zaman|nedir|nas\u0131l|ka\u00e7|hangi|fark|\u00f6rnek|\?)/i.test(norm)) return null;
     const t = ' ' + norm + ' ';
     const has = (list) => list.some((w) => t.includes(' ' + normCmd(w) + ' '));
     const hasPref = (list) => list.some((w) => t.includes(' ' + normCmd(w)));
@@ -319,7 +316,7 @@
       'Sen Copilot PRO mobil uygulamasinin sesli komut yonlendiricisisin. SADECE gecerli JSON dondur:',
       '{"steps":[{"a":"EYLEM","q":"ISTEGE_BAGLI_SORU"}],"reply":"Kisa Turkce onay cumlesi"}',
       'Izinli EYLEM listesi: masraf, fis_kamera, beyan, studyo, prova, ayarlar, notlar, kapat, canli, dinle, cevapla, ozet, soru_uret, kaydet, sil, goz_temasi, tur2, api_test, oku_son_cevap, sus, tts_ac, tts_kapat, sor.',
-      'Kurallar: Kullanici bir uygulama islemi istiyorsa 1-3 adimlik steps yaz. Kullanici muhasebe, mulakat veya genel bilgi sorusu soruyorsa (ornegin KDV nedir, ortulu sermaye anlat) {"steps":[{"a":"sor","q":"<sorunun kendisi>"}],"reply":""} dondur. Uygulama disi telefon eylemi (Spotify, arama vb.) istenirse steps:[] ve kisa kibarca aciklayan reply dondur.'
+      'Kurallar: Kullanici bir uygulama islemi istiyorsa 1-3 adimlik steps yaz. Kullanici muhasebe, mulakat veya genel bilgi sorusu soruyorsa {"steps":[{"a":"sor","q":"<sorunun kendisi>"}],"reply":""} dondur. Uygulama disi telefon eylemi istenirse steps:[] ve kisa kibarca aciklayan reply dondur.'
     ].join('\n');
     const payload = {
       systemInstruction: { parts: [{ text: sys }] },
@@ -408,8 +405,9 @@
     vbtn.setAttribute('aria-label', 'Sesli komut ver');
     vbtn.title = 'Bas ve do\u011fal konu\u015f (komut veya soru)';
     vbtn.style.cssText = 'position:fixed; right:16px; bottom:calc(16px + env(safe-area-inset-bottom, 0px)); z-index:90; width:48px; height:48px; border-radius:50%; border:1px solid rgba(255,255,255,0.16); background:#2563eb; color:#fff; font-size:20px; display:flex; align-items:center; justify-content:center; box-shadow:0 6px 20px rgba(0,0,0,0.45); cursor:pointer;';
-    let activeRec = null;
+    let activeRec = null, vState = 'idle';
     const setVisual = (state) => {
+      vState = state;
       vbtn.style.background = state === 'rec' ? '#dc2626' : state === 'think' ? '#7c3aed' : '#2563eb';
       vbtn.setAttribute('aria-pressed', state === 'rec' ? 'true' : 'false');
     };
@@ -446,7 +444,7 @@
         else if (err === 'no-speech') toast('Ses alg\u0131lanmad\u0131; tekrar dokunup s\u00f6yle.', 'info');
         else toast('Sesli komut hatas\u0131: ' + (err || 'bilinmeyen'), 'err');
       };
-      rec.onend = () => { if (activeRec === rec) { activeRec = null; if (vbtn.style.background === 'rgb(220, 38, 38)') setVisual('idle'); } };
+      rec.onend = () => { if (activeRec === rec) { activeRec = null; if (vState === 'rec') setVisual('idle'); } };
       try { rec.start(); } catch { activeRec = null; setVisual('idle'); toast('Ses tan\u0131ma ba\u015flat\u0131lamad\u0131.', 'err'); }
     });
     document.body.appendChild(vbtn);
