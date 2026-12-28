@@ -897,6 +897,49 @@ safeHandle('baglanti-ac', async (e, url) => {
   return true;
 });
 
+/* ============================================================
+ * Hesaplayıcı ve senkron: TCMB günlük kuru, kullanıcının kendi Gist'i, şifreli paket dosyası
+ * Adresler burada sabittir; sayfa yalnız Gist kimliği ve içerik verir. GitHub belirteci kasadan okunur, sayfadan alınmaz
+ * ============================================================ */
+async function sinirliMetin(res, enCok) {
+  if (!res.body) return ''; const r = res.body.getReader(); const l = []; let n = 0;
+  for (;;) { const { done, value } = await r.read(); if (done) break; n += value.length; if (n > enCok) { r.cancel().catch(() => {}); throw new Error('Yanıt çok büyük.'); } l.push(value); }
+  return Buffer.concat(l.map((x) => Buffer.from(x))).toString('utf8');
+}
+async function sureliIstek(url, init, ms, enCok) {
+  const c = new AbortController(); const t = setTimeout(() => c.abort(), ms);
+  try { const res = await doFetch(url, { ...init, signal: c.signal }); return { status: res.status, metin: await sinirliMetin(res, enCok) }; } catch (err) { throw new Error(c.signal.aborted ? 'Sunucu zamanında yanıt vermedi.' : err.message); } finally { clearTimeout(t); }
+}
+safeHandle('tcmb-kur', async () => {
+  const r = await sureliIstek('https://www.tcmb.gov.tr/kurlar/today.xml', { method: 'GET', headers: { Accept: 'application/xml,text/xml' } }, 12000, 400000);
+  if (r.status !== 200) throw new Error(`TCMB yanıt vermedi (${r.status}).`);
+  return r.metin;
+});
+const GIST_DOSYA = /^copilotpro-senkron\.(?:json|\d{1,2}\.txt)$/;
+function gistDenetle(o) {
+  if (!isPlainObject(o) || typeof o.yol !== 'string') throw new Error('Gist isteği geçersiz.');
+  const tek = /^\/gists\/[0-9a-f]{20,40}$/.test(o.yol);
+  const izin = { GET: tek || o.yol === '/gists?per_page=100', PATCH: tek, POST: o.yol === '/gists' };
+  if (izin[o.yontem] !== true) throw new Error('İzin verilmeyen Gist isteği.');
+  if (o.yontem === 'GET') return { yol: o.yol, yontem: 'GET' };
+  const f = isPlainObject(o.govde) && o.govde.files; const adlar = isPlainObject(f) ? Object.keys(f) : [];
+  if (!adlar.length || !adlar.every((a) => GIST_DOSYA.test(a) && (f[a] === null || (isPlainObject(f[a]) && typeof f[a].content === 'string')))) throw new Error('Gist içeriği geçersiz.');
+  return { yol: o.yol, yontem: o.yontem, govde: JSON.stringify({ ...(o.yontem === 'POST' ? { description: 'Copilot PRO şifreli senkron paketi', public: false } : {}), files: f }) };
+}
+safeHandle('gist-istek', async (e, o) => {
+  const x = gistDenetle(o); const pat = decryptedView(readDB()).gistPat;
+  if (!pat) throw new Error('GitHub belirteci kayıtlı değil.');
+  const r = await sureliIstek(`https://api.github.com${x.yol}`, { method: x.yontem, headers: { Accept: 'application/vnd.github+json', Authorization: `Bearer ${pat}`, 'X-GitHub-Api-Version': '2022-11-28', 'User-Agent': 'CopilotPRO', ...(x.govde ? { 'Content-Type': 'application/json' } : {}) }, ...(x.govde ? { body: x.govde } : {}) }, 90000, 80 * 1024 * 1024);
+  let json = null; try { json = JSON.parse(r.metin); } catch { /* hata sayfası */ }
+  return { status: r.status, json };
+});
+safeHandle('senkron-kaydet', async (e, paket) => {
+  if (typeof paket !== 'string' || paket.length > 60 * 1024 * 1024) throw new Error('Paket geçersiz.');
+  let j; try { j = JSON.parse(paket); } catch { throw new Error('Paket geçersiz.'); }
+  if (!isPlainObject(j) || j.uygulama !== 'CopilotPRO' || j.tur !== 'senkron' || typeof j.veri !== 'string') throw new Error('Paket geçersiz.'); // şifresiz veri bu yoldan yazılamaz
+  return yeniDosya(app.getPath('desktop'), `CopilotPRO_Senkron_${new Date(Date.now() + 3 * 3600000).toISOString().slice(0, 16).replace(/[T:]/g, '-')}.json`, paket);
+});
+
 // Pencere yenilenir, kapanır ya da çökerse dinleme, güç kilidi ve süren istekler bırakılır
 function releaseRenderer() {
   listeningState(false);

@@ -11,10 +11,10 @@
  *  • Dosyanın ilk yarısı saftır (ana süreç ve testler de kullanır); ikinci yarısı arayüzdeki gerçek düğmelere bağlar.
  * ============================================================ */
 (function (root, factory) {
-  const dugum = typeof module === 'object' && module.exports; const api = factory(dugum ? require('./sesli_niyet.js') : root.SESLI_NIYET);
+  const dugum = typeof module === 'object' && module.exports; const api = factory(dugum ? require('./sesli_niyet.js') : root.SESLI_NIYET, dugum ? require('./hizli_hesap.js') : root.HIZLI);
   if (dugum) module.exports = api;
   else root.SESLI_KOMUT = api;
-}(typeof self !== 'undefined' ? self : this, (NIYET) => {
+}(typeof self !== 'undefined' ? self : this, (NIYET, HIZLI) => {
   const MAX = { karakter: 400, sozcuk: 60, sinir: 14, adim: 6 };
 
   /* ============================ 1) Söz → sözcükler (tek geçiş) ============================ */
@@ -122,6 +122,7 @@
     beyanbolum: [['eksik', 'eksik (bilgi~ giris~? | alan~) | bilgi giris~ | missing fields'], ['tablo', 'taslak~ tablo~? | taslag~ tablo~? | tablo~ | draft table?'], ['rehber', 'doldurma? rehber~ | filing guide'], ['fis', 'yevmiye~? fis~ | yevmiye~ | entries']],
     kaptur: [['giderTah', 'gider tahakkuk~ | accrued expense'], ['gelirTah', 'gelir tahakkuk~ | accrued income'], ['gider', 'pesin odenen gider~ | prepaid expense'], ['gelir', 'pesin alinan gelir~ | deferred income']],
     vuktur: [['kidem', 'kidem~ tazminat~? karsilik~/karsilig~?'], ['izin', 'izin~ karsilik~/karsilig~?'], ['stok', 'stok~ (deger dusukluk~/dusuklug~ | karsilik~/karsilig~)?'], ['tfrs16v', 'kiralama~ | tfrs 16'], ['tfrs9', 'beklenen kredi zarar~ | supheli alacak~ | tfrs 9'], ['reeskontA', 'alacak reeskont~'], ['reeskontB', 'borc reeskont~'], ['zarar', '(gecmis yil)? mali zarar~'], ['mdv', 'duran varlik~'], ['amortisman', 'amortisman~'], ['diger', 'diger (gecici fark~)?']],
+    modul: [['takvim', 'vergi~? takvim~ | beyan~ takvim~ | tax calendar'], ['kapanis', '(aylik/yillik)? kapanis~ (kontrol~)? liste~ | closing checklist'], ['mutabakat', '(ekstre~/cari~) mutabakat~ | account reconciliation'], ['sozlesme', 'sozlesme~ (tarama~/tarayici~/analiz~)? | contract scanner'], ['hesaplayici', 'hesaplayici~ | (hizli/maas/bordro) hesaplama~ | (accounting/salary) calculator'], ['banka', 'banka~ (ekstre~ | fisleme~) | bank vouchers'], ['xml', 'toplu (xml~ | e fatura~) | bulk invoices'], ['basvuru', 'basvuru~ (pano~/takip~/liste~)? | (application/applications) board']],
     rprofil: [['muhasebe', 'muhasebe~/accounting'], ['excel', 'excel~'], ['belge', 'belge~/document'], ['windows', 'windows~'], ['', 'otomatik/automatic']]
   };
   const EYLEM = new Set(); const baglayan = (k) => k !== 'kalip' && ['yip', 'yup', 'ip', 'up'].some((e) => k.endsWith(e) && EYLEM.has(k.slice(0, -e.length))); // açıp, kapatıp, kaydedip ("kalıp" addır)
@@ -271,6 +272,9 @@
   komut('masraf.yukle', 'panel', 'Masraf fişi yükle (fotoğraf ya da PDF)', { tr: ['personel? (masraf~/harcama~) (fis~/belge~/fatura~/makbuz~)? (foto~/fotograf~/gorsel~/resim~/pdf~)? ({YUKLE} | tara!/cek!/oku!)'], en: ['(upload/add/scan) expense (receipt/receipts)?'], ornek: ['Masraf fişi yükle'], kontrol: ['masrafYukleBtn', 'masrafDosya'], panel: 'masraf', calistir: (u) => u.dosya('masraf') });
   komut('masraf.sekme', 'panel', 'Seyahat ve avans dosyası, masraf panosu, gider politikası', { tr: ['<masrafyer> {GOSTER}', ['yeni? (seyahat/gorev/avans) dosya~ (olustur!/ekle!/hazirla!)', { masrafyer: 'seyahat' }]], en: ['(open/show) <masrafyer>', ['(new/create) travel file', { masrafyer: 'seyahat' }]], ornek: ['Seyahat dosyası aç', 'Masraf panosunu göster', 'Masraf politikasını aç'], kontrol: ['masrafSeyahatSekme', 'masrafPanoSekme', 'masrafPolitikaSekme'], panel: 'masraf', dogrula: (u, p) => u.durumu.masraf() === p.masrafyer, calistir: (u, p) => u.masraf(p.masrafyer) });
   panel('mevzuat', 'Mevzuat takibi', '(resmi~)? mevzuat~ (panel~/ekran~/sekme~/bolum~/takip~/takib~/duyuru~)? | resmi gazete~ | vergi duyuru~', 'regulations panel?', ['Mevzuatı aç', 'Mevzuatı kapat'], ['mevzuatBtn', 'mevzuatKapat']);
+  komut('modul', 'panel', 'Alt sekmeyi aç: takvim, kapanış listesi, mutabakat, sözleşme, hesaplayıcı, banka, toplu XML, başvurular', { tr: ['<modul> {GOSTER}'], en: ['{ON} <modul>'], ornek: ['Hesaplayıcıyı aç', 'Vergi takvimini göster', 'Başvuru panosunu aç', 'Banka ekstresini aç'], calistir: (u, p) => u.modul(p.modul) });
+  // Kalıplar yalnız örnek sözler içindir; sayıları ve hesabı hizli_hesap.js cozumle() okur (kalipCoz'un başında), böylece "100 bin 9/10" tek sayı sanılmaz
+  komut('hesap', 'panel', 'Hızlı hesap: brüt–net, KDV, tevkifat, iskonto, komisyon, döviz', { tr: ['<sayi> bin lira? (brutun neti | netin brutu | brut net | kdv dahil | kdv haric | yuzde 10 iskonto | yuzde 2 komisyon | onda dokuz tevkifat | dolar kac tl)'], en: ['<sayi> bin brut to net'], ornek: ['65 bin brütün neti', '100 bin 9/10 tevkifat', '50 bin netin brütü', '1000 dolar kaç TL'], calistir: (u, p) => u.hesapla(p.metin) });
   komut('mevzuat.kritik', 'panel', 'Kritik mevzuat duyurularını tara', { tr: ['kritik (mevzuat~/duyuru~/vergi) duyuru~? (tara!/ara! | kontrol (et!/ed!))'], en: ['scan critical regulations'], ornek: ['Kritik mevzuatı tara'], kontrol: ['mevzuatKritikBtn'], panel: 'mevzuat', calistir: (u) => u.mevzuat('mevzuatKritikBtn', 'Kritik tarama başladı.') });
   komut('mevzuat.haftalik', 'panel', 'Haftalık mevzuat özetini hazırla', { tr: ['haftalik (mevzuat~/vergi) ozet~? (tara!/hazirla!/olustur!/cikar!)'], en: ['weekly regulation summary'], ornek: ['Haftalık mevzuat özetini hazırla'], kontrol: ['mevzuatHaftalikBtn'], panel: 'mevzuat', calistir: (u) => u.mevzuat('mevzuatHaftalikBtn', 'Haftalık özet hazırlanıyor.') });
   panel('notlar', 'Notlar', 'notlar~ | not panel~ | hizli not~ | kopya kart~', 'notes', ['Notları aç', 'Notları kapat'], ['notesBtn']);
@@ -460,6 +464,7 @@
   function kalipCoz(s, ham, a, b, { sinir, bas, uc }, kapsam) {
     const l = []; for (let i = a; i < b; i++) { const k = ham[i].k; if (!DOLGU.has(k) || (k === 'bir' && i > a && sayisal(ham[i - 1].k))) l.push({ ...ham[i], i }); }
     if (!l.length) return null; const n = l.length; const basla = new Map([[0, {}]]); let en = []; const yer = { b: ham[a].b, s: ham[b - 1].son }; const soz = anahtarla(l); const ters = TERS.get(soz);
+    const hz = kapsam === KAPSAM.APP && HIZLI && /\d|kur|bin|yuz|milyon/.test(soz) && HIZLI.cozumle(s.slice(yer.b, yer.s)); if (hz) return { id: 'hesap', p: { metin: s.slice(yer.b, yer.s) }, bedel: 1, ...yer };
     const e = kapsam === KAPSAM.APP && ES.get(soz); if (e) return { id: e.id, p: { ...e.p }, bedel: 1, ...yer };
     for (const { k, l: kaliplar } of adaylar(l[0].k)) {
       if (k.id === 'windows' || (kapsam === KAPSAM.WINDOWS && k.scope !== kapsam) || (ters && ters.has(k.id))) continue;
@@ -714,19 +719,20 @@ if (typeof document !== 'undefined' && typeof bridge !== 'undefined' && typeof s
     if ((await degistir(ac)) === false || !await olana(() => durum() === ac)) return olmadi(`${etiket} değiştirilemedi.`);
     return ad === 'gizli' && !ac ? ok('Gizli mod KAPALI: pencere ekran paylaşımında görünüyor.', { tur: 'err' }) : ok(`${etiket} ${ac ? 'açıldı' : 'kapandı'}.`);
   }
-  async function panel(ad, ac) {
+  async function panel(ad, ac, altKalsin = false) {
     if (ad === 'canli') { closePanels(); return ok('Canlı mülakat ekranı.'); }
     const [, dugme, etiket] = PANEL[ad]; const hala = nobetci();
     if (ac) { // gizli pencerede ve şeritte panel görünmez
       if ((await pencereIs('goster')) === false) return olmadi('Pencere gösterilemedi.'); if (!hala()) return IPTAL;
       if (gozAcik()) { const r = await anahtar('goz', false); if (!hala()) return IPTAL; if (!r.ok) return r; }
     }
+    if (ac && !altKalsin && window.MODUL && window.MODUL.PANEL[ad]) window.MODUL.ana(ad); // komutlar panelin kendi düğmelerine basar: alt sekme açıksa ana görünüme dönülür
     if (acikMi(ad) === ac) return ok(`${etiket} zaten ${ac ? 'açık' : 'kapalı'}.`, BILGI);
     if (dugme) $(dugme).click(); else if (ac) listeAc(); else listeKapat();
     return acikMi(ad) === ac ? ok(`${etiket} ${ac ? 'açıldı' : 'kapandı'}.`) : olmadi(`${etiket} ${ac ? 'açılamadı' : 'kapatılamadı'}.`);
   }
   // Paneli açar; komut hâlâ geçerliyse f'yi çalıştırır. Araya giren yeni komuttan sonra hiçbir düğmeye basılmaz
-  async function panelde(ad, f) { const hala = nobetci(); const r = await panel(ad, true); return !hala() ? IPTAL : r.ok ? f() : r; }
+  async function panelde(ad, f, altKalsin) { const hala = nobetci(); const r = await panel(ad, true, altKalsin); return !hala() ? IPTAL : r.ok ? f() : r; }
   async function kapat() {
     const p = acikPanel(); if (p) { closePanels(); return ok(`${PANEL[p][2]} kapandı.`); }
     const m = ['goz', 'kamera', 'tiklama'].find((x) => ANAHTAR[x][1]()); if (m) return anahtar(m, false);
@@ -840,8 +846,9 @@ if (typeof document !== 'undefined' && typeof bridge !== 'undefined' && typeof s
   const gizliMi = (e, kutu) => { for (let x = e; x && x !== kutu; x = x.parentElement) if (x.hidden || x.style.display === 'none' || (x !== e && /^details$/i.test(x.tagName) && !x.open)) return true; return false; };
   // Açık paneldeki (yoksa Stüdyo, Beyanname, sonra Masraf) en üstteki eşleşen düğme. Stüdyo'da en yeni kart en üsttedir
   const aracSirasi = () => { const l = ['studyo', 'beyan', 'masraf']; const p = acikPanel(); return l.includes(p) ? [p, ...l.filter((x) => x !== p)] : l; };
-  function aracBul(desen, yalniz) { for (const p of yalniz ? [yalniz] : aracSirasi()) { const k = $(PANEL[p][0]); const b = [...k.querySelectorAll('button')].find((x) => desen.test(yazi(x)) && !x.disabled && !gizliMi(x, k)); if (b) return [p, b]; } return null; }
-  async function arac(desen, { panel: yalniz, yok, mesaj }) { const h = aracBul(desen, yalniz); return h ? panelde(h[0], () => tikla(h[1], { mesaj })) : olmadi(yok, BILGI); }
+  const altBolum = (p) => (acikMi(p) && window.MODUL && window.MODUL.acikBolum(p)) || null; const aramaKoku = (p) => altBolum(p) || $(PANEL[p][0]); // alt sekme açıksa yalnız onun içinde aranır
+  function aracBul(desen, yalniz) { for (const p of yalniz ? [yalniz] : aracSirasi()) { const k = aramaKoku(p); const b = [...k.querySelectorAll('button')].find((x) => desen.test(yazi(x)) && !x.disabled && !gizliMi(x, k)); if (b) return [p, b]; } return null; }
+  async function arac(desen, { panel: yalniz, yok, mesaj }) { const h = aracBul(desen, yalniz); return h ? panelde(h[0], () => tikla(h[1], { mesaj }), !!altBolum(h[0])) : olmadi(yok, BILGI); }
   // Fişi başka programın ekranına yazmak bilgisayar işidir: "Windows" ön ekini ana süreç de görür, düğme ancak ondan sonra işler
   async function fisDoldur(soz) { const hala = nobetci(); if ((await pencereIs('fis-izni', String(soz || ''))) === false) return olmadi('Bu iş başka bir programda çalışır: "Windows, fişi ekranda göster" de.'); if (!hala()) return IPTAL;
     const r = await arac(/^Ekranda Göster/, { yok: 'Ekrana yazılacak hazır fiş yok.', mesaj: 'Fişin yazılacağı yer aranıyor.' }); return { ...r, devir: true, ...(r.bitis ? { bitis: r.bitis.then((x) => ({ ...x, devir: true })) } : {}) }; // rehber fişi yalnız teslim aldı: yazma, kullanıcının onayından sonra biter
@@ -923,13 +930,13 @@ if (typeof document !== 'undefined' && typeof bridge !== 'undefined' && typeof s
   // XML fişinde ayrı hesapla düğmesi yoktur: tür ya da karşı hesap değişince kendiliğinden yenilenir
   async function fisHesapla() { const r = await arac(/^Düzelt ve Yeniden Hesapla$/, { panel: 'studyo', yok: 'Yeniden hesaplanacak fatura kartı yok. Önce fatura ya da XML yükle.', mesaj: 'Fiş yeniden hesaplandı.' }); return r.ok || r.iptal || !alanlar($('studyoSonuc'), 'Kayıt türü').length ? r : ok('Fiş güncel: kayıt türü ya da karşı hesap değişince kendiliğinden yenilenir.', BILGI); }
   const bolumIndir = (b) => bolumde(b, (kutu) => tikla([...kutu.querySelectorAll('button')].find((x) => /\(\.xlsx\)$/.test(yazi(x))), { yok: 'Bu bölümde indirilecek tablo yok.', mesaj: 'Dosya hazırlanıyor.' }));
-  const indir = (tur, b) => (b ? bolumIndir(b) : tur === 'xlsx' && acikPanel() === 'beyan' && $('beyanCikti').style.display !== 'none' ? tikla('beyanXlsx', { mesaj: 'Dosya hazırlanıyor.' }) : arac(INDIR[tur], { yok: tur === 'pdf' ? 'PDF raporu için önce Beyanname’de mizan yükle.' : 'İndirilecek hazır tablo ya da fiş yok.', mesaj: 'Dosya hazırlanıyor.' })); // çalışma kâğıdı dönem sonu sayfalarını da içerir
+  const indir = (tur, b) => (b ? bolumIndir(b) : tur === 'xlsx' && acikPanel() === 'beyan' && !altBolum('beyan') && $('beyanCikti').style.display !== 'none' ? tikla('beyanXlsx', { mesaj: 'Dosya hazırlanıyor.' }) : arac(INDIR[tur], { yok: tur === 'pdf' ? 'PDF raporu için önce Beyanname’de mizan yükle.' : 'İndirilecek hazır tablo ya da fiş yok.', mesaj: 'Dosya hazırlanıyor.' })); // çalışma kâğıdı dönem sonu sayfalarını da içerir
   // Fişin kendi kopyala düğmesi yoktur: ekrandaki borç/alacak tablosu sekmeli metin olarak panoya yazılır (Excel'e doğrudan yapışır)
   async function fisKopyala() {
     if (window.masrafYazimi && !(await window.masrafYazimi())) return olmadi('Masraf kaydı yazılamadı; kopyalanmadı.');
     const borcAlacak = (t) => { const h = [...t.querySelectorAll('th')].map(yazi); return h.includes('Borç') && h.includes('Alacak'); };
     for (const p of aracSirasi()) {
-      const k = $(PANEL[p][0]); let l = [...k.querySelectorAll('.st-tablo table')].filter((t) => borcAlacak(t) && !gizliMi(t, k)); if (!l.length) continue; if (p !== 'beyan') { const ilk = l[0].closest('.st-kart'); l = l.filter((t) => t.closest('.st-kart') === ilk); if (p === 'masraf' && ilk.dataset.aktarimEngeli) return olmadi(ilk.dataset.aktarimEngeli); }
+      const k = aramaKoku(p); let l = [...k.querySelectorAll('.st-tablo table')].filter((t) => borcAlacak(t) && !gizliMi(t, k)); if (!l.length) continue; if (p !== 'beyan') { const ilk = l[0].closest('.st-kart'); l = l.filter((t) => t.closest('.st-kart') === ilk); if (p === 'masraf' && ilk && ilk.dataset.aktarimEngeli) return olmadi(ilk.dataset.aktarimEngeli); }
       bridge.send('clipboard-write', l.map((t) => [...t.querySelectorAll('tr')].map((r) => [...r.children].map(yazi).join('\t')).join('\n')).join('\n\n')); return ok(l.length > 1 ? `${l.length} fiş kopyalandı.` : 'Yevmiye fişi kopyalandı.');
     }
     return olmadi('Ekranda kopyalanacak yevmiye fişi yok.', BILGI);
@@ -937,6 +944,9 @@ if (typeof document !== 'undefined' && typeof bridge !== 'undefined' && typeof s
   // Masraf panelinin sekmesi; "seyahat dosyası aç" yeni dosya formunu da açar
   const MASRAF = { fis: ['masrafFisSekme', 'Masraf fişleri'], seyahat: ['masrafSeyahatSekme', 'Seyahat ve avans dosyaları'], pano: ['masrafPanoSekme', 'Masraf panosu'], politika: ['masrafPolitikaSekme', 'Gider politikası'] };
   const masrafSekmesi = () => (acikMi('masraf') ? Object.keys(MASRAF).find((x) => $(MASRAF[x][0]).getAttribute('aria-pressed') === 'true') : '');
+  // Alt sekmeler (renderer/modul_arayuz.js) ve hızlı hesap (renderer/hizli_hesap.js)
+  const modul = (id) => { const ad = window.MODUL && window.MODUL.nerede(id); if (!ad) return olmadi('Bu bölüm yüklenemedi.', BILGI); return panelde(ad, () => (window.MODUL.ac(ad, id) ? ok(`${yazi($(`alt_${id}`))} açıldı.`) : olmadi('Bölüm açılamadı.'))); };
+  const hesapla = (metin) => panelde('studyo', async () => { const hala = nobetci(); try { const r = await window.HIZLI_SOYLE(metin); return !hala() ? IPTAL : r ? ok(r.ozet) : olmadi('Hesabı anlamadım.', BILGI); } catch (e) { return olmadi(stripIpcPrefix(e.message)); } });
   const mevzuat = (id, mesaj) => panelde('mevzuat', () => tikla(id, { mesaj }));
   const masraf = (ad) => panelde('masraf', async () => { const r = await tikla(MASRAF[ad][0], { mesaj: `${MASRAF[ad][1]} açıldı.` }); const d = r.ok && ad === 'seyahat' && $('masrafIcerik').querySelector('[data-ms="yeni"]'); if (d) { d.open = true; d.querySelector('input')?.focus(); } return r; });
   const prova = (id, x) => panelde('prova', () => tikla(id, x));
@@ -1130,7 +1140,7 @@ if (typeof document !== 'undefined' && typeof bridge !== 'undefined' && typeof s
     await yurut(r.adimlar, { ortak }); return { anlasildi: true };
   }
   const durumu = { secili: (id) => String($(id).value), anahtar: (ad) => ANAHTAR[ad][1](), panel: acikPanel, acik: acikMi, bolum: (ad) => !!BOLUM[ad][1]()?.open, ayar: (ad) => $(AYAR[ad][0]).checked, dinliyor: () => isListening && !isStarting, sirket: () => activeCompanyKey, sirketler, notlar: () => $('cheatNotes').value, masraf: masrafSekmesi }; // komutun verify alanı uygulamanın gerçek durumuna buradan bakar
-  const u = { ortam: mobil ? 'pwa' : 'masaustu', durumu, dinliyor: () => isListening || isStarting, tikla, sec, anahtar, panel, kapat, dinle, kanal, sesKaynagi, sesYenile, dil, hiz, cevapla, ekranTara, kurtarma, kart, cevir, dondur, duzenleme, takip, durdur, sohbetTemizle, kaydir, uc, opaklik, yazi: yaziBoyu, dosya, fatura, arac, fisDoldur, bolum, masraf, mevzuat, form, alan, kvOran, kalem, beyanname, beyanSifir, belge, oneri, kalemCikar, donem, studyo, indir, fisHesapla, fisKopyala, prova, referans, plan, planMadde, vaka, metinSec, sirketKaydet, sirketSec, sirketGenel, sirketSil, model, ayar, hassasiyet, ayarKaydet, ayarDugmesi, sektorProfili, duzeltmeler, notAl, pencere, rehberAc, kaydet, yenile, cik, yedekSorusu, yedekUygula, windows, onayla };
+  const u = { ortam: mobil ? 'pwa' : 'masaustu', durumu, dinliyor: () => isListening || isStarting, tikla, sec, anahtar, panel, kapat, dinle, kanal, sesKaynagi, sesYenile, dil, hiz, cevapla, ekranTara, kurtarma, kart, cevir, dondur, duzenleme, takip, durdur, sohbetTemizle, kaydir, uc, opaklik, yazi: yaziBoyu, dosya, fatura, arac, fisDoldur, bolum, masraf, mevzuat, modul, hesapla, form, alan, kvOran, kalem, beyanname, beyanSifir, belge, oneri, kalemCikar, donem, studyo, indir, fisHesapla, fisKopyala, prova, referans, plan, planMadde, vaka, metinSec, sirketKaydet, sirketSec, sirketGenel, sirketSil, model, ayar, hassasiyet, ayarKaydet, ayarDugmesi, sektorProfili, duzeltmeler, notAl, pencere, rehberAc, kaydet, yenile, cik, yedekSorusu, yedekUygula, windows, onayla };
   const hataYaz = (e) => bildir({ mesaj: stripIpcPrefix((e && e.message) || 'Komut çalıştırılamadı.'), tur: 'err' });
   if (!mobil) bridge.on('sesli-komut', (m, ek) => { if (typeof m === 'string') calistir(m, { kaynak: 'rehber', oturum: Number(ek && ek.no) || 0 }).then((r) => { if (ek && ek.acik && r.anlasildi && !r.secim) rehberiBirak(true); }).catch(hataYaz); }); // ek.acik: çubuk yanıt bekliyor; iş burada bittiyse kapanır
 

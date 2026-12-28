@@ -36,6 +36,8 @@ function pwaHtml(html, version) {
   const scripts = scriptList(html);
   if (/<[^>]+\son[a-z]+\s*=/i.test(html.replace(/<style>[\s\S]*?<\/style>/g, ''))) throw new Error('index.html içinde satır içi olay işleyici var.');
   let out = replaceOnce(html, "form-action 'none'\">", "form-action 'none'; manifest-src 'self'\">", 'CSP satırı');
+  // Masaüstünde Gist isteğini ana süreç yapar; telefonda sayfa yapar, bu yüzden adres yalnız PWA satırına eklenir
+  out = replaceOnce(out, 'wss://api.deepgram.com;', 'wss://api.deepgram.com https://api.github.com;', 'CSP connect-src');
   out = replaceOnce(out, '<meta charset="UTF-8">', [
     '<meta charset="UTF-8">',
     '  <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover, interactive-widget=resizes-content">',

@@ -195,11 +195,11 @@ if (typeof document !== 'undefined' && typeof store !== 'undefined' && window.ME
     if (window.electronAPI) a.addEventListener('click', (e) => { e.preventDefault(); bridge.invoke('baglanti-ac', uri).then((ok) => { if (!ok) showToast('Bağlantı açılamadı.', 'err'); }, () => showToast('Bağlantı açılamadı.', 'err')); });
     return a;
   }
-  function madde(m) {
+  function madde(m, dogrulanmadi) { // süre uzatımı varsa takvim düğmesi (renderer/vergi_takvimi.js)
     const k = el('article', `mv-madde mv-${m.statu}`); const ust = el('div', 'mv-ust'); ust.append(el('b', '', m.baslik), el('span', 'mv-statu', STATU[m.statu] || STATU.belirsiz)); k.append(ust);
     const t = [['Yayım', m.yayim || 'belirtilmemiş'], ['Yürürlük', m.yururluk || 'belirtilmemiş'], ...(m.son ? [['Son tarih', m.son]] : [])]; const s = el('div', 'mv-tarih'); t.forEach(([a, b]) => { const x = el('span', '', `${a}: `); x.append(el('b', '', b)); s.append(x); }); k.append(s);
     if (m.ozet) k.append(el('p', '', m.ozet)); if (m.etki) { const p = el('p', 'mv-etki'); p.append(el('b', '', 'Muhasebeye etkisi: '), m.etki); k.append(p); }
-    k.append(m.link ? baglanti(m.link, `Resmî sayfayı aç (${new URL(m.link).hostname.replace(/^www\./, '')})`, 'mv-link') : el('p', 'mv-uyari', 'Resmî bağlantı bulunamadı; uygulamadan önce resmî siteden doğrula.')); return k;
+    k.append(m.link ? baglanti(m.link, `Resmî sayfayı aç (${new URL(m.link).hostname.replace(/^www\./, '')})`, 'mv-link') : el('p', 'mv-uyari', 'Resmî bağlantı bulunamadı; uygulamadan önce resmî siteden doğrula.')); const uz = window.TAKVIM_UZATMA && !dogrulanmadi && window.TAKVIM_UZATMA.dugme(m); if (uz) k.append(uz); return k;
   }
   function bolum(tur) {
     const { kutu, bos } = TUR[tur]; const d = veri_(); const s = d[tur]; const h = d.deneme && d.deneme[tur]; kutu.textContent = '';
@@ -207,7 +207,7 @@ if (typeof document !== 'undefined' && typeof store !== 'undefined' && window.ME
     if (!s) { kutu.append(el('p', 'hint', 'Henüz taranmadı.')); return; }
     kutu.append(el('p', 'hint', `${zaman(s.an)} · ${s.model}`));
     if (s.aramasiz) kutu.append(el('p', 'mv-uyari', 'DOĞRULANMADI: model Google araması yapmadan yanıt verdi. Bu bilgilere dayanarak işlem yapma.'));
-    if (s.maddeler.length) s.maddeler.forEach((m) => kutu.append(madde(m))); else kutu.append(el('p', '', bos));
+    if (s.maddeler.length) s.maddeler.forEach((m) => kutu.append(madde(m, s.aramasiz))); else kutu.append(el('p', '', bos));
     if (s.kaynaklar.length) { const k = el('div', 'mv-kaynak'); k.append(el('span', 'hint', 'Google’ın kullandığı kaynaklar:')); s.kaynaklar.forEach((x) => k.append(baglanti(x.uri, x.resmi ? x.ad : `${x.ad} (resmî değil)`, x.resmi ? 'mv-link' : 'mv-link mv-dis'))); kutu.append(k); }
     if (s.aramalar.length) { const k = el('div', 'mv-kaynak'); k.append(el('span', 'hint', 'Google aramaları:')); s.aramalar.forEach((q) => k.append(baglanti(`https://www.google.com/search?q=${encodeURIComponent(q)}`, q, 'mv-link mv-dis'))); kutu.append(k); }
   }

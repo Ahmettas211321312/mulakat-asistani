@@ -384,6 +384,21 @@
     .mv-tarih { display: flex; flex-wrap: wrap; gap: 2px 14px; font-size: 12px; } .mv-uyari { color: var(--uyari); }
     .mv-link { align-self: flex-start; font-size: 12px; color: var(--vurgu-acik); } .mv-dis { color: var(--yazi-3); } .mv-kaynak { display: flex; flex-wrap: wrap; align-items: baseline; gap: 3px 10px; }
 
+    /* ---------- Alt sekmeler ve yeni modüller (renderer/modul_arayuz.js) ----------
+     * "ana" dışındaki sekmede panelin kendi öğeleri gizlenir; hiçbiri taşınmaz ya da değiştirilmez */
+    .ms-sekme.alt-sekme { flex: 0 0 auto; flex-wrap: nowrap; width: 100%; } .alt-sekme button { position: relative; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; } .alt-sekme button.uyarili::after { content: ''; position: absolute; top: 4px; right: 4px; width: 6px; height: 6px; background: var(--uyari); border-radius: 50%; }
+    .alt-bolum { display: none; } .alt-bolum.acik, .alt-ic { display: flex; flex-direction: column; gap: 9px; min-width: 0; } .alt-ic:empty { display: none; }
+    [data-alt]:not([data-alt="ana"]) > :not(.label, .alt-sekme, .alt-bolum) { display: none !important; }
+    .alt-bolum button { align-self: flex-start; } .alt-bolum .row { flex-wrap: wrap; } .alt-bolum details { padding: 6px 10px; background: var(--y1); border: 1px solid var(--cizgi); border-radius: 8px; } .alt-bolum summary { font-size: 12px; font-weight: 600; color: var(--yazi-2); }
+    #provaPanel .alt-bolum textarea { min-height: 60px; } .st-form textarea { width: 100%; resize: vertical; }
+    .birak { display: flex; flex-direction: column; align-items: flex-start; gap: 6px; padding: 12px; border: 1px dashed var(--cizgi-2); border-radius: 10px; } .birak.ustunde { background: var(--vurgu-zemin); border-color: var(--vurgu-cizgi); } .cm-dosya { display: grid; grid-template-columns: repeat(auto-fit, minmax(200px, 1fr)); gap: 9px; }
+    .tk-liste { display: grid; grid-template-columns: repeat(auto-fill, minmax(min(100%, 300px), 1fr)); gap: 7px; } .tk-kalem { display: flex; flex-direction: column; gap: 4px; min-width: 0; padding: 9px 11px; overflow-wrap: anywhere; background: var(--y1); border: 1px solid var(--cizgi); border-radius: 8px; } .tk-kalem.tk-acil { background: var(--hata-zemin); border-color: var(--hata-cizgi); } .tk-kalem.tk-bekle { border-color: var(--uyari-cizgi); }
+    .tk-ust { display: flex; justify-content: space-between; align-items: baseline; gap: 10px; } .tk-kalan { flex: 0 0 auto; font-variant-numeric: tabular-nums; } .tk-acil .tk-kalan { color: var(--hata); } .tk-tarih { font-variant-numeric: tabular-nums; }
+    .kl-donem { justify-content: space-between; } .kl-tam { color: var(--onay); } .kl-liste { display: flex; flex-direction: column; } .kl-madde { padding: 5px 0; border-bottom: 1px solid var(--cizgi); } .kl-madde .chk { white-space: normal; } .kl-bitti { color: var(--yazi-3); text-decoration: line-through; }
+    .hh-sonuc { font-size: 15px; font-weight: 600; font-variant-numeric: tabular-nums; } .erp-satir { margin-top: 7px; padding-top: 7px; border-top: 1px solid var(--cizgi); } .erp-satir select { flex: 0 1 auto; min-width: 0; }
+    .bf-aciklama, .bv-not { min-width: 0; overflow-wrap: anywhere; } .bv-not { color: var(--yazi-2); } .bf-kod { width: 108px; } .bf-kural { display: grid; grid-template-columns: minmax(0, 2fr) minmax(0, 1fr) minmax(0, 1fr) auto; gap: 4px; padding: 6px 0; border-bottom: 1px solid var(--cizgi); } .bf-kelime { grid-column: 1 / -1; }
+    .sz-kesinti { padding: 6px 0; border-top: 1px solid var(--cizgi); } .sz-var > b { color: var(--uyari); } .sz-liste { margin: 0; padding-left: 17px; line-height: 1.5; } .sn-bolum { display: grid; grid-template-columns: repeat(auto-fit, minmax(190px, 1fr)); gap: 5px 12px; } #senkronKutu .chk { white-space: normal; } #senkronKutu .row { flex-wrap: wrap; }
+
     /* ---------- Genişlik ---------- */
     @media (max-width: 559px) { /* altı mod, dar pencerede (varsayılan 460 px dahil) kırpılmasın diye ikinci satıra iner */
       .topbar { flex-wrap: wrap; } .mod-secici { order: 9; flex: 1 1 100%; } .mod-secici button { flex: 1 1 0; padding-inline: 2px; }
@@ -840,6 +855,8 @@
         <label class="chk" style="flex:1; display:none;" title="Dinle açıkken konuşma metninde yalnız bu söz aranır; komut cümlesi soru akışına ve cevaba girmez. Ek ücret yoktur."><input id="sesliKomutChk" type="checkbox"> Sesli Komut ("Hey Copilot, ...")</label>
         <button id="komutlarBtn" class="esnek" title="&quot;Hey Copilot&quot; dedikten sonra söyleyebileceğin bütün komutlar">Sesli Komut Listesi</button>
       </div>
+      <div class="ayar-bas">Cihazlar arası senkron</div>
+      <div id="senkronKutu"></div>
       <div class="ayar-bas">Yedek ve sürüm</div>
       <div class="row" style="flex-wrap:wrap;">
         <button id="yedekExportBtn" class="esnek" title="Profiller, CV/STAR, düzenlenmiş cevaplar, notlar, şirket hafızası, masraf fişleri ve prova geçmişini tek dosyaya yazar">Yedeği Dışa Aktar (JSON)</button>
@@ -932,6 +949,9 @@
   <script src="renderer/grafik.js"></script>
   <script src="renderer/xlsx_yaz.js"></script>
   <script src="renderer/studyo.js"></script>
+  <script src="renderer/fis_ortak.js"></script>
+  <script src="renderer/erp_aktar.js"></script>
+  <script src="renderer/modul_arayuz.js"></script>
   <script src="renderer/ubl.js"></script>
   <script src="renderer/fatura.js"></script>
   <script src="renderer/fatura_akis.js"></script>
@@ -948,6 +968,15 @@
   <script src="renderer/vaka.js"></script>
   <script src="renderer/vaka_akis.js"></script>
   <script src="renderer/mevzuat.js"></script>
+  <script src="renderer/vergi_takvimi.js"></script>
+  <script src="renderer/kapanis_liste.js"></script>
+  <script src="renderer/cari_mutabakat.js"></script>
+  <script src="renderer/sozlesme.js"></script>
+  <script src="renderer/hizli_hesap.js"></script>
+  <script src="renderer/ubl_toplu.js"></script>
+  <script src="renderer/banka_fis.js"></script>
+  <script src="renderer/basvuru.js"></script>
+  <script src="renderer/senkron.js"></script>
   <script src="renderer/arayuz.js"></script>
   <script src="renderer/sesli_niyet.js"></script>
   <script src="renderer/sesli_komut.js"></script>

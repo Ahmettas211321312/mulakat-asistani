@@ -170,7 +170,7 @@ if (typeof document !== 'undefined' && typeof store !== 'undefined' && window.FA
     if (l.length) r.appendChild(dugme('Tümünü .xlsx İndir', 'teal', (e) => U.indir('xlsx-write', { ad: 'e-Fatura Fişleri', sayfalar: X.topluSayfalar([...l.map((x) => ({ dosya: x.dosya, u: x.u, s: x.s, durum: x.s.tamam ? 'Fiş hazır' : x.s.hatalar.map((y) => y.mesaj).join(' ') })), ...olaylar.map((x) => ({ dosya: x.dosya, u: x.u, mukerrer: x.mukerrer, durum: x.mukerrer ? `Mükerrer (${x.neden}): fiş üretilmedi` : x.hata }))], XY) }, e.currentTarget))); if (r.children.length) k.appendChild(r);
     k.appendChild(el('div', 'hint', 'Dosyalar bu cihazdan çıkmaz ve kaydedilmez. Mükerrer kontrolü bu oturumu kapsar; liste temizlenince ya da uygulama kapanınca sıfırlanır.')); kok.appendChild(k);
   }
-  async function xmlYukle(dosyalar) {
+  async function xmlYukle(dosyalar, sessiz = false) {
     const l = [...dosyalar]; if (!l.length) return false; if (yukleniyor) { showToast('XML dosyaları okunuyor; bitmesini bekle.', 'info'); return false; } yukleniyor = true; xBtn.disabled = true; const yeni = []; let mukerrer = 0; let okunamayan = 0; const f0 = firmaYaz(); if (f0 && !X.vknGecerli(f0)) showToast('Firmanın VKN/TCKN\'si hatalı görünüyor; yön belgelerden bulunacak.', 'info');
     try {
       for (let i = 0; i < l.length; i++) {
@@ -185,8 +185,10 @@ if (typeof document !== 'undefined' && typeof store !== 'undefined' && window.FA
         if (i % 4 === 3) await new Promise((r) => { setTimeout(r, 0); }); // çok dosyada pencere donmasın
       }
     } finally { yukleniyor = false; xBtn.disabled = false; durumEl.textContent = ''; }
-    hesapla(); const sorun = [mukerrer ? `${mukerrer} mükerrer belge: ikinci kez fiş üretilmedi.` : '', okunamayan && (yeni.length || mukerrer) ? `${okunamayan} dosya okunamadı; nedeni listede.` : ''].filter(Boolean).join(' '); if (sorun) showToast(sorun, 'err'); if (yeni.length === 1) kartAc(yeni[0]);
+    hesapla(); const sorun = [mukerrer ? `${mukerrer} mükerrer belge: ikinci kez fiş üretilmedi.` : '', okunamayan && (yeni.length || mukerrer) ? `${okunamayan} dosya okunamadı; nedeni listede.` : ''].filter(Boolean).join(' '); if (sorun) showToast(sorun, 'err'); if (yeni.length === 1 && !sessiz) kartAc(yeni[0]);
     if (!mukerrer && !yeni.length) return showToast('Seçilen dosyalardan hiçbiri okunamadı; nedeni listede.', 'err'); return !mukerrer && !okunamayan; // mükerrer ya da okunamayan dosya sesli zinciri durdurur; geçerli belgeler listede kalır
   }
+  // Masraf → e-Fatura XML (renderer/ubl_toplu.js) aynı okuyucuyu, mükerrer kilidini ve fiş motorunu kullanır; belge listesi ortaktır
+  if (X) window.XML_FATURA = { yukle: (l) => xmlYukle(l, true), liste: () => xmller().filter((k) => k.s), olaylar: () => [...olaylar], turler, cikar, ac: (id) => { const k = kayitlar.find((x) => x.id === id); if (k) kartAc(k); }, turAta(id, tur) { const k = kayitlar.find((x) => x.id === id); if (!k || !k.s) return; k.secim = { ...k.secim, tur }; k.s = F.isle(k.s.belge, k.secim); if (k.kart && k.kart.isConnected) sonucKarti(k.s, k.secim, k.kart, k); listeCiz(); haber(); } };
   if (X && xBtn) { xBtn.addEventListener('click', () => { xSec.value = ''; xSec.click(); }); xSec.addEventListener('change', (e) => isBildir(e.target, xmlYukle(e.target.files || []))); [xYon, xFirma].forEach((x) => x.addEventListener('change', () => { if (xmller().length) hesapla(); })); }
 })();

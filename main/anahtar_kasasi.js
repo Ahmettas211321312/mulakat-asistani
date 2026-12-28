@@ -1,11 +1,11 @@
 'use strict';
 /*
- * API anahtarı kasası (gmKey, dgKey): diskte yalnız şifreli alan durur (gmKeyEnc / dgKeyEnc, safeStorage/DPAPI).
+ * API anahtarı kasası (gmKey, dgKey) ve senkron için GitHub belirteci (gistPat): diskte yalnız şifreli alan durur (gmKeyEnc / dgKeyEnc, safeStorage/DPAPI).
  * Güncel Electron'da asenkron API kullanılır. Asenkron yol yoksa, hazır değilse ya da bir kaydı açamazsa eski eşzamanlı API denenir
  * (Electron 45'te ikisi de vardır): anahtar, görüşme başında bir zaman aşımı yüzünden kaybolmuş görünmez.
  * Kasa kullanılamıyorsa anahtar yalnız o oturum için RAM’de kalır.
  */
-const SECRET_KEYS = ['gmKey', 'dgKey'];
+const SECRET_KEYS = ['gmKey', 'dgKey', 'gistPat'];
 const duzNesne = (v) => !!v && typeof v === 'object' && !Array.isArray(v);
 
 function kasaKur({ safeStorage, readDB, degisti = () => {}, uyar = (...a) => console.warn(...a), sureMs = 5000 }) {
@@ -36,7 +36,7 @@ function kasaKur({ safeStorage, readDB, degisti = () => {}, uyar = (...a) => con
 
   function sifrelenebilir() { return guvenli() && (yeniHazir || eskiHazir()); }
 
-  // Pencere açılmadan önce iki alanı aynı anda yükle.
+  // Pencere açılmadan önce alanları aynı anda yükle.
   async function hazirla() {
     if (!yeniVar() || !guvenli()) return false;
     try { yeniHazir = !!(await sureli(safeStorage.isAsyncEncryptionAvailable())); } catch (err) { uyar('[DB] Şifreleme hazır değil:'); }

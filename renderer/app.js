@@ -57,7 +57,7 @@ const store = {
  * 2. DOM, toast, ayarlar
  * ============================================================ */
 bridge.useSessionKeys?.();
-const secretValues = () => [store.data.gmKey, store.data.dgKey];
+const secretValues = () => [store.data.gmKey, store.data.dgKey, store.data.gistPat];
 veri.protectLogs(console, secretValues);
 const $ = (id) => document.getElementById(id);
 const popupRoot = $('popupRoot');

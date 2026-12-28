@@ -273,13 +273,19 @@
       case 'tts_ac': setTtsEnabled(true); return 'Sesli okuma a\u00e7\u0131ld\u0131.';
       case 'tts_kapat': setTtsEnabled(false); return 'Sesli okuma kapat\u0131ld\u0131.';
       case 'oku_son_cevap': { const a = getLatestAnswerText(); if (!a) return 'Okunacak cevap yok.'; speak(a, true); return 'Son cevap okunuyor.'; }
+      case 'modul': { const ad = root.MODUL && root.MODUL.nerede(arg); return ad && root.MODUL.ac(ad, arg) ? 'B\u00f6l\u00fcm a\u00e7\u0131ld\u0131.' : ''; }
+      case 'hesap': root.HIZLI_SOYLE(arg).then((r) => { if (r) { toast(r.ozet, 'ok'); speak(r.ozet); } else toast('Hesab\u0131 anlamad\u0131m.', 'info'); }).catch((e) => toast(e.message, 'err')); return '';
       case 'sor': return askQuestionInApp(arg) ? 'Cevap haz\u0131rlan\u0131yor.' : '';
       default: return '';
     }
   }
+  // Hesaplayıcı sözü ("65 bin brütün neti") ve yeni alt sekmeler: internet ve yapay zekâ kullanılmaz
+  const MODUL_SOZ = [['hesaplayici', /hesaplay\u0131c\u0131|hesap makine/], ['takvim', /vergi takvim|beyan takvim/], ['kapanis', /kapan\u0131\u015f (kontrol )?liste/], ['mutabakat', /(ekstre|cari) mutabakat/], ['sozlesme', /s\u00f6zle\u015fme/], ['banka', /banka (ekstre|fi\u015f)/], ['xml', /toplu (xml|e fatura|e-fatura)/], ['basvuru', /ba\u015fvuru/]];
   function runLocalFastCommand(raw) {
     const norm = normCmd(raw);
     if (!norm) return null;
+    if (root.HIZLI && root.HIZLI.cozumle(raw)) return { steps: [{ a: 'hesap', q: raw }], silent: true };
+    if (norm.split(' ').length <= 5 && !/nedir|nas\u0131l|ne zaman|\?/.test(norm)) { const m = MODUL_SOZ.find((x) => x[1].test(norm)); if (m) return { steps: [{ a: 'modul', q: m[0] }] }; }
     if (norm.split(' ').length > 4 || /(ne zaman|nedir|nas\u0131l|ka\u00e7|hangi|fark|\u00f6rnek|\?)/i.test(norm)) return null;
     const t = ' ' + norm + ' ';
     const has = (list) => list.some((w) => t.includes(' ' + normCmd(w) + ' '));

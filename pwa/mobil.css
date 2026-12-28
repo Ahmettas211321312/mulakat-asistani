@@ -88,6 +88,10 @@ html.pwa, html.pwa body { height: 100vh; height: 100dvh; background: #121216; ov
   .pwa .ms-tablo table { font-size: 13px; } .pwa .ms-tablo td { padding: 6px 4px; min-width: 0; } .pwa .ms-tablo th { padding: 6px 4px; }
   .pwa .ms-kalem { grid-template-columns: minmax(0, 1fr) minmax(0, 1fr) 44px; padding-bottom: 8px; border-bottom: 1px solid var(--cizgi); } .pwa .ms-kalem > :nth-child(2) { grid-column: span 2; } .pwa .ms-kalem > button { margin: 0; }
 
+  /* Alt sekmeler ve yeni modüller: dar telefonda sekmeler eşit bölünür, yazı iki satıra inebilir */
+  .pwa .alt-sekme button { flex: 1 1 0; min-width: 0; padding: 6px 3px; font-size: 13px; line-height: 1.2; white-space: normal; } .pwa .alt-bolum summary { min-height: 44px; display: flex; align-items: center; font-size: 15px; } .pwa .alt-bolum .hint { font-size: 13px; } .pwa .tk-kalem { font-size: 14.5px; }
+  .pwa .bf-kod { width: 112px; } .pwa .bf-kural { grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); } .pwa .alt-bolum.acik::after { content: ''; flex: 0 0 120px; }
+
   /* Mevzuat */
   .pwa #mevzuatPanel > .row > button { flex: 1 1 46%; min-height: 48px; font-size: 15px; } .pwa #mevzuatPanel .mv-bolum { padding-bottom: 0; font-size: 14.5px; } .pwa .mv-ust b { font-size: 15px; }
   .pwa .mv-tarih, .pwa .mv-statu { font-size: 13px; } .pwa .mv-link { display: inline-flex; align-items: center; min-height: 44px; font-size: 14px; } .pwa #mevzuatPanel::after { content: ''; flex: 0 0 120px; } /* son bağlantı yüzen mikrofon düğmesinin altında kalmasın */

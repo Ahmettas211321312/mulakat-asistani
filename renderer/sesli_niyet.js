@@ -73,6 +73,8 @@
     'masraf.yukle': ['masraf fisi', 'yukle', G, ['fiş yükle', 'harcama belgesi ekle', 'masraf fotoğrafı çek'], ['masraf fişi modunu aç', 'fatura görseli yükle', 'yedekten geri yükle']],
     'masraf.sekme': ['masraf bolumu', 'ac', G, [['iş avansı dosyası aç', { masrafyer: 'seyahat' }], ['harcama panosuna geç', { masrafyer: 'pano' }], ['şirket gider politikasını aç', { masrafyer: 'politika' }]], ['masraf fişi yükle', 'gecikme panelini aç', 'şirketi seç']],
     'panel.mevzuat': ['mevzuat paneli', 'ac-kapat', G, [['resmî gazete duyurularını göster', AC], ['mevzuat bölümünden çık', KAP]], ['mevzuatı kontrol et', 'mevzuat geçerlilik tarihlerini aç']],
+    modul: ['alt sekme', 'ac', G, [['maaş hesaplayıcısına geç', { modul: 'hesaplayici' }], ['iş başvurularımı göster', { modul: 'basvuru' }]], ['hesapla', 'mevzuatı aç']],
+    hesap: ['hizli hesap', 'hesapla', G, [['65 bin brütün netini hesapla', { metin: '65 bin brütün netini hesapla' }]], ['fişi yeniden hesapla', 'hesaplayıcıyı aç']],
     'mevzuat.kritik': ['kritik mevzuat', 'tara', G, ['kritik vergi duyurularına bak'], ['mevzuatı aç', 'mevzuatı kontrol et']],
     'mevzuat.haftalik': ['haftalik mevzuat ozeti', 'hazirla', G, ['bu haftanın mevzuat özetini çıkar'], ['görüşme özeti hazırla', 'mevzuatı aç']],
     'panel.prova': ['prova', 'ac-kapat', G, [['mülakat provası yapalım', AC], ['provayı bitir', KAP]], ['provaya ekle', 'provayı açma']],

@@ -46,6 +46,7 @@
   const isDbKey = (k) => typeof k === 'string' && !!k && !/Enc$|^(?:__proto__|constructor|prototype|masraf:)/.test(k);
   // Masaüstündeki safeStorage mobilde bulunmaz. Uygulama açılışta geçici anahtar kipini seçer.
   let sessionKeys = false;
+  let oturumPat = ''; // GitHub belirteci (senkron)
   const PERSIST_FLAG = 'copilotpro_persist_keys';
   let persistKeys = false;
   try { persistKeys = root.localStorage.getItem(PERSIST_FLAG) === '1'; } catch {}
@@ -59,6 +60,7 @@
         for (const key of privateKeys) {
           if (typeof current[key] === 'string' && current[key]) writeKey(key, current[key]);
         }
+        if (oturumPat && !current.gistPat) writeKey('gistPat', oturumPat);
       }
       return true;
     }
@@ -71,7 +73,7 @@
   const failedWrites = new Set();
   const neden = {}; // anahtar → yazılamama nedeni (ekranda söylenir)
   const dbStatus = () => ({ temporary: persistKeys ? [] : [...privateKeys], writeFailed: failedWrites.size > 0, failed: [...failedWrites], neden: { ...neden } });
-  const privateKeys = new Set(['gmKey', 'dgKey']);
+  const privateKeys = new Set(['gmKey', 'dgKey', 'gistPat']);
   function useSessionKeys() {
     if (persistKeys) return;
     sessionKeys = true;
@@ -142,6 +144,7 @@
     is.forEach((x) => { if (x.metin === undefined) bilinen.delete(x.ad); else bilinen.set(x.ad, { surum: x.yeni, metin: x.metin }); });
   }
   function writeKey(key, value) {
+    if (key === 'gistPat') oturumPat = typeof value === 'string' ? value : ''; // kalıcı saklama kapalıysa yalnız bu oturumda
     if (sessionKeys && privateKeys.has(key)) value = undefined;
     if (!isDbKey(key)) return;
     try {
@@ -364,6 +367,16 @@
   }
   root.navigator?.serviceWorker?.addEventListener?.('message', (e) => { if (e.data === 'mevzuat-ac') emit('mevzuat-ac'); });
 
+  /* ---------- Senkron: kullanıcının kendi Gist'i (yalnız şifreli paket gider) ---------- */
+  async function gistIstek(o) {
+    const yol = String(o && o.yol); const tek = /^\/gists\/[0-9a-f]{20,40}$/.test(yol); const izin = { GET: tek || yol === '/gists?per_page=100', PATCH: tek, POST: yol === '/gists' };
+    if (izin[o.yontem] !== true) throw new Error('İzin verilmeyen Gist isteği.');
+    let pat = oturumPat; if (!pat) { try { pat = JSON.parse(root.localStorage.getItem(`${PREFIX}gistPat`)) || ''; } catch { pat = ''; } }
+    if (!pat) throw new Error('GitHub belirteci kayıtlı değil.');
+    const res = await root.fetch(`https://api.github.com${yol}`, { method: o.yontem, redirect: 'error', cache: 'no-store', credentials: 'omit', referrerPolicy: 'no-referrer', headers: { accept: 'application/vnd.github+json', authorization: `Bearer ${pat}`, 'x-github-api-version': '2022-11-28', ...(o.govde ? { 'content-type': 'application/json' } : {}) }, ...(o.govde ? { body: JSON.stringify(o.yontem === 'POST' ? { ...o.govde, public: false } : o.govde) } : {}) });
+    let json = null; try { json = await res.json(); } catch { /* hata sayfası */ } return { status: res.status, json };
+  }
+
   const versionMeta = document.querySelector('meta[name="application-version"]');
   const version = (versionMeta && versionMeta.content) || '-';
 
@@ -392,7 +405,9 @@
     'update-status': () => ({ status: 'off', current: version, reason: 'Mobil sürüm' }),
     'update-install': () => false,
     'bildirim-izin': bildirimIzin,
-    'bildirim-gonder': bildirimGonder
+    'bildirim-gonder': bildirimGonder,
+    'gist-istek': gistIstek,
+    'senkron-kaydet': (paket) => download(`CopilotPRO_Senkron_${stamp()}.json`, String(paket || ''), 'application/json')
   };
 
   root.copilot = {

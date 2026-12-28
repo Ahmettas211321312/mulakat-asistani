@@ -119,7 +119,7 @@ function sayfaAc({ seed = {}, mobil = false, invoke = {} } = {}) {
   };
   const yay = (k, ...a) => (dinleyen[k] || []).forEach((f) => f(...a)); const sus = () => {};
   const ctx = vm.createContext({
-    console: { log: sus, info: sus, warn: sus, debug: sus, error: sus }, crypto: require('node:crypto').webcrypto, copilot: bridge, WebSocket: WS, Event: Olay, structuredClone, Response, ReadableStream, TextEncoder, TextDecoder, URL, URLSearchParams, AbortSignal, AbortController, Uint8Array,
+    console: { log: sus, info: sus, warn: sus, debug: sus, error: sus }, crypto: require('node:crypto').webcrypto, copilot: bridge, WebSocket: WS, Event: Olay, structuredClone, Response, ReadableStream, TextEncoder, TextDecoder, btoa, atob, URL, URLSearchParams, AbortSignal, AbortController, Uint8Array,
     Date: class extends Date { static now() { return now; } constructor(...a) { super(...(a.length ? a : [now])); } }, performance: { now: () => now }, navigator: { onLine: true }, location: { reload: sus }, history: { state: null, pushState: sus, back: sus }, matchMedia: () => ({ matches: false, addEventListener: sus }),
     MutationObserver: class { observe() {} disconnect() {} }, setTimeout: sayfa.zaman, clearTimeout: (k) => sayfa.zamanlar.delete(k), setInterval: () => 0, clearInterval: sus, requestAnimationFrame: (f) => sayfa.zaman(f, 16), cancelAnimationFrame: (k) => sayfa.zamanlar.delete(k), document, addEventListener: sus
   });

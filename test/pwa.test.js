@@ -31,9 +31,9 @@ test('renderer dosyaları birebir aynı (çatallama yok) ve index.html\'deki sı
   assert.deepStrictEqual(order, ['pwa/kopru.js', ...list, 'pwa/mobil.js']);
   order.forEach((f) => assert.ok(fs.existsSync(path.join(OUT, f)), f));
 });
-test('CSP: masaüstü satırına yalnızca manifest-src eklenir; masaüstü index.html PWA izi taşımaz', () => {
+test('CSP: masaüstü satırına yalnızca manifest-src ve senkron için api.github.com eklenir; masaüstü index.html PWA izi taşımaz', () => {
   const csp = (h) => h.match(/http-equiv="Content-Security-Policy" content="([^"]+)"/)[1];
-  assert.strictEqual(csp(outFile('index.html')), `${csp(src('index.html'))}; manifest-src 'self'`);
+  assert.strictEqual(csp(outFile('index.html')), `${csp(src('index.html')).replace('wss://api.deepgram.com;', 'wss://api.deepgram.com https://api.github.com;')}; manifest-src 'self'`);
   assert.ok(!/manifest\.webmanifest|serviceWorker|kopru\.js|mobil\.(?:css|js)/.test(src('index.html')));
 });
 test('viewport-fit=cover, klavye düzeni, koyu tema, dizine eklenmeme; satır içi betik/olay yok', () => {

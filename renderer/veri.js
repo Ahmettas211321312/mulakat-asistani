@@ -6,7 +6,7 @@
 }(typeof self !== 'undefined' ? self : this, () => {
   'use strict';
   const object = x => !!x && typeof x === 'object' && !Array.isArray(x);
-  const validKey = k => k && !/^(?:__proto__|prototype|constructor|gmKey|dgKey|gmKeyEnc|dgKeyEnc|apiKey|token|password|authorization|secret)$/i.test(k);
+  const validKey = k => k && !/^(?:__proto__|prototype|constructor|gmKey|dgKey|gistPat|gmKeyEnc|dgKeyEnc|gistPatEnc|apiKey|token|password|authorization|secret)$/i.test(k);
   function fields(src, names) {
     const out = {};
     for (const k of names.split(' ')) {
@@ -72,6 +72,16 @@
         ...(object(d.kapanis) && Array.isArray(d.kapanis.fisler) ? { kapanis: { fisler: d.kapanis.fisler.filter(i => typeof i === 'string' && /^[\w-]{1,40}$/.test(i)).slice(0, M.fis), iz: met(d.kapanis.iz, 120) } } : {}) }))
     };
   }
+  /* Takvim uzatmaları, kapanış listesi, başvuru panosu, banka kuralları ve kayıtlı kur: yalnız bilinen alanlar, sınırıyla */
+  const harita = (x, n, f) => Object.fromEntries(Object.entries(object(x) ? x : {}).filter(([k]) => validKey(k) && k.length <= 60).slice(0, n).map(([k, y]) => [k, f(y)]).filter(([, y]) => y !== null));
+  const BASVURU_ASAMA = ['basvuru', 'ik', 'teknik', 'teklif', 'ret'];
+  const defter = {
+    vergiUzatma: x => harita(x, 500, y => (object(y) && gun(y.tarih) ? { tarih: y.tarih, not: met(y.not, 240), link: met(y.link, 500), ts: say(y.ts, 1e14) || 0 } : null)),
+    kapanisListesi: x => { const y = object(x) ? x : {}; return { donem: harita(y.donem, 400, d => harita(d, 300, t => say(t, 1e14))), ozel: (Array.isArray(y.ozel) ? y.ozel : []).filter(o => object(o) && kimlikli(o) && ['ay', 'uc', 'yil'].includes(o.tur) && met(o.ad, 120)).slice(0, 200).map(o => ({ id: o.id, tur: o.tur, ad: met(o.ad, 120) })) }; },
+    basvurular: x => (Array.isArray(x) ? x : []).filter(o => object(o) && kimlikli(o) && validKey(met(o.sirket, 80))).slice(0, 300).map(o => ({ id: o.id, sirket: met(o.sirket, 80), pozisyon: met(o.pozisyon, 100), asama: sec(o.asama, BASVURU_ASAMA, 'basvuru'), tarih: gun(o.tarih), beklenti: met(o.beklenti, 60), teklif: met(o.teklif, 60), ilan: met(o.ilan, 12000), sorular: met(o.sorular, 6000), notlar: met(o.notlar, 6000), ts: say(o.ts, 1e14) || 0 })),
+    bankaKurallari: x => (Array.isArray(x) ? x : []).filter(object).slice(0, 200).map(o => ({ id: met(o.id, 40), ad: met(o.ad, 60), kelime: met(o.kelime, 300), yon: sec(o.yon, ['giris', 'cikis', 'her'], 'her'), hesap: met(o.hesap, 24) })),
+    hizliKur: x => (object(x) && gun(x.tarih) ? { tarih: x.tarih, an: say(x.an, 1e14) || 0, kur: harita(x.kur, 10, k => (object(k) && say(k.alis, 1e5) > 0 && say(k.satis, 1e5) > 0 ? { alis: k.alis, satis: k.satis } : null)) } : {})
+  };
   // Yedek biçimi 2'yi okuyan sürümün tanımadığı alan ya da hesap var mı? (temizlenmiş masraf verisi; yedek.js FORMAT_ODEME)
   const masrafYeniAlan = m => Object.values(m).some(({ politika: p, fisler, dosyalar }) => !!(p.kapaliDonem || p.vkn || p.karsi === '320') || dosyalar.some(d => !!d.cari)
     || fisler.some(f => !!(f.odeme || f.belgesiz || f.karsi === '320' || f.belge.aliciVkn || f.belge.aliciUnvan)));
@@ -82,6 +92,7 @@
   };
   function clean(k, v) {
     if (v == null) return v;
+    if (Object.hasOwn(defter, k)) return defter[k](v);
     if (Object.hasOwn(lists, k)) return Array.isArray(v) ? v.filter(object).map(x => fields(x, lists[k])) : [];
     if (k === 'kimlikProfil') return object(v) ? fields(v, 'surum yil lise universite ilce il smmm sirketler programlar isler detay askerlik ingilizce baslama ek') : {};
     if (!['companyProfiles', 'companyHistories', 'companyNotes', 'jdProfiles', 'planHazir', 'masraf'].includes(k)) return v;
@@ -100,7 +111,7 @@
   function redact(value, keys = []) {
     let s = String(value instanceof Error ? value.stack || value.message : value);
     for (const k of keys) if (typeof k === 'string' && k.length >= 4) s = s.split(k).join('[gizli]');
-    return s.replace(/AIza[\w-]{20,}|\b[a-f\d]{40}\b/gi, '[gizli]')
+    return s.replace(/AIza[\w-]{20,}|\bgh[pousr]_[A-Za-z0-9]{20,}|\bgithub_pat_\w{20,}|\b[a-f\d]{40}\b/gi, '[gizli]')
       .replace(/((?:x-goog-api-key|api[-_]?key|gmKey|dgKey|secret|password|access_token|[?&]key|authorization|token)["']?\s*[:=,]\s*["']?(?:(?:bearer|token)\s+)?|\bbearer\s+)[^\s"'&,}]+/gi, '$1[gizli]');
   }
   function scrub(x, keys) {

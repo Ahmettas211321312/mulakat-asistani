@@ -12,7 +12,7 @@ const SEND = new Set([
   'pencere-kucult', 'pencere-buyut',
   'uyandirma-ses', 'uyandirma-dur', 'uyandirma-tetik'
 ]);
-const INVOKE = new Set(['db-health', 'db-flush', 'db-path', 'capture-screen', 'export-log', 'export-backup', 'crop-screen', 'xlsx-write', 'xlsx-read', 'studio-save', 'belge-yakala', 'fis-ekran', 'rapor-pdf', 'app-info', 'web-fetch', 'update-status', 'update-install', 'uyandirma-durum', 'uyandirma-basla', 'sesli-islem', 'baglanti-ac', 'bildirim-izin', 'bildirim-gonder']);
+const INVOKE = new Set(['db-health', 'db-flush', 'db-path', 'capture-screen', 'export-log', 'export-backup', 'crop-screen', 'xlsx-write', 'xlsx-read', 'studio-save', 'belge-yakala', 'fis-ekran', 'rapor-pdf', 'app-info', 'web-fetch', 'update-status', 'update-install', 'uyandirma-durum', 'uyandirma-basla', 'sesli-islem', 'baglanti-ac', 'bildirim-izin', 'bildirim-gonder', 'tcmb-kur', 'gist-istek', 'senkron-kaydet']);
 const RECEIVE = new Set([
   'shortcut-conflict', 'cam-mode-changed', 'click-through-changed', 'trigger-screen-solve', 'trigger-ask',
   'trigger-cancel', 'trigger-refine', 'scroll-answers', 'llm-event', 'window-shown', 'update-status', 'goz-modu-changed', 'pencere-buyuk-changed', 'belge-isle', 'uyandirma-olay', 'sesli-komut', 'mevzuat-ac'
