@@ -350,6 +350,20 @@
   const XLSX_TUR = 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet';
   const studyoAd = (ad, u) => `CopilotPRO ${root.XLSXYAZ.dosyaAdi(ad)} ${stamp()}.${u}`;
 
+  /* ---------- Bildirim: Android Chrome'da new Notification() hata verir, service worker üzerinden gösterilir ---------- */
+  function bildirimIzin() {
+    if (!('Notification' in root) || !root.navigator.serviceWorker) return 'unsupported';
+    return root.Notification.permission === 'default' ? root.Notification.requestPermission() : root.Notification.permission;
+  }
+  async function bildirimGonder(o) {
+    if (!o || !('Notification' in root) || root.Notification.permission !== 'granted' || !root.navigator.serviceWorker) return false;
+    const reg = await root.navigator.serviceWorker.getRegistration();
+    if (!reg || !reg.active) return false;
+    await reg.showNotification(String(o.baslik || '').slice(0, 80), { body: String(o.metin || '').slice(0, 220), icon: 'icons/icon-192.png', tag: 'mevzuat', renotify: true, lang: 'tr' });
+    return true;
+  }
+  root.navigator?.serviceWorker?.addEventListener?.('message', (e) => { if (e.data === 'mevzuat-ac') emit('mevzuat-ac'); });
+
   const versionMeta = document.querySelector('meta[name="application-version"]');
   const version = (versionMeta && versionMeta.content) || '-';
 
@@ -376,7 +390,9 @@
     'studio-save': (o) => (o.tur === 'csv' ? download(studyoAd(o.ad, 'csv'), o.data, 'text/csv;charset=utf-8') : download(studyoAd(o.ad, 'png'), Uint8Array.from(atob(o.data), (c) => c.charCodeAt(0)), 'image/png')),
     'rapor-pdf': () => { root.print(); return ''; }, // Android yazdırma ekranı → "PDF olarak kaydet"
     'update-status': () => ({ status: 'off', current: version, reason: 'Mobil sürüm' }),
-    'update-install': () => false
+    'update-install': () => false,
+    'bildirim-izin': bildirimIzin,
+    'bildirim-gonder': bildirimGonder
   };
 
   root.copilot = {

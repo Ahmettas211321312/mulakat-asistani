@@ -1,13 +1,13 @@
 'use strict';
 /* ============================================================
  * Copilot PRO — Üst başlık: mod seçici, pencere düğmeleri ve alt şerit
- *  • Açık olan ekran tek yerde yazar: <html data-mod="canli | prova | studyo | beyan | masraf">. Araç çubuğu ve yerleşim buna göre CSS ile değişir.
+ *  • Açık olan ekran tek yerde yazar: <html data-mod="canli | prova | studyo | beyan | masraf | mevzuat">. Araç çubuğu ve yerleşim buna göre CSS ile değişir.
  *  • Panelleri açıp kapatan kod kendi dosyalarındadır; burada yalnız sonucu (style.display) okunur, hiçbir panelin davranışı değişmez.
  *  • Pencere düğmeleri yalnız masaüstündedir: istek preload.js listesinden geçer, ana süreç ana pencereyi ve ana çerçeveyi ayrıca doğrular.
  * ============================================================ */
 if (typeof document !== 'undefined' && typeof closePanels === 'function' && document.getElementById('canliBtn')) (() => {
   const html = document.documentElement;
-  const MOD = { prova: ['provaPanel', 'provaBtn'], studyo: ['studyoPanel', 'studyoBtn'], beyan: ['beyanPanel', 'beyanBtn'], masraf: ['masrafPanel', 'masrafBtn'] };
+  const MOD = { prova: ['provaPanel', 'provaBtn'], studyo: ['studyoPanel', 'studyoBtn'], beyan: ['beyanPanel', 'beyanBtn'], masraf: ['masrafPanel', 'masrafBtn'], mevzuat: ['mevzuatPanel', 'mevzuatBtn'] };
   const PANELLER = [...Object.values(MOD).map((x) => x[0]), 'settings', 'notesPanel', 'latPanel', 'komutPanel'];
   const acikMi = (id) => { const e = $(id); return !!e && e.style.display === 'flex'; };
 
@@ -26,7 +26,7 @@ if (typeof document !== 'undefined' && typeof closePanels === 'function' && docu
   ['canliBtn', 'anaMenuBtn'].forEach((id) => { $(id).onclick = () => { closePanels(); esitle(); }; });
 
   /* ---------- Alt şerit: canlı ses ve cevap alanı ----------
-   * Stüdyo, Beyan ve Masraf'ta kapalı başlar (tek satır kalır), Prova'da açık. Seçim uygulama açık kaldıkça durur.
+   * Stüdyo, Beyan, Masraf ve Mevzuat'ta kapalı başlar (tek satır kalır), Prova'da açık. Seçim uygulama açık kaldıkça durur.
    * Kapalıyken gelen cevap kaybolmaz: düğme kaç yeni cevap olduğunu yazar, açılınca son cevap görünür */
   const serit = $('altSeritBtn'); const acik = { prova: true };
   const kartSay = () => answerBox.querySelectorAll('.qa-card').length;

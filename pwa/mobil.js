@@ -74,7 +74,7 @@
   ['canliBtn', 'anaMenuBtn', 'qGenBtn', 'notesBtn', 'exportBtn', 'summaryBtn', 'tur2Btn', 'gozBtn'].forEach((id) => { if (el(id)) el(id).addEventListener('click', () => setMenu(false)); });
 
   /* ---------- 3) Panel açıkken tam ekran + Android geri tuşu paneli kapatır ---------- */
-  const panels = ['settings', 'notesPanel', 'provaPanel', 'studyoPanel', 'beyanPanel', 'masrafPanel', 'komutPanel'].map(el).filter(Boolean);
+  const panels = ['settings', 'notesPanel', 'provaPanel', 'studyoPanel', 'beyanPanel', 'masrafPanel', 'mevzuatPanel', 'komutPanel'].map(el).filter(Boolean);
   const anyOpen = () => panels.some((p) => p.style.display === 'flex');
   const isPanelState = () => !!(root.history.state && root.history.state.panel);
   let wasOpen = false;

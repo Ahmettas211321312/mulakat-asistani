@@ -23,6 +23,17 @@ self.addEventListener('activate', (e) => {
     .then(() => self.clients.claim()));
 });
 
+// Mevzuat bildirimine dokununca açık uygulama öne gelir ve sekme açılır; kapalıysa uygulama açılır
+self.addEventListener('notificationclick', (e) => {
+  e.notification.close();
+  e.waitUntil(self.clients.matchAll({ type: 'window', includeUncontrolled: true }).then((l) => {
+    const c = l.find((x) => x.url.startsWith(self.registration.scope));
+    if (!c) return self.clients.openWindow(ANA);
+    c.postMessage('mevzuat-ac');
+    return c.focus();
+  }));
+});
+
 self.addEventListener('fetch', (e) => {
   const req = e.request;
   if (req.method !== 'GET') return;

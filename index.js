@@ -5,7 +5,7 @@
  *            → LLM ağ köprüsü → Medya izni → Kısayollar → Yaşam döngüsü
  * ============================================================ */
 const {
-  app, BrowserWindow, globalShortcut, desktopCapturer, session, ipcMain, screen, clipboard, net, powerSaveBlocker, safeStorage, utilityProcess
+  app, BrowserWindow, globalShortcut, desktopCapturer, session, ipcMain, screen, clipboard, net, powerSaveBlocker, safeStorage, utilityProcess, Notification, shell
 } = require('electron');
 const fs = require('fs');
 const fsp = fs.promises;
@@ -26,6 +26,9 @@ try {
 } catch (err) {
   console.warn('[App] userData ayarlanamadı:', err && err.message);
 }
+
+// Windows bildirimi yalnız Başlat menüsü kısayolundaki kimlikle gösterir; kurulum paketi oraya package.json build.appId değerini yazar
+if (process.platform === 'win32' && app.isPackaged && typeof app.setAppUserModelId === 'function') app.setAppUserModelId('com.ahmet.copilotpro');
 
 const gotLock = app.requestSingleInstanceLock();
 if (!gotLock) app.quit();
@@ -863,6 +866,37 @@ function listeningState(active) {
   }
 }
 safeOn('listening-state', (e, active) => listeningState(active));
+
+/* ============================================================
+ * Mevzuat sekmesi (renderer/mevzuat.js): masaüstü bildirimi ve resmî bağlantı
+ * Sayfanın kendi Notification izni ve pencere açması kapalıdır; ikisi de buradan, denetlenerek yapılır
+ * ============================================================ */
+const acikBildirimler = new Set(); // başvurusu tutulmayan bildirimin tıklama olayı çöp toplayıcıyla kaybolur
+safeHandle('bildirim-izin', () => (Notification && Notification.isSupported() ? 'granted' : 'unsupported'));
+safeHandle('bildirim-gonder', (e, o) => {
+  if (listeningActive || !isPlainObject(o) || !Notification || !Notification.isSupported()) return false; // görüşmede ekran paylaşımına düşmesin
+  const metin = (x, n) => V.redact(typeof x === 'string' ? x : '', kasa.keys()).replace(/\s+/g, ' ').trim().slice(0, n);
+  const baslik = metin(o.baslik, 80);
+  if (!baslik) return false;
+  const b = new Notification({ title: baslik, body: metin(o.metin, 220) });
+  acikBildirimler.add(b);
+  if (acikBildirimler.size > 10) acikBildirimler.delete(acikBildirimler.values().next().value);
+  b.on('click', () => { acikBildirimler.delete(b); if (!winAlive()) return; showWindowInactive(); sendToRenderer('mevzuat-ac'); });
+  return new Promise((resolve) => { // gerçekten gösterildi mi: Windows'ta uygulamanın bildirimleri kapalıysa 'failed' gelir
+    const sure = setTimeout(() => resolve(false), 4000);
+    const son = (oldu) => { clearTimeout(sure); resolve(oldu); };
+    b.once('show', () => son(true));
+    b.once('failed', (_e, hata) => { console.warn('[Bildirim]', hata); acikBildirimler.delete(b); son(false); });
+    b.show();
+  });
+});
+safeHandle('baglanti-ac', async (e, url) => {
+  const adres = require('./renderer/mevzuat').acilabilir(url); // yalnız resmî siteler, Google kaynak yönlendirmesi ve Google araması
+  if (!adres) throw new Error('İzin verilmeyen adres.');
+  await shell.openExternal(adres);
+  return true;
+});
+
 // Pencere yenilenir, kapanır ya da çökerse dinleme, güç kilidi ve süren istekler bırakılır
 function releaseRenderer() {
   listeningState(false);

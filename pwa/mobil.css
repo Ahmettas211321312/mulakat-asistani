@@ -51,7 +51,7 @@ html.pwa, html.pwa body { height: 100vh; height: 100dvh; background: #121216; ov
   .pwa.panel-acik #toastBar { top: calc(64px + env(safe-area-inset-top)); }
 
   /* Panel açıkken panel kalan ekranın tamamını kullanır */
-  .pwa.panel-acik #settings, .pwa.panel-acik #notesPanel, .pwa.panel-acik #provaPanel, .pwa.panel-acik #studyoPanel, .pwa.panel-acik #beyanPanel, .pwa.panel-acik #masrafPanel, .pwa.panel-acik #komutPanel { flex: 1 1 auto; min-height: 0; max-height: none; margin-bottom: 0; gap: 10px; overscroll-behavior: contain; }
+  .pwa.panel-acik #settings, .pwa.panel-acik #notesPanel, .pwa.panel-acik #provaPanel, .pwa.panel-acik #studyoPanel, .pwa.panel-acik #beyanPanel, .pwa.panel-acik #masrafPanel, .pwa.panel-acik #mevzuatPanel, .pwa.panel-acik #komutPanel { flex: 1 1 auto; min-height: 0; max-height: none; margin-bottom: 0; gap: 10px; overscroll-behavior: contain; }
   .pwa.panel-acik #transcriptLabel, .pwa.panel-acik #transcriptBox, .pwa.panel-acik #transcriptLabel ~ .label, .pwa.panel-acik #answerBox, .pwa.panel-acik #latPanel { display: none !important; }
   .pwa #provaPanel > *, .pwa #notesPanel > * { flex-shrink: 0; }
   .pwa #notesPanel #cheatNotes { flex: 1 0 160px; max-height: none; }
@@ -88,6 +88,10 @@ html.pwa, html.pwa body { height: 100vh; height: 100dvh; background: #121216; ov
   .pwa .ms-tablo table { font-size: 13px; } .pwa .ms-tablo td { padding: 6px 4px; min-width: 0; } .pwa .ms-tablo th { padding: 6px 4px; }
   .pwa .ms-kalem { grid-template-columns: minmax(0, 1fr) minmax(0, 1fr) 44px; padding-bottom: 8px; border-bottom: 1px solid var(--cizgi); } .pwa .ms-kalem > :nth-child(2) { grid-column: span 2; } .pwa .ms-kalem > button { margin: 0; }
 
+  /* Mevzuat */
+  .pwa #mevzuatPanel > .row > button { flex: 1 1 46%; min-height: 48px; font-size: 15px; } .pwa #mevzuatPanel .mv-bolum { padding-bottom: 0; font-size: 14.5px; } .pwa .mv-ust b { font-size: 15px; }
+  .pwa .mv-tarih, .pwa .mv-statu { font-size: 13px; } .pwa .mv-link { display: inline-flex; align-items: center; min-height: 44px; font-size: 14px; } .pwa #mevzuatPanel::after { content: ''; flex: 0 0 120px; } /* son bağlantı yüzen mikrofon düğmesinin altında kalmasın */
+
   /* Cevap kartları */
   .pwa .label { align-items: center; }
   .pwa #transcriptBox { flex: 0 0 auto !important; min-height: 48px; max-height: 24vh; max-height: 24dvh; font-size: 15px; padding: 10px; overflow-wrap: anywhere; }
@@ -104,6 +108,13 @@ html.pwa, html.pwa body { height: 100vh; height: 100dvh; background: #121216; ov
   .pwa .takip-q { flex: 1 1 100%; }
   .pwa #latPanel { font-size: 13px; }
   .pwa #latStatus { padding: 10px 4px; }
+}
+
+/* Altı mod dar telefonda okunur kalsın: mod seçici ikinci satıra iner, marka ilk satırda görünür */
+@media (max-width: 559px) {
+  .pwa .topbar { flex-wrap: wrap; } .pwa .marka { display: flex; } .pwa .marka b { display: inline; }
+  .pwa .mod-secici { order: 9; flex: 1 1 100%; } .pwa .mod-secici button { flex: 1 1 auto; padding: 8px 1px; font-size: 13px; }
+  .pwa #toastBar, .pwa #sesliKart { top: calc(166px + env(safe-area-inset-top)); } .pwa.panel-acik #toastBar { top: calc(112px + env(safe-area-inset-top)); }
 }
 
 /* Klavye açıkken / yatay telefonda dikey alan dar: soru kutusunu ve boşlukları küçült */

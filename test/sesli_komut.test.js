@@ -61,6 +61,7 @@ test('Envanter: index.html\'deki her düğme, kutu, seçim ve dosya seçici ya b
     ...Object.fromEntries('dgKeyterms gmModel gmFallbackModel cvText starStories companyUrl companyInfoText jdUrl jdText kimlik_yil kimlik_ilce kimlik_il kimlik_lise kimlik_universite kimlik_smmm kimlik_sirketler kimlik_programlar kimlik_isler kimlik_detay kimlik_askerlik kimlik_ingilizce kimlik_baslama kimlik_ek provaAnswer studyoSoru xmlFirma rehberKisayol'.split(' ').map((x) => [x, YAZI])),
     dgKey: 'API anahtarı sesle girilmez', gmKey: 'API anahtarı sesle girilmez', yedekKeysChk: 'anahtarları düz metin yazan seçenek sesle açılmaz',
     kucultBtn: '"pencereyi küçült" bilgisayar komutudur: "Windows" diye başlar ve öndeki pencereye uygulanır (main/sesli_komut.js)', buyutBtn: '"pencereyi büyüt" bilgisayar komutudur: "Windows" diye başlar ve öndeki pencereye uygulanır (main/sesli_komut.js)',
+    mevzuatBildirimBtn: 'işletim sistemi izni ister: ekrandan elle açılır',
     altSeritBtn: 'yalnız alt şeridin yüksekliğini değiştirir, iş yapmaz; cevaplar için "canlı mülakata dön" vardır'
   };
   const s = src('index.html'); const govde = s.slice(s.indexOf('<body'), s.indexOf('<script src')); const hepsi = [...govde.matchAll(/<(?:button|input|select|textarea|details)\b[^>]*\bid="([^"]+)"/g)].map((m) => m[1]); const bagli = new Set(S.KAYIT.flatMap((k) => k.kontrol));

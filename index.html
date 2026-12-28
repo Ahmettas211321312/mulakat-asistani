@@ -108,7 +108,7 @@
     .subbar :is(select, button):hover { background: var(--y2); color: var(--yazi); }
     .subbar button.auto-on { background: var(--vurgu-zemin); border-color: var(--vurgu-cizgi); color: var(--vurgu-acik); }
     .aracbar:has(#camBtn.auto-on) :is(#tur2Btn, #summaryBtn, #exportBtn, #resetBtn) { display: none; } /* kamera modunda araç çubuğu tek satır kalsın */
-    html[data-mod="prova"] .subbar, html:is([data-mod="studyo"], [data-mod="beyan"], [data-mod="masraf"]) .aracbar { display: none; }
+    html[data-mod="prova"] .subbar, html:is([data-mod="studyo"], [data-mod="beyan"], [data-mod="masraf"]) .aracbar { display: none; } html[data-mod="mevzuat"] .aracbar { display: none; }
 
     /* ---------- Bildirimler: düzeni itmez ---------- */
     #ghostBanner { display: none; flex-shrink: 0; margin-bottom: 6px; padding: 4px 8px; font-size: 11px; text-align: center; color: var(--uyari); background: var(--uyari-zemin); border: 1px solid var(--uyari-cizgi); border-radius: 6px; }
@@ -142,7 +142,7 @@
     #altSeritBtn::after { content: ''; display: inline-block; width: 6px; height: 6px; margin: 0 1px 2px 7px; border: solid currentColor; border-width: 1.5px 1.5px 0 0; transform: rotate(135deg) translate(-2px, 2px); }
     #altSeritBtn[aria-expanded="false"]::after { margin-bottom: 0; transform: rotate(-45deg); } #altSeritBtn.yeni { background: var(--vurgu-zemin); color: var(--vurgu-acik); }
     html[data-mod]:not([data-mod="canli"]) #transcriptLabel > :last-child { display: none; } /* kısayol notu yerini şerit düğmesine bırakır */
-    html:is([data-mod="studyo"], [data-mod="beyan"], [data-mod="masraf"]) #transcriptBox { flex: 0 0 42px !important; } html:is([data-mod="studyo"], [data-mod="beyan"], [data-mod="masraf"]) #answerBox { flex: 0 0 32vh; }
+    html:is([data-mod="studyo"], [data-mod="beyan"], [data-mod="masraf"]) #transcriptBox { flex: 0 0 42px !important; } html:is([data-mod="studyo"], [data-mod="beyan"], [data-mod="masraf"]) #answerBox { flex: 0 0 32vh; } html[data-mod="mevzuat"] #transcriptBox { flex: 0 0 42px !important; } html[data-mod="mevzuat"] #answerBox { flex: 0 0 32vh; }
     .serit-kapali:not(.goz) :is(#transcriptBox, #cevapBaslik, #latPanel, #answerBox) { display: none !important; }
     .serit-kapali #transcriptLabel { margin-bottom: -4px; }
 
@@ -233,14 +233,14 @@
     #gozKenar button { flex: 1; display: flex; align-items: center; justify-content: center; padding: 0; }
 
     /* ---------- Paneller: ortak ---------- */
-    #settings, #notesPanel, #provaPanel, #studyoPanel, #beyanPanel, #masrafPanel, #latPanel, #komutPanel { display: none; flex-direction: column; gap: 9px; min-height: 0; margin-bottom: 7px; overflow-y: auto; }
-    :is(#settings, #notesPanel, #provaPanel, #studyoPanel, #beyanPanel, #masrafPanel, #latPanel, #komutPanel) > * { flex-shrink: 0; }
+    #settings, #notesPanel, #provaPanel, #studyoPanel, #beyanPanel, #masrafPanel, #mevzuatPanel, #latPanel, #komutPanel { display: none; flex-direction: column; gap: 9px; min-height: 0; margin-bottom: 7px; overflow-y: auto; }
+    :is(#settings, #notesPanel, #provaPanel, #studyoPanel, #beyanPanel, #masrafPanel, #mevzuatPanel, #latPanel, #komutPanel) > * { flex-shrink: 0; }
     :is(#notesPanel, #provaPanel, #latPanel, #komutPanel) { padding: 9px 11px 11px; background: var(--y1); border: 1px solid var(--cizgi); border-radius: 10px; }
     /* Çalışma panelleri kart içinde kart olmasın diye doğrudan pencere zemininde durur ve kalan yüksekliğin tamamını kullanır */
-    :is(#studyoPanel, #beyanPanel, #masrafPanel, #settings) { flex: 1 1 0; margin: 0 -8px; padding: 9px 10px 10px; border-top: 1px solid var(--cizgi); }
+    :is(#studyoPanel, #beyanPanel, #masrafPanel, #mevzuatPanel, #settings) { flex: 1 1 0; margin: 0 -8px; padding: 9px 10px 10px; border-top: 1px solid var(--cizgi); }
     #settings { margin-top: -8px; border-top: 0; }
     .ayarli:not(.goz) :is(#transcriptLabel, #transcriptBox, #cevapBaslik, #latPanel, #answerBox) { display: none !important; } /* Ayarlar kalan yüksekliğin tamamını kullanır */
-    :is(#studyoPanel, #beyanPanel, #masrafPanel) .row { flex-wrap: wrap; }
+    :is(#studyoPanel, #beyanPanel, #masrafPanel, #mevzuatPanel) .row { flex-wrap: wrap; }
     :is(#provaPanel, #studyoPanel, #beyanPanel) textarea { min-height: 48px; resize: vertical; line-height: 1.45; }
     #provaPanel { flex: 0 1 auto; max-height: 62vh; } .serit-kapali #provaPanel { flex: 1 1 0; max-height: none; }
     #notesPanel { flex: 0 1 auto; max-height: 55vh; } #latPanel { flex: 0 1 auto; max-height: 45vh; font-size: 12px; } #komutPanel { flex: 0 1 auto; max-height: 72vh; font-size: 12px; }
@@ -374,9 +374,18 @@
     .ms-gecmis { margin: 5px 0 0; padding-left: 16px; font-size: 11.5px; line-height: 1.55; color: var(--yazi-2); user-select: text; }
     .ms-cubuklar { display: flex; flex-direction: column; gap: 11px; } .ms-cubuk > div:first-child { display: flex; justify-content: space-between; gap: 8px; font-size: 12px; } .ms-cubuk b { font-weight: 600; font-variant-numeric: tabular-nums; white-space: nowrap; } .ms-ray { height: 6px; margin-top: 4px; background: var(--y3); border-radius: 3px; } .ms-ray i { display: block; height: 100%; background: var(--vurgu-acik); border-radius: 3px; }
 
+    /* Mevzuat */
+    .mv-rozet { display: inline-block; width: 6px; height: 6px; margin: 0 0 6px 3px; background: var(--hata); border-radius: 50%; }
+    .mv-bas { padding-top: 8px; font-size: 13px; font-weight: 600; border-top: 1px solid var(--cizgi); } .mv-hata { color: var(--hata); }
+    .mv-bolum { display: flex; flex-direction: column; gap: 8px; font-size: 12.5px; line-height: 1.5; color: var(--yazi-2); overflow-wrap: anywhere; user-select: text; } .mv-bolum p { margin: 0; }
+    .mv-madde { display: flex; flex-direction: column; gap: 5px; padding: 9px 11px; background: var(--y1); border: 1px solid var(--cizgi); border-radius: 8px; } .mv-madde b { color: var(--yazi); }
+    .mv-ust { display: flex; flex-wrap: wrap; justify-content: space-between; align-items: flex-start; gap: 4px 10px; } .mv-ust b { flex: 1 1 220px; font-size: 13px; }
+    .mv-statu { padding: 1px 7px; font-size: 11px; color: var(--uyari); background: var(--uyari-zemin); border: 1px solid var(--uyari-cizgi); border-radius: 5px; } .mv-yururlukte .mv-statu { color: var(--onay); background: var(--onay-zemin); border-color: var(--onay-cizgi); }
+    .mv-tarih { display: flex; flex-wrap: wrap; gap: 2px 14px; font-size: 12px; } .mv-uyari { color: var(--uyari); }
+    .mv-link { align-self: flex-start; font-size: 12px; color: var(--vurgu-acik); } .mv-dis { color: var(--yazi-3); } .mv-kaynak { display: flex; flex-wrap: wrap; align-items: baseline; gap: 3px 10px; }
+
     /* ---------- Genişlik ---------- */
-    @media (max-width: 480px) { .mod-secici button { padding-inline: 5px; } } /* varsayılan 460 px pencerede başlık tek satıra sığar */
-    @media (max-width: 451px) { /* daha dar pencerede mod seçici ikinci satıra iner */
+    @media (max-width: 559px) { /* altı mod, dar pencerede (varsayılan 460 px dahil) kırpılmasın diye ikinci satıra iner */
       .topbar { flex-wrap: wrap; } .mod-secici { order: 9; flex: 1 1 100%; } .mod-secici button { flex: 1 1 0; padding-inline: 2px; }
       .panelli #toastBar { top: 74px; } #sesliKart { top: 72px; }
       .ms-sekme { flex: 1 1 100%; } #transcriptLabel > :last-child:not(button) { display: none; }
@@ -385,7 +394,7 @@
     @media (min-width: 680px) { .topbar { gap: 10px; } .mod-secici button { padding-inline: 12px; } .pencere-dugmeleri { padding-left: 8px; } .pencere-dugmeleri button { width: 30px; } }
     @media (min-width: 840px) { #protectBtn { width: auto; padding: 0 8px; font-size: 11.5px; } } /* gizlilik yazısı başlıkta açık durur */
     @media (min-width: 900px) { /* büyütülmüş pencere: Masraf'ta liste solda, açık kart sağda; Beyan ve Stüdyo sonuçları yan yana */
-      :is(#studyoPanel, #beyanPanel, #masrafPanel, #settings) { padding-inline: 16px; }
+      :is(#studyoPanel, #beyanPanel, #masrafPanel, #mevzuatPanel, #settings) { padding-inline: 16px; } #mevzuatPanel > * { width: 100%; max-width: 980px; }
       #masrafIcerik:has(> .ms-kart) { display: grid; flex: 1 1 0; min-height: 240px; container-type: size; overflow-y: auto; grid-template-columns: minmax(340px, 5fr) minmax(0, 8fr); grid-template-rows: repeat(5, auto) 1fr; gap: 0 16px; align-items: start; }
       #masrafIcerik:has(> .ms-kart) > * { grid-column: 1; margin-bottom: 9px; } #masrafIcerik:has(> .ms-kart) > .ms-kart { grid-column: 2; grid-row: 1 / -1; position: sticky; top: 0; max-height: 100cqh; margin: 0; overflow-y: auto; }
       .ms-kart .st-form { grid-template-columns: repeat(auto-fit, minmax(190px, 1fr)); }
@@ -420,6 +429,7 @@
         <button id="studyoBtn" title="Ekran &amp; Finans Stüdyosu: ekran çözümü, finans şablonları, yevmiye, Excel denetimi">Stüdyo</button>
         <button id="beyanBtn" title="Beyanname &amp; Mizan Motoru: mizandan KDV, MUHSGK, geçici, kurumlar taslağı">Beyan</button>
         <button id="masrafBtn" title="Personel Masraf, Seyahat &amp; Avans: fiş yükle, vergi ve şirket politikası denetimi, yevmiye, avans kapanışı, harcama panosu">Masraf</button>
+        <button id="mevzuatBtn" title="Resmî Mevzuat Takibi: Resmî Gazete, GİB, e-Belge ve HMB kritik duyuruları ve haftalık özet">Mevzuat<span id="mevzuatRozet" class="mv-rozet" hidden></span></button>
       </div>
       <div class="ust-araclar">
         <button id="protectBtn" class="auto-on" title="Ekran paylaşımından gizle">Gizli: AÇIK</button>
@@ -672,6 +682,24 @@
       <div id="masrafIcerik"></div>
     </div>
 
+    <div id="mevzuatPanel">
+      <div class="label">
+        <span class="panel-bas">Resmî Mevzuat Takibi</span>
+        <button id="mevzuatKapat" class="mini" title="Kapat (Esc)">✕</button>
+      </div>
+      <div class="hint">Kaynak: Resmî Gazete, GİB, e-Belge ve HMB. Uygulama açıkken kritik duyurular 4 saatte bir, haftalık özet Pazartesi kendiliğinden taranır; dinleme sürerken taranmaz. Özeti yapay zekâ yazar: işlem yapmadan önce resmî sayfadan doğrula.</div>
+      <div class="row">
+        <button id="mevzuatKritikBtn" class="primary" title="Son 48 saat: süre uzatımı, oran değişikliği, acil sirküler ve tebliğ">Kritik Tara</button>
+        <button id="mevzuatHaftalikBtn" title="Son 7 gün: e-Fatura, e-Arşiv, e-Defter, KDV, tevkifat ve stopaj">Haftalık Özet</button>
+        <button id="mevzuatBildirimBtn" type="button" aria-pressed="false" title="Yeni kritik duyuru bulununca bu cihazda bildirim gösterir. Dinleme sürerken gösterilmez">Bildirim: Kapalı</button>
+      </div>
+      <div id="mevzuatDurum" class="hint" aria-live="polite"></div>
+      <div class="mv-bas">Günlük kritik duyurular</div>
+      <div id="mevzuatKritik" class="mv-bolum"></div>
+      <div class="mv-bas">Haftalık özet</div>
+      <div id="mevzuatHaftalik" class="mv-bolum"></div>
+    </div>
+
     <div id="settings">
       <div class="ayar-bas">Anahtarlar ve model</div>
       <div class="row anahtarlar">
@@ -919,9 +947,9 @@
   <script src="renderer/donem_sonu.js"></script>
   <script src="renderer/vaka.js"></script>
   <script src="renderer/vaka_akis.js"></script>
+  <script src="renderer/mevzuat.js"></script>
   <script src="renderer/arayuz.js"></script>
   <script src="renderer/sesli_niyet.js"></script>
   <script src="renderer/sesli_komut.js"></script>
-  <script src="renderer/mevzuat.js"></script>
 </body>
 </html>

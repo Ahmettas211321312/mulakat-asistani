@@ -95,12 +95,12 @@ test('Küçükken monitör çıkarılırsa pencere geri gelince görünür alana
 
 /* ================= 2) Arayüz ================= */
 const esitle = (h) => h.run('ARAYUZ.esitle()'); // sahte sayfada MutationObserver boştur; gerçek pencerede kendiliğinden çalışır (e2e/app.spec.js)
-const mod = (h) => h.belge.dataset.mod; const basili = (h) => ['canliBtn', 'provaBtn', 'studyoBtn', 'beyanBtn', 'masrafBtn'].filter((id) => h.el(id).getAttribute('aria-pressed') === 'true');
+const mod = (h) => h.belge.dataset.mod; const basili = (h) => ['canliBtn', 'provaBtn', 'studyoBtn', 'beyanBtn', 'masrafBtn', 'mevzuatBtn'].filter((id) => h.el(id).getAttribute('aria-pressed') === 'true');
 
 test('=: Masraf, Beyan, Prova, Stüdyo, Ayarlar ve Notlar açıkken tek tıkla ana görünüme döner; bilgisayarda da telefonda da', () => {
   for (const mobil of [false, true]) {
     const h = sayfaAc({ mobil }); assert.deepEqual([mod(h), basili(h)], ['canli', ['canliBtn']]);
-    for (const [dugme, panel, ad] of [['masrafBtn', 'masrafPanel', 'masraf'], ['beyanBtn', 'beyanPanel', 'beyan'], ['provaBtn', 'provaPanel', 'prova'], ['studyoBtn', 'studyoPanel', 'studyo'], ['settingsBtn', 'settings', 'canli'], ['notesBtn', 'notesPanel', 'canli']]) for (const donus of ['anaMenuBtn', 'canliBtn']) {
+    for (const [dugme, panel, ad] of [['masrafBtn', 'masrafPanel', 'masraf'], ['mevzuatBtn', 'mevzuatPanel', 'mevzuat'], ['beyanBtn', 'beyanPanel', 'beyan'], ['provaBtn', 'provaPanel', 'prova'], ['studyoBtn', 'studyoPanel', 'studyo'], ['settingsBtn', 'settings', 'canli'], ['notesBtn', 'notesPanel', 'canli']]) for (const donus of ['anaMenuBtn', 'canliBtn']) {
       h.el(dugme).click(); esitle(h); assert.ok(h.acik(panel), panel); assert.equal(mod(h), ad); if (ad !== 'canli') assert.deepEqual(basili(h), [dugme]); assert.ok(h.belge.classList.contains('panelli'));
       h.el(donus).click(); assert.deepEqual([h.acik(panel), mod(h), h.belge.classList.contains('panelli')], [false, 'canli', false], `${panel} ${donus} mobil:${mobil}`);
     }
@@ -116,7 +116,7 @@ test('Telefonda yalnız —, ❐ ve × gizlenir; = görünür ve çalışır. Bi
 
 test('Alt şerit: Masraf, Beyan ve Stüdyo\'da kapalı başlar, tek tıkla açılıp kapanır; kapalıyken gelen cevap sayılır; canlı görünümde alan hep açıktır', () => {
   const h = sayfaAc(); const b = h.el('altSeritBtn'); const kapali = () => h.belge.classList.contains('serit-kapali'); const kart = () => h.run("showCard('Soru', 'Cevap', 'tech', 'TEKNİK', 'full')"); assert.deepEqual([kapali(), b.hidden], [false, true]); kart();
-  for (const id of ['masrafBtn', 'beyanBtn', 'studyoBtn']) { h.el(id).click(); esitle(h); assert.deepEqual([kapali(), b.hidden, b.getAttribute('aria-expanded'), b.textContent], [true, false, 'false', 'Cevaplar'], id); }
+  for (const id of ['masrafBtn', 'beyanBtn', 'studyoBtn', 'mevzuatBtn']) { h.el(id).click(); esitle(h); assert.deepEqual([kapali(), b.hidden, b.getAttribute('aria-expanded'), b.textContent], [true, false, 'false', 'Cevaplar'], id); }
   kart(); kart(); esitle(h); b.click(); assert.deepEqual([kapali(), b.getAttribute('aria-expanded')], [false, 'true']); b.click(); assert.ok(kapali()); h.el('masrafBtn').click(); esitle(h); assert.ok(kapali(), 'her ekranın seçimi ayrıdır'); h.el('studyoBtn').click(); esitle(h); b.click(); h.el('masrafBtn').click(); esitle(h); h.el('studyoBtn').click(); esitle(h); assert.ok(!kapali(), 'seçim hatırlanır');
   h.el('provaBtn').click(); esitle(h); assert.deepEqual([kapali(), b.hidden], [false, false]); h.el('canliBtn').click(); assert.deepEqual([kapali(), b.hidden], [false, true]);
 });
@@ -148,7 +148,7 @@ test('Opaklık yüzdesi sesli komutla da güncellenir; kutu ve düğmesi telefon
 test('Başlık: dört düğme ince SVG simgelidir ve sürüklemez, boş alan sürükler; satır içi olay, innerHTML ve eval yok; ikincil mülakat ayarları yalnız araç çubuğundadır', () => {
   const s = src('index.html'); const govde = s.slice(s.indexOf('<body')); const bas = govde.slice(govde.indexOf('class="topbar"'), govde.indexOf('class="aracbar"')); const arac = govde.slice(govde.indexOf('class="aracbar"'), govde.indexOf('id="notesPanel"'));
   for (const id of ['anaMenuBtn', 'kucultBtn', 'buyutBtn', 'hideBtn']) assert.match(bas, new RegExp(`<button id="${id}"[^>]*aria-label="[^"]+"[^>]*><svg [^>]*aria-hidden="true">`), id); assert.ok(['anaMenuBtn', 'kucultBtn', 'buyutBtn', 'hideBtn'].map((id) => bas.indexOf(`id="${id}"`)).every((x, i, l) => x > 0 && (!i || x > l[i - 1])), 'sıra: =, —, ❐, ×');
-  for (const id of ['canliBtn', 'provaBtn', 'studyoBtn', 'beyanBtn', 'masrafBtn', 'protectBtn', 'opaklikBtn', 'settingsBtn']) assert.ok(bas.includes(`id="${id}"`), id); for (const id of ['audioSource', 'paceSelect', 'lang', 'mode', 'autoBtn', 'tpBtn', 'tur2Btn', 'camBtn', 'gozBtn']) assert.ok(arac.includes(`id="${id}"`) && !bas.includes(`id="${id}"`), id);
+  for (const id of ['canliBtn', 'provaBtn', 'studyoBtn', 'beyanBtn', 'masrafBtn', 'mevzuatBtn', 'protectBtn', 'opaklikBtn', 'settingsBtn']) assert.ok(bas.includes(`id="${id}"`), id); for (const id of ['audioSource', 'paceSelect', 'lang', 'mode', 'autoBtn', 'tpBtn', 'tur2Btn', 'camBtn', 'gozBtn']) assert.ok(arac.includes(`id="${id}"`) && !bas.includes(`id="${id}"`), id);
   assert.match(s, /html:is\(\[data-mod="studyo"\], \[data-mod="beyan"\], \[data-mod="masraf"\]\) \.aracbar \{ display: none; \}/); assert.match(s, /\.topbar \{[^}]*-webkit-app-region: drag/); assert.match(s, /:is\(\.topbar, \.aracbar\) :is\(button, select\), [^{]*\.opaklik-acik :is\(\.topbar, \.aracbar\) \{ -webkit-app-region: no-drag; \}/);
   // Sürükleme alanı belge sırasıyla hesaplanır: araç çubuğunun üstüne açılan bildirim, onay kartı ve opaklık kutusu ondan önce gelirse tıklanamaz
   for (const id of ['toastBar', 'sesliKart', 'opaklikKutu', 'opacitySlider']) assert.ok(govde.indexOf(`id="${id}"`) > govde.indexOf('class="aracbar"'), id); assert.match(s, /#toastBar, #sesliKart, #opaklikKutu, #opaklikKutu input \{ -webkit-app-region: no-drag; \}/);
