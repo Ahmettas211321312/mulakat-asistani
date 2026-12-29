@@ -42,11 +42,12 @@
   const buda = (durumlar, liste) => { const var_ = new Set((Array.isArray(liste) ? liste : []).map((m) => m.id)); return Object.fromEntries(Object.entries(durumlar && typeof durumlar === 'object' ? durumlar : {}).filter(([k]) => var_.has(k.slice(0, k.indexOf('|')))));
   };
 
-  // Mükellefin penceredeki kalemleri: { ...takvim kalemi, durum, bitti, gecikti, acil }
-  function kalemler(m, durumlar, an, uzatma) {
+  // Mükellefin penceredeki kalemleri: { ...takvim kalemi, durum, bitti, gecikti, acil }. Pencere verilmezse panonunkidir (son 60, önümüzdeki 35 gün);
+  // Ajanda (renderer/ajanda.js) aynı süzgeci kendi ufkuyla kullanır: yükümlülük, berat ve takip başlangıcı kuralı tek yerdedir
+  function kalemler(m, durumlar, an, uzatma, { geri = GERI, ileri = ILERI } = {}) {
     const yuk = Array.isArray(m.yuk) ? m.yuk : Object.keys(YUK); // alanı olmayan kayıtta bütün yükümlülükler
     return T.tumu(an, { mukellef: m.tur === 'sahis' ? 'sahis' : 'kurum', berat: m.berat === 'uc' ? 'uc' : 'ay' }, uzatma || {})
-      .filter((k) => (k.tur === 'berat' ? m.berat !== 'yok' : yuk.includes(yukAnahtari(k.tur))) && k.kalan >= -GERI && k.kalan <= ILERI && (!m.bas || k.son >= m.bas))
+      .filter((k) => (k.tur === 'berat' ? m.berat !== 'yok' : yuk.includes(yukAnahtari(k.tur))) && k.kalan >= -geri && k.kalan <= ileri && (!m.bas || k.son >= m.bas))
       .map((k) => { const durum = durumOku(durumlar, m.id, k.id); const bitti = BITTI.has(durum); return { ...k, durum, bitti, gecikti: k.kalan < 0 && !bitti, acil: k.kalan >= 0 && k.kalan <= T.ACIL && !bitti }; })
       .filter((k) => !(k.bitti && k.kalan < -BITEN_GUN)).sort((a, b) => (a.son < b.son ? -1 : a.son > b.son ? 1 : a.ad.localeCompare(b.ad, 'tr')));
   }

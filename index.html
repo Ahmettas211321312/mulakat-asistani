@@ -452,10 +452,26 @@
     .bf-aciklama, .bv-not { min-width: 0; overflow-wrap: anywhere; } .bv-not { color: var(--yazi-2); } .bf-kod { width: 108px; } .bf-kural { display: grid; grid-template-columns: minmax(0, 2fr) minmax(0, 1fr) minmax(0, 1fr) auto; gap: 4px; padding: 6px 0; border-bottom: 1px solid var(--cizgi); } .bf-kelime { grid-column: 1 / -1; }
     .sz-kesinti { padding: 6px 0; border-top: 1px solid var(--cizgi); } .sz-var > b { color: var(--uyari); } .sz-liste { margin: 0; padding-left: 17px; line-height: 1.5; } .sn-bolum { display: grid; grid-template-columns: repeat(auto-fit, minmax(190px, 1fr)); gap: 5px 12px; } #senkronKutu .chk { white-space: normal; } #senkronKutu .row { flex-wrap: wrap; }
 
+    /* Komut paleti (renderer/palet.js): başlığın altında açılır; yalnız düğmesi, Ctrl+K ya da sesli komutla. Göz Teması şeridinde görünmez */
+    #paletKutu { position: absolute; z-index: 90; top: 44px; left: 8px; right: 8px; display: flex; flex-direction: column; gap: 6px; max-height: min(72%, 440px); padding: 9px; background: var(--y2); border: 1px solid var(--vurgu-cizgi); border-radius: 10px; box-shadow: 0 14px 40px rgba(0, 0, 0, 0.65); }
+    #paletKutu, #paletKutu input, .palet-acik :is(.topbar, .aracbar) { -webkit-app-region: no-drag; } /* başlığın ve araç çubuğunun (sürükleme alanı) üstüne açılır; açıkken başlığa basış pencereyi taşımaz, kutuyu kapatır */ #paletGirdi { min-height: 30px; font-size: 13px; } #paletListe { display: flex; flex-direction: column; gap: 1px; min-height: 0; overflow-y: auto; } .palet-acik #paletBtn { background: var(--y3); color: var(--yazi); } .goz #paletKutu { display: none; }
+    .pl-satir { display: flex; flex-direction: column; gap: 1px; padding: 5px 8px; border-radius: 6px; cursor: pointer; } .pl-satir:hover { background: var(--y3); } .pl-satir[aria-selected="true"] { background: var(--vurgu-zemin); box-shadow: inset 2px 0 0 var(--vurgu-acik); }
+    .pl-ust { display: flex; align-items: baseline; gap: 7px; min-width: 0; } .pl-ust b { min-width: 0; font-size: 12.5px; font-weight: 600; overflow-wrap: anywhere; } .pl-ust kbd { flex: 0 0 auto; padding: 0 5px; font: inherit; font-size: 10.5px; color: var(--yazi-2); border: 1px solid var(--cizgi-2); border-radius: 4px; }
+    .pl-onay, .pl-son { flex: 0 0 auto; font-size: 10.5px; } .pl-onay { color: var(--uyari); } .pl-son { color: var(--yazi-3); } .pl-alt { overflow: hidden; font-size: 11px; color: var(--yazi-3); text-overflow: ellipsis; white-space: nowrap; } .pl-serbest b { color: var(--vurgu-acik); }
+    /* Kartlar (renderer/kart.js): ön yüz büyük, arka yüz vurgulu; değerlendirme düğmeleri tek satırda */
+    .kt-kart { display: flex; flex-direction: column; gap: 9px; padding: 13px 14px; background: var(--y1); border: 1px solid var(--cizgi-2); border-radius: 10px; } .kt-ust { display: flex; justify-content: space-between; align-items: center; gap: 8px; }
+    .kt-on { font-size: 17px; font-weight: 600; line-height: 1.4; overflow-wrap: anywhere; user-select: text; } .kt-arka { padding: 9px 11px; font-size: 15px; line-height: 1.45; color: var(--vurgu-acik); background: var(--vurgu-zemin); border-radius: 8px; overflow-wrap: anywhere; white-space: pre-wrap; user-select: text; }
+    .kt-puan button { flex: 1 1 auto; } .kt-satir { display: flex; justify-content: space-between; align-items: center; gap: 8px; padding: 5px 0; border-top: 1px solid var(--cizgi); font-size: 12px; } .kt-ad { min-width: 0; overflow-wrap: anywhere; }
+    .ys-oncelik, .ys-fark { font-size: 12px; line-height: 1.5; overflow-wrap: anywhere; user-select: text; }
+    /* Ajanda (renderer/ajanda.js): gün gün zaman çizgisi */
+    .aj-liste { display: flex; flex-direction: column; gap: 6px; } .aj-gun { display: flex; flex-direction: column; gap: 3px; padding: 8px 11px; background: var(--y1); border: 1px solid var(--cizgi); border-radius: 8px; } .aj-gun.aj-acil { border-color: var(--uyari-cizgi); }
+    .aj-bas { display: flex; justify-content: space-between; align-items: baseline; gap: 10px; font-variant-numeric: tabular-nums; } .aj-acil .tk-kalan { color: var(--uyari); } .aj-kalem { display: flex; flex-wrap: wrap; align-items: baseline; gap: 3px 7px; min-width: 0; font-size: 12px; overflow-wrap: anywhere; }
+    .aj-tur { flex: 0 0 auto; padding: 0 7px; font-size: 10.5px; font-weight: 600; line-height: 1.6; border-radius: 9px; } .aj-vergi { color: var(--vurgu-acik); background: var(--vurgu-zemin); } .aj-basvuru { color: var(--onay); background: var(--onay-zemin); } .aj-nakit { color: var(--hata); background: var(--hata-zemin); }
+
     /* ---------- Genişlik ---------- */
     @media (max-width: 559px) { /* altı mod, dar pencerede (varsayılan 460 px dahil) kırpılmasın diye ikinci satıra iner */
       .topbar { flex-wrap: wrap; } .mod-secici { order: 9; flex: 1 1 100%; } .mod-secici button { flex: 1 1 0; padding-inline: 2px; }
-      .panelli #toastBar { top: 74px; } #sesliKart { top: 72px; }
+      .panelli #toastBar { top: 74px; } #sesliKart, #paletKutu { top: 72px; }
       .ms-sekme { flex: 1 1 100%; } #transcriptLabel > :last-child:not(button) { display: none; }
     }
     @media (min-width: 580px) { .marka b { display: inline; } }
@@ -501,6 +517,7 @@
       </div>
       <div class="ust-araclar">
         <button id="protectBtn" class="auto-on" title="Ekran paylaşımından gizle">Gizli: AÇIK</button>
+        <button id="paletBtn" type="button" title="Komut Paleti: bütün komutlarda ara ve çalıştır (Ctrl+K)" aria-label="Komut paleti" aria-expanded="false" aria-controls="paletKutu"><svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" aria-hidden="true"><circle cx="10.8" cy="10.8" r="6.2"></circle><path d="M15.4 15.4L20 20"></path></svg></button>
         <button id="opaklikBtn" type="button" title="Opaklık" aria-label="Opaklık" aria-expanded="false" aria-controls="opaklikKutu"><svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="1.7" aria-hidden="true"><circle cx="12" cy="12" r="8.2"></circle><path d="M12 3.8a8.2 8.2 0 0 1 0 16.4z" fill="currentColor" stroke="none"></path></svg></button>
         <button id="settingsBtn" title="Ayarlar" aria-label="Ayarlar"><svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="1.7" aria-hidden="true"><circle cx="12" cy="12" r="6.3"></circle><circle cx="12" cy="12" r="2.3"></circle><path d="M18.6 12L21.4 12M16.7 16.7L18.6 18.6M12 18.6L12 21.4M7.3 16.7L5.4 18.6M5.4 12L2.6 12M7.3 7.3L5.4 5.4M12 5.4L12 2.6M16.7 7.3L18.6 5.4" stroke-width="3.2"></path></svg></button>
       </div>
@@ -560,6 +577,11 @@
     <div id="opaklikKutu" class="opacity-wrap" role="group" aria-label="Opaklık" hidden>
       <input id="opacitySlider" type="range" min="0.35" max="1" step="0.01" value="0.94" aria-label="Opaklık">
       <span id="opaklikDeger" aria-hidden="true">%94</span>
+    </div>
+    <div id="paletKutu" role="dialog" aria-label="Komut paleti" hidden>
+      <input id="paletGirdi" type="text" role="combobox" aria-expanded="true" aria-controls="paletListe" aria-autocomplete="list" autocomplete="off" spellcheck="false" maxlength="160" placeholder="Komut ara ya da yaz: nakit akışı, hızı yavaşa al, 65 bin brütün neti...">
+      <div id="paletListe" role="listbox" aria-label="Komutlar"></div>
+      <div id="paletIpucu" class="hint"></div>
     </div>
 
     <div id="notesPanel">
@@ -1085,18 +1107,24 @@
   <script src="renderer/kapanis_liste.js"></script>
   <template class="tembel" data-grup="beyan masraf"><script src="renderer/cari_mutabakat.js"></script></template>
   <template class="tembel" data-grup="beyan"><script src="renderer/sozlesme.js"></script></template>
+  <template class="tembel" data-grup="beyan"><script src="renderer/mizan_fark.js"></script></template>
+  <template class="tembel" data-grup="beyan"><script src="renderer/mali_tablo.js"></script></template>
   <script src="renderer/hizli_hesap.js"></script>
   <template class="tembel" data-grup="masraf"><script src="renderer/ubl_toplu.js"></script></template>
   <template class="tembel" data-grup="masraf"><script src="renderer/banka_fis.js"></script></template>
   <script src="renderer/tembel.js"></script>
   <script src="renderer/basvuru.js"></script>
   <script src="renderer/teklif.js"></script>
+  <script src="renderer/kart.js"></script>
   <script src="renderer/mukellef.js"></script>
   <script src="renderer/nakit.js"></script>
+  <script src="renderer/yaslandirma.js"></script>
+  <script src="renderer/ajanda.js"></script>
   <script src="renderer/asistan.js"></script>
   <script src="renderer/telefon_belge.js"></script>
   <script src="renderer/senkron.js"></script>
   <script src="renderer/arayuz.js"></script>
+  <script src="renderer/palet.js"></script>
   <script src="renderer/sesli_niyet.js"></script>
   <script src="renderer/sesli_komut.js"></script>
 </body>

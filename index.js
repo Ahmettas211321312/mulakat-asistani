@@ -746,8 +746,10 @@ safeHandle('xlsx-read', async (e, veri) => {
 safeHandle('studio-save', async (e, o) => {
   if (!o || typeof o.data !== 'string' || o.data.length > 40 * 1024 * 1024) throw new Error('İçerik geçersiz.');
   if (o.tur === 'csv') return masaustuneYaz(o.ad, 'csv', o.data);
+  // Takvim dosyası (renderer/ajanda.js): yalnız iCalendar metni; biçimi burada yeniden denetlenir, içinde çalıştırılabilir bir şey yoktur
+  if (o.tur === 'ics') { if (o.data.length > 2 * 1024 * 1024 || !/^BEGIN:VCALENDAR\r\nVERSION:2\.0\r\n[\s\S]*\r\nEND:VCALENDAR\r\n$/.test(o.data)) throw new Error('Takvim dosyası geçersiz.'); return masaustuneYaz(o.ad, 'ics', o.data); }
   const b = o.tur === 'png' ? Buffer.from(o.data, 'base64') : Buffer.alloc(0);
-  if (b.length < 8 || b.readUInt32BE(0) !== 0x89504e47) throw new Error('Yalnız PNG ve CSV kaydedilir.');
+  if (b.length < 8 || b.readUInt32BE(0) !== 0x89504e47) throw new Error('Yalnız PNG, CSV ve takvim dosyası (.ics) kaydedilir.');
   return masaustuneYaz(o.ad, 'png', b);
 });
 

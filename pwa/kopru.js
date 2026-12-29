@@ -414,7 +414,7 @@
     'export-backup': (json) => download(`CopilotPRO_${/"veri":\s*\{\s*"masraf"/.test(String(json).slice(0, 400)) ? 'Masraf_' : ''}Yedek_${stamp()}.json`, String(json || ''), 'application/json'),
     'xlsx-write': async (belge) => download(studyoAd(belge && belge.ad, 'xlsx'), await root.XLSXYAZ.yaz(await excelJs(), belge), XLSX_TUR),
     'xlsx-read': async (veri) => root.XLSXYAZ.oku(await excelJs(), veri),
-    'studio-save': (o) => (o.tur === 'csv' ? download(studyoAd(o.ad, 'csv'), o.data, 'text/csv;charset=utf-8') : download(studyoAd(o.ad, 'png'), Uint8Array.from(atob(o.data), (c) => c.charCodeAt(0)), 'image/png')),
+    'studio-save': (o) => (o.tur === 'csv' ? download(studyoAd(o.ad, 'csv'), o.data, 'text/csv;charset=utf-8') : o.tur === 'ics' ? download(studyoAd(o.ad, 'ics'), o.data, 'text/calendar;charset=utf-8') : download(studyoAd(o.ad, 'png'), Uint8Array.from(atob(o.data), (c) => c.charCodeAt(0)), 'image/png')),
     'rapor-pdf': () => { root.print(); return ''; }, // Android yazdırma ekranı → "PDF olarak kaydet"
     'update-status': () => ({ status: 'off', current: version, reason: 'Mobil sürüm' }),
     'update-install': () => false,

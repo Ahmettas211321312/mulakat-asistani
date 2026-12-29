@@ -4,7 +4,7 @@
  *  • Liste index.html'dedir: <template class="tembel" data-grup="beyan"><script src="renderer/x.js"></script></template>. Şablonun içindeki
  *    betik tarayıcıda çalışmaz ve indirilmez; dosya, grubu ilk kez gerektiğinde burada gerçek bir <script> olarak eklenir (CSP: script-src 'self').
  *    Sıra index.html'deki sıradır. Testler ve telefon derlemesi (scripts/build-pwa.js) aynı etiketleri okur: dosya listesi tek yerdedir.
- *  • Gruplar: beyan (Beyanname/Mizan motoru, KDV-2, kapanış, VUK-TFRS, dönem sonu, Ekstre Mutabakatı, Sözleşme) ve
+ *  • Gruplar: beyan (Beyanname/Mizan motoru, KDV-2, kapanış, VUK-TFRS, dönem sonu, Ekstre Mutabakatı, Sözleşme, Mizan Farkı, Mali Tablolar) ve
  *    masraf (masraf motoru ve ekranı, toplu e-Fatura XML, Banka Fişleme). Ortak dosya (cari_mutabakat.js) bir kez yüklenir.
  *  • Tetikleyiciler: sekme düğmesine ilk basış (burada yakalanır, yükleme bitince basış yinelenir), sesli komut (renderer/sesli_komut.js,
  *    pwa/mobil.js). Canlı görüşme hattı bu modüllerin hiçbirini kullanmaz; yükleme yalnız kullanıcı o bölümü açınca olur.
@@ -13,7 +13,7 @@
 (function (root) {
   if (typeof document === 'undefined' || root.TEMBEL) return;
   const PANEL = { beyan: 'beyanBtn', masraf: 'masrafBtn' }; // grup → panelini açan düğme
-  const ALT = { mutabakat: 'beyan', sozlesme: 'beyan', xml: 'masraf', banka: 'masraf', telefon: 'masraf' }; // alt sekme (modul_arayuz.js) → grup. telefon (telefon_belge.js) açılışta yüklenir ama paneli Masraf grubuyla açılır
+  const ALT = { mutabakat: 'beyan', sozlesme: 'beyan', mizanfark: 'beyan', malitablo: 'beyan', xml: 'masraf', banka: 'masraf', telefon: 'masraf' }; // alt sekme (modul_arayuz.js) → grup. telefon (telefon_belge.js) açılışta yüklenir ama paneli Masraf grubuyla açılır
   const dosyalar = [];
   try {
     document.querySelectorAll('template.tembel').forEach((t) => {

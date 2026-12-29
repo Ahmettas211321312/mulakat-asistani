@@ -72,6 +72,9 @@
   menuBtn.addEventListener('click', () => setMenu(!html.classList.contains('menu-acik')));
   if (controls) controls.insertBefore(menuBtn, el('summaryBtn'));
   ['canliBtn', 'anaMenuBtn', 'qGenBtn', 'notesBtn', 'exportBtn', 'summaryBtn', 'tur2Btn', 'gozBtn'].forEach((id) => { if (el(id)) el(id).addEventListener('click', () => setMenu(false)); });
+  // Komut paleti (renderer/palet.js): dar başlıkta beşinci düğmeye yer yoktur; aynı düğme ☰ menüsüne "Komut Ara" olarak taşınır (dinleyicisi düğmeyle gelir)
+  const paletBtn = el('paletBtn');
+  if (paletBtn && controls) { paletBtn.textContent = 'Komut Ara'; controls.appendChild(paletBtn); paletBtn.addEventListener('click', () => setMenu(false)); }
 
   /* ---------- 3) Panel açıkken tam ekran + Android geri tuşu paneli kapatır ---------- */
   const panels = ['settings', 'notesPanel', 'provaPanel', 'studyoPanel', 'beyanPanel', 'masrafPanel', 'mevzuatPanel', 'komutPanel'].map(el).filter(Boolean);
@@ -295,7 +298,7 @@
     }
   }
   // Hesaplayıcı sözü ("65 bin brütün neti") ve yeni alt sekmeler: internet ve yapay zekâ kullanılmaz
-  const MODUL_SOZ = [['hesaplayici', /hesaplay\u0131c\u0131|hesap makine/], ['takvim', /vergi takvim|beyan takvim/], ['kapanis', /kapan\u0131\u015f (kontrol )?liste/], ['mutabakat', /(ekstre|cari) mutabakat/], ['sozlesme', /s\u00f6zle\u015fme/], ['banka', /banka (ekstre|fi\u015f)/], ['xml', /toplu (xml|e fatura|e-fatura)/], ['basvuru', /ba\u015fvuru/], ['teklif', /teklif (kar\u015f\u0131la\u015ft\u0131r|sim\u00fclat\u00f6r|pazarl\u0131k)|tekliflerimi|maa\u015f pazarl\u0131/], ['mukellef', /m\u00fckellef/], ['nakit', /nakit (ak\u0131\u015f|ak\u0131m|plan)/], ['asistan', /asistan(\u0131|i)? (a\u00e7|g\u00f6ster)|\u00e7apraz sorgu/]];
+  const MODUL_SOZ = [['hesaplayici', /hesaplay\u0131c\u0131|hesap makine/], ['takvim', /vergi takvim|beyan takvim/], ['kapanis', /kapan\u0131\u015f (kontrol )?liste/], ['mutabakat', /(ekstre|cari) mutabakat/], ['sozlesme', /s\u00f6zle\u015fme/], ['banka', /banka (ekstre|fi\u015f)/], ['xml', /toplu (xml|e fatura|e-fatura)/], ['basvuru', /ba\u015fvuru/], ['teklif', /teklif (kar\u015f\u0131la\u015ft\u0131r|sim\u00fclat\u00f6r|pazarl\u0131k)|tekliflerimi|maa\u015f pazarl\u0131/], ['mukellef', /m\u00fckellef/], ['nakit', /nakit (ak\u0131\u015f|ak\u0131m|plan)/], ['asistan', /asistan(\u0131|i)? (a\u00e7|g\u00f6ster)|\u00e7apraz sorgu/], ['ajanda', /ajanda|yakla\u015fan tarih/], ['kart', /(terim|ezber|\u00e7al\u0131\u015fma) kart|terim (antren\u00f6r|\u00e7al\u0131\u015f)/], ['yaslandirma', /ya\u015fland\u0131rma/], ['mizanfark', /mizan (fark|kar\u015f\u0131la\u015ft\u0131r|k\u0131yas)/], ['malitablo', /mali tablo|bilan\u00e7o|gelir tablo/]];
   function runLocalFastCommand(raw) {
     const norm = normCmd(raw);
     if (!norm) return null;
@@ -465,6 +468,15 @@
         if (!said) return;
         const fast = runLocalFastCommand(said);
         if (fast) return executePlan(fast, said);
+        // Komut defteri (renderer/sesli_komut.js): söz, defterdeki bir komuta KESİN uyuyorsa cihazda çalışır; model isteği gitmez.
+        // Benzerlikle (puanla) eşleşme burada kullanılmaz: soru cümlesi komuta çevrilmesin. Yalnız GÜVENLİ komutlar: silen, kapatan ve onay
+        // isteyen komutlar ile "onayla" sözü bu yoldan çalışmaz (mikrofonu çevredeki ses de duyar); onlar için eski yol değişmedi
+        const KY = root.SESLI_KOMUT && root.SESLI_KOMUT.KAYIT; const defter = KY && typeof root.sesliKomutYaz === 'function' ? root.SESLI_KOMUT.coz(said) : null;
+        const guvenli = (x) => { const k = KY.find((y) => y.id === x.id); return !!k && x.id !== 'onayla' && !k.requiresConfirmation && k.riskOf(x.p) !== 'yikici'; };
+        if (defter && defter.adimlar && defter.adimlar.length && defter.adimlar.every(guvenli)) {
+          setVisual('idle');
+          return root.sesliKomutYaz(said, 'dugme').then(() => { const t = el('toastBar'); const m = t && t.classList.contains('komut') ? String(t.textContent || '').replace(/^\ud83c\udfa4\s*/, '') : ''; if (m) speak(m); });
+        }
         setVisual('think');
         toast(`Anl\u0131yorum: "${said}"`, 'info');
         const plan = await askGeminiVoiceRouter(said);
