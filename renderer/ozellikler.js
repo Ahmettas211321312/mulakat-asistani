@@ -278,6 +278,8 @@ function provaPick(topic) {
   // Daha az prova edilen ve düşük puanlı sorular önce gelsin (basit ağırlık)
   const h = provaHistory();
   const weight = (g) => {
+    const w = typeof window !== 'undefined' && typeof window.provaAgirlik === 'function' ? window.provaAgirlik(g) : undefined; // "Zayıftan sor" açıksa konu ağırlığı
+    if (typeof w === 'number' && w > 0) return w;
     const mine = h.filter((x) => x.id === g.id);
     if (!mine.length) return 3;
     const avg = mine.reduce((t, x) => t + x.score, 0) / mine.length;
@@ -475,7 +477,9 @@ if (_hasDOM) (() => {
     const r = provaRenderResult(provaCurrent, text);
     if (!r) return false;
     const h = provaHistory();
-    h.push({ id: provaCurrent.id, score: r.score, pass: r.pass, ts: Date.now() });
+    // Ölçümler (süre, hız, dolgu, STAR) sonuç kutusuna eklenir; kayda yalnız sayılar girer (renderer/prova_akis.js)
+    const olcum = (typeof window !== 'undefined' && typeof window.provaOlcumKaydi === 'function' && window.provaOlcumKaydi(provaCurrent, text)) || {};
+    h.push({ ...olcum, id: provaCurrent.id, score: r.score, pass: r.pass, ts: Date.now() });
     store.set(PROVA_HISTORY_KEY, h.slice(-PROVA_HISTORY_MAX));
     provaUpdateStats();
   };
@@ -971,6 +975,8 @@ function recordLatency(e) {
   if (!e || typeof e !== 'object') return;
   latencyLog.push({ ts: Date.now(), ...e });
   if (latencyLog.length > LAT_MAX) latencyLog.splice(0, latencyLog.length - LAT_MAX);
+  // Gün gün eğilim: yalnız süreler kovalara sayılır, soru ve cevap saklanmaz (renderer/gecikme.js)
+  if (typeof window !== 'undefined' && typeof window.gecikmeKaydi === 'function') window.gecikmeKaydi(latencyLog[latencyLog.length - 1]);
   if (latPanelOpen()) renderLatPanel();
 }
 

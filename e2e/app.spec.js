@@ -2,7 +2,7 @@
 /* ============================================================
  * Gerçek pencere testleri (Playwright + Electron):  npm run test:e2e
  * - Her test uygulamayı boş bir geçici profille açar ve bitince profili siler. Gerçek ayarlar ve anahtarlar okunmaz, yazılmaz;
- *   mikrofon sahte, internet kapalıdır (e2e/ortam.js). Kurulu Copilot PRO açıkken de çalışır.
+ *   mikrofon sahte, internet kapalıdır; yalnız bu bilgisayarın kendisi (127.0.0.1: ikinci ekran testi) açıktır (e2e/ortam.js). Kurulu Copilot PRO açıkken de çalışır.
  * - Herhangi bir pencerede ya da ana süreçte çıkan hata, o anki testi düşürür. Düşen testin ekran görüntüsü test-results/ içine yazılır.
  * ============================================================ */
 const fs = require('fs');
@@ -488,8 +488,35 @@ test('Göz Teması: cevap tek bakışta sığar (yazı boyu + şerit yüksekliğ
   await pencere.locator('#gozBtn').click();
   await expect(pencere.locator('html')).toHaveClass(/\bgoz\b/);
   await expect.poll(async () => yakin(await kutu(), { width: 640, height: 120 })).toBe(true);
+  // Gerçek fare imleci şeridin üstünde ya da büyüyeceği alanda duruyorsa şerit ondan uzağa taşınır (kullanıcı sürüklemiş gibi; şerit yeni yerinde büyür).
+  // Pencere boyutu değişince işletim sistemi duran imleç için de fare olayı yollar. Uygulamada bu sorun değildir (konum değişmez), ama testin kendi
+  // fare olaylarıyla karışınca imleç "iki yer arasında gidip geliyor" görünür ve fare duraklatması devreye girer: Windows'taki
+  // "akış kendiliğinden başlar — Received: 0" hatasının nedeni buydu (imleç şeridin açıldığı yerde bırakılmıştı).
+  const tasima = await app.evaluate(({ BrowserWindow, screen }) => {
+    const w = BrowserWindow.getAllWindows()[0]; const b = w.getBounds(); const c = screen.getCursorScreenPoint(); const wa = screen.getDisplayMatching(b).workArea;
+    // Şerit 240 px'e kadar yukarı büyür: imleç o alanın da dışında kalmalı. pay: çevrede bırakılan güvenlik boşluğu
+    const yakinda = (k, pay) => c.x >= k.x - pay && c.x <= k.x + k.width + pay && c.y >= k.y + k.height - 250 - pay && c.y <= k.y + k.height + pay;
+    if (!yakinda(b, 80)) return { imlec: c, tasindi: false };
+    // Sol / sağ kenar × aynı yükseklik / üst / alt; geniş boşlukla yer bulunamazsa (küçük ekran) dar boşlukla yeniden denenir
+    const adaylar = [wa.x, wa.x + wa.width - b.width].flatMap((x) => [b.y, wa.y + 340, wa.y + wa.height - b.height].map((y) => ({ ...b, x, y })));
+    const hedef = adaylar.find((k) => !yakinda(k, 80)) || adaylar.find((k) => !yakinda(k, 16));
+    if (hedef) w.setBounds(hedef);
+    return { imlec: c, tasindi: !!hedef, hedef };
+  });
+  test.info().annotations.push({ type: 'gerçek imleç', description: JSON.stringify(tasima) });
+  if (tasima.tasindi) await expect.poll(async () => yakin(await kutu(), tasima.hedef), { message: 'şerit gerçek imleçten uzağa taşındı' }).toBe(true);
   const serit = await kutu(); const alt = serit.y + serit.height;
   await pencere.mouse.move(2, 2); // fare cevap alanının dışında
+  // Akış beklenen durumda değilse hata iletisine NEDEN durduğu (fare / elle / bekleme / söz takibi) ve şeride gelen son fare olayları yazılır
+  await pencere.evaluate(() => {
+    window.__fare = []; const a = document.getElementById('answerBox');
+    for (const ad of ['pointerenter', 'pointermove', 'pointerleave']) a.addEventListener(ad, (e) => { window.__fare.push(`${Math.round(performance.now())} ${ad.slice(7)} ${Math.round(e.screenX)},${Math.round(e.screenY)}${e.isTrusted ? '' : ' (test)'}`); if (window.__fare.length > 40) window.__fare.shift(); });
+  });
+  const bilgi = async () => {
+    const sayfa = await pencere.evaluate(() => `${JSON.stringify(window.gozAkisDurum())} · şimdi ${Math.round(performance.now())} · şeride gelen son fare olayları: ${window.__fare.slice(-10).join(' | ') || 'yok'}`);
+    const g = await app.evaluate(({ BrowserWindow, screen }) => { const k = BrowserWindow.getAllWindows()[0].getBounds(); const c = screen.getCursorScreenPoint(); return { c, k, ust: c.x >= k.x && c.x <= k.x + k.width && c.y >= k.y && c.y <= k.y + k.height }; });
+    return `${sayfa} · gerçek imleç ${g.c.x},${g.c.y}: ${g.ust ? 'ŞERİDİN ÜSTÜNDE (test sürerken fareye dokunulmuş olabilir)' : 'şeridin dışında'} · şerit ${JSON.stringify(g.k)}`;
+  };
 
   await test.step('Kısa cevap: 120 px şerit, büyük yazı, kaydırma yok', async () => {
     await cevapla('Kısa soru?', 1);
@@ -517,9 +544,16 @@ test('Göz Teması: cevap tek bakışta sığar (yazı boyu + şerit yüksekliğ
     expect((await kutu()).height).toBeLessThanOrEqual(244); expect(ilk.icerik).toBeGreaterThan(ilk.yuk + 20); expect(ilk.cubuk).toBe(0); expect(ilk.maske).toMatch(/linear-gradient/); expect(ilk.font).toBeGreaterThanOrEqual(13);
     expect(ilk.ust, 'akış hemen değil, kısa bir süre sonra başlar').toBe(0);
     // İmleç şeridin üstünde hareketsiz duruyor (şerit imlecin altında açıldı / yükseldi): akış yine kendiliğinden başlar
+    let onceki = null; await expect.poll(async () => { const k = await kutu(); const ayni = !!onceki && yakin(k, onceki) && yakin(onceki, k); onceki = k; return ayni; }, { intervals: [250], message: 'şerit son boyutuna oturdu' }).toBe(true);
     const alan = await pencere.locator('#answerBox').boundingBox(); orta = { x: Math.round(alan.x + alan.width / 2), y: Math.round(alan.y + alan.height / 2) };
+    // Önce imleç şeridin dışına alınır ve beklenir: izleyici, hangi kaynaktan gelirse gelsin (gerçek imleç, önceki adımlar) eski konumu unutur
+    await pencere.mouse.move(3, 3); await bekle(500);
     await pencere.mouse.move(orta.x, orta.y);
-    await expect.poll(async () => (await olcu()).konum, { timeout: 20000, message: 'akış kendiliğinden başlar' }).toBeGreaterThan(2);
+    // Tek bir konum sıçraması da tutmaz (pencere boyutu değişince duran imleç için gelen olay). Önceki olaydan 400 ms'den uzun süre sonra gelir:
+    // art arda iki yer değiştirme bilerek "imleç oynuyor" sayılır
+    await bekle(700);
+    await pencere.evaluate(([x, y]) => document.getElementById('answerBox').dispatchEvent(new PointerEvent('pointermove', { pointerType: 'mouse', screenX: x + 400, screenY: y - 300, clientX: x, clientY: y, bubbles: true })), [orta.x, orta.y]);
+    await expect.poll(async () => ((await olcu()).konum > 2 ? 'akıyor' : `akmıyor → ${await bilgi()}`), { timeout: 20000, message: 'akış kendiliğinden başlar' }).toBe('akıyor');
     await expect(pencere.locator('html')).toHaveClass(/\bgoz-yukari\b/);
     // Bir saniye boyunca her karede konum: geri gitmez, sıçramaz, ekran tazeleme hızında ilerler
     const iz = await pencere.evaluate(() => new Promise((bitti) => {
@@ -533,17 +567,17 @@ test('Göz Teması: cevap tek bakışta sığar (yazı boyu + şerit yüksekliğ
     expect(adim.filter((d) => d > 0).length, 'karelerin çoğunda kesirli piksel ilerler').toBeGreaterThan(iz.length * 0.6);
   });
 
-  const duruyor = async (ms = 700) => { const a = (await olcu()).konum; await bekle(ms); return Math.abs((await olcu()).konum - a) < 0.01; };
-  const akiyor = (mesaj) => expect.poll(async () => { const a = (await olcu()).konum; await bekle(400); return (await olcu()).konum - a; }, { timeout: 15000, message: mesaj }).toBeGreaterThan(0.2);
+  const duruyor = async (ms = 700) => { const a = (await olcu()).konum; await bekle(ms); const b = (await olcu()).konum; return Math.abs(b - a) < 0.01 ? 'duruyor' : `kaydı (${a} → ${b}) → ${await bilgi()}`; };
+  const akiyor = (mesaj) => expect.poll(async () => { const a = (await olcu()).konum; await bekle(400); return (await olcu()).konum - a > 0.2 ? 'akıyor' : `akmıyor → ${await bilgi()}`; }, { timeout: 15000, message: mesaj }).toBe('akıyor');
 
   await test.step('Fare üstüne gelince ve tekerlekte anında durur; ayrılınca sürer', async () => {
     await akiyor('hareketsiz imleç akışı tutmaz');
     await pencere.mouse.move(orta.x + 60, orta.y + 10, { steps: 8 }); // kullanıcı imleci şeridin üstünde oynattı
-    expect(await duruyor(), 'fare üstünde oynayınca durur').toBe(true);
+    expect(await duruyor(), 'fare üstünde oynayınca durur').toBe('duruyor');
     const tekerOnce = (await olcu()).ust;
     await pencere.mouse.wheel(0, -30); await bekle(600); // tekerleğin kendi kaydırması bitsin
     expect((await olcu()).ust, 'tekerlek kullanıcının istediği yöne kaydırır').toBeLessThan(tekerOnce);
-    expect(await duruyor(), 'tekerlekten sonra kullanıcının yerinde bekler').toBe(true);
+    expect(await duruyor(), 'tekerlekten sonra kullanıcının yerinde bekler').toBe('duruyor');
     await pencere.mouse.move(2, 2);
     await akiyor('fare ayrılınca (tekerlek beklemesi bitince) sürer');
   });
@@ -552,7 +586,7 @@ test('Göz Teması: cevap tek bakışta sığar (yazı boyu + şerit yüksekliğ
     const dugme = pencere.locator('#gozAkisBtn');
     await dugme.click(); await pencere.mouse.move(2, 2);
     await expect(pencere.locator('html')).toHaveClass(/\bgoz-durdu\b/); await expect(dugme).toHaveAttribute('aria-pressed', 'true');
-    expect(await duruyor(1200), 'düğmeyle duraklatılınca fare ayrılsa da durur').toBe(true);
+    expect(await duruyor(1200), 'düğmeyle duraklatılınca fare ayrılsa da durur').toBe('duruyor');
     await pencere.evaluate(() => document.activeElement && document.activeElement.blur());
     await pencere.keyboard.press('Space');
     await expect(pencere.locator('html')).not.toHaveClass(/\bgoz-durdu\b/); await akiyor('Boşluk sürdürür');
@@ -566,6 +600,45 @@ test('Göz Teması: cevap tek bakışta sığar (yazı boyu + şerit yüksekliğ
     expect(d.y + d.height).toBeLessThanOrEqual(n.y + 0.5); expect(n.y + n.height, 'düğmeler üst üste binmez').toBeLessThanOrEqual(a.y + 0.5);
   });
 
+  await test.step('Söz takibi: şerit adayın okuduğu satıra gelir, susunca bekler; söz kopunca okuma hızına döner', async () => {
+    const cevap = ['Dönem sonunda önce mizanı çıkarır, sonra envanter kayıtlarını kontrol ederim.', 'Kasa ve banka mutabakatlarını tek tek yaparım.', 'Geçen yıl 12.000 lira tutarında bir farkı bu şekilde yakaladım.', 'Amortisman ve reeskont kayıtlarını atarım.', 'Şüpheli alacaklar için karşılık ayırırım.', 'Stok sayım farklarını ilgili hesaplara aktarırım.', 'Gelir ve gider tahakkuklarını dönemsellik ilkesine göre kaydederim.', 'Kur farklarını değerleme günü kuruyla hesaplarım.', 'Yansıtma hesaplarını kapatır, gelir tablosu hesaplarını devrederim.', 'Geçici vergi beyannamesini hazırlar, yüzde 20 oranını kontrol ederim.', 'Son olarak mizanı yeniden alır ve bilanço ile karşılaştırırım.', 'Bu süreç genelde 3 gün sürer.', 'Yönetime kısa bir kapanış raporu sunarım.', 'Denetçinin sorularına hazırlıklı olurum.', 'Eksik belgeleri ilgili birimlerden yazılı olarak isterim.', 'Kapanış sonrası kontrol listesini imzalayıp arşivlerim.'];
+    const soyle = (soz, kesin = true) => pencere.evaluate(([s, k]) => { window.gozSoz(s, k); }, [soz, kesin]);
+    const satirUstu = (i) => pencere.evaluate((n) => { const a = document.getElementById('answerBox'); const s = a.querySelectorAll('.qa-card:last-child .tp-line')[n]; return s.getBoundingClientRect().top - a.getBoundingClientRect().top; }, i);
+    await pencere.mouse.move(2, 2);
+    await pencere.evaluate((t) => { showCard('Dönem sonu?', t); }, cevap.join(' ')); // eslint-disable-line no-undef
+    await expect.poll(async () => { const o = await olcu(); return o.ust === 0 && /goz-akis/.test(o.sinif) && !/goz-yukari/.test(o.sinif); }, { message: 'yeni cevap baştan başlar' }).toBe(true);
+    await soyle('dönem sonunda önce mizanı', false);
+    await expect(pencere.locator('html')).toHaveClass(/\bgoz-soz\b/); await expect(pencere.locator('#gozHizEtiket')).toHaveText('söz');
+    expect(await duruyor(1500), 'ilk satırlar okunurken şerit yerinde bekler (süreli akış devrede değil)').toBe('duruyor');
+    await soyle('kur farklarını değerleme günü kuruyla hesaplarım');
+    await expect.poll(async () => (await olcu()).ust, { message: 'şerit okunan satıra gelir' }).toBeGreaterThan(30);
+    await expect.poll(() => duruyor(500)).toBe('duruyor');
+    const o = await olcu(); const ust = await satirUstu(7);
+    expect(ust, 'okunan satır görünen alanın üst yarısında').toBeGreaterThanOrEqual(0); expect(ust).toBeLessThan(o.yuk * 0.5);
+    expect(Math.abs(o.ust / o.satir - Math.round(o.ust / o.satir)) * o.satir, 'dururken tam satırda').toBeLessThan(1.5);
+    expect(await duruyor(2500), 'aday susunca bekler').toBe('duruyor');
+    for (let i = 0; i < 5; i++) await soyle('aslında ben o dönemde başka bir şirkette çalışıyordum');
+    await expect(pencere.locator('html')).not.toHaveClass(/\bgoz-soz\b/); await expect(pencere.locator('#gozHizEtiket')).toHaveText('1.25×');
+    await akiyor('söz cevaptan kopunca okuma hızında sürer');
+  });
+
+  await test.step('Konuşma iskeleti: düğmeyle 3–4 kısa ifade, şerit küçülür; cevaba tıklayınca tam metin; kartın metni hiç değişmez', async () => {
+    const metin = () => pencere.evaluate(() => { const a = document.querySelector('#answerBox .qa-card:last-child .qa-a'); return { tam: a.textContent, ozet: a.getAttribute('data-ozet'), gorunen: getComputedStyle(a, '::before').content, satirGizli: getComputedStyle(a.firstElementChild).display }; });
+    const once = await metin(); expect(once.ozet).toBeNull();
+    await pencere.locator('#gozOzetBtn').click(); await pencere.mouse.move(2, 2);
+    await expect(pencere.locator('html')).toHaveClass(/\bgoz-ozet\b/); await expect(pencere.locator('#gozOzetBtn')).toHaveAttribute('aria-pressed', 'true');
+    await expect.poll(async () => yakin(await kutu(), { width: 640, height: 120 }), { message: 'iskelet 120 px şeride sığar' }).toBe(true);
+    const m = await metin(); const satirlar = m.ozet.split('\n');
+    expect(satirlar.length).toBeGreaterThanOrEqual(3); expect(satirlar.length).toBeLessThanOrEqual(4); expect(satirlar[0]).toBe('• Dönem sonunda önce mizanı çıkarır'); expect(m.ozet).toContain('12.000 lira');
+    expect(m.tam, 'kartın metni aynı (kopyalama ve kayıt etkilenmez)').toBe(once.tam); expect(m.satirGizli).toBe('none'); expect(m.gorunen).toContain('Dönem sonunda');
+    const o = await olcu(); expect(o.kart).toBeLessThanOrEqual(o.yuk + 0.5); expect(o.sinif).not.toMatch(/goz-akis/); await expect(pencere.locator('#gozAkisBtn')).toBeHidden();
+    const [n, z] = await Promise.all(['#gozNormalBtn', '#gozOzetBtn'].map((s) => pencere.locator(s).boundingBox())); expect(n.y + n.height, 'düğmeler üst üste binmez').toBeLessThanOrEqual(z.y + 0.5);
+    await pencere.locator('#answerBox').click(); await pencere.mouse.move(2, 2);
+    await expect(pencere.locator('html')).toHaveClass(/\bgoz-akis\b/); expect((await metin()).ozet, 'takılınca tam metin açılır').toBeNull();
+    await pencere.locator('#gozOzetBtn').click(); await pencere.mouse.move(2, 2);
+    await expect(pencere.locator('html')).not.toHaveClass(/\bgoz-ozet\b/);
+  });
+
   await test.step('Yeni kısa cevap şeridi 120 px’e indirir; normal görünüme dönünce pencere eski yerinde, ölçüler temiz', async () => {
     await cevapla('Yine kısa?', 1);
     await expect.poll(async () => yakin(await kutu(), serit), { message: 'şerit eski boyut ve yerine döner' }).toBe(true);
@@ -576,4 +649,182 @@ test('Göz Teması: cevap tek bakışta sığar (yazı boyu + şerit yüksekliğ
     await expect.poll(async () => yakin(await kutu(), once), { message: 'pencere eski yerine ve boyutuna döner' }).toBe(true);
     expect(await pencere.evaluate(() => [document.documentElement.style.getPropertyValue('--goz-font'), document.documentElement.className.includes('goz-')])).toEqual(['', false]);
   });
+});
+
+test('Prova ölçümleri ve zayıf nokta haritası: puanlayınca süre, hız, dolgu görünür ve diske yalnız sayılar yazılır; harita, grafik ve "Zayıftan sor" çalışır', async ({ uyg: { pencere, db } }) => {
+  const GUN = 86400000;
+  await pencere.evaluate((G) => { /* eslint-disable no-undef */
+    const t = Date.now(); store.set('provaHistory', [['kdv1', 50, 9], ['kdv1', 58, 6], ['muhsgk', 95, 1], ['kdv2', 76, 2]].map(([id, score, g], i) => ({ id, score, pass: score >= 70, ts: t - g * G, dolgu: 8 - i * 2 })));
+    window.zayifIz('kisalt', 'Kur değerlemesini dönem sonunda nasıl yaparsın?'); /* eslint-enable no-undef */
+  }, GUN);
+  await pencere.locator('#provaBtn').click(); await expect(pencere.locator('#provaPanel')).toBeVisible();
+  await pencere.locator('#provaTopic').selectOption('KDV-1'); await pencere.locator('#provaNextBtn').click();
+  await expect(pencere.locator('#provaQ')).toContainText('[KDV-1]');
+  const METIN = 'Yani KDV-1 beyannamesi şey takip eden ayın yirmi sekizine kadar verilir. Yani 391 hesaplanan KDV ile 191 indirilecek KDV karşılaştırılır, işte fark 360 hesaba aktarılır ve 190 devreden KDV olarak izlenir.';
+  await pencere.locator('#provaAnswer').pressSequentially(METIN, { delay: 35 }); // ≈ 7 sn: dikte hızında
+  await pencere.locator('#provaScoreBtn').click();
+  const olcum = pencere.locator('#provaResult .prova-olcum');
+  await expect(olcum).toBeVisible(); await expect(pencere.locator('#provaResult')).toContainText(/Puan: \d+\/100/);
+  await expect(olcum.locator('.olcum-etiket').first()).toHaveText(/^\d+ sn$/); await expect(olcum.locator('.olcum-etiket.uyari').filter({ hasText: 'dolgu' })).toHaveText(/^dolgu %1\d/);
+  await expect(olcum).toContainText(/\d+ kelime\/dk/); await expect(olcum.locator('.olcum-oneri').filter({ hasText: 'Dolgu' })).toContainText('Dolgu sözcük çok: “yani” ×2');
+  const etiket = await olcum.locator('.olcum-etiket').first().boundingBox(); expect(etiket.height, 'etiketler tek satır yüksekliğinde').toBeLessThan(24);
+
+  await pencere.locator('#provaHaritaBtn').click();
+  await expect(pencere.locator('#haritaBox')).toBeVisible(); await expect(pencere.locator('#haritaHead')).toHaveText(/^2 zayıf · 1 gelişiyor · 1 hazır · \d+ denenmedi$/);
+  await expect(pencere.locator('#haritaGrafik svg')).toBeVisible(); await expect(pencere.locator('#haritaGrafik')).toContainText('Son 5 prova');
+  const satir = pencere.locator('.harita-satir');
+  await expect(satir.nth(0)).toContainText('Kur Değerlemesi'); await expect(satir.nth(0)).toContainText('canlıda 1 kez kısalttın / düzelttin');
+  await expect(satir.nth(1)).toContainText('KDV-1'); await expect(satir.nth(1).locator('.harita-durum')).toHaveText('zayıf'); await expect(satir.nth(1)).toContainText('3 prova');
+  const dolu = await satir.nth(1).locator('.harita-dolu').boundingBox(); const cubuk = await satir.nth(1).locator('.harita-cubuk').boundingBox(); expect(dolu.width).toBeGreaterThan(cubuk.width * 0.3); expect(dolu.width).toBeLessThan(cubuk.width * 0.75);
+  await satir.filter({ hasText: 'Bordro ve MUHSGK' }).locator('.harita-sor').click();
+  await expect(pencere.locator('#provaQ')).toContainText('[Bordro ve MUHSGK]'); await expect(pencere.locator('#provaResult')).toBeEmpty();
+  await pencere.locator('#provaZayifBtn').click(); await expect(pencere.locator('#provaZayifBtn')).toHaveAttribute('aria-pressed', 'true');
+  const secim = await pencere.evaluate(() => { const c = { zayif: 0, hazir: 0 }; for (let i = 0; i < 500; i++) { const g = provaPick(''); if (g.id === 'kdv1') c.zayif++; if (g.id === 'muhsgk') c.hazir++; } return c; }); // eslint-disable-line no-undef
+  expect(secim.zayif, 'zayıf konu sık gelir').toBeGreaterThan(60); expect(secim.zayif).toBeGreaterThan(secim.hazir * 5);
+
+  await pencere.evaluate(() => window.copilot.invoke('db-flush'));
+  const disk = JSON.parse(fs.readFileSync(db, 'utf8')); const son = disk.provaHistory.at(-1);
+  expect(Object.keys(son).sort()).toEqual(expect.arrayContaining(['dolgu', 'id', 'kelime', 'konu', 'pass', 'score', 'sn', 'ts'])); expect(son.konu).toBe('KDV-1'); expect(son.kelime).toBeGreaterThan(30); expect(son.dolgu).toBeGreaterThan(9);
+  expect(disk.zayifIzler.map((x) => [x.konu, x.tur, Object.keys(x).length])).toEqual([['Kur Değerlemesi', 'kisalt', 3]]); expect(disk.provaZayifOncelik).toBe(true);
+  expect(JSON.stringify([disk.provaHistory, disk.zayifIzler]), 'cevap ve soru metni diske yazılmaz').not.toMatch(/beyannamesi|dönem sonunda/);
+});
+
+// Yalnız bu bilgisayardaki (127.0.0.1) ikinci ekran sunucusuna istek; uygulamanın dışından, test sürecinden
+const yerelIstek = (port, yol) => new Promise((resolve, reject) => { require('http').get({ host: '127.0.0.1', port, path: yol, agent: false }, (res) => { res.resume(); res.on('end', () => resolve(res.statusCode)); }).on('error', reject); });
+const yerelAkis = (port, yol) => new Promise((resolve, reject) => {
+  const r = require('http').get({ host: '127.0.0.1', port, path: yol, agent: false }, (res) => { const a = { kod: res.statusCode, ham: '', veriler: () => [...a.ham.matchAll(/^data: (.+)$/gm)].map((m) => m[1]), kapat: () => r.destroy() }; res.setEncoding('utf8'); res.on('data', (c) => { a.ham += c; }); res.on('error', () => {}); resolve(a); });
+  r.on('error', reject);
+});
+
+test('İkinci ekran: Ayarlar\'dan açılır, karekod adresi taşır; telefon sayfası şifreli cevabı açar, tek bakışta sığdırır, uzun cevabı akıtır; kapatınca sunucu durur', async ({ uyg: { app, pencere, hatalar } }) => {
+  test.setTimeout(120000);
+  const E2 = require('../main/ikinci_ekran.js'); const KAREKOD = require('../renderer/karekod.js');
+  await ayarlariAc(pencere);
+  const kutu = pencere.locator('#ekran2Kutu'); const dugme = kutu.locator('button').first(); const durum = kutu.locator('[role=status]');
+  await dugme.scrollIntoViewIfNeeded(); await expect(dugme).toHaveText('Telefonu İkinci Ekran Yap'); await expect(durum).toHaveText('Kapalı'); await expect(kutu.locator('svg')).toHaveCount(0);
+  expect(await pencere.evaluate(async () => (await window.copilot.invoke('ekran2-bilgi')).acik), 'uygulama açıldığında sunucu kapalıdır').toBe(false);
+
+  await dugme.click(); await expect(dugme).toHaveText('İkinci Ekranı Kapat'); await expect(durum).toHaveText('Açık: telefon bekleniyor');
+  const adres = await kutu.locator('.ekran2-adres').textContent(); const m = adres.match(/^http:\/\/127\.0\.0\.1:(\d+)\/([\w-]{22})\/#([\w-]{43})$/); expect(m, `adres biçimi: ${adres.replace(/#.*/, '#…')}`).toBeTruthy();
+  const port = Number(m[1]); const yol = m[2]; const anahtar = Buffer.from(m[3], 'base64url');
+  expect(await kutu.locator('.ekran2-kare svg path').getAttribute('d'), 'karekod ekrandaki adresi taşır').toBe(KAREKOD.yol(KAREKOD.matris(adres), 4).d);
+  const kare = await kutu.locator('.ekran2-kare svg').boundingBox(); expect(kare.width).toBeGreaterThan(150); expect(Math.abs(kare.width - kare.height)).toBeLessThan(2);
+  expect(await kutu.locator('.ekran2-kare').evaluate((e) => getComputedStyle(e).backgroundColor), 'koyu temada da beyaz zemin: kamera okuyabilsin').toBe('rgb(255, 255, 255)');
+  expect(await yerelIstek(port, '/'), 'yolu bilmeyen istek').toBe(404); expect(await yerelIstek(port, `/${yol.split('').reverse().join('')}/`)).toBe(404);
+
+  // Ağdan geçen veri (uygulamanın dışından dinlenir)
+  const ag = await yerelAkis(port, `/${yol}/akis`); expect(ag.kod).toBe(200); await expect(durum).toHaveText('1 telefon bağlı');
+  const KISA = 'Dönem sonunda önce mizanı çıkarırım.';
+  await pencere.evaluate((t) => showCard('Kısa soru?', t), KISA); // eslint-disable-line no-undef
+  await expect.poll(() => { const v = ag.veriler(); return v.length ? E2.sifreCoz(anahtar, v.at(-1)).c : null; }, { timeout: 5000, message: 'şifreli cevap ağdan geçer ve anahtarla açılır' }).toEqual([KISA]);
+  expect(ag.ham, 'ağda açık metin yok').not.toMatch(/mizan|Kısa soru/);
+  expect(() => E2.sifreCoz(Buffer.alloc(32, 7), ag.veriler().at(-1)), 'anahtarı bilmeyen açamaz').toThrow(/İleti açılamadı/);
+  ag.kapat(); await expect(durum).toHaveText('Açık: telefon bekleniyor');
+
+  // Telefon: ön yükleyicisi olmayan, telefon boyunda ayrı bir pencere
+  const [telefon] = await Promise.all([app.waitForEvent('window'), app.evaluate(({ BrowserWindow }, u) => { const w = new BrowserWindow({ width: 390, height: 780, x: 700, y: 20, useContentSize: true, webPreferences: { sandbox: true, contextIsolation: true, nodeIntegration: false } }); w.loadURL(u); }, adres)]);
+  await telefon.waitForLoadState(); await expect(telefon.locator('#baglanti')).toHaveText('Bağlı'); await expect(durum).toHaveText('1 telefon bağlı');
+  expect(await telefon.evaluate(() => [typeof window.copilot, typeof window.electronAPI, typeof window.require, document.scripts.length, [...document.scripts].every((s) => s.src && !s.textContent)]), 'telefon sayfası uygulamaya erişemez; satır içi betik yok').toEqual(['undefined', 'undefined', 'undefined', 3, true]);
+  await expect(telefon.locator('.satir')).toHaveText([KISA]); // geç bağlanan telefon son cevabı alır
+  const tel = () => telefon.evaluate(() => { const k = document.getElementById('kutu'); const s = document.querySelector('.satir'); const kok = getComputedStyle(document.documentElement); return { ust: k.scrollTop, yuk: k.clientHeight, icerik: k.scrollHeight, satir: parseFloat(kok.getPropertyValue('--satir')), font: s ? getComputedStyle(s).fontSize : '', akis: document.documentElement.classList.contains('akis'), tasan: document.documentElement.scrollWidth > innerWidth }; });
+  await expect.poll(async () => (await tel()).font).toBe('30px'); // kısa cevap büyür
+  let o = await tel(); expect(o.akis).toBe(false); expect(o.icerik, 'kısa cevap kaydırmasız sığar').toBeLessThanOrEqual(o.yuk); expect(o.tasan).toBe(false); await expect(telefon.locator('#durBtn')).toBeDisabled();
+
+  const UZUN = Array.from({ length: 14 }, (_, i) => `${i + 1}. adımda dönem sonunda önce mizanı çıkarır, sonra envanter ve mutabakat kayıtlarını tek tek kontrol ederim.`).join(' ');
+  await pencere.evaluate((t) => showCard('Uzun soru?', t), UZUN); // eslint-disable-line no-undef
+  await expect(telefon.locator('.satir')).toHaveCount(14); await expect.poll(async () => (await tel()).akis).toBe(true);
+  o = await tel(); expect(o.font).toBe('24px'); expect(o.icerik).toBeGreaterThan(o.yuk); expect(Math.abs(o.yuk / o.satir - Math.round(o.yuk / o.satir)), 'görünen alan tam satır: yarım kesilmiş satır yok').toBeLessThan(0.05); expect(o.ust).toBe(0);
+  await expect.poll(async () => (await tel()).ust, { timeout: 20000, message: 'uzun cevap kendiliğinden akar' }).toBeGreaterThan(30);
+  await telefon.locator('#durBtn').click(); await expect(telefon.locator('#durBtn')).toHaveText('Sürdür'); const durdu = (await tel()).ust; await bekle(900); expect((await tel()).ust, 'duraklatınca durur').toBe(durdu);
+  await telefon.locator('#durBtn').click(); await expect(telefon.locator('#durBtn')).toHaveText('Duraklat'); await expect.poll(async () => (await tel()).ust, { timeout: 15000 }).toBeGreaterThan(durdu);
+  await telefon.locator('#buyukBtn').click(); await expect.poll(async () => (await tel()).font).toBe('26px'); expect(await telefon.evaluate(() => localStorage.getItem('ekran2-boy'))).toBe('26');
+
+  // Cevaptaki işaretleme telefonda da düz yazıdır
+  await pencere.evaluate(() => showCard('İşaretleme?', '<img src=x onerror="window.__saldiri=1"> yazısı düz metin olarak görünür.')); // eslint-disable-line no-undef
+  await expect(telefon.locator('.satir').first()).toContainText('<img src=x'); expect(await telefon.evaluate(() => [document.querySelectorAll('#kart img').length, typeof window.__saldiri])).toEqual([0, 'undefined']);
+
+  // Kapat: karekod silinir, port kapanır, telefon bağlantının koptuğunu yazar.
+  // Bu noktadan sonra telefondaki sayfa yeniden bağlanmayı dener; tarayıcı her denemeyi konsola ağ hatası olarak yazar (beklenen tek hata türü)
+  const hataEkle = hatalar.push.bind(hatalar); Object.defineProperty(hatalar, 'push', { configurable: true, value: (h) => (/net::ERR_/.test(h) ? hatalar.length : hataEkle(h)) }); // sayılamayan özellik: dizi yine [] ile eşit
+  await dugme.scrollIntoViewIfNeeded(); await dugme.click(); await expect(dugme).toHaveText('Telefonu İkinci Ekran Yap'); await expect(durum).toHaveText('Kapalı'); await expect(kutu.locator('svg')).toHaveCount(0);
+  await expect(telefon.locator('#baglanti')).toHaveText('Bağlantı koptu, yeniden deneniyor…'); await expect(yerelIstek(port, `/${yol}/`)).rejects.toThrow(/ECONNREFUSED|ECONNRESET|socket hang up/);
+  await pencere.evaluate(() => showCard('Kapalıyken?', 'Bu cevap telefona gitmez.')); await bekle(400); await expect(telefon.locator('.satir').first()).toContainText('<img src=x'); // eslint-disable-line no-undef
+  await app.evaluate(({ BrowserWindow }) => BrowserWindow.getAllWindows().filter((w) => !/index\.html$/.test(w.webContents.getURL())).forEach((w) => w.destroy()));
+  await expect.poll(() => app.windows().length, { message: 'telefon penceresi kapandı' }).toBe(1);
+});
+
+test('Mülakatçı simülasyonu: ayar kapalıyken başlamaz; açılınca soru sorar, cevaba göre takip sorar ve zorluğu değiştirir; özet ve zayıf nokta haritası güncellenir', async ({ uyg: { pencere, db } }) => {
+  await pencere.locator('#provaBtn').click(); await expect(pencere.locator('#provaPanel')).toBeVisible();
+  await pencere.locator('#simBaslatBtn').click(); await expect(pencere.locator('#toastBar')).toContainText('Simülasyon kapalı. Ayarlar → "Mülakatçı simülasyonu"nu aç'); await expect(pencere.locator('#simKutu')).toBeHidden();
+  await ayarlariAc(pencere); const ayar = pencere.locator('#simChk'); await ayar.scrollIntoViewIfNeeded(); await expect(ayar).not.toBeChecked(); await ayar.check();
+  // Sahte mülakatçı: internet kapalıdır, model yerine sayfadaki bu işlev yanıt verir. Gönderilen istemler kaydedilir
+  await pencere.evaluate(() => { /* eslint-disable no-undef */
+    store.set('gmKey', 'gm-e2e-gizli-anahtar'); store.set('jdText', 'Muhasebe uzmanı: KDV, bordro, dönem sonu.'); window.__istem = [];
+    const sorular = [['KDV-1', 'KDV-1 beyannamesini hangi tarihe kadar verirsiniz?'], ['KDV-1', 'Devreden KDV oluşursa 190 hesabı nasıl çalıştırırsınız?'], ['Kur Değerlemesi', 'Dönem sonunda dövizli cari hesapları nasıl değerlersiniz?'], ['Kur Değerlemesi', 'Değerlemede hangi kuru kullanırsınız?']];
+    const puanlar = [72, 88, 40, 90]; let n = 0;
+    geminiGenerateText = async ({ body, background, raw }) => { const istem = body.contents[0].parts[0].text; window.__istem.push({ istem, background, raw });
+      if (!n) { n++; return { text: '```json\n' + JSON.stringify({ sonraki: { tur: 'yeni', konu: sorular[0][0], soru: sorular[0][1] } }) + '\n```' }; }
+      const i = n++; const son = /"sonraki" alanına null yaz/.test(istem);
+      return { text: JSON.stringify({ puan: puanlar[i - 1], guclu: 'Tarihi ve hesap kodlarını doğru söyledin.', eksik: i === 3 ? 'Değerleme kurunun TCMB döviz alış kuru olduğunu söylemedin.' : '', sonraki: son ? null : { tur: i === 2 ? 'yeni' : 'takip', konu: sorular[i][0], soru: sorular[i][1] } }) }; };
+  }); /* eslint-enable no-undef */
+  await pencere.locator('#provaBtn').click(); await expect(pencere.locator('#provaPanel')).toBeVisible();
+  await pencere.evaluate(() => { document.getElementById('simSesChk').checked = false; }); // test sırasında hoparlörden soru okunmasın
+  await pencere.locator('#simSoruSayisi').selectOption('4'); await pencere.locator('#simBaslatBtn').click();
+  await expect(pencere.locator('#simKutu')).toBeVisible(); await expect(pencere.locator('#simSoru')).toHaveText('[KDV-1] KDV-1 beyannamesini hangi tarihe kadar verirsiniz?'); await expect(pencere.locator('#simDurum')).toHaveText('Soru 1/4 · zorluk: orta');
+  await expect(pencere.locator('#provaQ'), 'simülasyon açıkken olağan prova alanı gizlenir').toBeHidden();
+  const CEVAP = 'Yani KDV-1 beyannamesini takip eden ayın yirmi sekizine kadar veririm ve 391 ile 191 hesaplarını karşılaştırıp farkı 360 hesaba alırım.';
+  const cevapla = async () => { await pencere.locator('#simCevap').fill(CEVAP); await pencere.locator('#simGonderBtn').click(); };
+  await cevapla(); await expect(pencere.locator('#simDurum')).toHaveText('Soru 2/4 · zorluk: orta · takip sorusu'); await expect(pencere.locator('#simSoru')).toContainText('[KDV-1] Devreden KDV'); await expect(pencere.locator('#simCevap')).toHaveValue('');
+  const ilkTur = pencere.locator('#simGecmis .sim-tur').first(); await expect(ilkTur.locator('.sim-puan')).toHaveText('72/100'); await expect(ilkTur).toContainText('Tarihi ve hesap kodlarını doğru söyledin.'); await expect(ilkTur.locator('.olcum-etiket').filter({ hasText: 'dolgu' })).toHaveText(/^dolgu %\d/);
+  await cevapla(); await expect(pencere.locator('#simDurum')).toHaveText('Soru 3/4 · zorluk: zor'); await expect(pencere.locator('#simSoru')).toContainText('[Kur Değerlemesi]');
+  await cevapla(); await expect(pencere.locator('#simDurum')).toHaveText('Soru 4/4 · zorluk: orta · takip sorusu');
+  await cevapla(); await expect(pencere.locator('#simDurum')).toHaveText('Simülasyon bitti');
+  await expect(pencere.locator('#simSonuc')).toContainText('Simülasyon bitti: ortalama 73/100 · 3/4 soru geçer puan aldı · en yüksek zorluk: zor'); await expect(pencere.locator('#simSonuc')).toContainText('En zayıf konu: Kur Değerlemesi (65) · en iyi: KDV-1 (80)');
+  await expect(pencere.locator('#simSonuc')).toContainText('Değerleme kurunun TCMB döviz alış kuru olduğunu söylemedin.'); await expect(pencere.locator('#simGecmis .sim-tur')).toHaveCount(4); await expect(pencere.locator('#simCevap')).toBeHidden(); await expect(pencere.locator('#simGonderBtn')).toBeHidden();
+  const istemler = await pencere.evaluate(() => window.__istem);
+  expect(istemler.length, '4 soruluk oturum 5 istek gönderir').toBe(5); expect(istemler.every((x) => x.background === true && x.raw === true), 'istekler arka plan önceliğiyle gider').toBe(true);
+  expect(istemler[1].istem).toContain(`ADAYIN CEVABI:\n"""${CEVAP}"""`); expect(istemler[4].istem).toContain('Bu son soruydu'); expect(JSON.stringify(istemler), 'API anahtarı isteme girmez').not.toContain('gm-e2e-gizli-anahtar');
+  const tasma = await pencere.locator('#simKutu').evaluate((e) => [...e.querySelectorAll('*')].filter((x) => x.scrollWidth > x.clientWidth + 1 && getComputedStyle(x).overflowX === 'visible').map((x) => x.id || x.className)); expect(tasma, 'dar pencerede yatay taşma yok').toEqual([]);
+
+  await pencere.locator('#simBitirBtn').click(); await expect(pencere.locator('#simKutu')).toBeHidden(); await expect(pencere.locator('#provaStats')).toContainText('4 prova · son 4 ort. 73');
+  await pencere.locator('#provaHaritaBtn').click(); const satir = pencere.locator('.harita-satir');
+  await expect(satir.nth(0)).toContainText('Kur Değerlemesi'); await expect(satir.nth(0).locator('.harita-durum')).toHaveText('zayıf'); await expect(satir.nth(0)).toContainText('2 prova');
+  const kdv = satir.filter({ hasText: /^KDV-1/ }); await expect(kdv.locator('.harita-durum')).toHaveText('gelişiyor'); await expect(kdv).toContainText('2 prova');
+  await pencere.evaluate(() => window.copilot.invoke('db-flush'));
+  const disk = JSON.parse(fs.readFileSync(db, 'utf8'));
+  expect(disk.simulasyon).toBe(true); expect(disk.provaHistory.map((x) => [x.id, x.konu, x.score, x.pass])).toEqual([['sim:KDV-1', 'KDV-1', 72, true], ['sim:KDV-1', 'KDV-1', 88, true], ['sim:Kur Değerlemesi', 'Kur Değerlemesi', 40, false], ['sim:Kur Değerlemesi', 'Kur Değerlemesi', 90, true]]);
+  expect(JSON.stringify(disk.provaHistory), 'soru ve cevap metni diske yazılmaz').not.toMatch(/beyannamesini|hesaplarını|Devreden/);
+});
+
+test('Gecikme eğilimi: canlı cevap süreleri gün gün birikir; Ayarlar ve gecikme panosu önceki günlerle karşılaştırır; diske yalnız sayılar yazılır', async ({ uyg: { pencere, db } }) => {
+  const ilkOzet = await pencere.evaluate(() => document.getElementById('gecikmeOzet').textContent); expect(ilkOzet).toMatch(/^Gecikme: henüz ölçüm yok/);
+  expect(await pencere.evaluate(() => [document.getElementById('specChk').checked, store.get('speculative', true)]), 'mevcut ön hazırlık (spekülatif ön-cevap) varsayılan açık kalır').toEqual([true, true]); // eslint-disable-line no-undef
+  await pencere.evaluate(() => { /* eslint-disable no-undef */
+    const G = 86400000; const t = Date.now(); const gun = (i) => window.GECIKME.gunAnahtari(t - i * G); const kova = (ms, n) => { const k = new Array(60).fill(0); k[Math.floor(ms / 100)] = n; return k; };
+    store.set('gecikmeGunluk', { [gun(3)]: { n: 6, hata: 0, spec: 1, ilk: kova(1450, 6), stt: kova(520, 6), model: kova(700, 6) }, [gun(2)]: { n: 8, hata: 1, spec: 3, ilk: kova(1250, 7), stt: kova(480, 7), model: kova(600, 7) }, [gun(1)]: { n: 5, hata: 0, spec: 3, ilk: kova(1050, 5), stt: kova(450, 5), model: kova(500, 5) } });
+    recordLatency({ stt: 420, local: 12, modelTTFT: 380, first: 830, total: 2400, model: 'gizli-model', spec: true }); recordLatency({ stt: 400, local: 10, modelTTFT: 420, first: 870, total: 2600, spec: true }); recordLatency({ stt: 460, local: 11, modelTTFT: 500, first: 980, total: 3000 });
+  }); /* eslint-enable no-undef */
+  await ayarlariAc(pencere); const ozet = pencere.locator('#gecikmeOzet'); await ozet.scrollIntoViewIfNeeded();
+  await expect(ozet).toHaveText(/^İlk görünüm \(medyan\): bugün 850 ms \(3 cevap\) · son 7 gün 1,3 sn, 10 cevaptan 9'u 1,5 sn altında · ön-hazır %43 · 1 hata$/);
+  const grafik = pencere.locator('#gecikmeGrafik svg'); await expect(grafik).toBeVisible(); await expect(pencere.locator('#gecikmeGrafik')).toContainText('son 4 gün'); await expect(pencere.locator('#gecikmeGrafik')).toContainText('Medyan');
+  const g = await grafik.boundingBox(); const kutu = await pencere.locator('#settings').boundingBox(); expect(g.width, 'grafik Ayarlar kutusuna sığar').toBeLessThanOrEqual(kutu.width); expect(g.height).toBeGreaterThan(80);
+  await pencere.locator('#settingsBtn').click(); await pencere.locator('#latStatus').click(); await expect(pencere.locator('#latPanel')).toBeVisible();
+  await expect(pencere.locator('#latGecmis')).toContainText('Önceki günlerle karşılaştırma (yalnız süreler saklanır): İlk görünüm (medyan): bugün 850 ms'); await expect(pencere.locator('#latGecmis svg')).toBeVisible();
+  await pencere.evaluate(() => window.copilot.invoke('db-flush'));
+  const disk = JSON.parse(fs.readFileSync(db, 'utf8')).gecikmeGunluk; const gunler = Object.keys(disk).sort(); expect(gunler.length).toBe(4);
+  const bugun = disk[gunler.at(-1)]; expect(Object.keys(bugun).sort()).toEqual(['hata', 'ilk', 'model', 'n', 'spec', 'stt']); expect([bugun.n, bugun.hata, bugun.spec, bugun.ilk[8], bugun.ilk[9]]).toEqual([3, 0, 2, 2, 1]);
+  expect(JSON.stringify(disk), 'model adı, soru ve cevap saklanmaz').toMatch(/^[\d{}\[\]:,"a-z-]+$/);
+  await pencere.locator('#latStatus').click(); await ayarlariAc(pencere); await pencere.locator('#gecikmeSilBtn').scrollIntoViewIfNeeded(); await pencere.locator('#gecikmeSilBtn').click();
+  await expect(ozet).toHaveText(/^Gecikme: henüz ölçüm yok/); await expect(pencere.locator('#gecikmeSilBtn')).toBeDisabled(); expect(await pencere.evaluate(() => store.get('gecikmeGunluk'))).toEqual({}); // eslint-disable-line no-undef
+});
+
+test('Kapanış: ikinci ekran açık ve bir telefon bağlıyken × ile çıkılırsa sunucu durur, hiçbir süreç askıda kalmaz', async ({ uyg: { app, pencere } }) => {
+  await ayarlariAc(pencere);
+  const dugme = pencere.locator('#ekran2Kutu button').first(); await dugme.scrollIntoViewIfNeeded(); await dugme.click();
+  const m = (await pencere.locator('.ekran2-adres').textContent()).match(/^http:\/\/127\.0\.0\.1:(\d+)\/([\w-]{22})\/#/); expect(m).toBeTruthy();
+  const ag = await yerelAkis(Number(m[1]), `/${m[2]}/akis`); await expect(pencere.locator('#ekran2Kutu [role=status]')).toHaveText('1 telefon bağlı');
+  try {
+    await kapat(app, () => pencere.locator('#hideBtn').click());
+    await expect(yerelIstek(Number(m[1]), `/${m[2]}/`)).rejects.toThrow(/ECONNREFUSED|ECONNRESET|socket hang up/);
+  } finally { ag.kapat(); }
 });

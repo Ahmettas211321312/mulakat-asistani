@@ -9,6 +9,9 @@
  *  3) Akıllı sığdırma ve kaygan akış (goz_akis.js): cevap tek bakışta okunsun diye yazı 13–18 px arasında ayarlanır, gerekirse şerit
  *     yukarı doğru yükselir (masaüstü: goz-yukseklik kanalı, en çok 240 px; PWA: --goz-yuk, en çok 260 px). Yine sığmayan uzun cevap
  *     okuma hızında kendiliğinden akar; fare üstüne gelince, tekerlekte ve dokununca anında durur.
+ *  4) Söz takibi (Ses: Çift): adayın mikrofonundaki söz cevabın kelimeleriyle hizalanır; şerit adayın okuduğu yere gelir, durunca bekler.
+ *  5) Konuşma iskeleti (şeritteki düğme; varsayılan kapalı): cevap 3–4 anahtar ifade olarak görünür, cevaba tıklayınca tam metin açılır.
+ *     İskelet yerel kuralla çıkarılır ve yalnız görünümdür (data-ozet + CSS): kartın metni, kopyalama ve kayıt değişmez.
  * Dosya yüklenmezse app.js'teki isteğe bağlı çağrılar sessizce atlanır; canlı akış etkilenmez.
  * ============================================================ */
 (() => {
@@ -72,6 +75,13 @@
   const akisBtn = $('gozAkisBtn');
   const hizEtiket = $('gozHizEtiket');
   const HIZ_ANAHTAR = 'goz-akis-hiz';
+  const OZET_ANAHTAR = 'goz-ozet';
+  const ozetBtn = $('gozOzetBtn');
+  const soz = A && typeof A.sozIzleyici === 'function' ? A.sozIzleyici() : null;
+  let sozKart = null;      // söz takibi yapılan kart
+  let ozet = false;        // konuşma iskeleti açık mı
+  try { ozet = window.localStorage.getItem(OZET_ANAHTAR) === '1'; } catch { /* depo kapalıysa oturumluk */ }
+  const acilan = typeof WeakSet === 'function' ? new WeakSet() : { has: () => false, add() {}, delete() {} }; // iskeletteyken tam metni açılan kartlar
   const OLCU = { masaustu: { taban: 120, tavan: 240 }, pwa: { taban: 204, tavan: 260 } }; // masaüstü değerleri index.js'teki GOZ_SIZE / GOZ_MAX_YUKSEKLIK ile aynıdır
   const olculur = () => !!A && typeof getComputedStyle === 'function' && typeof requestAnimationFrame === 'function' && typeof answerBox.getBoundingClientRect === 'function';
   let carpan = 1;
@@ -81,6 +91,7 @@
   let istenen = 0;         // şeridin son istenen yüksekliği (px)
   let akisKart = null;     // otomatik akışı kurulan kart
   let acilisKart = null;   // şerit açılırken ekranda olan kart: okunan yerden sürer, başa sarmaz
+  let cerceveSabit = null; // şeridin kenar payı (px): şerit açılınca bir kez ölçülür
   let olculenKart = null;  // son ölçülen kart
   let kesirli = null;      // kesirli piksel kaydırması uygulanan kart
   let uzunBasisAt = 0;
@@ -93,10 +104,11 @@
   function dugmeYaz(d) {
     if (!akisBtn) return;
     const durdu = !!(d && (d.elleDurdu || d.bitti));
-    akisBtn.title = `${durdu ? 'Akışı sürdür' : 'Akışı duraklat'} (Boşluk) · Hız ${A.hizEtiketi(carpan)}: sağ tık ya da uzun bas`;
+    const sozde = !!(d && d.mod === 'soz');
+    akisBtn.title = `${durdu ? 'Akışı sürdür' : 'Akışı duraklat'} (Boşluk) · ${sozde ? 'Söz takibi: şerit okuduğun yeri izliyor' : `Hız ${A.hizEtiketi(carpan)}: sağ tık ya da uzun bas`}`;
     akisBtn.setAttribute('aria-label', durdu ? 'Otomatik kaydırmayı sürdür' : 'Otomatik kaydırmayı duraklat');
     akisBtn.setAttribute('aria-pressed', String(durdu));
-    if (hizEtiket) hizEtiket.textContent = A.hizEtiketi(carpan);
+    if (hizEtiket) hizEtiket.textContent = sozde ? 'söz' : A.hizEtiketi(carpan);
   }
   const kaydir = A && typeof A.kaydirici === 'function' ? A.kaydirici({
     simdi: () => performance.now(),
@@ -116,16 +128,19 @@
       kok.classList.toggle('goz-yukari', !!d.ust);
       kok.classList.toggle('goz-asagi', !!d.alt);
       kok.classList.toggle('goz-durdu', d.acik && (d.elleDurdu || d.bitti));
+      kok.classList.toggle('goz-soz', d.acik && d.mod === 'soz');
       if (!d.oynuyor) kesirYaz(akisKart, 0);
       dugmeYaz(d);
     }
   }) : null;
 
+  window.gozAkisDurum = () => (kaydir ? kaydir.ayrinti() : null); // tanılama: akış neden duruyor (fare, elle, söz takibi, bekleme)
+
   function akisDur() {
     if (kaydir) kaydir.dur();
     kesirYaz(null, 0);
     akisKart = null;
-    kok.classList.remove('goz-akis', 'goz-yukari', 'goz-asagi', 'goz-durdu');
+    kok.classList.remove('goz-akis', 'goz-yukari', 'goz-asagi', 'goz-durdu', 'goz-soz');
   }
   function yukseklikYaz(px) {
     if (px === istenen) return;
@@ -139,6 +154,31 @@
     kok.style.setProperty('--goz-satir', '');
     kok.style.setProperty('--goz-gorunen', '');
   }
+  // Kartın cevap öğesi ve cümleleri: teleprompter açıksa satır satır (.tp-line), değilse tek blok
+  function cumleler(card) {
+    const a = card && typeof card.querySelector === 'function' ? card.querySelector('.qa-a') : null;
+    if (!a) return { a: null, satirlar: [], l: [] };
+    const satirlar = [...a.children].filter((x) => x.classList && x.classList.contains('tp-line'));
+    if (satirlar.length) return { a, satirlar, l: satirlar.map((x) => x._sentence || x.textContent || '') };
+    return { a, satirlar: [a], l: [(a.dataset && a.dataset.raw) || a.textContent || ''] };
+  }
+  // İskelet yalnız görünümdür: metin data-ozet niteliğine yazılır, CSS asıl satırları gizleyip onu gösterir
+  function ozetYaz(card) {
+    const c = cumleler(card);
+    if (!c.a) return '';
+    const l = ozet && !acilan.has(card) ? A.iskelet(c.l) : [];
+    const metin = l.map((x) => `• ${x}`).join('\n');
+    const tam = c.l.join(' ').length;
+    if (metin && metin.length < tam * 0.8) { if (c.a.getAttribute('data-ozet') !== metin) c.a.setAttribute('data-ozet', metin); return metin; }
+    if (c.a.hasAttribute('data-ozet')) c.a.removeAttribute('data-ozet'); // kısa cevabın iskeleti olmaz
+    return '';
+  }
+  function ozetDugmeYaz() {
+    kok.classList.toggle('goz-ozet', ozet);
+    if (!ozetBtn) return;
+    ozetBtn.setAttribute('aria-pressed', String(ozet));
+    ozetBtn.title = ozet ? 'Konuşma iskeleti açık: tam metin için cevaba tıkla. Kapatmak için bu düğme' : 'Konuşma iskeleti: cevabı 3–4 anahtar ifade olarak göster';
+  }
   function sigdirSimdi() {
     sigdirKare = null;
     if (!acik || !olculur()) return;
@@ -146,15 +186,19 @@
     const taban = masaustu ? OLCU.masaustu.taban : OLCU.pwa.taban;
     if (!card) { sonImza = ''; olculenKart = null; akisDur(); olcuTemizle(); yukseklikYaz(taban); return; }
     const ansFont = parseFloat(getComputedStyle(kok).getPropertyValue('--ans-font')) || 13;
-    const harf = (card.textContent || '').length;
+    const ozetMetni = ozetYaz(card);
+    const harf = ozetMetni ? ozetMetni.length : (card.textContent || '').length;
     const pencere = masaustu ? 0 : window.innerHeight;
-    const imza = `${harf}|${answerBox.clientWidth}|${ansFont}|${pencere}`;
+    const imza = `${(card.textContent || '').length}|${ozetMetni.length}|${answerBox.clientWidth}|${ansFont}|${pencere}`;
     if (card === olculenKart && imza === sonImza) return;
     olculenKart = card; sonImza = imza;
 
     kok.style.setProperty('--goz-gorunen', ''); // çerçeve payı kısıtsız kutuyla ölçülür: yeniden ölçümde satır sayısı azalmasın
     const gecerli = masaustu ? window.innerHeight : (istenen || taban);
-    const cerceve = Math.max(0, Math.round(gecerli - answerBox.clientHeight));
+    // Çerçeve payı (kenar boşlukları) şerit açıkken sabittir: bir kez ölçülür. Kesirli ekran ölçeğinde her ölçüm 1 px oynayabilir;
+    // yeniden ölçümde görünen satır sayısı bu yüzden değişmesin
+    if (cerceveSabit === null) cerceveSabit = Math.max(0, Math.round(gecerli - answerBox.clientHeight));
+    const cerceve = cerceveSabit;
     const tavan = masaustu ? OLCU.masaustu.tavan : Math.max(taban, Math.min(OLCU.pwa.tavan, Math.round(window.innerHeight * 0.6)));
     const r = A.sigdir({
       tercih: ansFont + (masaustu ? 4.5 : 3), oran: masaustu ? 1.28 : 1.45, cerceve, taban, tavan,
@@ -198,10 +242,11 @@
     cubukSigdir();
     if (gozBtn) gozBtn.classList.toggle('auto-on', acik);
     const k = gorulenKart = sonKart();
-    sonImza = ''; istenen = 0;
+    sonImza = ''; istenen = 0; cerceveSabit = null;
     if (acik) { answerBox.scrollTop = 0; acilisKart = cumleyeGit(k, false) ? k : null; sigdirPlanla(); } // okunan cümleden devam edilir
     else {
-      akisDur(); olcuTemizle(); kok.style.setProperty('--goz-yuk', ''); acilisKart = null;
+      akisDur(); olcuTemizle(); kok.style.setProperty('--goz-yuk', ''); acilisKart = null; sozKart = null;
+      if (typeof answerBox.querySelectorAll === 'function') answerBox.querySelectorAll('.qa-a').forEach((x) => { if (x.hasAttribute('data-ozet')) x.removeAttribute('data-ozet'); });
       if (k) { gorulenKart = null; scrollCardIntoView(k, true); }
     }
   }
@@ -215,7 +260,32 @@
     return true;
   };
   // Aday cümleyi okuyunca (Ses: Çift) şerit sıradaki cümleye geçer
-  window.gozAkis = (card) => { if (acik && card === sonKart() && cumleyeGit(card, true) && kaydir) kaydir.ara('konusma'); }; // söz takibi varken otomatik akış bekler
+  window.gozAkis = (card) => {
+    if (!acik || card !== sonKart()) return;
+    if (kaydir && kaydir.durum().mod === 'soz') return; // kelime kelime söz takibi zaten izliyor
+    if (cumleyeGit(card, true) && kaydir) kaydir.ara('konusma'); // cümle takibi varken otomatik akış bekler
+  };
+  // Adayın mikrofonundaki söz (ara ve kesin sonuçlar; Ses: Çift): şerit okunan kelimenin satırını görünen alanın üst üçte birinde tutar
+  window.gozSoz = (metin, kesin) => {
+    if (!acik || !soz || !kaydir || !olculur()) return;
+    const card = sonKart();
+    if (!card || card !== akisKart) return; // cevap tek ekrana sığıyorsa izlenecek bir şey yok
+    const c = cumleler(card);
+    if (!c.a || c.a.hasAttribute('data-ozet')) return;
+    if (card !== sozKart) { soz.sifirla(); sozKart = card; }
+    soz.guncelle(c.l);
+    let t = String(metin || '');
+    try { if (typeof trNumWordsToDigits === 'function') t = trNumWordsToDigits(t); } catch { /* sayı çevrilemezse söz olduğu gibi kalır */ }
+    const r = soz.dinle(t, !!kesin);
+    if (r.kayip) { kaydir.sozBirak(); return; }
+    const satirEl = c.satirlar[r.cumle];
+    if (!r.ilerledi || !satirEl) return;
+    const kb = satirEl.getBoundingClientRect();
+    const y = answerBox.scrollTop + kb.top - answerBox.getBoundingClientRect().top + kb.height * r.oran;
+    const satir = parseFloat(getComputedStyle(kok).getPropertyValue('--goz-satir')) || 20;
+    const hedef = y - satir - answerBox.clientHeight * 0.3;
+    kaydir.sozHedef(Math.max(0, Math.floor(hedef / satir) * satir)); // tam satıra oturur: dururken satır kesilmez
+  };
   // Ctrl+Shift+↑/↓: cümle cümle
   window.gozKaydir = (yon) => {
     if (!acik) return false;
@@ -231,9 +301,10 @@
   if (kaydir && typeof answerBox.addEventListener === 'function') {
     const dinle = (ad, f) => answerBox.addEventListener(ad, f, { passive: true });
     // Yalnız gerçek fare: dokunmatik ekranda parmak kalkınca "üstünde" durumu takılı kalmasın.
-    // Şerit duran imlecin altında açılır ya da yükselirse akış kilitlenmez: kullanıcı imleci oynatınca durur (ekran konumu ölçülür)
+    // Şerit duran imlecin altında açılır ya da yükselirse akış kilitlenmez: kullanıcı imleci oynatınca durur (ekran konumu ölçülür;
+    // tek bir konum sıçraması sayılmaz, art arda hareket gerekir)
     const fare = A.fareIzleyici();
-    const fareGor = (e) => { if (e.pointerType === 'mouse' && fare.gor(e.screenX, e.screenY)) kaydir.tut('fare'); };
+    const fareGor = (e) => { if (e.pointerType === 'mouse' && fare.gor(e.screenX, e.screenY, performance.now())) kaydir.tut('fare'); };
     dinle('pointerenter', fareGor);
     dinle('pointermove', fareGor);
     dinle('pointerleave', (e) => { if (e.pointerType === 'mouse') { fare.unut(); kaydir.birak('fare'); } });
@@ -242,9 +313,11 @@
     dinle('touchmove', () => kaydir.ara('dokun'));
     // Cevaba tıklamak / dokunmak: duraklat ↔ sürdür
     answerBox.addEventListener('click', (e) => {
-      if (!acik || !kaydir.durum().acik) return;
+      if (!acik) return;
       if (e.target && typeof e.target.closest === 'function' && e.target.closest('button, a, input, textarea, select')) return;
-      kaydir.elle();
+      const k = sonKart(); const c = cumleler(k);
+      if (c.a && c.a.hasAttribute('data-ozet')) { acilan.add(k); sonImza = ''; sigdirPlanla(); return; } // iskelette takıldın: tam metin açılır
+      if (kaydir.durum().acik) kaydir.elle();
     });
     document.addEventListener('keydown', (e) => {
       if (!acik || e.code !== 'Space' || e.ctrlKey || e.altKey || e.metaKey || !kaydir.durum().acik) return;
@@ -253,12 +326,21 @@
       e.preventDefault();
       kaydir.elle();
     });
-    if (typeof window.addEventListener === 'function') window.addEventListener('resize', sigdirPlanla);
+    if (typeof window.addEventListener === 'function') window.addEventListener('resize', () => { if (!masaustu) cerceveSabit = null; sigdirPlanla(); }); // telefonda ekran dönerse pay yeniden ölçülür
     if (typeof MutationObserver === 'function') {
       new MutationObserver(sigdirPlanla).observe(answerBox, { childList: true, subtree: true, characterData: true });
       new MutationObserver(sigdirPlanla).observe(kok, { attributes: true, attributeFilter: ['style'] }); // yazı boyutu ayarı değişince
     }
   }
+  if (ozetBtn && A) {
+    ozetBtn.onclick = () => {
+      ozet = !ozet;
+      try { window.localStorage.setItem(OZET_ANAHTAR, ozet ? '1' : '0'); } catch { /* yalnız bu oturum */ }
+      const k = sonKart(); if (k) acilan.delete(k);
+      ozetDugmeYaz(); sonImza = ''; sigdirPlanla();
+    };
+  }
+  ozetDugmeYaz();
   if (akisBtn && kaydir) {
     let basili = null;
     const uzunBas = () => { basili = null; uzunBasisAt = Date.now(); hizDegistir(); };

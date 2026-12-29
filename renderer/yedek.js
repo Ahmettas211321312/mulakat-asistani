@@ -130,6 +130,7 @@
     masraf: { clean: cleanMap(isObj), merge: mergeMasraf },
     answerEdits: { clean: cleanList((x) => isStr(x.q) && isStr(x.a)), merge: mergeEdits },
     provaHistory: { clean: cleanList((x) => typeof x.score === 'number'), merge: mergeList((x) => `${x.id}|${x.ts}`, 100) },
+    zayifIzler: { clean: cleanList((x) => isStr(x.konu) && isStr(x.tur) && typeof x.ts === 'number'), merge: mergeList((x) => `${x.konu}|${x.tur}|${x.ts}`, 200) },
     mevzuatDuzeltmeleri: { clean: cleanList((x) => isStr(x.block) && isStr(x.eski) && isStr(x.yeni)), merge: mergeList((x) => `${x.block}|${x.eski}`, 500) },
     basvurular: { clean: cleanList((x) => isStr(x.id) && isStr(x.sirket)), merge: mergeBasvuru },
     vergiUzatma: { clean: cleanMap(isObj), merge: mergeUzatma },

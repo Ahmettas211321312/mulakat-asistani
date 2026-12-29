@@ -75,6 +75,8 @@
   /* Takvim uzatmaları, kapanış listesi, başvuru panosu, banka kuralları ve kayıtlı kur: yalnız bilinen alanlar, sınırıyla */
   const harita = (x, n, f) => Object.fromEntries(Object.entries(object(x) ? x : {}).filter(([k]) => validKey(k) && k.length <= 60).slice(0, n).map(([k, y]) => [k, f(y)]).filter(([, y]) => y !== null));
   const BASVURU_ASAMA = ['basvuru', 'ik', 'teknik', 'teklif', 'ret'];
+  const adet = v => (Number.isInteger(v) && v >= 0 && v <= 1e6 ? v : 0);
+  const kovalar = a => (Array.isArray(a) ? a.slice(0, 60).map(adet) : []);
   const defter = {
     vergiUzatma: x => harita(x, 500, y => (object(y) && gun(y.tarih) ? { tarih: y.tarih, not: met(y.not, 240), link: met(y.link, 500), ts: say(y.ts, 1e14) || 0 } : null)),
     kapanisListesi: x => { const y = object(x) ? x : {}; return { donem: harita(y.donem, 400, d => harita(d, 300, t => say(t, 1e14))), ozel: (Array.isArray(y.ozel) ? y.ozel : []).filter(o => object(o) && kimlikli(o) && ['ay', 'uc', 'yil'].includes(o.tur) && met(o.ad, 120)).slice(0, 200).map(o => ({ id: o.id, tur: o.tur, ad: met(o.ad, 120) })) }; },
@@ -82,6 +84,9 @@
     // Silme izleri (renderer/silme.js): yalnız "<tür>:<kimlik>" anahtarı ve zaman; en yeni 3.000 iz
     silinenler: x => Object.fromEntries(Object.entries(object(x) ? x : {}).filter(([k, y]) => /^(?:b|u|k|d|mf|md|p):[^\u0000-\u001f]{1,170}$/.test(k) && object(y) && say(y.ts, 1e14) > 0).sort((a, b) => b[1].ts - a[1].ts).slice(0, 3000).map(([k, y]) => [k, y.geri === true ? { ts: y.ts, geri: true } : { ts: y.ts }])),
     bankaKurallari: x => (Array.isArray(x) ? x : []).filter(object).slice(0, 200).map(o => ({ id: met(o.id, 40), ad: met(o.ad, 60), kelime: met(o.kelime, 300), yon: sec(o.yon, ['giris', 'cikis', 'her'], 'her'), hesap: met(o.hesap, 24) })),
+    // Gecikme eğilimi (renderer/gecikme.js): gün → 100 ms'lik kovalarda cevap sayıları. Yalnız sayı; en yeni 60 gün
+    gecikmeGunluk: x => Object.fromEntries(Object.entries(object(x) ? x : {}).filter(([k, y]) => gun(k) && object(y)).sort((a, b) => (a[0] < b[0] ? 1 : -1)).slice(0, 60)
+      .map(([k, y]) => [k, { n: adet(y.n), hata: adet(y.hata), spec: adet(y.spec), ilk: kovalar(y.ilk), stt: kovalar(y.stt), model: kovalar(y.model) }])),
     hizliKur: x => (object(x) && gun(x.tarih) ? { tarih: x.tarih, an: say(x.an, 1e14) || 0, kur: harita(x.kur, 10, k => (object(k) && say(k.alis, 1e5) > 0 && say(k.satis, 1e5) > 0 ? { alis: k.alis, satis: k.satis } : null)) } : {})
   };
   // Yedek biçimi 2'yi okuyan sürümün tanımadığı alan ya da hesap var mı? (temizlenmiş masraf verisi; yedek.js FORMAT_ODEME)
@@ -89,7 +94,8 @@
     || fisler.some(f => !!(f.odeme || f.belgesiz || f.karsi === '320' || f.belge.aliciVkn || f.belge.aliciUnvan)));
   const lists = {
     answerEdits: 'id q a norm lock calcSig calSig isEn cardType badge ts uses lastUsed companyKey identityVersion',
-    provaHistory: 'id score pass ts',
+    provaHistory: 'id score pass ts konu kelime sn hiz dolgu star',
+    zayifIzler: 'konu tur ts', // canlıda kısaltılan / düzeltilen cevabın yalnız konusu (renderer/prova_akis.js)
     mevzuatDuzeltmeleri: 'block eski yeni kaynak aciklama tarih'
   };
   function clean(k, v) {

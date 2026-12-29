@@ -241,8 +241,17 @@
     html.goz.goz-akis #answerBox > .qa-card:last-child { will-change: transform; }
     #gozAkisBtn { display: none; }
     .goz.goz-akis .popup > #gozAkisBtn:not(#toastBar):not(#answerBox):not(#kurtarmaYuva):not(#gozKenar) { display: flex !important; } /* yalnız uzun cevap akarken görünür */
-    .goz #gozAkisBtn { position: absolute; right: 6px; bottom: 5px; width: 28px; height: 34px; flex-direction: column; align-items: center; justify-content: center; gap: 1px; padding: 0; -webkit-app-region: no-drag; }
-    .goz.goz-akis #gozKenar { bottom: 43px; }
+    .goz #gozAkisBtn { position: absolute; right: 6px; bottom: 33px; width: 28px; height: 34px; flex-direction: column; align-items: center; justify-content: center; gap: 1px; padding: 0; -webkit-app-region: no-drag; }
+    .goz.goz-akis #gozKenar { bottom: 71px; }
+    /* Konuşma iskeleti: yalnız görünüm. Asıl satırlar gizlenir, data-ozet içeriği gösterilir; kartın metni değişmez */
+    #gozOzetBtn { display: none; }
+    .goz .popup > #gozOzetBtn:not(#toastBar):not(#answerBox):not(#kurtarmaYuva):not(#gozKenar) { display: flex !important; }
+    .goz #gozOzetBtn { position: absolute; right: 6px; bottom: 5px; width: 28px; height: 24px; align-items: center; justify-content: center; padding: 0; -webkit-app-region: no-drag; }
+    .goz-ozet #gozOzetBtn { color: #15161b; background: #eef1f7; }
+    html.goz #gozKenar { bottom: 33px; }
+    html.goz.goz-ozet .qa-a[data-ozet] { font-size: 0; line-height: 0; cursor: pointer; }
+    html.goz.goz-ozet .qa-a[data-ozet] > * { display: none; }
+    html.goz.goz-ozet .qa-a[data-ozet]::before { content: attr(data-ozet); display: block; white-space: pre-line; font-size: var(--goz-font, calc(var(--ans-font) + 4.5px)); line-height: var(--goz-satir, 1.28); font-weight: 600; color: #fff; }
     #gozAkisBtn .ak-oyna, .goz-durdu #gozAkisBtn .ak-dur { display: none; } .goz-durdu #gozAkisBtn .ak-oyna { display: block; }
     #gozHizEtiket { font-size: 9px; line-height: 10px; font-variant-numeric: tabular-nums; color: var(--yazi-2); }
 
@@ -305,6 +314,31 @@
     .prova-result .ok { color: var(--onay); font-weight: 600; } .prova-result .bad { color: var(--hata); font-weight: 600; }
     .prova-ref { margin-top: 7px; padding-top: 7px; border-top: 1px solid var(--cizgi); color: var(--yazi-2); }
     #planBox { display: none; flex-direction: column; gap: 6px; padding-top: 9px; border-top: 1px solid var(--cizgi); }
+    /* Prova ölçümleri ve zayıf nokta haritası (renderer/prova_akis.js) */
+    .prova-olcum { margin-top: 7px; padding-top: 7px; border-top: 1px solid var(--cizgi); white-space: normal; display: flex; flex-direction: column; gap: 4px; }
+    .olcum-satir { display: flex; flex-wrap: wrap; gap: 4px 6px; } .olcum-etiket { padding: 1px 8px; border-radius: 9px; background: var(--y2); color: var(--yazi-2); font-variant-numeric: tabular-nums; }
+    .olcum-etiket.iyi { color: var(--onay); } .olcum-etiket.uyari { color: var(--uyari); font-weight: 600; } .olcum-oneri { color: var(--yazi-2); }
+    #gecikmeGrafik:empty, #latGecmis:empty, #ekran2Kutu:empty { display: none; } #latGecmis { display: flex; flex-direction: column; gap: 6px; padding-top: 7px; border-top: 1px solid var(--cizgi); }
+    /* Mülakatçı simülasyonu (renderer/simulasyon_akis.js): açıkken prova panelinin diğer bölümleri gizlenir */
+    #simKutu { display: none; flex-direction: column; gap: 7px; } #provaPanel.sim-acik #simKutu { display: flex; }
+    #provaPanel.sim-acik > :not(.label):not(#simKutu) { display: none !important; }
+    #provaPanel.sim-bitti :is(#simCevap, #simGonderBtn) { display: none; }
+    #simGecmis { display: flex; flex-direction: column; gap: 7px; font-size: 12px; } #simGecmis:empty, #simSoru:empty { display: none; }
+    .sim-tur { padding-top: 7px; border-top: 1px solid var(--cizgi); display: flex; flex-direction: column; gap: 3px; } .sim-bas { display: flex; gap: 8px; align-items: baseline; }
+    .sim-puan { flex: 0 0 auto; font-weight: 700; font-variant-numeric: tabular-nums; } .sim-puan.ok, #simSonuc .ok { color: var(--onay); } .sim-puan.bad, #simSonuc .bad { color: var(--hata); }
+    .sim-soru { color: var(--yazi-2); } .sim-not { line-height: 1.45; } .sim-not.eksik { color: var(--uyari); } #simSonuc { white-space: normal; display: flex; flex-direction: column; gap: 4px; } #simSonuc:empty { display: none; }
+    /* Telefonu ikinci ekran yapma (renderer/ikinci_ekran.js) */
+    #ekran2Kutu { display: flex; flex-direction: column; gap: 7px; } .ekran2-govde { display: flex; gap: 12px; align-items: flex-start; flex-wrap: wrap; } .ekran2-govde:empty { display: none; }
+    .ekran2-kare { flex: 0 0 auto; padding: 6px; border-radius: 8px; background: #fff; line-height: 0; } .ekran2-yan { flex: 1 1 180px; min-width: 0; display: flex; flex-direction: column; gap: 6px; font-size: 12px; }
+    .ekran2-adres { padding: 5px 7px; border-radius: 6px; background: var(--kuyu); color: var(--yazi-2); font-family: ui-monospace, Consolas, monospace; font-size: 11px; overflow-wrap: anywhere; user-select: text; }
+    #haritaBox { display: none; flex-direction: column; gap: 7px; padding-top: 9px; border-top: 1px solid var(--cizgi); font-size: 12px; }
+    #haritaBox > .row { justify-content: space-between; align-items: center; } #haritaHead { color: var(--yazi-2); } #haritaGrafik:empty { display: none; }
+    #haritaList { display: flex; flex-direction: column; gap: 7px; max-height: 240px; overflow-y: auto; padding-right: 4px; }
+    .harita-ust { display: flex; align-items: center; gap: 7px; } .harita-konu { flex: 1; min-width: 0; font-weight: 600; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+    .harita-durum { font-size: 11px; color: var(--yazi-2); } .harita-durum.zayif { color: var(--hata); font-weight: 600; } .harita-durum.gelisiyor { color: var(--uyari); } .harita-durum.hazir { color: var(--onay); }
+    .harita-sor { padding: 1px 9px; font-size: 11.5px; } .harita-cubuk { height: 4px; margin-top: 3px; border-radius: 2px; background: var(--y2); overflow: hidden; }
+    .harita-dolu { height: 100%; border-radius: 2px; background: var(--uyari); } .harita-satir.zayif .harita-dolu { background: var(--hata); } .harita-satir.hazir .harita-dolu { background: var(--onay); }
+    .harita-ayrinti { margin-top: 2px; font-size: 11px; color: var(--yazi-2); }
     #planHead { flex: 1; font-size: 12px; font-weight: 600; } #planList { display: flex; flex-direction: column; gap: 4px; }
     .plan-day { margin-top: 5px; font-size: 11.5px; font-weight: 600; color: var(--yazi-2); }
     .plan-item { padding: 5px 8px; background: var(--y2); border-radius: 6px; } .plan-top { display: flex; gap: 6px; align-items: center; } .plan-name { flex: 1; font-size: 12px; }
@@ -581,6 +615,30 @@
         <span>Prova Modu — yaz ya da Windows + H ile sesli dikte et</span>
         <span id="provaStats"></span>
       </div>
+      <div class="row">
+        <button id="simBaslatBtn" class="esnek" title="Model mülakatçı olur: ilana ve şirkete göre soru sorar, cevabını puanlar, cevabına göre takip sorusu sorar ya da zorlaştırır. Ayarlar'dan açılır; her soru bir Gemini isteğidir">Mülakatçı Simülasyonu</button>
+        <select id="simSoruSayisi" title="Simülasyondaki soru sayısı" style="width:92px;">
+          <option value="4">4 soru</option>
+          <option value="6" selected>6 soru</option>
+          <option value="8">8 soru</option>
+        </select>
+      </div>
+      <div id="simKutu">
+        <div class="row" style="justify-content: space-between; align-items: center;">
+          <span id="simDurum" class="hint" role="status"></span>
+          <span class="row">
+            <label class="chk" title="Mülakatçının sorusunu bilgisayarın sesiyle okur"><input id="simSesChk" type="checkbox" checked> Soruyu sesli oku</label>
+            <button id="simBitirBtn" class="warn" title="Simülasyonu bitirir: cevapladığın sorular varsa önce özet gösterilir">Bitir</button>
+          </span>
+        </div>
+        <div id="simSoru" class="prova-q"></div>
+        <textarea id="simCevap" placeholder="Cevabını yaz ya da Windows + H ile söyle... (Ctrl+Enter: gönder)"></textarea>
+        <div class="row">
+          <button id="simGonderBtn" class="primary esnek">Cevabı Gönder</button>
+        </div>
+        <div id="simSonuc" class="prova-result"></div>
+        <div id="simGecmis"></div>
+      </div>
       <div id="provaQ" class="prova-q">Başlamak için “Yeni Soru”ya bas.</div>
       <div class="row">
         <button id="provaNextBtn" class="primary">Yeni Soru</button>
@@ -592,6 +650,9 @@
         <button id="provaScoreBtn" class="esnek">Puanla</button>
         <button id="provaRefBtn" class="esnek">Referansı Göster</button>
         <button id="provaPlanBtn" class="esnek" title="İlandaki şartları CV'n ve prova puanlarınla karşılaştırır, gün gün çalışma planı çıkarır">İlan Planı</button>
+      </div>
+      <div class="row">
+        <button id="provaHaritaBtn" class="esnek" title="Konu konu prova durumun, son provaların grafiği ve tekrar zamanı gelen konular">Zayıf Noktalar ve İlerleme</button>
       </div>
       <div id="provaResult" class="prova-result"></div>
       <div id="vakaKutu" class="st-kart" style="display:none;"></div>
@@ -607,6 +668,14 @@
           </select>
         </div>
         <div id="planList"></div>
+      </div>
+      <div id="haritaBox">
+        <div class="row">
+          <span id="haritaHead"></span>
+          <button id="provaZayifBtn" type="button" aria-pressed="false" title="Soruları zayıf ve tekrar zamanı gelen konulardan daha sık seç">Zayıftan sor</button>
+        </div>
+        <div id="haritaGrafik"></div>
+        <div id="haritaList"></div>
       </div>
     </div>
 
@@ -869,6 +938,16 @@
         <label class="chk" style="flex:1; display:none;" title="Dinle açıkken konuşma metninde yalnız bu söz aranır; komut cümlesi soru akışına ve cevaba girmez. Ek ücret yoktur."><input id="sesliKomutChk" type="checkbox"> Sesli Komut ("Hey Copilot, ...")</label>
         <button id="komutlarBtn" class="esnek" title="&quot;Hey Copilot&quot; dedikten sonra söyleyebileceğin bütün komutlar">Sesli Komut Listesi</button>
       </div>
+      <div class="ayar-bas">Prova ve hız</div>
+      <div class="row" style="flex-wrap:wrap; gap:12px;">
+        <label class="chk" title="Prova panelinde mülakatçı rolünde soru sorar, cevabını değerlendirir ve ona göre zorlaşır. Her soru ve değerlendirme bir Gemini isteği gönderir; kapalıyken hiçbir istek gitmez"><input id="simChk" type="checkbox"> Mülakatçı simülasyonu</label>
+      </div>
+      <div class="row" style="justify-content: space-between; align-items: center;">
+        <span id="gecikmeOzet" class="hint" role="status" title="Canlı cevapların ilk görünüm süresi. Yalnız süreler saklanır; ayrıntı için alt çubuktaki ⚡ göstergesine tıkla"></span>
+        <button id="gecikmeSilBtn" class="warn" title="Gün gün saklanan gecikme sürelerini siler">Gecikme Geçmişini Sil</button>
+      </div>
+      <div id="gecikmeGrafik"></div>
+      <div id="ekran2Kutu"></div>
       <div class="ayar-bas">Cihazlar arası senkron</div>
       <div id="senkronKutu"></div>
       <div class="ayar-bas">Yedek ve sürüm</div>
@@ -915,6 +994,7 @@
       </div>
       <div id="liveHealth" class="hint" style="white-space:pre-line"></div>
       <div id="latBody" class="lat-body"></div>
+      <div id="latGecmis"></div>
     </div>
     <div id="komutPanel" role="dialog" aria-label="Sesli komutlar">
       <div class="row" style="justify-content: space-between; align-items: center;">
@@ -931,6 +1011,7 @@
       <button id="gozNormalBtn" type="button" title="Normal görünüme dön (Ctrl+Shift+G)" aria-label="Normal görünüme dön"><svg viewBox="0 0 24 24" width="15" height="15" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M14 4h6v6M20 4l-7 7M10 20H4v-6M4 20l7-7"></path></svg></button>
     </div>
     <button id="gozAkisBtn" type="button" title="Akışı duraklat (Boşluk) · Hız: sağ tık ya da uzun bas" aria-label="Otomatik kaydırmayı duraklat" aria-pressed="false"><svg class="ak-dur" viewBox="0 0 24 24" width="13" height="13" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" aria-hidden="true"><path d="M8 5v14M16 5v14"></path></svg><svg class="ak-oyna" viewBox="0 0 24 24" width="13" height="13" fill="currentColor" stroke="currentColor" stroke-width="2" stroke-linejoin="round" aria-hidden="true"><path d="M8 5l11 7-11 7z"></path></svg><span id="gozHizEtiket">1×</span></button>
+    <button id="gozOzetBtn" type="button" title="Konuşma iskeleti: cevabı 3–4 anahtar ifade olarak göster" aria-label="Konuşma iskeleti" aria-pressed="false"><svg viewBox="0 0 24 24" width="13" height="13" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" aria-hidden="true"><path d="M9 6h11M9 12h11M9 18h7M4 6h.01M4 12h.01M4 18h.01"></path></svg></button>
   </div>
 
   <div id="beyanYazdir"></div>
@@ -956,10 +1037,17 @@
   <script src="renderer/app.js"></script>
   <script src="renderer/app_test_kayit.js"></script>
   <script src="renderer/ozellikler.js"></script>
+  <script src="renderer/prova_olcum.js"></script>
+  <script src="renderer/prova_akis.js"></script>
+  <script src="renderer/gecikme.js"></script>
+  <script src="renderer/simulasyon.js"></script>
+  <script src="renderer/simulasyon_akis.js"></script>
   <script src="renderer/sorularim.js"></script>
   <script src="renderer/tur2.js"></script>
   <script src="renderer/goz_akis.js"></script>
   <script src="renderer/gozmodu.js"></script>
+  <script src="renderer/karekod.js"></script>
+  <script src="renderer/ikinci_ekran.js"></script>
   <script src="renderer/yedek.js"></script>
   <script src="renderer/finans.js"></script>
   <script src="renderer/tr_sektor_yevmiye.js"></script>

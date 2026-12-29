@@ -2628,6 +2628,7 @@ async function refineAnswer(q, action, ansEl, card, historyEntry, actionBtns) {
   if (card.classList.contains('busy')) return false;
   const currentAns = getRaw(ansEl).trim();
   if (!currentAns) return false;
+  if (action === 'shorten' && typeof window !== 'undefined') window.zayifIz?.('kisalt', q); // zayıf nokta haritası: yalnız konu ve zaman (renderer/prova_akis.js)
 
   const forced = langSelect.value === 'en' || langSelect.value === 'tr' ? langSelect.value : '';
   const ansLang = NLP.detectLang(currentAns, '', NLP.detectLang(q, '', lastDetectedLang));
@@ -2987,6 +2988,7 @@ function applyEditedAnswer(card, questionText, ansEl, historyEntry, text) {
   }
   card._tpDoneIdx = -1;
   setAnswerText(ansEl, text);
+  if (typeof window !== 'undefined') window.zayifIz?.('duzelt', questionText);
   if (historyEntry && sessionHistory.includes(historyEntry)) {
     historyEntry.a = text;
     historyEntry.edited = true;
@@ -4668,6 +4670,7 @@ function handleCandidateResult(data, text) {
   if (clean.length > 1) lastCandidateVoiceAt = Date.now();
   if (typeof window !== 'undefined') window.kurtariciDinle?.(clean, !!data.is_final); // Cümle Kurtarıcı (yerel; renderer/gozmodu.js)
   if (typeof window !== 'undefined') window.uyandirmaAday?.(clean, !!data.is_final); // "Hey Copilot" (yerel; yalnız aday kanalı)
+  if (typeof window !== 'undefined') window.gozSoz?.(clean, !!data.is_final); // Göz Teması söz takibi (yerel; renderer/gozmodu.js)
   if (data.is_final) {
     if (clean.length > 2) {
       candidateLiveText = clean;

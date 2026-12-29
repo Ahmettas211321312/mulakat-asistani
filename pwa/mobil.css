@@ -149,6 +149,8 @@ html.pwa, html.pwa body { height: 100vh; height: 100dvh; background: #121216; ov
 .pwa.goz #toastBar { position: fixed; top: auto; bottom: calc(var(--goz-yuk, 204px) + 10px + env(safe-area-inset-bottom)); left: 12px; right: 12px; }
 .pwa.goz #sesliKart { position: fixed; top: auto; bottom: calc(var(--goz-yuk, 204px) + 10px + env(safe-area-inset-bottom)); left: 12px; right: 12px; padding: 12px; }
 /* Şerit cevaba göre 204–260 px arasında yükselir (--goz-yuk); uzun cevap akarken duraklat / hız düğmesi sağ altta durur */
-.pwa.goz #gozAkisBtn { width: 44px; height: 44px; right: calc(7px + env(safe-area-inset-right)); bottom: calc(6px + env(safe-area-inset-bottom)); }
-.pwa.goz.goz-akis #gozKenar { bottom: calc(56px + env(safe-area-inset-bottom)); }
+.pwa.goz #gozAkisBtn { width: 44px; height: 44px; right: calc(7px + env(safe-area-inset-right)); bottom: calc(56px + env(safe-area-inset-bottom)); }
+.pwa.goz #gozOzetBtn { width: 44px; height: 44px; right: calc(7px + env(safe-area-inset-right)); bottom: calc(6px + env(safe-area-inset-bottom)); }
+html.pwa.goz #gozKenar { bottom: calc(56px + env(safe-area-inset-bottom)); }
+html.pwa.goz.goz-akis #gozKenar { bottom: calc(106px + env(safe-area-inset-bottom)); }
 .pwa.goz #gozHizEtiket { font-size: 10.5px; line-height: 12px; }

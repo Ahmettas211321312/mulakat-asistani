@@ -153,6 +153,20 @@ test('Akış: ekran ölçeği kaydırma konumunu kesirli / yuvarlanmış geri ve
   }
 });
 
+test('Tanılama: akışın neden ilerlemediği adıyla okunur (bekleme, fare, süreli tutma, elle, söz takibi, son); akış yokken de hata vermez', () => {
+  const e = ekran({ icerik: 2000 }); const n = () => e.k.ayrinti().neden;
+  assert.match(n(), /^akış yok/); assert.deepEqual(e.k.ayrinti().tutma, []);
+  e.k.basla({ hiz: 30, gecikme: 1000 }); assert.equal(n(), 'başlama bekleniyor'); assert.equal(e.k.ayrinti().baslamaya, 1000);
+  e.sure(1200); assert.equal(n(), 'akıyor'); assert.deepEqual([e.k.ayrinti().acik, e.k.ayrinti().hiz, e.k.ayrinti().baslamaya], [true, 30, 0]);
+  e.k.tut('fare'); e.k.ara('teker'); assert.equal(n(), 'tutuluyor: fare, teker'); assert.deepEqual(e.k.ayrinti().tutma, ['fare', 'teker (2500 ms)']);
+  e.k.birak('fare', 0); e.sure(3000); assert.equal(n(), 'akıyor');
+  e.k.elle(true); assert.equal(n(), 'elle duraklatıldı'); e.k.elle(false);
+  e.k.sozHedef(500); assert.equal(n(), 'söz takibi'); e.k.sozBirak();
+  e.k.sozHedef(99999); e.sure(8000); assert.equal(n(), 'sona geldi'); assert.equal(e.k.ayrinti().konum, 1800);
+  e.k.dur(); assert.match(n(), /^akış yok/);
+  assert.match(src('renderer/gozmodu.js'), /window\.gozAkisDurum = \(\) => \(kaydir \? kaydir\.ayrinti\(\) : null\);/);
+});
+
 test('Akış: uyuyan sekme uyanınca metin sıçramaz; şerit açılırken okunan yerden sürer (başa sarmaz)', () => {
   const e = ekran({ icerik: 2000 }); e.k.basla({ hiz: 60, gecikme: 0 }); e.sure(500);
   const yer = e.kesirli; e.kareler(1, 30000); assert.ok(e.kesirli - yer <= 6.01, `30 sn'lik tek kare en çok 0,1 sn sayılır: ${e.kesirli - yer}`);
@@ -160,21 +174,108 @@ test('Akış: uyuyan sekme uyanınca metin sıçramaz; şerit açılırken okuna
   assert.ok(y.ust >= 355 && y.ust <= 365, String(y.ust));
 });
 
-test('Fare: şerit duran imlecin altında açılırsa ya da büyürse akış kilitlenmez; imleç birkaç piksel oynayınca "üstüne geldi" sayılır', () => {
+test('Fare: şerit duran imlecin altında açılırsa ya da büyürse akış kilitlenmez; imleç art arda oynayınca "üstüne geldi" sayılır', () => {
   const f = A.fareIzleyici();
-  assert.equal(f.gor(900, 1000), false, 'ilk olay (pencere imlecin altına geldi) yalnız çıpadır');
-  for (let i = 0; i < 50; i++) assert.equal(f.gor(900, 1000), false, 'duran imleçten gelen yinelenen olaylar sayılmaz');
-  assert.deepEqual([f.gor(901, 1000), f.gor(899, 1001), f.gor(902, 998)], [false, false, false], 'titreme (3 px altı) sayılmaz');
-  assert.equal(f.gor(900, 1004), true, 'kullanıcı imleci oynattı'); assert.equal(f.gor(900, 1004), false); assert.equal(f.gor(930, 1004), true);
-  f.unut(); assert.equal(f.gor(500, 500), false, 'şeritten çıkıp yeniden girince çıpa yenilenir'); assert.equal(f.gor(520, 500), true);
-  assert.deepEqual([f.gor(NaN, 1), f.gor(undefined, undefined)], [false, false]);
+  assert.equal(f.gor(900, 1000, 0), false, 'ilk olay (pencere imlecin altına geldi) yalnız çıpadır');
+  for (let i = 0; i < 50; i++) assert.equal(f.gor(900, 1000, i * 16), false, 'duran imleçten gelen yinelenen olaylar sayılmaz');
+  assert.deepEqual([f.gor(901, 1000, 900), f.gor(899, 1001, 916), f.gor(902, 998, 932)], [false, false, false], 'titreme (3 px altı) sayılmaz');
+  assert.equal(f.gor(900, 1040, 1000), false, 'tek bir konum sıçraması (pencere yükseldi, başka bir kaynak konum bildirdi) sayılmaz');
+  for (let i = 0; i < 50; i++) assert.equal(f.gor(900, 1040, 1016 + i * 16), false);
+  assert.equal(f.gor(600, 700, 5000), false, 'seyrek sıçramalar da sayılmaz (aralarında 400 ms’den fazla var)'); assert.equal(f.gor(900, 1040, 9000), false);
+  assert.equal(f.gor(905, 1040, 9016), true, 'art arda ikinci yer değiştirme: kullanıcı imleci oynatıyor'); assert.equal(f.gor(912, 1041, 9032), true);
+  f.unut(); assert.equal(f.gor(500, 500, 9100), false, 'şeritten çıkıp yeniden girince çıpa yenilenir'); assert.equal(f.gor(520, 500, 9116), false); assert.equal(f.gor(540, 500, 9132), true);
+  assert.deepEqual([f.gor(NaN, 1, 0), f.gor(undefined, undefined, 0)], [false, false]);
 
-  // Uçtan uca: imleç şeridin üstünde dururken gelen cevap kendiliğinden akar; imleç oynayınca durur, çıkınca sürer
-  const e = ekran(); const iz = A.fareIzleyici(); const olay = (x, y) => { if (iz.gor(x, y)) e.k.tut('fare'); };
-  olay(900, 1000); e.k.basla({ hiz: 60, gecikme: 0 }); olay(900, 1000); e.sure(1000); assert.ok(e.ust > 50, `duran imleç akışı tutmaz: ${e.ust}`);
-  olay(905, 1000); const yer = e.kesirli; olay(910, 1000); e.sure(2000); assert.equal(e.kesirli, yer, 'oynayan imleç anında durdurur');
+  // Uçtan uca: imleç şeridin üstünde dururken gelen cevap kendiliğinden akar; şerit yükselince gelen tek olay da tutmaz; imleç oynayınca durur
+  const e = ekran(); const iz = A.fareIzleyici(); const olay = (x, y) => { if (iz.gor(x, y, e.t)) e.k.tut('fare'); };
+  olay(900, 1000); e.k.basla({ hiz: 60, gecikme: 0 }); olay(900, 1000); e.sure(500); olay(900, 969); e.sure(500); olay(700, 800); e.sure(500);
+  assert.ok(e.ust > 80, `duran imleç ve tek tek sıçramalar akışı tutmaz: ${e.ust}`);
+  olay(705, 800); e.kareler(1); olay(712, 801); const yer = e.kesirli; e.kareler(1); olay(720, 803); e.sure(2000); assert.equal(e.kesirli, yer, 'oynayan imleç anında durdurur');
   iz.unut(); e.k.birak('fare'); e.sure(1000); assert.ok(e.kesirli > yer);
-  assert.match(src('renderer/gozmodu.js'), /fare\.gor\(e\.screenX, e\.screenY\)/); assert.doesNotMatch(src('renderer/gozmodu.js'), /'(?:pointerenter|mouseenter)', \(\) => kaydir\.tut/);
+  assert.match(src('renderer/gozmodu.js'), /fare\.gor\(e\.screenX, e\.screenY, performance\.now\(\)\)/); assert.doesNotMatch(src('renderer/gozmodu.js'), /'(?:pointerenter|mouseenter)', \(\) => kaydir\.tut/);
+});
+
+/* ================= 2b) Söz takibi ve konuşma iskeleti ================= */
+const CEVAP = ['Öncelikle dönem sonunda mizanı çıkarır, sonra envanter kayıtlarını kontrol ederim.', 'Kasa ve banka mutabakatlarını yaparım.', 'Geçen yıl 12.000 lira tutarında bir farkı bu şekilde yakaladım.',
+  'Amortisman ve reeskont kayıtlarını atarım.', 'Son olarak geçici vergi beyannamesini hazırlar, yüzde 20 oranını kontrol ederim.', 'Bu süreç genelde 3 gün sürer.'];
+
+test('Söz takibi: ara sonuçlarla kelime kelime ilerler, eklere takılmaz; tek kelimeyle ve ilgisiz sözle ilerlemez, asla geri gitmez', () => {
+  const s = A.sozIzleyici(); s.guncelle(CEVAP);
+  assert.deepEqual(s.dinle('dönem', false), { ilerledi: false, kayip: false, cumle: 0, oran: 0 }, 'tek kelime rastlantı olabilir');
+  const a = s.dinle('dönem sonunda', false); assert.deepEqual([a.ilerledi, a.cumle], [true, 0]);
+  const b = s.dinle('dönem sonunda mizanı çıkarırım sonra envanter kayıtlarına bakarım', false); // "çıkarır → çıkarırım", "kayıtlarını → kayıtlarına"
+  assert.ok(b.ilerledi && b.cumle === 0 && b.oran > a.oran && b.oran >= 0.8, JSON.stringify(b));
+  const ayni = s.dinle('dönem sonunda mizanı çıkarırım sonra envanter kayıtlarına bakarım', true); assert.equal(ayni.oran, b.oran, 'aynı söz yeniden gelince yerinde kalır');
+  const c = s.dinle('kasa ve banka mutabakatı yaparım', true); assert.deepEqual([c.ilerledi, c.cumle, c.oran], [true, 1, 1]);
+  assert.equal(s.dinle('şey bugün hava çok güzel', true).ilerledi, false);
+  assert.equal(s.dinle('dönem sonunda mizanı çıkarırım', true).ilerledi, false, 'okunmuş cümle yeniden söylenince geri sarmaz'); assert.equal(s.durum().cumle, 1);
+  const d = s.dinle('amortisman ve reeskont kayıtlarını', true); assert.deepEqual([d.ilerledi, d.cumle], [true, 3], 'aday bir cümleyi atladı: şerit yetişir');
+  const e = s.dinle('yüzde 20 oranını kontrol ederim', true); assert.deepEqual([e.ilerledi, e.cumle], [true, 4]);
+  const f = s.dinle('bu süreç genelde 3 gün sürer', true); assert.deepEqual([f.ilerledi, f.cumle, f.bitti], [true, 5, true]);
+});
+
+test('Söz takibi: cevap akarken uzasa da imleç korunur; söz cevaptan koparsa "kayıp" bildirir; uzağa atlamak için en az 3 kelime gerekir', () => {
+  const s = A.sozIzleyici(); s.guncelle(CEVAP.slice(0, 2));
+  assert.equal(s.dinle('dönem sonunda mizanı çıkarır', true).cumle, 0);
+  s.guncelle(CEVAP); assert.equal(s.durum().imlec >= 3, true, 'yeni cümleler eklenince baştan başlamaz');
+  s.guncelle(['Bambaşka bir cevap geldi.', 'İkinci cümle.']); assert.equal(s.durum().imlec, -1, 'cevap değiştiyse imleç sıfırlanır');
+
+  const k = A.sozIzleyici(); k.guncelle(CEVAP); k.dinle('dönem sonunda mizanı çıkarır', true);
+  let r; for (let i = 0; i < 5; i++) r = k.dinle('aslında ben o dönemde başka bir şirkette çalışıyordum', true); // 8 kelime × 5
+  assert.deepEqual([r.ilerledi, r.kayip], [false, true]);
+  // Ara sonuçlar birikimlidir: aynı cümlenin uzayan hâli kelimeleri yeniden saymaz
+  const b = A.sozIzleyici(); b.guncelle(CEVAP); b.dinle('dönem sonunda', true);
+  for (let i = 0; i < 40; i++) r = b.dinle('bugün hava güzel', false); assert.equal(r.kayip, false, '3 kelimelik ara sonuç 40 kez gelse de 3 kelimedir');
+
+  const u = A.sozIzleyici(); u.guncelle(CEVAP); u.dinle('dönem sonunda mizanı', true);
+  assert.equal(u.dinle('oranını kontrol', true).cumle, 0, 'iki kelime: yakındaki "kontrol ederim" olabilir, 30 kelime ileriye atlanmaz');
+  assert.equal(u.dinle('tutarında bir farkı bu şekilde yakaladım', true).cumle, 2, 'uzun ve sıralı eşleşme atlar');
+  const uzak = A.sozIzleyici(); uzak.guncelle([...CEVAP, ...Array.from({ length: 8 }, (_, i) => `Ara adım ${i} için ilgili defter kayıtlarını ayrıca gözden geçiririm.`), 'Yönetime kısa bir kapanış raporu sunarım.']); uzak.dinle('dönem sonunda mizanı', true);
+  assert.equal(uzak.dinle('kapanış raporu', true).ilerledi, false, 'çok uzaktaki iki kelime yetmez'); assert.equal(uzak.dinle('yönetime kısa bir kapanış raporu sunarım', true).cumle, 14, 'aday paragraf atladı: 4+ kelimelik eşleşme uzakta da bulunur');
+  assert.doesNotThrow(() => { const bos = A.sozIzleyici(); bos.dinle('merhaba dünya', true); bos.guncelle([]); bos.dinle('', false); bos.guncelle('tek blok cevap metni burada'); bos.dinle('tek blok cevap', true); });
+});
+
+test('Söz takibi akışı: şerit adayın okuduğu yere yumuşakça gelir, aday durunca bekler; duraklatmalar geçerlidir; kopunca süreli akışa döner', () => {
+  const e = ekran({ icerik: 2000 }); e.k.basla({ hiz: 30, gecikme: 60000 }); // süreli akış daha başlamadı
+  e.k.sozHedef(120); e.iz.length = 0; e.sure(300);
+  assert.ok(e.kesirli > 30 && e.kesirli < 120, `hemen hareket eder ama sıçramaz: ${e.kesirli}`); assert.equal(e.k.durum().mod, 'soz');
+  const adim = e.iz.slice(1).map((v, i) => v - e.iz[i]); assert.ok(adim.every((d) => d > 0 && d < 7.1), `kare başına en çok 420 px/sn ÷ 60: ${Math.max(...adim)}`);
+  e.sure(3000); assert.ok(Math.abs(e.kesirli - 120) < 0.5, String(e.kesirli));
+  const yer = e.kesirli; e.sure(10000); assert.ok(Math.abs(e.kesirli - yer) < 0.5, 'aday susunca şerit bekler (süreli akış devreye girmez)'); assert.equal(e.k.durum().bitti, false);
+  e.k.sozHedef(60); e.sure(500); assert.ok(e.kesirli >= yer, 'geri gitmez');
+  e.k.sozHedef(400); e.k.tut('fare'); const t = e.kesirli; e.sure(1000); assert.equal(e.kesirli, t, 'fare üstündeyken söz takibi de durur');
+  e.k.birak('fare'); e.sure(4500); assert.ok(Math.abs(e.kesirli - 400) < 0.5);
+  e.k.elle(true); e.k.sozHedef(600); e.sure(1000); assert.ok(e.kesirli < 401, 'elle duraklatma söz takibinden güçlüdür'); e.k.elle(false); e.sure(3000); assert.ok(Math.abs(e.kesirli - 600) < 0.5);
+  e.k.sozBirak(); assert.equal(e.k.durum().mod, 'sure'); e.sure(1000); assert.ok(e.kesirli > 620 && e.kesirli < 640, `kopunca okuma hızında sürer: ${e.kesirli}`);
+  assert.deepEqual([e.durumlar.at(-1).mod, e.durumlar.some((d) => d.mod === 'soz')], ['sure', true]);
+  e.k.sozHedef(99999); e.sure(8000); assert.equal(e.ust, 1800, 'sonu aşmaz'); assert.equal(e.k.durum().bitti, true);
+  e.k.basla({ hiz: 30, gecikme: 0 }); assert.equal(e.k.durum().mod, 'sure', 'yeni cevap süreli akışla başlar');
+  const y = ekran(); y.k.sozHedef(100); assert.equal(y.k.durum().mod, 'sure', 'akış yokken (cevap sığıyorken) söz takibi iş yapmaz');
+});
+
+test('Konuşma iskeleti: en çok 4 kısa ifade; ilk cümle, rakamlı cümleler ve son cümle cevaptaki sırayla; dolgu sözler atılır, rakam korunur', () => {
+  assert.deepEqual(A.iskelet(CEVAP), ['Dönem sonunda mizanı çıkarır', 'Geçen yıl 12.000 lira tutarında bir farkı…', 'Geçici vergi beyannamesini hazırlar · %20', 'Bu süreç genelde 3 gün sürer']);
+  assert.deepEqual(A.iskelet(['I first reconcile the bank accounts, then review 15 open invoices.', 'We closed the books in 3 days.']), ['I first reconcile the bank accounts · 15', 'We closed the books in 3 days']);
+  assert.deepEqual([A.iskelet([]), A.iskelet(['Evet.']), A.iskelet(null), A.iskelet('Tek cümlelik kısa bir cevap veriyorum.')], [[], [], [], ['Tek cümlelik kısa bir cevap veriyorum']]);
+  const uzun = A.iskelet(Array.from({ length: 12 }, (_, i) => `Bu ${i + 1}. adımda ilgili kayıtları dikkatle inceler ve gerekli düzeltmeleri yaparım.`));
+  assert.equal(uzun.length, 4); for (const x of uzun) assert.ok(x.replace(/ · .*/, '').split(' ').length <= 7, x);
+  assert.deepEqual(A.iskelet(CEVAP, { enCok: 2 }).length, 2);
+});
+
+test('Söz ve iskelet bağlantısı: aday kanalının ara ve kesin sonuçları şeride iletilir; iskelet yalnız görünümdür, kartın metni değişmez', async () => {
+  const h = sayfaAc({ seed: { audioSource: 'both' } }); const gelen = []; h.ctx.gozSoz = (m, k) => gelen.push([m, k]);
+  h.run("handleCandidateResult({ is_final: false }, 'dönem sonunda'); handleCandidateResult({ is_final: true }, 'dönem sonunda mizanı çıkarırım')");
+  assert.deepEqual(gelen, [['dönem sonunda', false], ['dönem sonunda mizanı çıkarırım', true]]);
+  const app = src('renderer/app.js'); assert.equal((app.match(/window\.gozSoz\?\.\(/g) || []).length, 1); assert.ok(app.indexOf('candidateIsLeak(clean)') < app.indexOf('window.gozSoz?.('), 'yankı (hoparlörden dönen ses) söz sayılmaz');
+  const g = src('renderer/gozmodu.js'); assert.match(g, /setAttribute\('data-ozet', metin\)/); assert.doesNotMatch(g, /\.textContent = (?!sozde)[^;]*iskelet/); assert.match(g, /if \(!card \|\| card !== akisKart\) return;/);
+  const html = src('index.html');
+  assert.match(html, /html\.goz\.goz-ozet \.qa-a\[data-ozet\]::before \{ content: attr\(data-ozet\); display: block; white-space: pre-line;/);
+  assert.match(html, /html\.goz\.goz-ozet \.qa-a\[data-ozet\] > \* \{ display: none; \}/); assert.match(html, /^\s*#gozOzetBtn \{ display: none; \}/m);
+  assert.match(html, /<button id="gozOzetBtn" type="button"[^>]*aria-pressed="false">/);
+  // Düğme: varsayılan kapalı; açılınca kök sınıf ve aria durumu değişir, şerit kapalıyken de hata vermez
+  const kokEl = h.belge; assert.ok(!kokEl.classList.contains('goz-ozet')); assert.equal(h.el('gozOzetBtn').getAttribute('aria-pressed'), 'false');
+  h.el('gozOzetBtn').onclick(); assert.ok(kokEl.classList.contains('goz-ozet')); assert.equal(h.el('gozOzetBtn').getAttribute('aria-pressed'), 'true'); assert.match(h.el('gozOzetBtn').title, /tam metin için cevaba tıkla/);
+  h.el('gozBtn').click(); h.ilerlet(200); h.run("gozSoz('dönem sonunda mizanı', false); gozSoz('', true)"); h.el('gozOzetBtn').onclick(); assert.ok(!kokEl.classList.contains('goz-ozet'));
 });
 
 /* ================= 3) Ana süreç: şerit yüksekliği ================= */

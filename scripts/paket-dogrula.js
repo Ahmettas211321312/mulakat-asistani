@@ -35,6 +35,8 @@ function asarDenetle({ kok = KOK, asarDosya, asar, ayrac = path.sep }) {
   // Proje klasöründe olup pakete girmesi gereken betikler: index.html'deki bütün <script src> ve tembel yüklenenler
   const html = fs.readFileSync(path.join(kok, 'index.html'), 'utf8'); const beklenen = new Set(['index.js', 'preload.js', 'index.html', ...[...html.matchAll(/<script src="(renderer\/[^"]+)"/g)].map((m) => m[1])]);
   try { fs.readdirSync(path.join(kok, 'renderer')).filter((f) => f.endsWith('.js')).forEach((f) => beklenen.add(`renderer/${f}`)); } catch { /* yoksay */ }
+  // Ana süreç modülleri de: ikinci ekran, telefona sunduğu sayfa betiklerini çalışırken bu klasörden okur (main/ikinci_ekran*.js)
+  try { fs.readdirSync(path.join(kok, 'main')).filter((f) => f.endsWith('.js')).forEach((f) => beklenen.add(`main/${f}`)); } catch { /* yoksay */ }
   for (const f of beklenen) if (!icerik.includes(f)) eksik.push(f);
   for (const f of dosyalar) {
     if (f === 'package.json') { const p = JSON.parse(paketDosyasi({ asarDosya, asar, ad: f, ayrac }).toString('utf8')); if (p.version !== paket.version || p.main !== paket.main) farkli.push(f); continue; }

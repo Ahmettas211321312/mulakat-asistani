@@ -808,6 +808,23 @@ safeOn('uyandirma-dur', anaPencereden(() => { if (uyandirma) uyandirma.dur(); })
 const windowsSozu = (soz) => (typeof soz === 'string' && require('./renderer/sesli_komut.js').windowsSozu(soz.slice(0, 500)) ? soz.slice(0, 500) : '');
 safeOn('uyandirma-tetik', anaPencereden((soz) => { uyandirmaKur().tetikle(windowsSozu(soz)); })); // Dinle açıkken aday kanalı: ön eksiz söz geçmez, çubuk boş açılır
 
+// Telefonu ikinci ekran yapma — main/ikinci_ekran.js (yerel ağ sunucusu). Kullanıcı Ayarlar'dan açmadıkça modül yüklenmez, port dinlenmez.
+// Yalnız ana pencere açıp kapatabilir ve veri gönderebilir; telefon yalnız okur. Sunucu uygulama kapanırken durur (will-quit)
+let ikinciEkran = null;
+function ikinciEkranKur() {
+  if (!ikinciEkran) {
+    ikinciEkran = require('./main/ikinci_ekran.js').olustur({
+      kok: __dirname, bildir: (o) => sendToRenderer('ekran2-olay', o),
+      bagla: (process.env || {}).COPILOT_EKRAN2_BAGLA === '127.0.0.1' ? '127.0.0.1' : '0.0.0.0' // testler yalnız bu bilgisayarı dinler (güvenlik duvarı sorusu çıkmaz)
+    });
+  }
+  return ikinciEkran;
+}
+safeHandle('ekran2-ac', anaPencereden(() => ikinciEkranKur().ac()));
+safeHandle('ekran2-kapat', anaPencereden(() => (ikinciEkran ? ikinciEkran.kapat() : { acik: false, adresler: [], istemci: 0, port: 0 })));
+safeHandle('ekran2-bilgi', anaPencereden(() => (ikinciEkran ? ikinciEkran.durum() : { acik: false, adresler: [], istemci: 0, port: 0 })));
+safeOn('ekran2-durum', anaPencereden((durum) => { if (ikinciEkran) ikinciEkran.gonder(durum); }));
+
 // Sesli komutların pencere işleri: yalnız ana pencere, yalnız bu sabit liste. Dönen değer işin gerçek sonucudur (false: yapılamadı).
 // Dosya seçici kullanıcı hareketi ister; düğme adı da sabit listededir
 const SESLI_DOSYA = new Set(['xmlBtn', 'studyoGorselBtn', 'studyoDosyaBtn', 'beyanDosyaBtn', 'yedekImportBtn', 'masrafYukleBtn']);
@@ -1696,6 +1713,7 @@ app.on('before-quit', (event) => {
 });
 
 app.on('will-quit', () => {
+  if (ikinciEkran) ikinciEkran.kapat();
   if (rehber) rehber.kapat();
   if (uyandirma) uyandirma.dur();
   globalShortcut.unregisterAll();

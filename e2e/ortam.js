@@ -17,6 +17,7 @@ try {
   process.exit(1);
 }
 
+process.env.COPILOT_EKRAN2_BAGLA = '127.0.0.1'; // ikinci ekran sunucusu testte yalnız bu bilgisayarı dinler: Windows güvenlik duvarı sorusu çıkmaz
 app.commandLine.appendSwitch('use-fake-device-for-media-stream');
 app.commandLine.appendSwitch('use-fake-ui-for-media-stream');
-app.commandLine.appendSwitch('host-resolver-rules', 'MAP * ~NOTFOUND');
+app.commandLine.appendSwitch('host-resolver-rules', 'MAP * ~NOTFOUND, EXCLUDE 127.0.0.1'); // internet kapalı; yalnız bu bilgisayarın kendisi (ikinci ekran sayfası testi) açık
