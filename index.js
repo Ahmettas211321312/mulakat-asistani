@@ -850,6 +850,8 @@ safeHandle('kopru-sil', anaPencereden((id) => (belgeKopru ? belgeKopru.sil(kopru
 // Sesli komutların pencere işleri: yalnız ana pencere, yalnız bu sabit liste. Dönen değer işin gerçek sonucudur (false: yapılamadı).
 // Dosya seçici kullanıcı hareketi ister; düğme adı da sabit listededir
 const SESLI_DOSYA = new Set(['xmlBtn', 'studyoGorselBtn', 'studyoDosyaBtn', 'beyanDosyaBtn', 'yedekImportBtn', 'masrafYukleBtn']);
+// Alt sekmelerin dosya seçicileri: düğmeyi modül çizer (renderer/modul_arayuz.js dosyaAlani, kimlik). Liste sabittir; sayfadan gelen ad buna bakılmadan basılmaz
+const SESLI_ALT_DOSYA = new Set(['yaslandirmaDosyaBtn', 'mizanOncekiDosyaBtn', 'mizanCariDosyaBtn', 'maliTabloDosyaBtn', 'maliOncekiDosyaBtn', 'bankaEkstreDosyaBtn', 'topluXmlDosyaBtn', 'mutabakatBizDosyaBtn', 'mutabakatKarsiDosyaBtn']);
 let fisIzni = 0; // "Windows, fişi doldur" denince verilen tek kullanımlık izin
 const FIS_IZNI_MS = 300000; // fatura okunup fiş çıkana kadar yeter
 const SESLI_ISLEM = {
@@ -861,7 +863,7 @@ const SESLI_ISLEM = {
   windows: (soz) => (windowsSozu(soz) ? rehberKur().windows(windowsSozu(soz)) : { ok: false, mesaj: 'Bilgisayar komutunun başına "Windows" de.' }),
   'fis-izni': (soz) => { fisIzni = windowsSozu(soz) ? Date.now() : 0; return !!fisIzni; },
   dosya: async (id) => {
-    if (!SESLI_DOSYA.has(id)) throw new Error('Bilinmeyen dosya düğmesi.');
+    if (!SESLI_DOSYA.has(id) && !SESLI_ALT_DOSYA.has(id)) throw new Error('Bilinmeyen dosya düğmesi.');
     if (!ekranda()) showWindowInactive();
     win.focus();
     await win.webContents.executeJavaScript(`document.getElementById('${id}').click()`, true);

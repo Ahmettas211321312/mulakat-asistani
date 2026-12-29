@@ -41,8 +41,9 @@ if (typeof document !== 'undefined' && typeof store !== 'undefined' && window.ST
     if (!l) throw new Error('Hiçbir sayfada tanınan başlık yok (Tarih, Belge No, Borç, Alacak, Tutar, Bakiye...).'); if (l.s.kesik) throw new Error('Sayfa 60.000 satırı aşıyor; dosyayı böl ya da .csv ver.'); return l.s.satirlar;
   }
   // Düğme + gizli dosya seçici + sürükle-bırak. dosyalar: File[]
-  function dosyaAlani({ metin, ipucu, kabul, coklu = false, is }) {
-    const w = el('div', 'birak'); const i = el('input'); i.type = 'file'; i.accept = kabul; i.multiple = coklu; i.style.display = 'none'; const b = el('button', 'primary', metin); b.type = 'button'; const calis = async (l) => { const d = [...(l || [])]; if (!d.length || b.disabled) return false; b.disabled = true; try { return await is(coklu ? d : [d[0]]); } catch (e) { return showToast(`Okunamadı: ${U.hataMetni(e)}`, 'err'); } finally { b.disabled = false; } };
+  // kimlik verilirse giriş `kimlik`, düğme `kimlikBtn` adını alır: "… yükle" sesli komutu düğmeyi bu adla bulur (ana süreçteki sabit liste: index.js SESLI_DOSYA)
+  function dosyaAlani({ metin, ipucu, kabul, coklu = false, is, kimlik = '' }) {
+    const w = el('div', 'birak'); const i = el('input'); i.type = 'file'; i.accept = kabul; i.multiple = coklu; i.style.display = 'none'; const b = el('button', 'primary', metin); b.type = 'button'; if (kimlik) { i.id = kimlik; b.id = `${kimlik}Btn`; } const calis = async (l) => { const d = [...(l || [])]; if (!d.length || b.disabled) return false; b.disabled = true; try { return await is(coklu ? d : [d[0]]); } catch (e) { return showToast(`Okunamadı: ${U.hataMetni(e)}`, 'err'); } finally { b.disabled = false; } };
     b.addEventListener('click', () => { i.value = ''; i.click(); }); i.addEventListener('change', () => isBildir(i, calis(i.files))); w.append(b, i, el('div', 'hint', ipucu));
     ['dragenter', 'dragover'].forEach((o) => w.addEventListener(o, (e) => { e.preventDefault(); w.classList.add('ustunde'); })); ['dragleave', 'drop'].forEach((o) => w.addEventListener(o, () => w.classList.remove('ustunde'))); w.addEventListener('drop', (e) => { e.preventDefault(); calis(e.dataTransfer && e.dataTransfer.files); }); return w;
   }

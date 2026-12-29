@@ -165,6 +165,78 @@ test('Sesle: "yaşlandırma raporunu aç" sekmeyi açar; sekme açıkken "Excel 
   for (const soz of ['Yaşlandırma raporunu aç', 'alacak yaşlandırmasını göster', 'cari yaşlandırma tablosunu aç', 'open aging report']) assert.deepEqual(KOMUT.coz(soz).adimlar[0].p, { modul: 'yaslandirma' }, soz);
 });
 
+/* ================= 4b) Tahsilat hatırlatması ================= */
+// Kaya Tekstil: A1 100.000 (vade 31.10, 60.000 ödendi → kalan 40.000, 59 gün), A2 50.000 (vade 15.12, 14 gün), A3 12.500,50 (vade 19.01.2027, vadesi gelmemiş)
+const HAT = [BAS, ['Kaya Tekstil', '01.10.2026', '31.10.2026', 'A1', '100.000,00', ''], ['Kaya Tekstil', '15.11.2026', '15.12.2026', 'A2', '50.000,00', ''], ['Kaya Tekstil', '20.11.2026', '', '', '', '60.000,00'], ['Kaya Tekstil', '20.12.2026', '19.01.2027', 'A3', '12.500,50', ''],
+  ['Demir Büfe', '01.06.2026', '01.07.2026', 'B1', '20.000', ''], ['120.01.007', '01.09.2026', '01.10.2026', '', '7.000', ''], ['Yeni Müşteri', '20.12.2026', '19.01.2027', 'Y1', '900', '']];
+const hatR = (yon = 'alacak') => Y.yaslandir(Y.oku(HAT, 'cari.csv'), { yon, vadeGun: 30, rapor: RAPOR });
+test('Tahsilat hatırlatma metni: carinin yalnız gecikmiş açık belgeleri, kalan tutar ve gecikme günüyle; üç ton; vadesi gelmemiş tutar ayrıca söylenir; imza temizlenir, boşsa yer tutucu kalır', () => {
+  const r = hatR(); const h = Y.hatirlatma(r, 'Kaya Tekstil', { gonderen: '  Ahmet Yılmaz ·\n Yılmaz Mali Müşavirlik ' }); assert.deepEqual([h.cari, h.ton, h.adet, h.tutar, h.konu], ['Kaya Tekstil', 'nazik', 2, 90000, 'Ödeme hatırlatması: vadesi geçen 2 belge, 90.000,00 TL']);
+  assert.deepEqual(h.metin.split('\r\n'), ['Konu: Ödeme hatırlatması: vadesi geçen 2 belge, 90.000,00 TL', '', 'Sayın Kaya Tekstil Yetkilisi,', '', 'Kayıtlarımıza göre 29.12.2026 tarihi itibarıyla aşağıdaki 2 belgenin vadesi geçmiş, toplam 90.000,00 TL ödenmemiş görünmektedir:', '',
+    '• A1 — belge tarihi 01.10.2026, vade 31.10.2026, kalan 40.000,00 TL (59 gün gecikme)', '• A2 — belge tarihi 15.11.2026, vade 15.12.2026, kalan 50.000,00 TL (14 gün gecikme)', '', 'Vadesi henüz gelmemiş 12.500,50 TL tutarındaki belgeleriniz bu toplama dahil değildir.', '',
+    'Gözden kaçmış olabileceğini düşünerek hatırlatmak istedik. Ödemeyi yaptıysanız bu mesajı dikkate almayınız; dekontu iletmeniz yeterlidir. Kayıtlarınızda farklı bir tutar görünüyorsa mutabakat için bize yazabilirsiniz.', '', 'İyi çalışmalar dileriz.', 'Ahmet Yılmaz · Yılmaz Mali Müşavirlik']);
+  assert.equal(h.metin, `Konu: ${h.konu}\r\n\r\n${h.govde}`); assert.ok(!h.metin.includes('A3'), 'vadesi gelmemiş belge listelenmez');
+  // Tonlar: aynı belgeler, farklı giriş, kapanış ve konu
+  const i = Y.hatirlatma(r, 'Kaya Tekstil', { ton: 'ikinci' }); const s = Y.hatirlatma(r, 'Kaya Tekstil', { ton: 'son' }); assert.deepEqual(Object.keys(Y.TON), ['nazik', 'ikinci', 'son']);
+  assert.equal(i.konu, 'İkinci hatırlatma: vadesi geçen 2 belge, 90.000,00 TL'); assert.match(i.govde, /Daha önce de hatırlattığımız üzere, 29\.12\.2026 tarihi itibarıyla aşağıdaki 2 belgenin vadesi geçmiştir; toplam 90\.000,00 TL hâlâ ödenmemiş görünmektedir \(en eski gecikme 59 gün\):/); assert.match(i.govde, /ödeme tarihinizi bize bildirmenizi rica ederiz/); assert.match(i.govde, /\r\nSaygılarımızla,\r\n\[Ad Soyad · Firma\]$/, 'imza yoksa yer tutucu');
+  assert.equal(s.konu, 'Son hatırlatma: vadesi geçen 2 belge, 90.000,00 TL'); assert.match(s.govde, /Önceki hatırlatmalarımıza rağmen/); assert.match(s.govde, /Bu yazı son hatırlatmamızdır\./); for (const x of [h, i, s]) assert.deepEqual(x.govde.split('\r\n').filter((y) => y.startsWith('• ')), h.govde.split('\r\n').filter((y) => y.startsWith('• ')));
+  // Cari adı kod ya da belirsizse genel hitap; belge numarası yoksa söylenir
+  const kod = Y.hatirlatma(r, '120.01.007'); assert.match(kod.govde, /^Sayın Yetkili,\r\n/); assert.match(kod.govde, /• Belge no yok — belge tarihi 01\.09\.2026, vade 01\.10\.2026, kalan 7\.000,00 TL \(89 gün gecikme\)/); assert.doesNotMatch(kod.govde, /Vadesi henüz gelmemiş/);
+  const adsiz = Y.yaslandir(Y.oku([['Tarih', 'Vade', 'Belge No', 'Borç', 'Alacak'], ['01.10.2026', '31.10.2026', 'F1', '500', '']], 'c.csv'), { rapor: RAPOR }); assert.match(Y.hatirlatma(adsiz, 'Cari belirtilmemiş').govde, /^Sayın Yetkili,/);
+  assert.equal(Y.gonderenTemiz('a\r\nb\t c'), 'a b c'); assert.equal(Y.gonderenTemiz('x'.repeat(200)).length, Y.GONDEREN_EN_COK); assert.equal(Y.gonderenTemiz(null), '');
+  // Hazırlanamayan durumlar: neden söylenir, metin uydurulmaz
+  assert.throws(() => Y.hatirlatma(r, 'Yeni Müşteri'), /Yeni Müşteri: gecikmiş açık belge yok; hatırlatma hazırlanmadı/); assert.throws(() => Y.hatirlatma(r, 'Yok A.Ş.'), /gecikmiş açık belge yok/); assert.throws(() => Y.hatirlatma(r, 'Kaya Tekstil', { ton: 'sert' }), /tonu geçersiz/);
+  assert.throws(() => Y.hatirlatma(hatR('borc'), 'Kaya Tekstil'), /alacak yönünde hazırlanır/);
+});
+test('Hatırlatmada vade farkı yalnız istenirse ve kullanıcının oranıyla yazılır; uzun listede ilk 15 belge ve kalanların toplamı; denetim kilidi listeyi carinin gecikmiş tutarına eşitler', () => {
+  const r = hatR(); const yalin = Y.hatirlatma(r, 'Kaya Tekstil', { ton: 'son' }); assert.doesNotMatch(yalin.metin, /vade farkı|faiz|%/i, 'istenmedikçe faiz ve oran yok');
+  const vf = Y.vadeFarki(r, { oran: 36, esas: 360 }); const f = Y.hatirlatma(r, 'Kaya Tekstil', { ton: 'son', vf }); assert.match(f.govde, /\r\nBilginize: 29\.12\.2026 tarihine kadar hesaplanan vade farkı 3\.060,00 TL’dir \(yıllık %36 basit faiz, 360 gün esası\)\.\r\n/); // 40.000 × 36 × 59 / 36000 + 50.000 × 36 × 14 / 36000
+  assert.match(Y.hatirlatma(r, 'Kaya Tekstil', { vf: Y.vadeFarki(r, { oran: 42.5, esas: 365 }) }).govde, /yıllık %42,5 basit faiz, 365 gün esası/, 'oran ve esas kullanıcının girdiğidir');
+  // 20 gecikmiş belge: 15'i listelenir, kalan 5'in toplamı tek satırda; hepsi birlikte carinin gecikmiş tutarıdır
+  const cok = [BAS, ...Array.from({ length: 20 }, (_, i) => ['Çok Belgeli A.Ş.', '01.09.2026', `${String(i + 1).padStart(2, '0')}.10.2026`, `F${i + 1}`, String(1000 + i), ''])]; const rc = Y.yaslandir(Y.oku(cok, 'cok.csv'), { rapor: RAPOR }); const hc = Y.hatirlatma(rc, 'Çok Belgeli A.Ş.');
+  const satir = hc.govde.split('\r\n').filter((x) => x.startsWith('• ')); assert.equal(satir.length, Y.HATIRLATMA_BELGE + 1); assert.equal(satir[0].slice(0, 6), '• F1 —', 'en eski gecikme başta'); assert.equal(satir.at(-1), '• … ve 5 belge daha: 5.085,00 TL'); assert.deepEqual([hc.adet, hc.tutar], [20, 20190]);
+  const listelenen = satir.slice(0, 15).reduce((t, x) => t + kr(Number(/kalan ([\d.]+),(\d\d) TL/.exec(x).slice(1).join('.').replace(/\.(?=\d{3})/g, ''))), 0); assert.equal(listelenen + kr(5085), kr(rc.cariler[0].gecikmis));
+  // Kilit: liste ile carinin gecikmiş tutarı ayrışırsa metin hazırlanmaz
+  const bozuk = structuredClone(r); bozuk.cariler.find((c) => c.ad === 'Kaya Tekstil').gecikmis = 90000.01; assert.throws(() => Y.hatirlatma(bozuk, 'Kaya Tekstil'), /Hatırlatma denetimi tutmadı/);
+  // Şablon cümleleri rakam, süre, oran ve hukuki terim taşımaz: bütün rakamlar dosyadan gelir
+  const k = src('renderer/yaslandirma.js'); const govde = k.slice(k.indexOf('function hatirlatma('), k.indexOf('return { YON, DILIM')); assert.doesNotMatch(govde, /icra|temerrüt|yasal faiz|avukat|dava|ihtar|noter|TTK|TBK|\bmadde\b|gün içinde|iş günü/i, 'hukuki süre ve yaptırım yok');
+  for (const ton of Object.keys(Y.TON)) { const m = Y.hatirlatma(r, 'Demir Büfe', { ton }).govde.split('\r\n').filter((x) => !x.startsWith('• ') && !/^Kayıtlarımıza|^Daha önce|^Önceki hatırlatmalarımıza/.test(x)).join(' '); assert.doesNotMatch(m, /\d/, `${ton}: giriş ve liste dışındaki cümlelerde rakam yok`); }
+});
+test('Hatırlatma ekranı: yalnız alacak yönünde ve gecikmiş cari varsa görünür; cari ve ton seçilir, imza cihazda saklanır, vade farkı seçeneği oran girilince çıkar; metin panoya kopyalanır, gönderilmez (bilgisayar ve telefon)', async () => {
+  for (const mobil of [false, true]) {
+    const h = sayfaAc({ mobil }); h.run("MODUL.ac('studyo','yaslandirma')"); const k = h.el('bolum_yaslandirma'); assert.equal(k.querySelector('.ys-metin'), null); await sec(h, 'bolum_yaslandirma', 0, dosya('cari.csv', csv(HAT))); yaz(h, alan(k, 'Rapor tarihi'), RAPOR);
+    const metin = () => k.querySelector('.ys-metin').textContent; const cari = () => h.el('ysHatirlatmaCari'); const ton = () => h.el('ysHatirlatmaTon'); assert.match(k.textContent, /Tahsilat hatırlatması/);
+    assert.deepEqual(cari().querySelectorAll('option').map((o) => o.value), ['Demir Büfe', 'Kaya Tekstil', '120.01.007'], 'takip önceliği sırası: gecikmiş tutar × gün; gecikmişi olmayan cari listede yok'); assert.match(cari().querySelectorAll('option')[0].textContent, /^Demir Büfe — 20\.000,00 TL · en eski 181 gün$/);
+    assert.equal(cari().value, 'Demir Büfe'); assert.equal(ton().value, 'nazik'); assert.match(metin(), /^Konu: Ödeme hatırlatması: vadesi geçen 1 belge, 20\.000,00 TL\r?\n\r?\nSayın Demir Büfe Yetkilisi,/); assert.match(metin(), /\[Ad Soyad · Firma\]$/);
+    yaz(h, cari(), 'Kaya Tekstil'); assert.match(metin(), /Sayın Kaya Tekstil Yetkilisi,/); assert.match(metin(), /kalan 40\.000,00 TL \(59 gün gecikme\)/); yaz(h, ton(), 'ikinci'); assert.equal(ton().value, 'ikinci'); assert.match(metin(), /^Konu: İkinci hatırlatma: vadesi geçen 2 belge, 90\.000,00 TL/); assert.equal(cari().value, 'Kaya Tekstil', 'ton değişince cari seçimi durur');
+    // İmza: temizlenip cihazda saklanır; öbür tercihleri ezmez
+    yaz(h, alan(k, 'Gönderen (imza)'), '  Ahmet Yılmaz ·   Yılmaz Mali Müşavirlik '); assert.equal(h.db.yaslandirmaAyar.gonderen, 'Ahmet Yılmaz · Yılmaz Mali Müşavirlik'); assert.equal(h.db.yaslandirmaAyar.yon, 'alacak'); assert.match(metin(), /Saygılarımızla,\r?\nAhmet Yılmaz · Yılmaz Mali Müşavirlik$/);
+    // Vade farkı seçeneği yalnız oran girilince görünür ve varsayılan "ekleme"dir
+    assert.ok(!k.querySelectorAll('label').some((l) => l.textContent.startsWith('Vade farkıMetne')), 'oran yokken seçenek yok'); assert.doesNotMatch(metin(), /vade farkı/); yaz(h, alan(k, 'Yıllık faiz oranı'), '36'); const vfSec = () => k.querySelectorAll('label').find((l) => l.querySelector('span').textContent === 'Vade farkı').querySelector('select');
+    assert.equal(vfSec().value, ''); assert.doesNotMatch(metin(), /vade farkı/, 'oran girildi ama istenmedi'); yaz(h, vfSec(), 'ekle'); assert.match(metin(), /Bilginize: 29\.12\.2026 tarihine kadar hesaplanan vade farkı 3\.060,00 TL’dir \(yıllık %36 basit faiz, 360 gün esası\)\./);
+    // Kopyalanan metin önizlemeyle aynıdır; hiçbir yere gönderilmez
+    const once = h.giden('clipboard-write').length; h.dugme(k, 'Hatırlatma Metnini Kopyala').click(); assert.equal(h.giden('clipboard-write').length, once + 1); assert.equal(h.giden('clipboard-write').at(-1)[1], metin()); assert.match(h.toast(), /Kaya Tekstil: hatırlatma metni panoya kopyalandı/); assert.equal(h.giden('llm-start').length, 0);
+    assert.ok(!JSON.stringify(h.db).includes('Kaya Tekstil') && !JSON.stringify(h.db).includes('Demir'), 'cari ve belge depoya yazılmaz; yalnız imza saklanır');
+    // Borç yönünde ve gecikmiş cari yokken kart görünmez; dosya kapanınca seçimler sıfırlanır, imza kalır
+    yaz(h, alan(k, 'Yön'), 'borc'); assert.equal(k.querySelector('.ys-metin'), null); assert.doesNotMatch(k.textContent, /Tahsilat hatırlatması/); yaz(h, alan(k, 'Yön'), 'alacak'); assert.ok(k.querySelector('.ys-metin'));
+    h.dugme(k, 'Dosyayı Kapat').click(); await sec(h, 'bolum_yaslandirma', 0, dosya('yeni.csv', csv([BAS, ['Yeni Müşteri', '20.12.2026', '19.01.2027', 'Y1', '900', '']]))); assert.equal(k.querySelector('.ys-metin'), null, 'gecikmiş cari yok');
+    await sec(h, 'bolum_yaslandirma', 0, dosya('cari.csv', csv(HAT))); assert.equal(ton().value, 'nazik'); assert.equal(cari().value, 'Demir Büfe'); assert.match(metin(), /Ahmet Yılmaz · Yılmaz Mali Müşavirlik$/);
+  }
+});
+test('Sesle hatırlatma: "hatırlatma metnini kopyala" sekmeyi açar ve seçili carinin metnini kopyalar; "ikinci hatırlatmayı kopyala" tonu da seçer; dosya yokken neden söylenir (bilgisayar ve telefon)', async () => {
+  for (const mobil of [false, true]) {
+    const h = sayfaAc({ mobil }); const soyle = async (m) => { h.run(`window.sesliKomutYaz(${JSON.stringify(m)})`); return bekle(h, 2000); }; const pano = () => h.giden('clipboard-write');
+    assert.match(await soyle('hatırlatma metnini kopyala'), /Hatırlatma hazırlanacak gecikmiş cari yok: Stüdyo → Yaşlandırma’da cari ekstreyi yükle \(yön: alacaklar\)/); assert.equal(h.el('studyoPanel').dataset.alt, 'yaslandirma'); assert.equal(pano().length, 0);
+    await sec(h, 'bolum_yaslandirma', 0, dosya('cari.csv', csv(HAT))); yaz(h, alan(h.el('bolum_yaslandirma'), 'Rapor tarihi'), RAPOR);
+    assert.match(await soyle('hatırlatma metnini kopyala'), /Demir Büfe: hatırlatma metni panoya kopyalandı/); assert.match(pano().at(-1)[1], /^Konu: Ödeme hatırlatması: vadesi geçen 1 belge, 20\.000,00 TL/);
+    assert.match(await soyle('ikinci hatırlatmayı kopyala'), /Demir Büfe: hatırlatma metni panoya kopyalandı/); assert.equal(h.el('ysHatirlatmaTon').value, 'ikinci'); assert.match(pano().at(-1)[1], /^Konu: İkinci hatırlatma: /);
+    h.run('closePanels()'); assert.match(await soyle('son hatırlatma metnini kopyala'), /hatırlatma metni panoya kopyalandı/); assert.ok(h.acik('studyoPanel')); assert.match(pano().at(-1)[1], /^Konu: Son hatırlatma: [\s\S]*Bu yazı son hatırlatmamızdır\./); assert.equal(pano().length, 3);
+    assert.equal(h.run("YASLANDIRMA_TON('sert')"), false, 'geçersiz ton reddedilir'); assert.equal(h.el('ysHatirlatmaTon').value, 'son');
+  }
+  for (const [soz, ton] of [['Hatırlatma metnini kopyala', ''], ['tahsilat hatırlatmasını kopyala', ''], ['İkinci hatırlatmayı kopyala', 'ikinci'], ['son hatırlatma mesajını kopyala', 'son'], ['ilk hatırlatmayı panoya kopyala', 'nazik'], ['copy the payment reminder', '']]) { const r = KOMUT.coz(soz); assert.deepEqual([r.adimlar[0].id, r.adimlar[0].p], ['kopyala.ozet', { d: 'hatirlatma', ton }], soz); }
+  for (const [soz, id] of [['son cevabı kopyala', 'kopyala.cevap'], ['mesajı kopyala', 'rapor'], ['yaşlandırma özetini kopyala', 'kopyala.ozet'], ['yevmiye fişini kopyala', 'kopyala.fis']]) assert.equal(KOMUT.coz(soz).adimlar[0].id, id, `${soz}: eski komut değişmedi`); assert.deepEqual(KOMUT.coz('yaşlandırma özetini kopyala').adimlar[0].p, { d: 'yaslandirma' });
+});
+
 /* ================= 5) Kırmızı çizgiler ================= */
 test('Kırmızı çizgiler: innerHTML / eval / ağ ve model çağrısı yok; oran ve karşılık kararı içermez; sayfada bir kez, Nakit Akışı’ndan sonra; PWA kabuğu ve test zinciri doğru', () => {
   const k = src('renderer/yaslandirma.js'); assert.doesNotMatch(k, /innerHTML|outerHTML|insertAdjacentHTML|document\.write|\beval\(|new Function|setAttribute\('on|\bfetch\(|XMLHttpRequest|WebSocket/); assert.doesNotMatch(k, /geminiRequest|geminiGenerate|triggerNow|generateAnswer|buildRecentContext|restartSockets|ipcFetch|gmKey/, 'yaşlandırma yereldir');

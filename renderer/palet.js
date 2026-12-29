@@ -1,5 +1,5 @@
 /* ============================================================
- * Copilot PRO — Komut Paleti (Ctrl+K; telefonda ☰ → "Komut Ara")
+ * Copilot PRO — Komut Paleti (Ctrl+K; telefonda üst başlıktaki büyüteç düğmesi)
  * Sesli komut defterinin (renderer/sesli_komut.js KAYIT) klavye ve dokunma yüzü: aynı komutlar, aynı çözümleyici, aynı onay kuralları.
  *  • Arama tamamen yereldir: ağ, model ve depo okuması yoktur. Satırlar defterdeki ÖRNEK sözlerdir; liste ayrıca elle tutulmaz
  *  • Çalıştırma tek yoldan yürür: seçilen ya da yazılan söz window.sesliKomutYaz ile komut motoruna gider. Burada hiçbir düğmeye basılmaz,

@@ -1,23 +1,26 @@
 /* ============================================================
  * Copilot PRO — Terim ve soru kartları, aralıklı tekrar (Prova → Kartlar; sesle: "terim kartlarını aç", "arka yüzü göster", "bildim")
  * TAMAMEN YEREL: ağ ve yapay zekâ yok. Kartlar cihazda üretilir, ilerleme cihazda tutulur.
- *  • Üç deste:
+ *  • Dört deste:
  *      terim  Türkçe ↔ İngilizce muhasebe, vergi, denetim ve finans terimleri (aşağıdaki SOZLUK). Mülakatta terimi İngilizce söyleyebilmek için;
  *             okunuş, adayın kendi telaffuz kartından gelir (konusma.js OKUNUS): burada ikinci bir okunuş listesi tutulmaz
  *      soru   Başvuru panosuna yazılan "sorulan sorular": gerçek görüşmelerde sorulmuş sorular. Metin başvuru kaydında durur; burada yalnız ilerleme tutulur
  *      kendi  Kullanıcının eklediği kartlar (ön yüz / arka yüz)
+ *      zayif  Prova'nın zayıf nokta haritasından KENDİLİĞİNDEN kurulur: durumu "zayıf" ya da "gelişiyor" olan konuların prova soruları. Arka yüz,
+ *             Prova'daki "Referansı Göster" ile AYNI metindir (ozellikler.js provaReference: tek kaynak); burada referans yazılmaz ve saklanmaz.
+ *             Konu "hazır" olunca soruları desteden çıkar. Gerçek fişten üretilen vakalar (yalnız o oturumda yaşar) desteye girmez
  *  • Aralıklı tekrar (Leitner, 5 kutu): bilinen kart bir üst kutuya çıkar ve 1, 2, 4, 8, 16 gün sonra yeniden sorulur; "emin değilim" kutuyu
  *    değiştirmez, "bilemedim" kartı 1. kutuya indirir; ikisi de ertesi gün yeniden sorulur. Kendi kendini değerlendirme: puanı kullanıcı verir
  *  • Sözlük yalnız terim karşılığıdır: oran, had ve süre içermez (bunların tek kaynağı tr_muhasebe_2026.js'tir)
- * Kayıt: store 'kartlar' → [{ id, on, arka, ts }] · 'kartIlerleme' → { "<t|s|k>:<kimlik>": { k: kutu 1–5, son: sıradaki gün, n: tekrar sayısı, ts } }
+ * Kayıt: store 'kartlar' → [{ id, on, arka, ts }] · 'kartIlerleme' → { "<t|s|k|z>:<kimlik>": { k: kutu 1–5, son: sıradaki gün, n: tekrar sayısı, ts, ilk: ilk sorulduğu gün } }
  *        'kartAyar' → { deste, yon, kategori } (yalnız bu cihazın görünüm tercihi)
  * ============================================================ */
 (function (root, factory) {
   const d = typeof module === 'object' && module.exports; const api = factory(d ? require('./konusma.js') : root.KONUSMA, d ? require('./vergi_takvimi.js') : root.TAKVIM, d ? require('./fis_ortak.js') : root.FISORTAK); if (d) module.exports = api; else root.KART = api;
 }(typeof self !== 'undefined' ? self : this, function (KON, T, O) {
   'use strict';
-  const KUTU = 5; const ARALIK = Object.freeze([0, 1, 2, 4, 8, 16]); const EN_COK = 300; const EN_COK_ILERLEME = 2000; const ANAHTAR = /^(?:t|s|k):[\w-]{1,40}$/; const YASAK = /^(?:__proto__|prototype|constructor)$/i;
-  const DESTE = Object.freeze({ terim: 'Terimler (TR ↔ EN)', soru: 'Görüşmelerde sorulan sorular', kendi: 'Kendi kartlarım' });
+  const KUTU = 5; const ARALIK = Object.freeze([0, 1, 2, 4, 8, 16]); const EN_COK = 300; const EN_COK_ILERLEME = 2000; const ANAHTAR = /^(?:t|s|k|z):[\w-]{1,40}$/; const YASAK = /^(?:__proto__|prototype|constructor)$/i;
+  const DESTE = Object.freeze({ terim: 'Terimler (TR ↔ EN)', soru: 'Görüşmelerde sorulan sorular', kendi: 'Kendi kartlarım', zayif: 'Zayıf konular (prova)' });
   const YON = Object.freeze({ 'tr-en': 'Türkçe → İngilizce', 'en-tr': 'İngilizce → Türkçe' });
   const KATEGORI = Object.freeze({ muhasebe: 'Muhasebe', tablo: 'Finansal tablolar', vergi: 'Vergi', denetim: 'Denetim', finans: 'Finans ve hazine', bordro: 'Bordro' });
   const SONUC = Object.freeze({ bildim: 'Bildim', zor: 'Emin Değilim', bilemedim: 'Bilemedim' });
@@ -96,7 +99,22 @@
     return l.slice(0, 600);
   }
   const kendi = (kartlar) => dizi(kartlar).filter((x) => /^[\w-]{1,40}$/.test(x.id || '') && met(x.on, 300) && met(x.arka, 600)).slice(0, EN_COK).map((x) => ({ anahtar: `k:${x.id}`, deste: 'kendi', on: met(x.on, 300), arka: met(x.arka, 600) }));
-  const deste = (ad, depo, { kategori = '' } = {}) => { const d = depo && typeof depo === 'object' ? depo : {}; return ad === 'soru' ? sorular(d.basvurular) : ad === 'kendi' ? kendi(d.kartlar) : terimler(Object.hasOwn(KATEGORI, kategori) ? kategori : ''); };
+  /* Zayıf konular destesi. harita: prova_olcum.js harita() satırları [{ konu, durum, son }] · havuz: prova soruları [{ id, konu, q, must?, vaka? }]
+   * referans(g) → arka yüz metni (Prova'daki referansla aynı işlev; boş dönerse kart olmaz) · durumAd: { zayif: 'zayıf', ... }
+   * Sıra haritanın sırasıdır (en zayıf konu başta). Anahtar soru kimliğinden türer: konu yeniden zayıflarsa eski ilerleme yerindedir */
+  const ZAYIF_DURUM = Object.freeze(['zayif', 'gelisiyor']); const ZAYIF_EN_COK = 200; const ZAYIF_ARKA = 2400;
+  function zayifKartlar(harita, havuz, referans, durumAd = {}) {
+    const sira = new Map(); dizi(harita).forEach((s, i) => { if (ZAYIF_DURUM.includes(s.durum) && typeof s.konu === 'string' && s.konu) sira.set(s.konu, { i, s }); }); const gorulen = new Set(); const l = [];
+    dizi(havuz).forEach((g) => {
+      const k = sira.get(g.konu); const id = met(g.id, 80); const q = tekSatir(g.q, 300); if (!k || !id || q.length < 8 || g.vaka || gorulen.has(id)) return; gorulen.add(id);
+      let ref = ''; try { ref = met(referans(g), ZAYIF_ARKA); } catch { ref = ''; } if (!ref) return;
+      const beklenen = g.must && typeof g.must === 'object' ? Object.keys(g.must).map((x) => tekSatir(x, 60)).filter(Boolean).slice(0, 12) : [];
+      l.push({ sira: k.i, anahtar: `z:${ozet(id)}`, deste: 'zayif', konu: k.s.konu, on: q, arka: `${beklenen.length ? `Cevapta geçmesi beklenenler: ${beklenen.join(' · ')}\n\n` : ''}${ref}`, kaynak: `${tekSatir(k.s.konu, 80)} · ${durumAd[k.s.durum] || k.s.durum}${Number.isFinite(k.s.son) ? ` · son provalar ${k.s.son}` : ''}` });
+    });
+    return l.sort((a, b) => a.sira - b.sira).slice(0, ZAYIF_EN_COK).map(({ sira: _, ...x }) => x);
+  }
+  const zayif = (l) => dizi(l).filter((x) => x.deste === 'zayif' && ANAHTAR.test(x.anahtar || '') && x.on && x.arka);
+  const deste = (ad, depo, { kategori = '' } = {}) => { const d = depo && typeof depo === 'object' ? depo : {}; return ad === 'soru' ? sorular(d.basvurular) : ad === 'kendi' ? kendi(d.kartlar) : ad === 'zayif' ? zayif(d.zayif) : terimler(Object.hasOwn(KATEGORI, kategori) ? kategori : ''); };
   // Kartın iki yüzü ve sesli okunacak İngilizce metin. Terimde yön seçilir; öbür destelerde ön yüz sorudur
   function yuzler(kart, yon = 'tr-en') {
     if (kart.deste !== 'terim') return { on: kart.on, arka: kart.arka, kaynak: kart.kaynak || '', oku: kart.on, okunus: [] };
@@ -108,24 +126,28 @@
   }
 
   /* ---------- Aralıklı tekrar ---------- */
-  const kayitTemiz = (e) => (e && typeof e === 'object' && Number.isInteger(e.k) && e.k >= 1 && e.k <= KUTU && isoMu(e.son) ? { k: e.k, son: e.son, n: Number.isInteger(e.n) && e.n >= 0 && e.n <= 1e6 ? e.n : 0, ts: Number(e.ts) > 0 ? Number(e.ts) : 0 } : null);
+  const kayitTemiz = (e) => (e && typeof e === 'object' && Number.isInteger(e.k) && e.k >= 1 && e.k <= KUTU && isoMu(e.son) ? { k: e.k, son: e.son, n: Number.isInteger(e.n) && e.n >= 0 && e.n <= 1e6 ? e.n : 0, ts: Number(e.ts) > 0 ? Number(e.ts) : 0, ...(isoMu(e.ilk) ? { ilk: e.ilk } : {}) } : null);
   function ilerlemeTemiz(m) {
     const l = Object.entries(m && typeof m === 'object' && !Array.isArray(m) ? m : {}).filter(([k]) => ANAHTAR.test(k) && !YASAK.test(k.slice(2))).map(([k, e]) => [k, kayitTemiz(e)]).filter(([, e]) => e);
     return Object.fromEntries(l.length > EN_COK_ILERLEME ? l.sort((a, b) => b[1].ts - a[1].ts).slice(0, EN_COK_ILERLEME) : l);
   }
-  // → kartın yeni kaydı. bugun: yyyy-aa-gg (Türkiye günü)
+  // → kartın yeni kaydı. bugun: yyyy-aa-gg (Türkiye günü). ilk: kartın ilk sorulduğu gün (günlük yeni kart payı bununla sayılır)
   function puanla(kayit, sonuc, bugun, an) {
     if (!Object.hasOwn(SONUC, sonuc)) throw new Error('Değerlendirme geçersiz.'); if (!isoMu(bugun)) throw new Error('Tarih geçersiz.'); const e = kayitTemiz(kayit);
-    const k = sonuc === 'bildim' ? Math.min(KUTU, (e ? e.k : 0) + 1) : sonuc === 'zor' ? (e ? e.k : 1) : 1; return { k, son: T.ek(bugun, sonuc === 'bildim' ? ARALIK[k] : 1), n: Math.min(1e6, (e ? e.n : 0) + 1), ts: Number(an) || 0 };
+    const k = sonuc === 'bildim' ? Math.min(KUTU, (e ? e.k : 0) + 1) : sonuc === 'zor' ? (e ? e.k : 1) : 1; const ilk = e ? e.ilk : bugun; return { k, son: T.ek(bugun, sonuc === 'bildim' ? ARALIK[k] : 1), n: Math.min(1e6, (e ? e.n : 0) + 1), ts: Number(an) || 0, ...(ilk ? { ilk } : {}) };
   }
   const ilerlemeKoy = (ilerleme, anahtar, kayit) => { if (!ANAHTAR.test(anahtar)) throw new Error('Kart anahtarı geçersiz.'); return ilerlemeTemiz({ ...ilerlemeTemiz(ilerleme), [anahtar]: kayit }); };
   /* Bugünün sırası: önce vadesi gelenler (en eski vade, sonra en alt kutu), sonra en çok `yeni` yeni kart.
-   * Yeni kartların sırası güne göre değişir ama aynı gün içinde sabittir (rastgelelik yok: sayfa yenilenince sıra bozulmaz) */
-  function sira(kartlar, ilerleme, bugun, { yeni = 10, adet = 20 } = {}) {
+   * Yeni kartların sırası güne göre değişir ama aynı gün içinde sabittir (rastgelelik yok: sayfa yenilenince sıra bozulmaz).
+   * Günlük yeni kart payı güne aittir, oturuma değil: bugün ilk kez sorulmuş kartlar paydan düşer; sekme ya da uygulama yeniden
+   * açılınca yeniden `yeni` kart gelmez. Eski kayıtta "ilk" yoksa bugün bir kez değerlendirilmiş kart (n = 1) bugün başlamış sayılır */
+  const bugunBasladi = (e, bugun) => !!e && (e.ilk ? e.ilk === bugun : e.n === 1 && e.ts > 0 && T.bugun(e.ts) === bugun);
+  // sirali: yeni kartlar destenin kendi sırasıyla gelir (zayıf konular destesi: en zayıf konu başta); değilse güne göre karışık
+  function sira(kartlar, ilerleme, bugun, { yeni = 10, adet = 20, sirali = false } = {}) {
     const m = ilerlemeTemiz(ilerleme); const vadesi = []; const yeniler = [];
     kartlar.forEach((x) => { const e = m[x.anahtar]; if (!e) yeniler.push(x); else if (e.son <= bugun) vadesi.push([e, x]); });
     vadesi.sort((a, b) => (a[0].son < b[0].son ? -1 : a[0].son > b[0].son ? 1 : a[0].k - b[0].k || (a[1].anahtar < b[1].anahtar ? -1 : 1)));
-    const karisik = yeniler.map((x) => [ozet(`${bugun}|${x.anahtar}`), x]).sort((a, b) => (a[0] < b[0] ? -1 : a[0] > b[0] ? 1 : 0)).slice(0, Math.max(0, yeni)).map((x) => x[1]);
+    const karisik = (sirali ? yeniler.map((x) => ['', x]) : yeniler.map((x) => [ozet(`${bugun}|${x.anahtar}`), x]).sort((a, b) => (a[0] < b[0] ? -1 : a[0] > b[0] ? 1 : 0))).slice(0, Math.max(0, yeni - kartlar.filter((x) => bugunBasladi(m[x.anahtar], bugun)).length)).map((x) => x[1]);
     return [...vadesi.map((x) => x[1]), ...karisik].slice(0, Math.max(1, adet));
   }
   function durum(kartlar, ilerleme, bugun) {
@@ -139,18 +161,30 @@
   }
   // Silinen kendi kartının ilerlemesi de gider
   const buda = (ilerleme, kartlar) => { const var_ = new Set(dizi(kartlar).map((x) => `k:${x.id}`)); return Object.fromEntries(Object.entries(ilerlemeTemiz(ilerleme)).filter(([k]) => !k.startsWith('k:') || var_.has(k))); };
-  return { KUTU, ARALIK, EN_COK, EN_COK_ILERLEME, DESTE, YON, KATEGORI, SONUC, SOZLUK, ozet, kartTemiz, kartKaydet, terimler, sorular, kendi, deste, yuzler, kontrol, ilerlemeTemiz, ilerlemeKoy, puanla, sira, durum, sifirla, buda };
+  return { KUTU, ARALIK, EN_COK, EN_COK_ILERLEME, DESTE, YON, KATEGORI, SONUC, SOZLUK, ZAYIF_DURUM, ZAYIF_EN_COK, ozet, kartTemiz, kartKaydet, terimler, sorular, kendi, zayifKartlar, deste, yuzler, kontrol, ilerlemeTemiz, ilerlemeKoy, puanla, sira, durum, sifirla, buda };
 }));
 
 /* ============================================================ Arayüz ============================================================ */
 if (typeof document !== 'undefined' && typeof store !== 'undefined' && window.MODUL && window.KART && document.getElementById('provaPanel')) (() => {
-  const K = window.KART; const M = window.MODUL; const { el, dugme } = M; const T = window.TAKVIM; let kok = null; let kuyruk = []; let acikKart = null; let gorunen = false; let yazilan = ''; let form = false; let duzenlenen = '';
+  const K = window.KART; const M = window.MODUL; const { el, dugme } = M; const T = window.TAKVIM; let kok = null; let kuyruk = []; let acikKart = null; let gorunen = false; let yazilan = ''; let form = false; let duzenlenen = ''; let formAlan = null;
   const ayar = () => { const a = store.get('kartAyar', null); const o = a && typeof a === 'object' ? a : {}; return { deste: Object.hasOwn(K.DESTE, o.deste) ? o.deste : 'terim', yon: Object.hasOwn(K.YON, o.yon) ? o.yon : 'tr-en', kategori: Object.hasOwn(K.KATEGORI, o.kategori) ? o.kategori : '' }; };
   const ayarYaz = (ek) => store.set('kartAyar', { ...ayar(), ...ek });
   const ilerleme = () => K.ilerlemeTemiz(store.get('kartIlerleme', null)); const kendiKartlar = () => { const l = store.get('kartlar', null); return Array.isArray(l) ? l : []; };
-  const depo = () => ({ basvurular: store.get('basvurular', null), kartlar: kendiKartlar() }); const bugun = () => T.bugun(Date.now());
-  const kartlar = (a = ayar()) => K.deste(a.deste, depo(), { kategori: a.kategori });
-  function sirala() { kuyruk = K.sira(kartlar(), ilerleme(), bugun()); acikKart = kuyruk[0] || null; gorunen = false; yazilan = ''; }
+  /* Zayıf konular: Prova'nın kendi haritası, kendi soru havuzu ve kendi referans işlevi (ozellikler.js, prova_olcum.js). Liste, prova kaydı ya da
+   * şirket değişmedikçe yeniden kurulmaz. Prova bölümü yüklenmediyse deste boştur */
+  let zayifBellek = null;
+  function zayifListe() {
+    const P = window.PROVA_OLCUM; if (!P || typeof provaPool !== 'function' || typeof provaHistory !== 'function' || typeof provaReference !== 'function') return [];
+    try {
+      const h = provaHistory(); const iz = P.izTemizle(store.get('zayifIzler', [])); const havuz = provaPool().filter((g) => g && !g.vaka);
+      const imza = `${typeof activeCompanyKey === 'string' ? activeCompanyKey : ''}|${havuz.length}|${h.length}|${h.length ? h[h.length - 1].ts : 0}|${iz.length}|${iz.length ? iz[iz.length - 1].ts : 0}|${bugun()}`;
+      if (!zayifBellek || zayifBellek.imza !== imza) zayifBellek = { imza, liste: K.zayifKartlar(P.harita({ gecmis: h, havuz, izler: iz, simdi: Date.now() }), havuz, (g) => provaReference(g), P.DURUM_AD) };
+      return zayifBellek.liste;
+    } catch (e) { console.warn('[Kartlar] zayıf konular kurulamadı:', e && e.message); return []; }
+  }
+  const depo = (ad) => ({ basvurular: store.get('basvurular', null), kartlar: kendiKartlar(), zayif: ad === 'zayif' ? zayifListe() : [] }); const bugun = () => T.bugun(Date.now());
+  const kartlar = (a = ayar()) => K.deste(a.deste, depo(a.deste), { kategori: a.kategori });
+  function sirala() { kuyruk = K.sira(kartlar(), ilerleme(), bugun(), { sirali: ayar().deste === 'zayif' }); acikKart = kuyruk[0] || null; gorunen = false; yazilan = ''; }
   // Sesli okuma: bilgisayarın / telefonun kendi sesi; ağ ve ücret yok. Dinleme sürerken okunmaz (mikrofon sesi geri alır)
   function sesliOku() {
     if (!acikKart) return showToast('Okunacak kart yok.', 'info') && false; if (typeof isListening !== 'undefined' && isListening) return showToast('Dinleme sürerken sesli okunmaz.', 'info') && false;
@@ -164,37 +198,71 @@ if (typeof document !== 'undefined' && typeof store !== 'undefined' && window.MO
     const m = ilerleme(); const x = acikKart; store.set('kartIlerleme', K.ilerlemeKoy(m, x.anahtar, K.puanla(m[x.anahtar], sonuc, bugun(), Date.now())));
     kuyruk = kuyruk.slice(1); if (sonuc === 'bilemedim' && !kuyruk.includes(x)) kuyruk.push(x); acikKart = kuyruk[0] || null; gorunen = false; yazilan = ''; ciz(); return true;
   }
-  window.KART_ISLEM = { goster, puanla, oku: sesliOku, durum: () => ({ acik: !!acikKart, gorunen, kalan: kuyruk.length }) }; // sesli komut (renderer/sesli_komut.js) aynı işlevleri çağırır
+  /* Kendi kartı ve ilerleme işleri: düğmeler de sesli komut da aynı işlevi çağırır. → true: yapıldı · false: yapılamadı (nedeni bildirimde).
+   * Silme ve sıfırlama burada onay SORMAZ: düğmede iki basış (armConfirm), sesli komutta komut motorunun onayı vardır */
+  const bilgi = (m) => { showToast(m, 'info'); return false; };
+  function formAc(id = '') { if (id && !kendiKartlar().some((x) => x.id === id)) return bilgi('Düzenlenecek kart bulunamadı.'); form = true; duzenlenen = id; ciz(); return true; }
+  function formKapat() { if (!form) return bilgi('Açık kart formu yok.'); form = false; duzenlenen = ''; ciz(); return true; }
+  function kaydet() {
+    if (!form || !formAlan) return bilgi('Önce "Kart Ekle" ile formu aç, iki yüzü yaz.');
+    try { store.set('kartlar', K.kartKaydet(kendiKartlar(), { id: duzenlenen || M.kimlik('c'), on: formAlan.on.value, arka: formAlan.arka.value }, Date.now())); } catch (e) { return showToast(e.message, 'err'); }
+    form = false; duzenlenen = ''; ayarYaz({ deste: 'kendi' }); sirala(); ciz(); return showToast('Kart kaydedildi.', 'ok');
+  }
+  // Sesle "kartı düzenle" / "kendi kartımı sil": düzenlemeye açık kart, yoksa ekrandaki kendi kartı
+  const hedefKart = () => duzenlenen || (acikKart && acikKart.deste === 'kendi' ? acikKart.anahtar.slice(2) : '');
+  function duzenle() { const id = hedefKart(); return id ? formAc(id) : bilgi('Yalnız kendi kartın düzenlenir: Deste’den "Kendi kartlarım"ı seç; kart ekrandayken söyle.'); }
+  function sil(id = hedefKart()) {
+    const once = kendiKartlar(); const l = once.filter((z) => z.id !== id); if (!id || l.length === once.length) return bilgi('Silinecek kendi kartı yok: kartı ekrana getir ya da düzenlemeye aç.');
+    store.merge({ kartlar: l, kartIlerleme: K.buda(ilerleme(), l) }); form = false; duzenlenen = ''; sirala(); ciz(); return showToast('Kart silindi.', 'ok');
+  }
+  // Deste seçimi: seçim kutusu da sesli komut da ("zayıf konu kartlarını aç") buradan geçer
+  function desteSec(ad) { if (!Object.hasOwn(K.DESTE, ad)) return bilgi('Bu deste yok.'); ayarYaz({ deste: ad }); form = false; duzenlenen = ''; sirala(); ciz(); return showToast(`${K.DESTE[ad]}: bugün ${kuyruk.length} kart.`, 'ok'); }
+  // İlerlemesi olan kart: en az bir kez değerlendirilmiş (başa alınmış kayıt sayılmaz; onun sıfırlanacak bir şeyi yoktur)
+  const islenenSayi = (l = kartlar()) => { const m = ilerleme(); return l.filter((x) => { const e = m[x.anahtar]; return !!e && (e.n > 0 || e.k > 1); }).length; };
+  function sifirla() {
+    const l = kartlar(); if (!islenenSayi(l)) return bilgi('Bu destede sıfırlanacak ilerleme yok.');
+    store.set('kartIlerleme', K.sifirla(ilerleme(), l, bugun(), Date.now())); sirala(); ciz(); return showToast('Bu destenin ilerlemesi başa alındı.', 'ok');
+  }
+  /* sesli komut (renderer/sesli_komut.js) aynı işlevleri çağırır. durum(): sekme ekranda değilse günün sırasını yeniden kurar; sekme açılınca da aynı sıra kurulur
+   * (sıra depodan ve günden türer), böylece sesli onay, sekme açıldığında ekrana gelecek kart için sorulur.
+   * hedef: silinecek / düzenlenecek kendi kartı · islenen: sıfırlanırsa başa dönecek kart sayısı */
+  const ekranda = () => !!kok && !kok.hidden && document.getElementById('provaPanel').style.display === 'flex';
+  function durum() {
+    if (!ekranda()) sirala(); const a = ayar(); const id = hedefKart(); const x = id ? kendiKartlar().find((z) => z.id === id) : null;
+    return { acik: !!acikKart, gorunen, kalan: kuyruk.length, form, duzenlenen, hedef: x ? id : '', hedefOn: x ? x.on : '', deste: a.deste, kategori: a.deste === 'terim' ? a.kategori : '', desteAd: K.DESTE[a.deste], islenen: islenenSayi(kartlar(a)) };
+  }
+  window.KART_ISLEM = { goster, puanla, oku: sesliOku, ekle: () => formAc(''), kaydet, duzenle, formKapat, sil: () => sil(), sifirla, deste: desteSec, durum };
 
   function kartFormu(x) {
-    const k = el('div', 'st-kart'); const f = el('div', 'st-form'); const on = M.girdi(f, 'Ön yüz (soru ya da terim)', x.on || '', { tip: 'uzun' }); const arka = M.girdi(f, 'Arka yüz (cevap ya da karşılık)', x.arka || '', { tip: 'uzun' });
-    const r = el('div', 'row'); r.append(dugme('Kartı Kaydet', 'primary', () => { try { store.set('kartlar', K.kartKaydet(kendiKartlar(), { id: x.id || M.kimlik('c'), on: on.value, arka: arka.value }, Date.now())); } catch (e) { return showToast(e.message, 'err'); } form = false; duzenlenen = ''; ayarYaz({ deste: 'kendi' }); sirala(); ciz(); return showToast('Kart kaydedildi.', 'ok'); }), dugme('Formu Kapat', '', () => { form = false; duzenlenen = ''; ciz(); return true; }));
-    if (x.id) { const s = el('button', 'warn', 'Kartı Sil'); s.type = 'button'; armConfirm(s, 'Kartı Sil', () => { const l = kendiKartlar().filter((z) => z.id !== x.id); store.merge({ kartlar: l, kartIlerleme: K.buda(ilerleme(), l) }); form = false; duzenlenen = ''; sirala(); ciz(); }); r.append(s); }
+    const k = el('div', 'st-kart'); const f = el('div', 'st-form'); const on = M.girdi(f, 'Ön yüz (soru ya da terim)', x.on || '', { tip: 'uzun' }); const arka = M.girdi(f, 'Arka yüz (cevap ya da karşılık)', x.arka || '', { tip: 'uzun' }); formAlan = { on, arka };
+    const r = el('div', 'row'); r.append(dugme('Kartı Kaydet', 'primary', kaydet), dugme('Formu Kapat', '', formKapat));
+    if (x.id) { const s = el('button', 'warn', 'Kartı Sil'); s.type = 'button'; armConfirm(s, 'Kartı Sil', () => { sil(x.id); }); r.append(s); }
     k.append(f, r); return k;
   }
   function kartKutusu(a) {
-    const k = el('div', 'kt-kart'); if (!acikKart) { k.append(el('div', 'bos', kartlar(a).length ? 'Bugünlük bu destede sorulacak kart kalmadı. Yarın, vadesi gelen kartlar yeniden sorulur.' : a.deste === 'soru' ? 'Henüz soru yok. Prova → Başvurular’da bir başvurunun "Sorulan sorular" kutusuna her satıra bir soru yaz.' : a.deste === 'kendi' ? 'Henüz kendi kartın yok. "Kart Ekle" ile ilkini yaz.' : 'Bu kategoride kart yok.')); return k; }
+    const k = el('div', 'kt-kart'); if (!acikKart) { k.append(el('div', 'bos', kartlar(a).length ? 'Bugünlük bu destede sorulacak kart kalmadı. Yarın, vadesi gelen kartlar yeniden sorulur.' : a.deste === 'soru' ? 'Henüz soru yok. Prova → Başvurular’da bir başvurunun "Sorulan sorular" kutusuna her satıra bir soru yaz.' : a.deste === 'kendi' ? 'Henüz kendi kartın yok. "Kart Ekle" ile ilkini yaz.' : a.deste === 'zayif' ? `Prova’da zayıf ya da gelişmekte olan konu yok. Prova’da soru çözdükçe, son provalarının ortalaması ${window.PROVA_OLCUM ? window.PROVA_OLCUM.HAZIR : ''} puanın altında kalan konuların soruları burada kart olur.`.replace('  ', ' ') : 'Bu kategoride kart yok.')); return k; }
     const y = K.yuzler(acikKart, a.yon); const e = ilerleme()[acikKart.anahtar]; const ust = el('div', 'kt-ust'); ust.append(el('span', 'hint', y.kaynak || K.DESTE[a.deste]), el('span', 'ms-durum', e ? `${e.k}. kutu` : 'Yeni')); k.append(ust, el('div', 'kt-on', y.on));
     if (!gorunen) {
       if (acikKart.deste === 'terim') { const f = el('div', 'st-form'); const g = M.girdi(f, 'Cevabını yaz (isteğe bağlı)', yazilan, { ipucu: a.yon === 'tr-en' ? 'İngilizcesi' : 'Türkçesi' }); g.addEventListener('input', () => { yazilan = g.value; }); g.addEventListener('keydown', (o) => { if (o.key === 'Enter') { o.preventDefault(); yazilan = g.value; goster(); } }); k.append(f); }
       const r = el('div', 'row'); r.append(dugme('Arka Yüzü Göster', 'primary', goster), dugme('Kartı Sesli Oku', '', sesliOku)); k.append(r); return k;
     }
-    k.append(el('div', 'kt-arka', y.arka)); if (y.okunus.length) k.append(el('div', 'hint', `Okunuş: ${y.okunus.map((o) => `${o.terim} → ${o.vurgulu}`).join(' · ')}`));
+    k.append(el('div', acikKart.deste === 'zayif' ? 'kt-arka uzun' : 'kt-arka', y.arka)); if (y.okunus.length) k.append(el('div', 'hint', `Okunuş: ${y.okunus.map((o) => `${o.terim} → ${o.vurgulu}`).join(' · ')}`));
     const d = acikKart.deste === 'terim' ? K.kontrol(yazilan, y.arka) : null; if (d !== null) k.append(el('div', `st-rozet ${d ? 'ok' : 'bad'}`, d ? '✓ Yazdığın cevap doğru.' : `⚠ Yazdığın: "${yazilan.trim().slice(0, 80)}". Doğrusu yukarıda; kendini ona göre değerlendir.`));
     const r = el('div', 'row kt-puan'); r.append(dugme('Bilemedim', 'warn', () => puanla('bilemedim')), dugme('Emin Değilim', '', () => puanla('zor')), dugme('Bildim', 'primary', () => puanla('bildim')), dugme('Kartı Sesli Oku', '', sesliOku)); k.append(r); return k;
   }
   function ciz() {
     if (!kok) return; kok.textContent = ''; const a = ayar(); const l = kartlar(a); const d = K.durum(l, ilerleme(), bugun());
     kok.append(el('div', 'hint', 'Aralıklı tekrar: bildiğin kart 1, 2, 4, 8 ve 16 gün sonra yeniden sorulur; bilemediğin yarın gelir. Puanı sen verirsin. Kartlar ve ilerleme bu cihazda tutulur; internet ve yapay zekâ kullanılmaz.'));
-    const f = el('div', 'st-form'); const sorulanSayi = K.sorular(depo().basvurular).length; const kendiSayi = K.kendi(kendiKartlar()).length;
-    M.sec(f, 'Deste', [['terim', `${K.DESTE.terim} (${K.SOZLUK.length})`], ['soru', `${K.DESTE.soru} (${sorulanSayi})`], ['kendi', `${K.DESTE.kendi} (${kendiSayi})`]], a.deste, (v) => { ayarYaz({ deste: v }); sirala(); M.tazele(kok, ciz); });
+    const f = el('div', 'st-form'); const sorulanSayi = K.sorular(depo().basvurular).length; const kendiSayi = K.kendi(kendiKartlar()).length; const zayifSayi = zayifListe().length;
+    const ds = M.sec(f, 'Deste', [['terim', `${K.DESTE.terim} (${K.SOZLUK.length})`], ['soru', `${K.DESTE.soru} (${sorulanSayi})`], ['kendi', `${K.DESTE.kendi} (${kendiSayi})`], ['zayif', `${K.DESTE.zayif} (${zayifSayi})`]], a.deste, (v) => { ayarYaz({ deste: v }); form = false; duzenlenen = ''; sirala(); M.tazele(kok, ciz); }); ds.id = 'kartDesteSec';
     if (a.deste === 'terim') { M.sec(f, 'Yön', Object.entries(K.YON), a.yon, (v) => { ayarYaz({ yon: v }); gorunen = false; M.tazele(kok, ciz); }); M.sec(f, 'Kategori', [['', 'Tümü'], ...Object.entries(K.KATEGORI)], a.kategori, (v) => { ayarYaz({ kategori: v }); sirala(); M.tazele(kok, ciz); }); }
+    if (a.deste === 'zayif') kok.append(el('div', 'hint', 'Bu deste Prova’daki zayıf nokta haritasından kendiliğinden kurulur ve provalarınla birlikte değişir. Arka yüz, Prova’daki "Referansı Göster" metnidir; konu "hazır" olunca soruları desteden çıkar.'));
     kok.append(f, M.ozet([['Bugün sorulacak', String(kuyruk.length), kuyruk.length ? 'ms-net' : 'ms-iyi'], ['Vadesi gelen', String(d.vadesi), d.vadesi ? 'ms-uyar' : ''], ['Yeni', String(d.yeni)], ['Öğrenilen (4–5. kutu)', String(d.ogrenilen), d.ogrenilen ? 'ms-iyi' : ''], ['Bugün çalışılan', String(d.calisilan)]]));
     kok.append(kartKutusu(a));
-    const r = el('div', 'row'); r.append(dugme('Kart Ekle', '', () => { form = !form; duzenlenen = ''; ciz(); return true; }));
-    if (d.toplam - d.yeni > 0) { const s = el('button', 'warn', 'İlerlemeyi Sıfırla'); s.type = 'button'; armConfirm(s, 'İlerlemeyi Sıfırla', () => { store.set('kartIlerleme', K.sifirla(ilerleme(), kartlar(), bugun(), Date.now())); sirala(); ciz(); showToast('Bu destenin ilerlemesi başa alındı.', 'ok'); }); r.append(s); }
+    formAlan = null; const r = el('div', 'row'); r.append(dugme('Kart Ekle', '', () => (form && !duzenlenen ? formKapat() : formAc(''))));
+    if (islenenSayi(l)) { const s = el('button', 'warn', 'İlerlemeyi Sıfırla'); s.type = 'button'; armConfirm(s, 'İlerlemeyi Sıfırla', () => { sifirla(); }); r.append(s); }
     kok.append(r); if (form && !duzenlenen) kok.append(kartFormu({}));
-    if (a.deste === 'kendi' && kendiSayi) { const g = el('details', 'kt-liste'); g.open = !!duzenlenen; g.append(el('summary', '', `Kendi kartlarım (${kendiSayi})`)); kendiKartlar().forEach((x) => { if (duzenlenen === x.id) { g.append(kartFormu(x)); return; } const s = el('div', 'kt-satir'); s.append(el('span', 'kt-ad', x.on.slice(0, 120)), dugme('Kartı Düzenle', 'mini', () => { duzenlenen = x.id; form = true; ciz(); return true; })); g.append(s); }); kok.append(g); }
+    if (a.deste === 'kendi' && kendiSayi) { const g = el('details', 'kt-liste'); g.open = !!duzenlenen; g.append(el('summary', '', `Kendi kartlarım (${kendiSayi})`)); kendiKartlar().forEach((x) => { if (duzenlenen === x.id) { g.append(kartFormu(x)); return; } const s = el('div', 'kt-satir'); s.append(el('span', 'kt-ad', x.on.slice(0, 120)), dugme('Kartı Düzenle', 'mini', () => formAc(x.id))); g.append(s); }); kok.append(g); }
   }
   M.altSekme('prova', 'kart', 'Kartlar', (k) => { kok = k; sirala(); ciz(); }, () => { sirala(); ciz(); });
 })();

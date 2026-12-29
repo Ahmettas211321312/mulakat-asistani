@@ -13,7 +13,9 @@
  *    (ne zaman tahsil edileceği bilinmez). Yeniden aktarınca önceki aktarımın kalemleri yenilenir, elle girilen kalemlere dokunulmaz
  *  • Vade farkı (isteğe bağlı): kullanıcı yıllık oranı yazarsa gecikmiş her açık belge için rapor tarihine kadar işleyen basit faiz hesaplanır.
  *    Oran VARSAYILMAZ ve mevzuattan okunmaz: boşsa hiçbir faiz tutarı gösterilmez
- * Kayıt: store 'yaslandirmaAyar' → { yon, vadeGun, faiz, esas } (yalnız görünüm tercihi; dosya ve sonuç saklanmaz)
+ *  • Tahsilat hatırlatması (yalnız alacak yönü): seçilen carinin GECİKMİŞ açık belgeleri dosyadaki tutar ve tarihlerle listelenir; üç ton vardır.
+ *    Metin hukuki süre, faiz oranı ya da yaptırım YAZMAZ; vade farkı yalnız istenirse ve kullanıcının girdiği orandan eklenir. Gönderilmez: panoya kopyalanır
+ * Kayıt: store 'yaslandirmaAyar' → { yon, vadeGun, faiz, esas, gonderen } (yalnız görünüm tercihi ve imza; dosya ve sonuç saklanmaz)
  * ============================================================ */
 (function (root, factory) {
   const d = typeof module === 'object' && module.exports; const api = factory(d ? require('./finans.js') : root.FINANS, d ? require('./fis_ortak.js') : root.FISORTAK, d ? require('./vergi_takvimi.js') : root.TAKVIM); if (d) module.exports = api; else root.YASLANDIRMA = api;
@@ -145,15 +147,44 @@
     return [...m.values()].sort((p, q) => (p.hafta < q.hafta ? -1 : 1)).map((e) => ({ id: `ys-${r.ozet.yon}-${e.hafta}`, ad: `Yaşlandırma: vadesi gelen ${alacak ? 'alacaklar' : 'borçlar'} (${e.adet} belge)`, yon: alacak ? 'giris' : 'cikis', tutar: tl(e.tutar), tarih: e.tarih, tekrar: 'yok', bitis: '', ts: Number(an) || 0 }));
   }
   const NAKIT_ON_EK = (yon) => `ys-${yon}-`;
-  return { YON, DILIM, ESAS, EN_COK, basliklar, oku, yaslandir, oncelik, dilimAdi, vadeFarki, excelBelge, metin, nakitKalemleri, NAKIT_ON_EK };
+
+  /* ---------- Tahsilat hatırlatma metni ----------
+   * r: yaslandir() sonucu (yön alacak olmalı) · cari: r.cariler'deki ad · ton: TON anahtarı · gonderen: imza satırı · vf: vadeFarki() sonucu (yalnız istenirse)
+   * → { cari, ton, konu, govde, metin, adet, tutar }. Denetim kilidi: listelenen kalanların toplamı = carinin gecikmiş tutarı (kuruş) */
+  const TON = Object.freeze({ nazik: 'Nazik hatırlatma', ikinci: 'İkinci hatırlatma', son: 'Son hatırlatma' }); const HATIRLATMA_BELGE = 15; const GONDEREN_EN_COK = 80;
+  const gonderenTemiz = (s) => String(s === null || s === undefined ? '' : s).replace(/\s+/g, ' ').trim().slice(0, GONDEREN_EN_COK);
+  function hatirlatma(r, cari, { ton = 'nazik', gonderen = '', vf = null } = {}) {
+    if (r.ozet.yon !== 'alacak') throw new Error('Tahsilat hatırlatması alacak yönünde hazırlanır: Yön olarak "Alacaklar (müşteri)" seç.'); if (!Object.hasOwn(TON, ton)) throw new Error('Hatırlatma tonu geçersiz.');
+    const c = r.cariler.find((x) => x.ad === cari); const belgeler = r.acik.filter((x) => x.cari === cari && x.gun > 0); // r.acik en eski gecikmeden yeniye sıralıdır
+    if (!c || !belgeler.length) throw new Error(`${cari || 'Cari'}: gecikmiş açık belge yok; hatırlatma hazırlanmadı.`);
+    const top = belgeler.reduce((t, x) => t + kr(x.kalan), 0); if (top !== kr(c.gecikmis)) throw new Error('Hatırlatma denetimi tutmadı; metin hazırlanmadı.');
+    const n = belgeler.length; const tutar = para(tl(top)); const gun = gunTr(r.ozet.rapor); const adli = c.ad !== 'Cari belirtilmemiş' && /\p{L}{2}/u.test(c.ad);
+    const liste = belgeler.slice(0, HATIRLATMA_BELGE).map((x) => `• ${x.belge || 'Belge no yok'} — belge tarihi ${gunTr(x.tarih)}, vade ${gunTr(x.vade)}, kalan ${para(x.kalan)} TL (${x.gun} gün gecikme)`);
+    if (n > HATIRLATMA_BELGE) liste.push(`• … ve ${n - HATIRLATMA_BELGE} belge daha: ${para(tl(belgeler.slice(HATIRLATMA_BELGE).reduce((t, x) => t + kr(x.kalan), 0)))} TL`);
+    const giris = { nazik: `Kayıtlarımıza göre ${gun} tarihi itibarıyla aşağıdaki ${n} belgenin vadesi geçmiş, toplam ${tutar} TL ödenmemiş görünmektedir:`,
+      ikinci: `Daha önce de hatırlattığımız üzere, ${gun} tarihi itibarıyla aşağıdaki ${n} belgenin vadesi geçmiştir; toplam ${tutar} TL hâlâ ödenmemiş görünmektedir (en eski gecikme ${c.enEski} gün):`,
+      son: `Önceki hatırlatmalarımıza rağmen, ${gun} tarihi itibarıyla aşağıdaki ${n} belgeye ait toplam ${tutar} TL ödenmemiştir (en eski gecikme ${c.enEski} gün):` }[ton];
+    const kapanis = { nazik: 'Gözden kaçmış olabileceğini düşünerek hatırlatmak istedik. Ödemeyi yaptıysanız bu mesajı dikkate almayınız; dekontu iletmeniz yeterlidir. Kayıtlarınızda farklı bir tutar görünüyorsa mutabakat için bize yazabilirsiniz.',
+      ikinci: 'Ödemenin en kısa sürede yapılmasını ya da ödeme tarihinizi bize bildirmenizi rica ederiz. Ödemeyi yaptıysanız dekontu iletmeniz yeterlidir; kayıtlarınızda farklı bir tutar varsa mutabakat için bize yazabilirsiniz.',
+      son: 'Bu yazı son hatırlatmamızdır. Ödemenin yapılmasını ya da kesin ödeme tarihinizi bildirmenizi rica ederiz; aksi hâlde konuyu aramızdaki sözleşme ve ticari ilişkimiz çerçevesinde yeniden değerlendirmek durumunda kalacağız. Ödemeyi yaptıysanız dekontu iletmeniz yeterlidir.' }[ton];
+    const ek = []; if (kr(c.dilim.vadesiz) > 0) ek.push(`Vadesi henüz gelmemiş ${para(c.dilim.vadesiz)} TL tutarındaki belgeleriniz bu toplama dahil değildir.`);
+    const v = vf ? vf.cariler.find((x) => x.ad === cari) : null; if (v && kr(v.tutar) > 0) ek.push(`Bilginize: ${gun} tarihine kadar hesaplanan vade farkı ${para(v.tutar)} TL’dir (yıllık %${oranYazi(vf.oran)} basit faiz, ${vf.esas} gün esası).`);
+    const konu = `${{ nazik: 'Ödeme hatırlatması', ikinci: 'İkinci hatırlatma', son: 'Son hatırlatma' }[ton]}: vadesi geçen ${n} belge, ${tutar} TL`;
+    const govde = [adli ? `Sayın ${c.ad} Yetkilisi,` : 'Sayın Yetkili,', '', giris, '', ...liste, '', ...(ek.length ? [...ek, ''] : []), kapanis, '', ton === 'nazik' ? 'İyi çalışmalar dileriz.' : 'Saygılarımızla,', gonderenTemiz(gonderen) || '[Ad Soyad · Firma]'].join('\r\n');
+    return { cari: c.ad, ton, konu, govde, metin: `Konu: ${konu}\r\n\r\n${govde}`, adet: n, tutar: tl(top) };
+  }
+  return { YON, DILIM, ESAS, EN_COK, TON, HATIRLATMA_BELGE, GONDEREN_EN_COK, basliklar, oku, yaslandir, oncelik, dilimAdi, vadeFarki, excelBelge, metin, nakitKalemleri, NAKIT_ON_EK, gonderenTemiz, hatirlatma };
 }));
 
 /* ============================================================ Arayüz ============================================================ */
 if (typeof document !== 'undefined' && typeof store !== 'undefined' && window.MODUL && window.YASLANDIRMA && document.getElementById('studyoPanel')) (() => {
   const Y = window.YASLANDIRMA; const M = window.MODUL; const DEN = window.DENETIM; const { el, dugme } = M; const O = window.FISORTAK; const T = window.TAKVIM; const para = O.para; let kok = null; let veri = null; let hata = '';
-  const ayar = () => { const a = store.get('yaslandirmaAyar', null); const o = a && typeof a === 'object' ? a : {}; return { yon: Object.hasOwn(Y.YON, o.yon) ? o.yon : 'alacak', vadeGun: Number.isInteger(o.vadeGun) && o.vadeGun >= 0 && o.vadeGun <= 365 ? o.vadeGun : 30, faiz: typeof o.faiz === 'number' && o.faiz > 0 && o.faiz <= 1000 ? o.faiz : 0, esas: Y.ESAS.includes(o.esas) ? o.esas : 360 }; };
+  const ayar = () => { const a = store.get('yaslandirmaAyar', null); const o = a && typeof a === 'object' ? a : {}; return { yon: Object.hasOwn(Y.YON, o.yon) ? o.yon : 'alacak', vadeGun: Number.isInteger(o.vadeGun) && o.vadeGun >= 0 && o.vadeGun <= 365 ? o.vadeGun : 30, faiz: typeof o.faiz === 'number' && o.faiz > 0 && o.faiz <= 1000 ? o.faiz : 0, esas: Y.ESAS.includes(o.esas) ? o.esas : 360, gonderen: typeof o.gonderen === 'string' ? Y.gonderenTemiz(o.gonderen) : '' }; };
   const farkHesap = (r) => { const a = ayar(); return a.faiz && r ? Y.vadeFarki(r, { oran: a.faiz, esas: a.esas }) : null; }; // oran girilmediyse hesap yok
   let rapor = ''; let hedef = 'genel'; const bugun = () => T.bugun(Date.now());
+  // Tahsilat hatırlatması: seçilen cari, ton ve vade farkının metne eklenip eklenmeyeceği (yalnız bu oturum; imza cihazda saklanır)
+  let hCari = ''; let hTon = 'nazik'; let hVf = false;
+  const hatirlat = (r) => { const l = Y.oncelik(r, Y.EN_COK); if (r.ozet.yon !== 'alacak' || !l.length) return null; if (!l.some((c) => c.ad === hCari)) hCari = l[0].ad; const vf = hVf ? farkHesap(r) : null; return { cariler: l, ...Y.hatirlatma(r, hCari, { ton: hTon, gonderen: ayar().gonderen, vf }) }; };
   const mukellefler = () => { const l = store.get('mukellefler', null); return Array.isArray(l) ? l : []; }; const planlar = () => { const p = store.get('nakitPlan', null); return p && typeof p === 'object' && !Array.isArray(p) ? p : {}; };
   const hesap = () => { if (!veri) return null; const a = ayar(); return Y.yaslandir(veri, { yon: a.yon, vadeGun: a.vadeGun, rapor: rapor || bugun() }); };
   // .csv doğrudan; .xlsx'te sayfa bu modülün KENDİ başlık kuralıyla seçilir (Cari, Vade, Kalan sütunlarını yalnız o tanır): kapak ya da özet sayfası olan dosyada doğru sayfa bulunur
@@ -176,7 +207,7 @@ if (typeof document !== 'undefined' && typeof store !== 'undefined' && window.MO
     const f = el('div', 'st-form'); M.sec(f, 'Yön', Object.entries(Y.YON), a.yon, (v) => { store.set('yaslandirmaAyar', { ...ayar(), yon: v }); M.tazele(kok, ciz); });
     M.girdi(f, 'Vade günü (vade sütunu yoksa)', String(a.vadeGun), { sayi: true, not: 'Belge tarihine eklenir.', degisti: (v) => { const n = Number(String(v).trim()); if (!/^\d{1,3}$/.test(String(v).trim()) || n > 365) { showToast('Vade günü 0 ile 365 arasında tam sayı olmalı.', 'err'); } else store.set('yaslandirmaAyar', { ...ayar(), vadeGun: n }); M.tazele(kok, ciz); } });
     M.girdi(f, 'Rapor tarihi', rapor || bugun(), { tip: 'date', not: 'Yaş bu güne göre hesaplanır.', degisti: (v) => { rapor = /^\d{4}-\d{2}-\d{2}$/.test(v) ? v : ''; M.tazele(kok, ciz); } }); kok.append(f);
-    kok.append(M.dosyaAlani({ metin: 'Cari Ekstre / Açık Fatura Listesi Seç', ipucu: '.xlsx ya da .csv; sürükleyip de bırakabilirsin. Sütunlar: Cari, Tarih, (Vade), Belge No, Borç ve Alacak ya da Tutar.', kabul: '.xlsx,.csv,.txt,.tsv', is: async ([d]) => { veri = await dosyaOku(d); hata = ''; ciz(); return showToast(`${d.name}: ${veri.kayitlar.length} satır okundu.`, 'ok'); } }));
+    kok.append(M.dosyaAlani({ metin: 'Cari Ekstre / Açık Fatura Listesi Seç', ipucu: '.xlsx ya da .csv; sürükleyip de bırakabilirsin. Sütunlar: Cari, Tarih, (Vade), Belge No, Borç ve Alacak ya da Tutar.', kabul: '.xlsx,.csv,.txt,.tsv', kimlik: 'yaslandirmaDosya', is: async ([d]) => { veri = await dosyaOku(d); hata = ''; ciz(); return showToast(`${d.name}: ${veri.kayitlar.length} satır okundu.`, 'ok'); } }));
     if (!veri) { kok.append(el('div', 'bos', 'Henüz dosya yok. Muhasebe programından cari hesap ekstresini (120 / 320) ya da açık fatura listesini Excel olarak al ve seç.')); return; }
     let r; try { r = hesap(); hata = ''; } catch (e) { hata = M.hataMetni(e); }
     if (hata) { const u = el('div', 'fis-hata'); u.setAttribute('role', 'alert'); u.append(el('b', '', 'Yaşlandırma yapılamadı'), el('div', '', hata)); kok.append(u); return; }
@@ -191,11 +222,24 @@ if (typeof document !== 'undefined' && typeof store !== 'undefined' && window.MO
     M.sec(vfF, 'Gün esası', Y.ESAS.map((g) => [String(g), `${g} gün`]), String(a.esas), (x) => { store.set('yaslandirmaAyar', { ...ayar(), esas: Number(x) }); M.tazele(kok, ciz); }); v.append(vfF);
     const vf = farkHesap(r); if (vf) { v.append(M.ozet([['Vade farkı toplamı', vf.toplam, 'ms-net'], ['Gecikmiş belge', String(vf.belgeler.length)]])); vf.cariler.slice(0, 8).forEach((c) => v.append(el('div', 'ys-fark', `${c.ad}: ${para(c.tutar)} TL (${c.adet} belge)`))); }
     v.append(el('div', 'hint', 'Basit faiz: kalan × oran × gecikme günü / (gün esası × 100); rapor tarihine kadar işleyen tutardır. Oranı sözleşmedeki ya da kararlaştırılan orandan gir; uygulama oran varsaymaz.')); kok.append(v);
+    // Tahsilat hatırlatması: yalnız alacak yönünde ve gecikmiş carisi varsa. Metin gönderilmez; kopyalanır
+    let hm = null; try { hm = hatirlat(r); } catch (e) { hm = null; kok.append(el('div', 'ms-ihlal', M.hataMetni(e))); }
+    if (hm) {
+      const hk = el('div', 'st-kart'); hk.append(el('div', 'st-alt', 'Tahsilat hatırlatması')); const hf = el('div', 'st-form');
+      const cs = M.sec(hf, 'Cari', hm.cariler.slice(0, 300).map((c) => [c.ad, `${c.ad} — ${para(c.gecikmis)} TL · en eski ${c.enEski} gün`]), hCari, (x) => { hCari = x; M.tazele(kok, ciz); }); cs.id = 'ysHatirlatmaCari';
+      const ts = M.sec(hf, 'Ton', Object.entries(Y.TON), hTon, (x) => { hTon = x; M.tazele(kok, ciz); }); ts.id = 'ysHatirlatmaTon';
+      M.girdi(hf, 'Gönderen (imza)', a.gonderen, { ipucu: 'Ad Soyad · Firma', not: 'Bu cihazda saklanır.', degisti: (x) => { store.set('yaslandirmaAyar', { ...ayar(), gonderen: Y.gonderenTemiz(x) }); M.tazele(kok, ciz); } });
+      if (vf) M.sec(hf, 'Vade farkı', [['', 'Metne ekleme'], ['ekle', 'Metne ekle']], hVf ? 'ekle' : '', (x) => { hVf = x === 'ekle'; M.tazele(kok, ciz); });
+      hk.append(hf, el('pre', 'ys-metin', hm.metin), el('div', 'hint', 'Metin dosyadaki gecikmiş açık belgelerden üretilir ve gönderilmez: kopyala, kendi e-postana yapıştır ve göndermeden önce oku. Hukuki süre, faiz oranı ya da yaptırım içermez.'),
+        dugme('Hatırlatma Metnini Kopyala', '', () => { const h = hatirlat(hesap()); return h ? M.kopyala(h.metin, `${h.cari}: hatırlatma metni panoya kopyalandı.`) : showToast('Hatırlatma hazırlanacak gecikmiş cari yok.', 'info') && false; })); kok.append(hk);
+    }
     const d = el('div', 'row'); d.append(dugme('Yaşlandırma Raporu (.xlsx)', 'teal', (e) => { const h = hesap(); return M.indir('xlsx-write', Y.excelBelge(h, farkHesap(h)), e.currentTarget); }), dugme('Yaşlandırma Özetini Kopyala', '', () => { const h = hesap(); return M.kopyala(Y.metin(h, farkHesap(h)), 'Yaşlandırma özeti panoya kopyalandı.'); })); kok.append(d);
     const n = el('div', 'st-kart'); n.append(el('div', 'st-alt', 'Nakit Akışı planına aktar')); const nf = el('div', 'st-form'); const gecerli = hedef === 'genel' || mukellefler().some((m) => m.id === hedef) ? hedef : 'genel'; hedef = gecerli;
     M.sec(nf, 'Nakit planı', [['genel', 'Genel'], ...mukellefler().map((m) => [m.id, m.ad])], hedef, (v) => { hedef = v; }); n.append(nf, el('div', 'hint', 'Yalnız vadesi gelmemiş açık tutarlar, vade haftasına göre toplanıp plana yazılır. Gecikmiş tutar aktarılmaz; önceki aktarımın kalemleri yenilenir.'), dugme('Nakit Planına Aktar', '', () => aktar(hesap())));
-    kok.append(n, dugme('Dosyayı Kapat', '', () => { veri = null; hata = ''; ciz(); return true; }));
+    kok.append(n, dugme('Dosyayı Kapat', '', () => { veri = null; hata = ''; hCari = ''; hTon = 'nazik'; hVf = false; ciz(); return true; }));
   }
   window.YASLANDIRMA_DURUM = () => ({ dosya: veri ? veri.ad : '', satir: veri ? veri.kayitlar.length : 0 });
+  // Sesli komut "ikinci hatırlatmayı kopyala": ton seçimi (renderer/sesli_komut.js); geçersiz ton reddedilir
+  window.YASLANDIRMA_TON = (t) => { if (!Object.hasOwn(Y.TON, t)) return false; hTon = t; ciz(); return true; };
   M.altSekme('studyo', 'yaslandirma', 'Yaşlandırma', (k) => { kok = k; ciz(); }, ciz);
 })();

@@ -16,8 +16,8 @@ html.pwa, html.pwa body { height: 100vh; height: 100dvh; background: #121216; ov
 .pwa .ust-araclar > #pwaVoiceCmdBtn { color: #fff; background: #2563eb; }
 .pwa .ust-araclar > #pwaTtsBtn { border: 1px solid rgba(255, 255, 255, 0.16); }
 
-/* Komut paleti (renderer/palet.js): düğmesi telefonda ☰ menüsündedir ("Komut Ara", pwa/mobil.js taşır); kutu başlığın altında sabit durur */
-.pwa #paletBtn { width: auto; }
+/* Komut paleti (renderer/palet.js): düğmesi telefonda da üst başlıktadır (her panelde erişilir); kutu başlığın altında sabit durur */
+.pwa .ust-araclar > #paletBtn { border-radius: 50%; border: 1px solid rgba(255, 255, 255, 0.16); }
 
 @media (max-width: 768px), (pointer: coarse) {
   html.pwa { font-size: 16px; -webkit-text-size-adjust: 100%; text-size-adjust: 100%; }
@@ -53,10 +53,10 @@ html.pwa, html.pwa body { height: 100vh; height: 100dvh; background: #121216; ov
   .pwa .subbar > button { grid-column: span 2; }
   .pwa.panel-acik .aracbar { display: none; }
   .pwa .controls #resetBtn { margin: 0; } .pwa #transcriptLabel .mini { min-height: 44px; }
-  /* Başlıktaki iki yuvarlak düğme 40 px'tir (dokunma alanı kenar boşluğuyla 44 px'i bulur); 360 px'te marka + dört düğme tek satıra sığar */
+  /* Başlıktaki üç yuvarlak düğme 40 px'tir (dokunma alanı kenar boşluğuyla 44 px'i bulur); 360 px'te marka + beş düğme tek satıra sığar */
   .pwa .ust-araclar > #pwaVoiceCmdBtn, .pwa .ust-araclar > #pwaTtsBtn { width: 40px; min-width: 40px; height: 40px; min-height: 40px; margin: 2px; padding: 0; font-size: 18px; }
+  .pwa .ust-araclar > #paletBtn { width: 40px; min-width: 40px; height: 40px; min-height: 40px; margin: 2px; padding: 0; font-size: 18px; }
 
-  .pwa #paletBtn { display: none; } .pwa.menu-acik #paletBtn { display: block; grid-column: span 12; }
   .pwa #paletKutu { position: fixed; z-index: 60; top: calc(60px + env(safe-area-inset-top)); left: 10px; right: 10px; max-height: 62dvh; } .pwa .pl-satir { padding: 10px; } .pwa .pl-ust b { font-size: 14.5px; } .pwa .pl-alt { font-size: 12.5px; }
 
   /* Bildirim: düzeni itmesin, klavye açıkken de görünsün */

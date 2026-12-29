@@ -72,9 +72,10 @@
   menuBtn.addEventListener('click', () => setMenu(!html.classList.contains('menu-acik')));
   if (controls) controls.insertBefore(menuBtn, el('summaryBtn'));
   ['canliBtn', 'anaMenuBtn', 'qGenBtn', 'notesBtn', 'exportBtn', 'summaryBtn', 'tur2Btn', 'gozBtn'].forEach((id) => { if (el(id)) el(id).addEventListener('click', () => setMenu(false)); });
-  // Komut paleti (renderer/palet.js): dar başlıkta beşinci düğmeye yer yoktur; aynı düğme ☰ menüsüne "Komut Ara" olarak taşınır (dinleyicisi düğmeyle gelir)
+  // Komut paleti (renderer/palet.js): düğmesi telefonda da üst başlıkta durur. ☰ menüsü yalnız Canlı görünümde vardır (panel açıkken araç
+  // çubuğu gizlenir); başlık her panelde göründüğü için "Komut Ara" Stüdyo, Beyan, Masraf, Mevzuat ve Prova içinden de açılır
   const paletBtn = el('paletBtn');
-  if (paletBtn && controls) { paletBtn.textContent = 'Komut Ara'; controls.appendChild(paletBtn); paletBtn.addEventListener('click', () => setMenu(false)); }
+  if (paletBtn) { paletBtn.title = 'Komut Ara: bütün komutlarda ara ve çalıştır'; paletBtn.setAttribute('aria-label', 'Komut ara'); paletBtn.addEventListener('click', () => setMenu(false)); }
 
   /* ---------- 3) Panel açıkken tam ekran + Android geri tuşu paneli kapatır ---------- */
   const panels = ['settings', 'notesPanel', 'provaPanel', 'studyoPanel', 'beyanPanel', 'masrafPanel', 'mevzuatPanel', 'komutPanel'].map(el).filter(Boolean);
@@ -299,6 +300,9 @@
   }
   // Hesaplayıcı sözü ("65 bin brütün neti") ve yeni alt sekmeler: internet ve yapay zekâ kullanılmaz
   const MODUL_SOZ = [['hesaplayici', /hesaplay\u0131c\u0131|hesap makine/], ['takvim', /vergi takvim|beyan takvim/], ['kapanis', /kapan\u0131\u015f (kontrol )?liste/], ['mutabakat', /(ekstre|cari) mutabakat/], ['sozlesme', /s\u00f6zle\u015fme/], ['banka', /banka (ekstre|fi\u015f)/], ['xml', /toplu (xml|e fatura|e-fatura)/], ['basvuru', /ba\u015fvuru/], ['teklif', /teklif (kar\u015f\u0131la\u015ft\u0131r|sim\u00fclat\u00f6r|pazarl\u0131k)|tekliflerimi|maa\u015f pazarl\u0131/], ['mukellef', /m\u00fckellef/], ['nakit', /nakit (ak\u0131\u015f|ak\u0131m|plan)/], ['asistan', /asistan(\u0131|i)? (a\u00e7|g\u00f6ster)|\u00e7apraz sorgu/], ['ajanda', /ajanda|yakla\u015fan tarih/], ['kart', /(terim|ezber|\u00e7al\u0131\u015fma) kart|terim (antren\u00f6r|\u00e7al\u0131\u015f)/], ['yaslandirma', /ya\u015fland\u0131rma/], ['mizanfark', /mizan (fark|kar\u015f\u0131la\u015ft\u0131r|k\u0131yas)/], ['malitablo', /mali tablo|bilan\u00e7o|gelir tablo/]];
+  // Mikrofon düğmesinde eski hızlı sözden ÖNCE komut defterine bakılan işler (alt sekmelerin kendi düğmeleri) ve mikrofondan hiç başlamayanlar
+  const DEFTER_ONCE = new Set(['dosya', 'indir', 'kopyala.ozet', 'alt.kapat', 'nakit.aktar', 'mali.sinifla', 'kart.deste', 'kart.form', 'kart.goster', 'kart.puan', 'kart.oku']);
+  const MIK_ONAYLI = new Set(['kart.sil', 'kart.sifirla']);
   function runLocalFastCommand(raw) {
     const norm = normCmd(raw);
     if (!norm) return null;
@@ -467,15 +471,23 @@
         const said = (ev.results?.[0]?.[0]?.transcript || '').trim();
         if (!said) return;
         const fast = runLocalFastCommand(said);
-        if (fast) return executePlan(fast, said);
         // Komut defteri (renderer/sesli_komut.js): söz, defterdeki bir komuta KESİN uyuyorsa cihazda çalışır; model isteği gitmez.
         // Benzerlikle (puanla) eşleşme burada kullanılmaz: soru cümlesi komuta çevrilmesin. Yalnız GÜVENLİ komutlar: silen, kapatan ve onay
         // isteyen komutlar ile "onayla" sözü bu yoldan çalışmaz (mikrofonu çevredeki ses de duyar); onlar için eski yol değişmedi
         const KY = root.SESLI_KOMUT && root.SESLI_KOMUT.KAYIT; const defter = KY && typeof root.sesliKomutYaz === 'function' ? root.SESLI_KOMUT.coz(said) : null;
         const guvenli = (x) => { const k = KY.find((y) => y.id === x.id); return !!k && x.id !== 'onayla' && !k.requiresConfirmation && k.riskOf(x.p) !== 'yikici'; };
-        if (defter && defter.adimlar && defter.adimlar.length && defter.adimlar.every(guvenli)) {
+        const adimlar = defter && defter.adimlar && defter.adimlar.length ? defter.adimlar : null;
+        // Alt sekmenin kendi işi ("dosyayı kapat", "kartı kaydet", "mizan yükle", "ajandayı kopyala"): eski hızlı söz tek sözcüğe bakar ve bunları
+        // başka işe çevirirdi (ana ekrana dönmek, ayarları kaydetmek, yalnız sekmeyi açmak). Bu komutlarda defter önce gelir.
+        // Kendi kartını silmek ve ilerlemeyi sıfırlamak onay ister: mikrofondan başlamaz; içindeki "sil" sözü de sohbeti silmeye çevrilmez
+        if (adimlar && adimlar.some((x) => MIK_ONAYLI.has(x.id))) { setVisual('idle'); const m = 'Bu komut onay ister; mikrofon d\u00fc\u011fmesinden \u00e7al\u0131\u015fmaz. Komut Ara\u2019ya yaz ya da ekrandaki d\u00fc\u011fmeyi kullan.'; toast(m, 'info'); return speak(m); }
+        const altIsi = !!adimlar && adimlar.every((x) => DEFTER_ONCE.has(x.id)) && adimlar.every(guvenli);
+        if (fast && !altIsi) return executePlan(fast, said);
+        if (adimlar && adimlar.every(guvenli)) {
           setVisual('idle');
-          return root.sesliKomutYaz(said, 'dugme').then(() => { const t = el('toastBar'); const m = t && t.classList.contains('komut') ? String(t.textContent || '').replace(/^\ud83c\udfa4\s*/, '') : ''; if (m) speak(m); });
+          // Sonuç bir kez sesli okunur: iş bitince ya da iş uzun sürüyorsa (dosya seçici dokunuş bekliyor) 1,2 sn sonra, o an ekrandaki komut bildirimi
+          let okundu = false; const oku = () => { if (okundu) return; okundu = true; const t = el('toastBar'); const m = t && t.classList.contains('komut') ? String(t.textContent || '').replace(/^\ud83c\udfa4\s*/, '') : ''; if (m) speak(m); };
+          setTimeout(oku, 1200); return root.sesliKomutYaz(said, 'dugme').then(oku);
         }
         setVisual('think');
         toast(`Anl\u0131yorum: "${said}"`, 'info');

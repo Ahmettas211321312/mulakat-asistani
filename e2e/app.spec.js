@@ -999,6 +999,12 @@ test('Kapanış: telefondan belge alma açık ve kutuda belge varken × ile çı
 
 /* ---------- Komut paleti, ajanda, terim kartları, yaşlandırma ve mizan farkı ---------- */
 const kutucuk = (kutu, ad) => kutu.locator('.st-ozet > div').filter({ hasText: new RegExp(`^${ad}`) }).locator('b'); // özet kutusundaki değer
+// Ana sürecin BEKLENEN ret günlükleri: satırlar, sayfaya dönen hatadan sonra da düşebilir. Beklenen sayıya ulaşıp durulana kadar beklenir; yalnız onlar ayıklanır
+const beklenenRetler = async (hatalar, re, enAz) => {
+  await expect.poll(() => hatalar.filter((h) => re.test(h)).length, { message: `${enAz} ret ana süreç günlüğünde` }).toBeGreaterThanOrEqual(enAz);
+  let once; do { once = hatalar.length; await new Promise((r) => { setTimeout(r, 250); }); } while (hatalar.length !== once);
+  expect(hatalar.splice(0).filter((h) => !re.test(h)), 'yalnız beklenen retler').toEqual([]);
+};
 const trTarih = (iso) => iso.split('-').reverse().join('.');
 
 test('Komut paleti: Ctrl+K açar; yazılan söz gerçek komutu çalıştırır, zincir çalışır; ok tuşu, Tab, Esc ve dış basış çalışır; silen komut onay ister; son kullanılanlar diske yazılır', async ({ uyg: { app, pencere, db } }) => {
@@ -1016,7 +1022,7 @@ test('Komut paleti: Ctrl+K açar; yazılan söz gerçek komutu çalıştırır, 
     await ac.click(); await expect(kutu).toBeVisible(); await expect(satir.first()).toContainText('Nakit akışını göster'); await expect(satir.first()).toContainText('son kullanılan');
     await girdi.fill('opak'); await expect(satir).toHaveCount(5); await pencere.keyboard.press('ArrowDown'); await expect(satir.nth(1)).toHaveAttribute('aria-selected', 'true'); await expect(satir.first()).toHaveAttribute('aria-selected', 'false');
     await pencere.keyboard.press('Tab'); await expect(girdi).toHaveValue('Opaklığı artır'); await expect(girdi).toBeFocused(); await pencere.keyboard.press('Escape'); await expect(kutu).toBeHidden(); await expect(pencere.locator('#studyoPanel')).toBeVisible(); await expect(ac).toBeFocused();
-    await pencere.keyboard.press('Control+k'); await expect(kutu).toBeVisible(); await girdi.fill('ajanda'); await expect(satir).toHaveCount(2);
+    await pencere.keyboard.press('Control+k'); await expect(kutu).toBeVisible(); await girdi.fill('ajanda'); await expect(satir).toHaveText([/^Ajandayı aç/, /^Ajandayı kopyala/, /^“ajanda”/]); // iki komut + yazılanı olduğu gibi çalıştırma satırı
     const nokta = await pencere.evaluate(() => { const k = document.getElementById('paletKutu').getBoundingClientRect(); for (let y = Math.ceil(k.bottom) + 8; y < innerHeight - 4; y += 6) for (let x = 12; x < innerWidth - 12; x += 16) { const e = document.elementFromPoint(x, y); if (e && !e.closest('button, input, select, textarea, a, summary, label, #paletKutu')) return [x, y]; } return null; });
     expect(nokta, 'kutunun dışında boş bir nokta').not.toBeNull(); await pencere.mouse.move(nokta[0], nokta[1]); await pencere.mouse.down(); await expect(kutu).toBeHidden(); await pencere.mouse.up(); await expect(pencere.locator('#studyoPanel')).toBeVisible();
     await pencere.keyboard.press('Control+k'); await expect(kutu).toBeVisible(); await pencere.keyboard.press('Control+k'); await expect(kutu).toBeHidden(); // ikinci basış kapatır
@@ -1077,7 +1083,7 @@ test('Ajanda: görüşme, nakit açığı ve vergi son günleri tek çizgide; ta
   await test.step('Ana süreç yalnız geçerli takvim metnini yazar', async () => {
     const sonuc = await pencere.evaluate(async () => { const dene = async (data) => { try { return await window.copilot.invoke('studio-save', { tur: 'ics', ad: 'Sahte', data }); } catch (e) { return `HATA: ${e.message}`; } }; return [await dene('<html><script>alert(1)</script></html>'), await dene('BEGIN:VCALENDAR\nVERSION:2.0\nEND:VCALENDAR\n'), await dene(`BEGIN:VCALENDAR\r\nVERSION:2.0\r\n${'X'.repeat(2 * 1024 * 1024)}\r\nEND:VCALENDAR\r\n`)]; });
     for (const x of sonuc) expect(x).toMatch(/^HATA: .*Takvim dosyası geçersiz/); expect(fs.readdirSync(masaustu).filter((x) => /Sahte/.test(x))).toEqual([]);
-    expect(hatalar.splice(0).filter((h) => !/studio-save[\s\S]*Takvim dosyası geçersiz/.test(h)), 'yalnız beklenen üç ret').toEqual([]);
+    await beklenenRetler(hatalar, /studio-save[\s\S]*Takvim dosyası geçersiz/, 3);
   });
 });
 
@@ -1124,6 +1130,15 @@ test('Yaşlandırma: cari ekstre gerçek dosyadan okunur, ödemeler belgelere d�
   await test.step('Vade farkı: oran yazılmadıkça tutar yok; yazılınca hesaplanır ve diske yalnız oran yazılır', async () => {
     await expect(y).not.toContainText('Vade farkı toplamı'); await expect(y.locator('label', { hasText: 'Yıllık faiz oranı' }).locator('input')).toHaveValue(''); await alanDoldur(y, 'Yıllık faiz oranı', '36'); await expect.poll(() => (kayit().yaslandirmaAyar || {}).faiz).toBe(36);
     await expect(kutucuk(y, 'Vade farkı toplamı')).toHaveText('3.060,00'); await expect(y.locator('.ys-fark')).toHaveText(['Kaya Tekstil: 3.060,00 TL (2 belge)']); // 40.000 × %36 × 59 / 360 + 50.000 × %36 × 14 / 360
+  });
+  await test.step('Tahsilat hatırlatması: gecikmiş carinin metni dosyadaki belgelerden üretilir; ton sesle seçilip kopyalanır; vade farkı yalnız istenince eklenir; diske yalnız imza yazılır', async () => {
+    const metin = y.locator('.ys-metin'); await expect(y.locator('#ysHatirlatmaCari option')).toHaveText([/^Kaya Tekstil — 90\.000,00 TL · en eski 59 gün$/]); await expect(metin).toContainText('Konu: Ödeme hatırlatması: vadesi geçen 2 belge, 90.000,00 TL');
+    await expect(metin).toContainText(`• A1 — belge tarihi ${g(-90)}, vade ${g(-59)}, kalan 40.000,00 TL (59 gün gecikme)`); await expect(metin).toContainText(`• A2 — belge tarihi ${g(-44)}, vade ${g(-14)}, kalan 50.000,00 TL (14 gün gecikme)`); await expect(metin).not.toContainText('vade farkı'); await expect(metin).not.toContainText('B1');
+    await alanDoldur(y, 'Gönderen (imza)', 'Ahmet Yılmaz · Yılmaz Mali Müşavirlik'); await expect.poll(() => (kayit().yaslandirmaAyar || {}).gonderen, { message: 'imza diskte' }).toBe('Ahmet Yılmaz · Yılmaz Mali Müşavirlik'); await expect(metin).toContainText('Ahmet Yılmaz · Yılmaz Mali Müşavirlik');
+    await y.locator('label', { hasText: /^Vade farkı/ }).locator('select').selectOption('ekle'); await expect(metin).toContainText('hesaplanan vade farkı 3.060,00 TL’dir (yıllık %36 basit faiz, 360 gün esası)');
+    await soyle(app, 'ikinci hatırlatmayı kopyala'); await expect(bildirim).toContainText('Kaya Tekstil: hatırlatma metni panoya kopyalandı'); await expect(y.locator('#ysHatirlatmaTon')).toHaveValue('ikinci'); const duz = (x) => x.replace(/\r\n/g, '\n'); const pano = duz(await app.evaluate(({ clipboard }) => clipboard.readText()));
+    expect(pano).toMatch(/^Konu: İkinci hatırlatma: vadesi geçen 2 belge, 90\.000,00 TL\n\nSayın Kaya Tekstil Yetkilisi,\n\nDaha önce de hatırlattığımız üzere/); expect(pano).toMatch(/\nSaygılarımızla,\nAhmet Yılmaz · Yılmaz Mali Müşavirlik$/); expect(pano, 'kopyalanan metin önizlemeyle aynı').toBe(duz(await metin.textContent()));
+    await dugme(y, 'Hatırlatma Metnini Kopyala').click(); await expect(bildirim).toContainText('hatırlatma metni panoya kopyalandı'); expect(JSON.stringify(kayit()), 'cari ve belgeler diske yazılmaz').not.toMatch(/Kaya Tekstil|Demir Büfe/);
   });
   await test.step('Excel: dört sayfa, cari satırında toplam ve vade farkında faiz formülü; dilimler dosyada', async () => {
     await dugme(y, 'Yaşlandırma Raporu (.xlsx)').click(); await expect(bildirim).toContainText('Masaüstüne kaydedildi'); const dosya = await doluDosya(masaustu, /Yaşlandırma Alacak.*\.xlsx$/);
@@ -1204,5 +1219,99 @@ test('Mali tablolar: mizandan bilanço ve gelir tablosu çıkar, aktif = pasif; 
     const [secici] = await Promise.all([pencere.waitForEvent('filechooser'), t.getByRole('button', { name: 'Mali Tablo İçin Mizan Seç' }).click()]); await secici.setFiles({ name: 'eksik.xlsx', mimeType: 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet', buffer: Buffer.from(await kitap.xlsx.writeBuffer()) }); await expect(bildirim).toContainText('eksik.xlsx okundu'); await expect(t).toContainText('Yüklü: eksik.xlsx (4 hesap)');
     const kutu = t.locator('.fis-hata'); await expect(kutu).toContainText('Aktif − Pasif farkı: -300,00 TL'); await expect(kutu).toContainText('70–74 hesaplarında yansıtılmamış üretim / hizmet maliyeti var'); await expect(kutucuk(t, 'Denklik')).toHaveText('Fark -300,00'); await expect(t).toContainText('Oranlar hesaplanamadı: Net satışlar pozitif bir sayı olmalı'); await expect(t.locator('table')).toHaveCount(3);
     expect(JSON.stringify(kayit()), 'mizan diske yazılmaz').not.toMatch(/Tesis Makine|Direkt İlk Madde|1600000/); await dugme(t, 'Mali Tablo Mizanını Kapat').click(); await expect(t).toContainText('Henüz mizan yok'); await expect(t.locator('table')).toHaveCount(0);
+  });
+});
+
+test('Mali tablolar, iki dönem ve yeniden sınıflandırma: seçenek kapalı gelir, sesle açılır ve diske yazılır; ters bakiyeli alt hesaplar karşı hesapta görünür; önceki dönem sesle yüklenir, karşılaştırmalı Excel formülle yazılır', async ({ uyg: { app, pencere, db } }) => {
+  const ExcelJS = require('exceljs'); const t = pencere.locator('#bolum_malitablo'); const bildirim = pencere.locator('#toastBar'); const kayit = () => JSON.parse(fs.readFileSync(db, 'utf8')); const masaustu = await app.evaluate(({ app: a }) => a.getPath('desktop')); const tablo = t.locator('table');
+  const XLSX = 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet'; const kitap = async (satirlar) => { const w = new ExcelJS.Workbook(); w.addWorksheet('Mizan').addRows([['Hesap Kodu', 'Hesap Adı', 'Borç', 'Alacak'], ...satirlar]); return Buffer.from(await w.xlsx.writeBuffer()); };
+  // Kapalı: aktif = pasif = 1.030.000 · açık: 1.125.000 (+40.000 kredili banka, +30.000 alacaklı müşteri, +25.000 borçlu satıcı). Önceki dönem: 870.000
+  const cari = [['100', 'Kasa', 50000, 0], ['102.01', 'Banka A', 350000, 0], ['102.02', 'Banka B (KMH)', 0, 40000], ['120.01', 'Kaya Tekstil', 400000, 0], ['120.02', 'Demir Büfe', 0, 30000], ['153', 'Ticari Mallar', 300000, 0], ['320.01', 'ABC Ltd', 0, 250000], ['320.02', 'XYZ A.Ş.', 25000, 0], ['500', 'Sermaye', 0, 500000], ['600', 'Yurtiçi Satışlar', 0, 2000000], ['621', 'STMM', 1200000, 0], ['770', 'Genel Yönetim Giderleri', 495000, 0]];
+  const onceki = [['100', 'Kasa', 20000, 0], ['102.01', 'Banka A', 200000, 0], ['120.01', 'Kaya Tekstil', 300000, 0], ['153', 'Ticari Mallar', 250000, 0], ['254', 'Taşıtlar', 100000, 0], ['320.01', 'ABC Ltd', 0, 200000], ['500', 'Sermaye', 0, 500000], ['600', 'Yurtiçi Satışlar', 0, 1500000], ['621', 'STMM', 1000000, 0], ['770', 'Genel Yönetim Giderleri', 330000, 0]];
+  const sesleSec = async (soz, ad, tampon) => { const [secici] = await Promise.all([pencere.waitForEvent('filechooser'), soyle(app, soz)]); await secici.setFiles({ name: ad, mimeType: XLSX, buffer: tampon }); };
+
+  await test.step('Seçenek kapalı gelir: ters bakiyeli alt hesaplar yalnız listelenir; sesle açılınca tablo yeniden kurulur ve tercih diske yazılır', async () => {
+    await sesleSec('mali tablo için mizan yükle', 'cari.xlsx', await kitap(cari)); await expect(t).toBeVisible(); await expect(bildirim).toContainText('cari.xlsx okundu'); await expect(t.locator('#maliSiniflaSec')).toHaveValue(''); expect(kayit().maliTabloAyar).toBeUndefined();
+    await expect(kutucuk(t, 'Aktif toplamı')).toHaveText('1.030.000,00'); await expect(t).toContainText('3 ters bakiyeli kalem var (102, 120, 320 alt hesapları): toplam 95.000,00 TL karşı hesaba aktarılmadı'); await expect(tablo).toHaveCount(5); await expect(tablo.nth(4).locator('tr', { hasText: '120.02' })).toContainText('340 Alınan Sipariş Avansları');
+    await soyle(app, 'ters bakiyeleri aktar'); await expect(bildirim).toContainText('Ters bakiyeli alt hesaplar: Karşı hesaba aktar'); await expect(t.locator('#maliSiniflaSec')).toHaveValue('aktar'); await expect.poll(() => kayit().maliTabloAyar, { message: 'tercih diskte' }).toEqual({ sinifla: true });
+    for (const [ad, v] of [['Aktif toplamı', '1.125.000,00'], ['Yabancı kaynaklar', '320.000,00'], ['Öz kaynaklar', '805.000,00'], ['Denklik', 'Aktif = Pasif']]) await expect(kutucuk(t, ad), ad).toHaveText(v);
+    await expect(tablo.nth(0).locator('tr', { hasText: 'Stoklar' })).toContainText('325.000,00'); await expect(tablo.nth(1).locator('tr', { hasText: 'Mali Borçlar' })).toContainText('40.000,00'); await expect(tablo.nth(1).locator('tr', { hasText: 'Alınan Avanslar' })).toContainText('30.000,00'); await expect(t).toContainText('mevzuat hükmü olarak sunulmaz');
+  });
+  await test.step('Önceki dönem sesle yüklenir: tablolar altı sütun olur; karşılaştırmalı Excel diske formülle yazılır ve geri okunur', async () => {
+    await sesleSec('mali tablo için önceki dönem mizanını yükle', 'once.xlsx', await kitap(onceki)); await expect(bildirim).toContainText('once.xlsx okundu (önceki dönem)'); await expect(kutucuk(t, 'Aktif değişimi')).toHaveText('%29,3'); await expect(tablo.nth(0).locator('th')).toHaveText(['Kod', 'Kalem', 'Önceki dönem', 'Cari dönem', 'Fark', 'Değişim']);
+    await expect(tablo.nth(0).locator('tr', { hasText: 'AKTİF TOPLAMI' }).locator('td')).toHaveText(['', 'AKTİF TOPLAMI', '870.000,00', '1.125.000,00', '255.000,00', '%29,31']); await expect(tablo.nth(1).locator('tr', { hasText: 'Mali Borçlar' }).locator('td')).toHaveText(['30', 'Mali Borçlar', '0,00', '40.000,00', '40.000,00', '']);
+    await expect(tablo.nth(2).locator('tr', { hasText: 'Dönem Net Kârı veya Zararı' })).toContainText('%79,41'); await expect(tablo.nth(3).locator('tr', { hasText: 'Cari oran' }).locator('td')).toHaveText(['Cari oran', '3,85', '3,52', '-0,33']);
+    await soyle(app, 'excel indir'); await expect(bildirim).toContainText(/Masaüstüne kaydedildi: .*Mali Tablolar Karşılaştırmalı/); const ad = await doluDosya(masaustu, /Mali Tablolar Karşılaştırmalı.*\.xlsx$/); const w = new ExcelJS.Workbook(); await w.xlsx.readFile(path.join(masaustu, ad));
+    expect(w.worksheets.map((x) => x.name)).toEqual(['Bilanço', 'Gelir Tablosu', 'Girdiler', 'Oranlar', 'Oran Karşılaştırma', 'Sınıflandırma', 'Özet']); const b = w.worksheets[0]; const satir = (ws, re) => { let n = 0; ws.eachRow((r, i) => { if (re.test(String(r.getCell(2).value))) n = i; }); return ws.getRow(n); };
+    const at = satir(b, /^AKTİF TOPLAMI$/); expect([3, 4, 5, 6].map((n) => at.getCell(n).value.formula)).toEqual(['C2+C6', 'D2+D6', `D${at.number}-C${at.number}`, `IF(C${at.number}=0,"",(D${at.number}-C${at.number})/ABS(C${at.number}))`]); expect([at.getCell(3).value.result, at.getCell(4).value.result, at.getCell(5).value.result]).toEqual([870000, 1125000, 255000]);
+    expect([3, 4].map((n) => b.getRow(2).getCell(n).value.formula)).toEqual(['SUM(C3:C5)', 'SUM(D3:D5)']); expect([b.getRow(3).getCell(3).value, b.getRow(3).getCell(4).value]).toEqual([220000, 400000]); expect(b.getRow(2).getCell(6).numFmt).toBe('0.00%');
+    const net = satir(w.worksheets[1], /^Dönem Net Kârı veya Zararı$/); expect([net.getCell(3).value.formula, net.getCell(4).value.formula, net.getCell(3).value.result, net.getCell(4).value.result]).toEqual(['C15-C16', 'D15-D16', 170000, 305000]);
+    expect(w.worksheets[4].getRow(2).getCell(4).value.formula).toBe('C2-B2'); expect(w.worksheets[5].getRow(2).values.slice(1)).toEqual(['102.02', 'Banka B (KMH)', 40000, 'alacak', '102', '300 Banka Kredileri']); expect(w.worksheets[6].getColumn(2).values.filter((x) => /^Yapıldı: 3 kalem, toplam 95\.000,00 TL/.test(String(x))).length).toBe(1);
+    expect(JSON.stringify(kayit()), 'mizanlar diske yazılmaz').not.toMatch(/Kaya Tekstil|Banka B|1125000/);
+  });
+  await test.step('Önceki dönem sesle kaldırılır; seçenek sesle kapatılınca tablo ilk hâline döner', async () => {
+    await soyle(app, 'önceki dönemi kaldır'); await expect(bildirim).toContainText('Önceki dönem kaldırıldı; tablolar tek dönem'); await expect(tablo.nth(0).locator('th')).toHaveText(['Kod', 'Kalem', 'Tutar']); await expect(dugme(t, 'Önceki Dönemi Kaldır')).toHaveCount(0); await soyle(app, 'önceki dönemi kaldır'); await expect(bildirim).toContainText('Kaldırılacak önceki dönem mizanı yok');
+    await soyle(app, 'yeniden sınıflandırmayı kapat'); await expect(bildirim).toContainText('Olduğu gibi göster'); await expect(kutucuk(t, 'Aktif toplamı')).toHaveText('1.030.000,00'); await expect.poll(() => kayit().maliTabloAyar).toEqual({ sinifla: false });
+  });
+});
+
+test('Zayıf konular destesi: provada düşük puan alan konunun sorusu kendiliğinden kart olur; arka yüz Prova’daki referansla aynıdır ve diske yazılmaz; konu düzelince soru desteden çıkar', async ({ uyg: { app, pencere, db } }) => {
+  const k = pencere.locator('#bolum_kart'); const bildirim = pencere.locator('#toastBar'); const kayit = () => JSON.parse(fs.readFileSync(db, 'utf8')); const SORU = 'Dövizli hesaplarda kur değerlemesini nasıl yaparsın?';
+  await test.step('Prova yokken deste boştur ve ne yapılacağı söylenir', async () => {
+    await soyle(app, 'zayıf konu kartlarını aç'); await expect(k).toBeVisible(); await expect(bildirim).toContainText('Zayıf konular (prova): bugün 0 kart.'); await expect(k.locator('#kartDesteSec')).toHaveValue('zayif'); await expect(k.locator('.bos')).toContainText('Prova’da zayıf ya da gelişmekte olan konu yok');
+  });
+  let puan = 0;
+  await test.step('Provada yetersiz cevap: konu zayıf sayılır', async () => {
+    await soyle(app, 'provayı aç'); await pencere.locator('#alt_prova').click(); await pencere.locator('#provaTopic').selectOption('Kur Değerlemesi'); await pencere.locator('#provaNextBtn').click(); await expect(pencere.locator('#provaQ')).toContainText(SORU);
+    await pencere.locator('#provaAnswer').fill('Bu konuyu tam hatırlamıyorum, genelde muhasebe programı kendisi yapıyor.'); await pencere.locator('#provaScoreBtn').click(); const sonuc = pencere.locator('#provaResult'); await expect(sonuc).toContainText(/Puan: \d+\/100/);
+    puan = Number(/Puan: (\d+)\/100/.exec(await sonuc.textContent())[1]); expect(puan, 'yetersiz cevap hazır sayılmaz').toBeLessThan(70); await expect.poll(() => (kayit().provaHistory || []).length, { message: 'prova diskte' }).toBe(1);
+  });
+  await test.step('Deste kendiliğinden kurulur: soru karttır, arka yüz Prova referansıdır; puan diske yazılır, referans yazılmaz', async () => {
+    await soyle(app, 'zayıf konu kartlarını aç'); await expect(bildirim).toContainText('Zayıf konular (prova): bugün 1 kart.'); await expect(k.locator('#kartDesteSec option').nth(3)).toHaveText('Zayıf konular (prova) (1)'); await expect(k.locator('.kt-on')).toHaveText(SORU);
+    await expect(k.locator('.kt-ust')).toContainText(new RegExp(`^Kur Değerlemesi · zayıf · son provalar ${puan}`)); await expect(k.locator('label', { hasText: 'Cevabını yaz' })).toHaveCount(0);
+    const referans = await pencere.evaluate(() => provaReference(provaPool().find((g) => g.id === 'kur'))); // eslint-disable-line no-undef
+    expect(referans.length).toBeGreaterThan(100); await soyle(app, 'arka yüzü göster'); const arka = k.locator('.kt-arka'); await expect(arka).toHaveClass(/\buzun\b/); expect(await arka.textContent()).toBe(`Cevapta geçmesi beklenenler: 646 · 656 · TCMB · dönem sonu\n\n${referans}`);
+    await soyle(app, 'bilemedim'); await expect.poll(() => Object.entries(kayit().kartIlerleme || {}).filter(([x]) => x.startsWith('z:')).map(([, e]) => [e.k, e.n]), { message: 'ilerleme diskte' }).toEqual([[1, 1]]);
+    expect(JSON.stringify(kayit()), 'referans metni diske yazılmaz').not.toMatch(/Kambiyo|VUK md|TCMB/);
+  });
+  await test.step('Konu provada düzelince (son üç provanın ortalaması eşiğin üstünde) soru desteden çıkar', async () => {
+    await pencere.evaluate(() => { const t = Date.now(); store.set('provaHistory', [...provaHistory(), ...[96, 97, 98].map((score, i) => ({ id: 'kur', score, pass: true, ts: t + i }))]); }); // eslint-disable-line no-undef
+    await soyle(app, 'kendi kartlarımı aç'); await expect(bildirim).toContainText('Kendi kartlarım: bugün 0 kart.'); await soyle(app, 'zayıf konu kartlarını aç'); await expect(bildirim).toContainText('Zayıf konular (prova): bugün 0 kart.'); await expect(k.locator('#kartDesteSec option').nth(3)).toHaveText('Zayıf konular (prova) (0)'); await expect(k.locator('.kt-on')).toHaveCount(0);
+  });
+});
+
+test('Sesle alt sekme işleri: dosya seçici sesle açılır (ana süreç yalnız sabit listedeki düğmeye basar), özet panoya kopyalanır, tutar nakit planına aktarılır, dosya kapanır; kendi kartı sesle eklenir, düzenlenir ve onayla silinir', async ({ uyg: { app, pencere, db, hatalar } }) => {
+  const bildirim = pencere.locator('#toastBar'); const kart = pencere.locator('#sesliKart'); const kayit = () => JSON.parse(fs.readFileSync(db, 'utf8')); const pano = () => app.evaluate(({ clipboard }) => clipboard.readText());
+  // Söz ana sürecin kanalından gelir; seçiciyi açan basış da ana süreçten gelir (sayfanın kendi tıklaması dosya seçici açamaz)
+  const sesleSec = async (soz, ad, metin) => { const [secici] = await Promise.all([pencere.waitForEvent('filechooser'), soyle(app, soz)]); if (ad) await secici.setFiles({ name: ad, mimeType: 'text/csv', buffer: Buffer.from(metin) }); return secici; };
+  const bas = 'Hesap Kodu;Hesap Adı;Borç;Alacak'; const mizan = (kasa) => [bas, `100;Kasa;${kasa};0`, '102;Bankalar;5000;0', '320;Satıcılar;0;3000', `500;Sermaye;0;${kasa + 2000}`].join('\n');
+
+  await test.step('Yaşlandırma: "cari ekstre yükle" sekmeyi açar ve dosya seçiciyi getirir; özet, aktarım ve kapatma sesle yapılır', async () => {
+    const y = pencere.locator('#bolum_yaslandirma'); await soyle(app, 'yaşlandırma özetini kopyala'); await expect(y).toBeVisible(); await expect(bildirim).toContainText('Kopyalanacak özet yok: önce dosyayı yükle'); await soyle(app, 'nakit planına aktar'); await expect(bildirim).toContainText('Aktarılacak yaşlandırma yok');
+    const csv = ['Cari Adı;Tarih;Vade Tarihi;Belge No;Borç;Alacak', `Kaya Tekstil;${trTarih(gunIso(-70))};${trTarih(gunIso(-40))};A1;100.000,00;`, `Demir Büfe;${trTarih(gunIso(-10))};${trTarih(gunIso(20))};B2;30.000;`].join('\n');
+    const secici = await sesleSec('cari ekstre yükle', 'cari.csv', csv); expect(secici.isMultiple()).toBe(false); await expect(bildirim).toContainText('cari.csv: 2 satır okundu'); await expect(y).toContainText('cari.csv');
+    await soyle(app, 'yaşlandırma özetini kopyala'); await expect(bildirim).toContainText('Yaşlandırma özeti panoya kopyalandı'); expect(await pano()).toMatch(/^Alacaklar \(müşteri\) yaşlandırma — \d\d\.\d\d\.\d{4}\r?\nToplam açık: 130\.000,00 TL/);
+    await soyle(app, 'nakit planına aktar'); await expect(bildirim).toContainText('30.000,00 TL beklenen tahsilat'); await expect.poll(() => ((kayit().nakitPlan || {}).genel || { kalemler: [] }).kalemler.map((x) => [x.yon, x.tutar]), { message: 'aktarılan kalem diskte' }).toEqual([['giris', 30000]]);
+    await soyle(app, 'canlı mülakata dön'); await expect(y).toBeHidden(); await soyle(app, 'yaşlandırmayı panoya kopyala'); await expect(y).toBeVisible(); await expect(y).toContainText('cari.csv'); // başka ekrandan söylenince sekme açılır, yüklü dosya durur
+    await soyle(app, 'dosyayı kapat'); await expect(bildirim).toContainText('Yüklü dosya kapatıldı'); await expect(y).toContainText('Henüz dosya yok'); await soyle(app, 'dosyayı kapat'); await expect(bildirim).toContainText('Bu ekranda kapatılacak yüklü dosya yok');
+  });
+  await test.step('Mizan farkı ve mali tablolar: komut Beyan grubunu yükler, seçiciyi açar; özetler sesle kopyalanır, mizan sesle kapanır', async () => {
+    const m = pencere.locator('#bolum_mizanfark'); await sesleSec('önceki dönem mizanını yükle', 'once.csv', mizan(1000)); await expect(m).toBeVisible(); await expect(bildirim).toContainText('once.csv okundu'); await sesleSec('cari dönem mizanını yükle', 'simdi.csv', mizan(4000)); await expect(bildirim).toContainText('simdi.csv okundu');
+    await soyle(app, 'mizan farkı özetini kopyala'); await expect(bildirim).toContainText('Değişim özeti panoya kopyalandı'); expect(await pano()).toMatch(/^Mizan farkı \(/); await soyle(app, 'mizanları kapat'); await expect(bildirim).toContainText('Yüklü dosya kapatıldı'); await expect(dugme(m, 'Mizanları Kapat')).toHaveCount(0);
+    const t = pencere.locator('#bolum_malitablo'); await sesleSec('mali tablo için mizan yükle', 'mizan.csv', mizan(1000)); await expect(t).toBeVisible(); await expect(bildirim).toContainText('mizan.csv okundu'); await soyle(app, 'mali tablo özetini kopyala'); await expect(bildirim).toContainText('Mali tablo özeti panoya kopyalandı'); expect(await pano()).toMatch(/^Mali tablo özeti — mizan\.csv/);
+    await soyle(app, 'mizanı kapat'); await expect(bildirim).toContainText('Yüklü dosya kapatıldı'); await expect(t).toContainText('Henüz mizan yok');
+  });
+  await test.step('Öbür alt sekme seçicileri de kendi sözüyle açılır; ana süreç listede olmayan düğmeye basmaz', async () => {
+    for (const [soz, bolum, coklu] of [['banka ekstresi yükle', 'banka', false], ['toplu xml yükle', 'xml', true], ['bizim muavini yükle', 'mutabakat', false], ['karşı taraf ekstresini yükle', 'mutabakat', false]]) { const secici = await sesleSec(soz); await expect(pencere.locator(`#bolum_${bolum}`), soz).toBeVisible(); expect(secici.isMultiple(), soz).toBe(coklu); }
+    await soyle(app, 'vazgeç'); for (const id of ['provaNextBtn', 'olmayanDosyaBtn', 'yaslandirmaDosya']) await expect(pencere.evaluate((x) => window.copilot.invoke('sesli-islem', 'dosya', x), id), id).rejects.toThrow(/Bilinmeyen dosya düğmesi/);
+    await beklenenRetler(hatalar, /sesli-islem[\s\S]*Bilinmeyen dosya düğmesi/, 3);
+  });
+  await test.step('Kendi kartı: sesle eklenir, kaydedilir, düzenlenir; silme kartın adıyla onay ister, onaysız silinmez', async () => {
+    const k = pencere.locator('#bolum_kart'); const soru = 'Şerefiye hangi durumda doğar?'; await soyle(app, 'kart ekle'); await expect(k).toBeVisible(); await expect(bildirim).toContainText('Kart formu açıldı'); await soyle(app, 'kartı kaydet'); await expect(bildirim).toContainText('Kartın ön yüzünü yaz');
+    await alanDoldur(k, 'Ön yüz', soru); await alanDoldur(k, 'Arka yüz', 'Satın alma bedeli, net varlıkların gerçeğe uygun değerini aşınca.'); await soyle(app, 'kartı kaydet'); await expect(bildirim).toContainText('Kart kaydedildi'); await expect.poll(() => (kayit().kartlar || []).map((x) => x.on), { message: 'kart diskte' }).toEqual([soru]);
+    await soyle(app, 'kendi kartımı düzenle'); await expect(bildirim).toContainText('Kart düzenlemeye açıldı'); await alanDoldur(k, 'Arka yüz', 'Ödenen bedel, alınan net varlıkların gerçeğe uygun değerini aşınca.'); await soyle(app, 'kartı kaydet'); await expect.poll(() => kayit().kartlar.map((x) => x.arka)).toEqual(['Ödenen bedel, alınan net varlıkların gerçeğe uygun değerini aşınca.']);
+    await soyle(app, 'kendi kartımı sil'); await expect(kart).toBeVisible(); await expect(kart).toContainText(`"${soru}" kartın ve ilerlemesi silinecek.`); expect(kayit().kartlar.length, 'onaysız silinmez').toBe(1); await soyle(app, 'vazgeç'); await expect(kart).toBeHidden(); expect(kayit().kartlar.length).toBe(1);
+    await soyle(app, 'kendi kartımı sil'); await expect(kart).toBeVisible(); await soyle(app, 'onayla'); await expect(bildirim).toContainText('Kart silindi'); await expect.poll(() => [kayit().kartlar.length, Object.keys(kayit().silinenler || {}).filter((x) => x.startsWith('c:')).length], { message: 'kart silindi, izi yazıldı' }).toEqual([0, 1]);
+    await soyle(app, 'kart ilerlemesini sıfırla'); await expect(bildirim).toContainText('Bu destede sıfırlanacak ilerleme yok'); await expect(kart).toBeHidden();
   });
 });

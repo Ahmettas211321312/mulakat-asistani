@@ -461,8 +461,11 @@
     /* Kartlar (renderer/kart.js): ön yüz büyük, arka yüz vurgulu; değerlendirme düğmeleri tek satırda */
     .kt-kart { display: flex; flex-direction: column; gap: 9px; padding: 13px 14px; background: var(--y1); border: 1px solid var(--cizgi-2); border-radius: 10px; } .kt-ust { display: flex; justify-content: space-between; align-items: center; gap: 8px; }
     .kt-on { font-size: 17px; font-weight: 600; line-height: 1.4; overflow-wrap: anywhere; user-select: text; } .kt-arka { padding: 9px 11px; font-size: 15px; line-height: 1.45; color: var(--vurgu-acik); background: var(--vurgu-zemin); border-radius: 8px; overflow-wrap: anywhere; white-space: pre-wrap; user-select: text; }
+    .kt-arka.uzun { font-size: 13px; line-height: 1.55; max-height: 340px; overflow: auto; } /* zayıf konular destesi: arka yüz Prova'nın referans metnidir (uzun) */
     .kt-puan button { flex: 1 1 auto; } .kt-satir { display: flex; justify-content: space-between; align-items: center; gap: 8px; padding: 5px 0; border-top: 1px solid var(--cizgi); font-size: 12px; } .kt-ad { min-width: 0; overflow-wrap: anywhere; }
     .ys-oncelik, .ys-fark { font-size: 12px; line-height: 1.5; overflow-wrap: anywhere; user-select: text; }
+    /* Tahsilat hatırlatma metninin önizlemesi (renderer/yaslandirma.js): seçilip kopyalanabilir, satırlar kutuya sığar */
+    .ys-metin { margin: 8px 0; padding: 10px 12px; max-height: 320px; overflow: auto; white-space: pre-wrap; overflow-wrap: anywhere; font: inherit; font-size: 12px; line-height: 1.55; color: #d7dbe5; background: rgba(255, 255, 255, 0.04); border: 1px solid rgba(255, 255, 255, 0.1); border-radius: 8px; user-select: text; }
     /* Ajanda (renderer/ajanda.js): gün gün zaman çizgisi */
     .aj-liste { display: flex; flex-direction: column; gap: 6px; } .aj-gun { display: flex; flex-direction: column; gap: 3px; padding: 8px 11px; background: var(--y1); border: 1px solid var(--cizgi); border-radius: 8px; } .aj-gun.aj-acil { border-color: var(--uyari-cizgi); }
     .aj-bas { display: flex; justify-content: space-between; align-items: baseline; gap: 10px; font-variant-numeric: tabular-nums; } .aj-acil .tk-kalan { color: var(--uyari); } .aj-kalem { display: flex; flex-wrap: wrap; align-items: baseline; gap: 3px 7px; min-width: 0; font-size: 12px; overflow-wrap: anywhere; }

@@ -1,6 +1,6 @@
 'use strict';
 // Komut Paleti (renderer/palet.js): sesli komut defterinin klavye ve dokunma yüzü. Arama, çalıştırma yolu (tek motor), onay kuralları,
-// telefondaki "Komut Ara" düğmesi ve mikrofon düğmesinin yerel defter yolu. Ağ, mikrofon ve gerçek pencere yoktur.
+// telefondaki komut arama düğmesi ve mikrofon düğmesinin yerel defter yolu. Ağ, mikrofon ve gerçek pencere yoktur.
 const { test } = require('node:test'); const assert = require('node:assert/strict'); const fs = require('node:fs'); const path = require('node:path');
 const P = require('../renderer/palet.js'); const S = require('../renderer/sesli_komut.js');
 const { sayfaAc, src } = require('./sahte_sayfa'); const kok = path.join(__dirname, '..');
@@ -31,7 +31,9 @@ test('Arama: Türkçe harf ve ek gözetmez, sorgunun her sözcüğü geçmeli; �
   assert.deepEqual(ara('zzzyok'), []); assert.deepEqual(ara('nakit zzzyok'), [], 'sözcüklerden biri hiç geçmiyorsa satır gelmez'); assert.ok(ara('a').length <= P.SATIR && ara('').length === P.SATIR);
   assert.equal(new Set(ara('ac')).size, ara('ac').length, 'aynı söz iki kez listelenmez'); assert.ok(ara('x'.repeat(500)).length === 0);
   // Çok örnekli komut (alt sekmeler) listeyi doldurmaz: kendi örneği sorguyu karşılıyorsa, aynı komutun yalnız uzun adı sayesinde eşleşen öbür örneği gelmez
-  assert.deepEqual(ara('nakit'), ['Nakit akışını göster']); assert.deepEqual(ara('ajanda'), ['Ajandayı aç']); assert.deepEqual(ara('yaşlandırma'), ['Yaşlandırma raporunu aç']); assert.deepEqual(ara('takvim dos'), ['Takvim dosyasını indir']);
+  const modul = (q) => P.ara(MASA, q, S.katla, []).filter((x) => x.id === 'modul').map((x) => x.soz); assert.deepEqual(modul('nakit'), ['Nakit akışını göster']); assert.deepEqual(modul('ajanda'), ['Ajandayı aç']); assert.deepEqual(modul('yaşlandırma'), ['Yaşlandırma raporunu aç']); assert.deepEqual(ara('takvim dos'), ['Takvim dosyasını indir']);
+  // Alt sekmenin kendi işleri de (kopyala, aktar, kapat) aynı aramada, sekmeyi açan komutun arkasından gelir
+  assert.deepEqual(ara('nakit'), ['Nakit akışını göster', 'Nakit planına aktar']); assert.deepEqual(ara('ajanda'), ['Ajandayı aç', 'Ajandayı kopyala']); assert.deepEqual(ara('yaşlandırma'), ['Yaşlandırma raporunu aç', 'Yaşlandırma özetini kopyala', 'Dosyayı kapat', 'Nakit planına aktar']); assert.deepEqual(ara('mizan fark').slice(0, 2), ['Mizan farkını aç', 'Mizan farkı özetini kopyala']);
   // Komutun hiçbir örneği karşılamıyorsa ad ve eş söyleyiş yine bulur (yukarıdaki "ses gitti" ve "ekran paylasim")
   const p = (q) => P.ara(MASA, q, S.katla, []); assert.ok(p('ses gitti').every((x) => x.id !== 'modul')); assert.ok(p('opak').every((x) => /opak/i.test(S.katla(x.soz))), 'örnekte geçen sözcük için ad araması devreye girmez');
 });
@@ -45,7 +47,7 @@ test('Son kullanılanlar: boş aramada başta, aramada öne çıkar; en çok 8 s
 /* ================= 2) Ekran: bilgisayar ve telefon ================= */
 test('Palet düğmeyle açılır, arar ve seçilen sözü komut motoruna verir; son kullanılan cihazda saklanır; Esc ve dışarı basış kapatır', async () => {
   for (const mobil of [false, true]) {
-    const h = sayfaAc({ mobil }); const b = h.el('paletBtn'); assert.equal(acik(h), false); assert.equal(b.parentNode.className, mobil ? 'controls' : 'ust-araclar', 'telefonda ☰ menüsündedir'); if (mobil) assert.equal(b.textContent, 'Komut Ara');
+    const h = sayfaAc({ mobil }); const b = h.el('paletBtn'); assert.equal(acik(h), false); assert.equal(b.parentNode.className, 'ust-araclar', 'telefonda da üst başlıkta: panel açıkken ☰ menüsü gizlidir, başlık her zaman görünür'); if (mobil) assert.equal(b.getAttribute('aria-label'), 'Komut ara');
     b.click(); assert.ok(acik(h)); assert.equal(b.getAttribute('aria-expanded'), 'true'); assert.ok(h.belge.classList.contains('palet-acik')); assert.equal(satirlar(h).length, P.SATIR); assert.equal(h.sayfa.document.activeElement, h.el('paletGirdi'));
     yaz(h, 'nakit akisi'); assert.equal(sozler(h)[0], 'Nakit akışını göster'); assert.equal(satirlar(h)[0].getAttribute('aria-selected'), 'true'); assert.equal(h.el('paletGirdi').getAttribute('aria-activedescendant'), 'paletSatir0');
     tus(h, 'Enter'); assert.equal(acik(h), false, 'çalıştırınca kapanır'); assert.match(await bekle(h), /Nakit Akışı açıldı/); assert.ok(h.acik('studyoPanel')); assert.equal(h.el('studyoPanel').dataset.alt, 'nakit'); assert.deepEqual(h.db.paletSon, ['Nakit akışını göster']);
@@ -111,7 +113,29 @@ test('Telefonda mikrofon düğmesi: defterdeki komut cihazda çalışır, model 
   // Yazıyla istenen silme onay bekliyor: mikrofondan duyulan "onayla" onay sayılmaz, hiçbir şey silinmez
   h.run("showCard('Soru bir', 'Cevap bir', 'tech', 'TEKNİK', 'full')"); const kartSay = () => h.el('answerBox').querySelectorAll('.qa-card').length; const oncekiKart = kartSay(); assert.ok(oncekiKart >= 1);
   h.run("window.sesliKomutYaz('sohbeti temizle')"); await bekle(h, 400); assert.match(h.el('sesliKart').textContent, /onayla/i, 'onay bekleniyor'); await soyle('onayla'); assert.equal(kartSay(), oncekiKart, 'mikrofondan gelen "onayla" silmez'); h.run("window.sesliKomutYaz('vazgeç')"); await bekle(h, 400); assert.equal(kartSay(), oncekiKart);
-  assert.match(m, /const guvenli = \(x\) => \{ const k = KY\.find\(\(y\) => y\.id === x\.id\); return !!k && x\.id !== 'onayla' && !k\.requiresConfirmation && k\.riskOf\(x\.p\) !== 'yikici'; \};/); assert.match(m, /defter\.adimlar\.every\(guvenli\)/);
+  assert.match(m, /const guvenli = \(x\) => \{ const k = KY\.find\(\(y\) => y\.id === x\.id\); return !!k && x\.id !== 'onayla' && !k\.requiresConfirmation && k\.riskOf\(x\.p\) !== 'yikici'; \};/); assert.match(m, /if \(adimlar && adimlar\.every\(guvenli\)\) \{/);
+});
+test('Telefonda mikrofon düğmesi: alt sekmenin kendi işi eski hızlı sözden önce defterde aranır ("dosyayı kapat" ana ekrana dönmez); kart silme mikrofondan başlamaz, "sil" sözü sohbeti silmeye çevrilmez', async () => {
+  const h = sayfaAc({ seed: { kartlar: [{ id: 'c1', on: 'Reeskont nedir?', arka: 'İndirgeme', ts: 1 }], kartAyar: { deste: 'kendi', yon: 'tr-en', kategori: '' } } }); delete h.ctx.electronAPI; h.bridge.mobil = true; let dinleyici; h.ctx.SpeechRecognition = class { constructor() { dinleyici = this; } start() {} abort() {} };
+  const okunan = []; h.ctx.SpeechSynthesisUtterance = class { constructor(t) { this.text = t; } }; h.ctx.speechSynthesis = { cancel() {}, getVoices: () => [], speak: (u) => okunan.push(u.text) }; h.run(src('pwa/mobil.js'));
+  const soyle = async (s) => { h.el('pwaVoiceCmdBtn').click(); const d = dinleyici; d.onresult({ results: [[{ transcript: s }]] }); d.onend(); return bekle(h, 1600); }; const pano = () => h.giden('clipboard-write').length;
+  // Yüklü dosya: kopyala, aktar ve kapat sözleri sekmede kalır ve işi yapar
+  assert.match(await soyle('yaşlandırma raporunu aç'), /Bölüm açıldı/, 'sekme açma sözü eski yoldan çalışmaya devam eder'); const i = h.el('yaslandirmaDosya'); i.files = [{ name: 'cari.csv', size: 10, arrayBuffer: async () => new Uint8Array(Buffer.from('Cari;Tarih;Vade Tarihi;Borç;Alacak\nKaya;01.12.2026;20.01.2027;100;0\n')).buffer }]; i.ates('change'); assert.match(await bekle(h, 400), /cari\.csv: 1 satır okundu/);
+  assert.match(await soyle('yaşlandırma özetini kopyala'), /Yaşlandırma özeti panoya kopyalandı/); assert.equal(pano(), 1); assert.match(await soyle('nakit planına aktar'), /Nakit Akışı planına yazıldı/); assert.equal(h.db.nakitPlan.genel.kalemler.length, 1); assert.equal(h.el('studyoPanel').dataset.alt, 'yaslandirma', '"nakit planı" sözü Nakit sekmesini açmaz');
+  assert.match(await soyle('dosyayı kapat'), /Yüklü dosya kapatıldı/); assert.ok(h.acik('studyoPanel'), '"kapat" sözü ana ekrana döndürmez'); assert.match(h.el('bolum_yaslandirma').textContent, /Henüz dosya yok/);
+  assert.match(await soyle('ajandayı kopyala'), /Ajanda panoya kopyalandı/); assert.equal(pano(), 2); assert.match(await soyle('mizan yükle'), /Dosya seçici/); assert.ok(h.acik('beyanPanel'));
+  // Kendi kartı: form ve kayıt defterden; silme ve sıfırlama mikrofondan başlamaz, sohbet silme düğmesi de kurulmaz
+  assert.match(await soyle('kart ekle'), /Kart formu açıldı/); assert.equal(h.el('provaPanel').dataset.alt, 'kart'); assert.match(await soyle('kartı kaydet'), /Kartın ön yüzünü yaz/, '"kaydet" sözü ayarları kaydetmeye çevrilmez');
+  for (const soz of ['kendi kartımı sil', 'kart ilerlemesini sıfırla']) { assert.match(await soyle(soz), /Bu komut onay ister; mikrofon düğmesinden çalışmaz/, soz); assert.notEqual(h.el('resetBtn').dataset.armed, '1', soz); assert.notEqual(h.el('sesliKart').style.display, 'flex', soz); } assert.equal(h.db.kartlar.length, 1); assert.match(okunan.at(-1), /Bu komut onay ister/);
+  // Mali tablolarda sınıflandırma, hatırlatma metni ve deste seçimi: içlerindeki "kapat" ve "mizan" sözleri eski yola düşmez
+  assert.match(await soyle('ters bakiyeleri aktar'), /Ters bakiyeli alt hesaplar: Karşı hesaba aktar/); assert.equal(h.el('beyanPanel').dataset.alt, 'malitablo'); assert.match(await soyle('yeniden sınıflandırmayı kapat'), /Olduğu gibi göster/); assert.ok(h.acik('beyanPanel'), '"kapat" sözü ana ekrana döndürmez'); assert.deepEqual({ ...h.db.maliTabloAyar }, { sinifla: false });
+  assert.match(await soyle('önceki dönemi kaldır'), /Kaldırılacak önceki dönem mizanı yok/); assert.match(await soyle('hatırlatma metnini kopyala'), /Hatırlatma hazırlanacak gecikmiş cari yok/); assert.equal(h.el('studyoPanel').dataset.alt, 'yaslandirma');
+  assert.match(await soyle('kendi kartlarımı aç'), /Kendi kartlarım: bugün 1 kart\./); assert.equal(h.el('provaPanel').dataset.alt, 'kart'); assert.match(await soyle('zayıf konu kartlarını aç'), /Zayıf konular \(prova\): bugün 0 kart\./); assert.equal(h.db.kartAyar.deste, 'zayif');
+  // Eski hızlı sözler aynen: tek sözcük, sekme açma ve "sil"
+  assert.match(await soyle('masraf'), /Masraf açıldı/); assert.match(await soyle('kapat'), /Canlı ekrana dönüldü/); assert.ok(!h.acik('masrafPanel')); assert.match(await soyle('ajandayı aç'), /Bölüm açıldı/); assert.match(await soyle('kaydet'), /Kaydedildi/); assert.match(await soyle('sil'), /Silmek için bir kez daha sil de/); assert.equal(h.el('resetBtn').dataset.armed, '1');
+  assert.equal(h.giden('llm-start').length, 0, 'hiçbiri modele gitmez');
+  const m = src('pwa/mobil.js'); assert.match(m, /const DEFTER_ONCE = new Set\(\['dosya', 'indir', 'kopyala\.ozet', 'alt\.kapat', 'nakit\.aktar', 'mali\.sinifla', 'kart\.deste', 'kart\.form', 'kart\.goster', 'kart\.puan', 'kart\.oku'\]\);/); assert.match(m, /const MIK_ONAYLI = new Set\(\['kart\.sil', 'kart\.sifirla'\]\);/); assert.match(m, /if \(fast && !altIsi\) return executePlan\(fast, said\);/);
+  for (const id of ['dosya', 'indir', 'kopyala.ozet', 'alt.kapat', 'nakit.aktar', 'mali.sinifla', 'kart.deste', 'kart.form', 'kart.goster', 'kart.puan', 'kart.oku', 'kart.sil', 'kart.sifirla']) assert.ok(S.KAYIT.some((k) => k.id === id && k.ortam.includes('pwa')), `${id} defterde ve telefonda var`);
 });
 
 /* ================= 3) Kırmızı çizgiler ================= */
@@ -123,7 +147,7 @@ test('Kırmızı çizgiler: innerHTML / eval / ağ / model çağrısı yok; pale
   assert.match(govde, /<button id="paletBtn" type="button" title="[^"]*Ctrl\+K[^"]*" aria-label="Komut paleti" aria-expanded="false" aria-controls="paletKutu"><svg [^>]*aria-hidden="true">/); assert.match(s, /\.goz #paletKutu \{ display: none; \}/);
   assert.equal((s.slice(s.indexOf('class="mod-secici"'), s.indexOf('class="ust-araclar"')).match(/<button/g) || []).length, 6, 'üst sekme sayısı değişmedi');
   const komut = src('renderer/sesli_komut.js'); assert.match(komut, /window\.sesliKomutYaz = \(metin, kaynak = 'palet'\) => calistir\(/); assert.match(komut, /if \(window\.PALET_ACIK && window\.PALET_ACIK\(\)\) \{ window\.PALET_KAPAT\(\); return ok\('Komut paleti kapandı\.'\); \}/);
-  const css = src('pwa/mobil.css'); assert.match(css, /\.pwa #paletBtn \{ display: none; \} \.pwa\.menu-acik #paletBtn \{ display: block; grid-column: span 12; \}/); assert.match(css, /\.pwa #paletKutu \{ position: fixed;/);
+  const css = src('pwa/mobil.css'); assert.doesNotMatch(css, /#paletBtn \{ display: none/, 'düğme telefonda gizlenmez'); assert.match(css, /\n {2}\.pwa \.ust-araclar > #paletBtn \{ width: 40px; min-width: 40px; height: 40px; min-height: 40px;/, 'dar ekranda öbür iki yuvarlak düğmeyle aynı boy'); assert.doesNotMatch(src('pwa/mobil.js'), /controls\.appendChild\(paletBtn\)/); assert.match(css, /\.pwa #paletKutu \{ position: fixed;/);
   const p = JSON.parse(fs.readFileSync(path.join(kok, 'package.json'), 'utf8')); assert.match(p.scripts.posttest, /node test\/palet\.test\.js/); assert.match(p.scripts.posttest, /node test\/sesli_komut\.test\.js$/);
   const derle = require('../scripts/build-pwa.js'); const l = derle.scriptList(s); assert.ok(l.includes('renderer/palet.js')); assert.ok(l.indexOf('renderer/palet.js') < l.indexOf('renderer/sesli_komut.js'));
 });
