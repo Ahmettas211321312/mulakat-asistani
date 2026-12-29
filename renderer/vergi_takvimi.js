@@ -45,6 +45,8 @@
   }
   // Uzatma için aday: süresi son 10 günde dolmuş kalemler de alınır (sirküler çoğu kez son gün ya da ertesinde çıkar)
   const adaylar = (an, o, uzatma) => { const b = bugun(an); return donemler(b, o || {}).map((k) => tamamla(k, uzatma, b)).filter((k) => k.kalan >= -10); };
+  // Bütün dönemler (geçmiş 9 ay, gelecek 5 ay), süzülmeden: mükellef panosu ve nakit projeksiyonu kendi penceresini seçer
+  const tumu = (an, o, uzatma) => { const b = bugun(an); return donemler(b, o || {}).map((k) => tamamla(k, uzatma, b)); };
   const kalanMetin = (k) => (k.kalan === 0 ? 'Bugün son gün' : k.kalan === 1 ? 'Yarın son gün' : `${k.kalan} gün kaldı`);
 
   /* ---------- Mevzuat duyurusundan süre uzatımı ---------- */
@@ -66,7 +68,7 @@
   // Günde bir kez: bugün için daha önce uyarı verilmediyse ≤3 gün kalanlar
   const bildirimGerek = (l, b, sonGun) => (sonGun === b ? [] : l.filter((k) => k.acil));
   const bildirimMetni = (l) => l.slice(0, 4).map((k) => `${k.ad} (${k.donem}): ${O.gunTr(k.son)}, ${kalanMetin(k).toLocaleLowerCase('tr-TR')}`).join(' · ') + (l.length > 4 ? ` (+${l.length - 4})` : '');
-  return { TUR, ACIL, bugun, liste, adaylar, kalanMetin, uzatimMi, uzatmaBul, uzatmaKoy, bildirimGerek, bildirimMetni, trTarih, ek };
+  return { TUR, ACIL, bugun, liste, adaylar, tumu, kalanMetin, uzatimMi, uzatmaBul, uzatmaKoy, bildirimGerek, bildirimMetni, trTarih, ek };
 }));
 
 /* ============================================================ Arayüz ============================================================ */

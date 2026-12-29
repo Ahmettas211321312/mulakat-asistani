@@ -825,6 +825,26 @@ safeHandle('ekran2-kapat', anaPencereden(() => (ikinciEkran ? ikinciEkran.kapat(
 safeHandle('ekran2-bilgi', anaPencereden(() => (ikinciEkran ? ikinciEkran.durum() : { acik: false, adresler: [], istemci: 0, port: 0 })));
 safeOn('ekran2-durum', anaPencereden((durum) => { if (ikinciEkran) ikinciEkran.gonder(durum); }));
 
+// Telefondan belge alma — main/belge_kopru.js (yerel ağ sunucusu). Kullanıcı Masraf → Telefondan Al'dan açmadıkça modül yüklenmez, port dinlenmez.
+// Telefon yalnız şifreli belge parçası gönderebilir; belge bellekteki gelen kutusunda bekler, yalnız ana pencere alır ya da siler. Uygulama kapanırken silinir (will-quit)
+let belgeKopru = null;
+function belgeKopruKur() {
+  if (!belgeKopru) {
+    belgeKopru = require('./main/belge_kopru.js').olustur({
+      kok: __dirname, bildir: (o) => sendToRenderer('kopru-olay', o),
+      bagla: (process.env || {}).COPILOT_EKRAN2_BAGLA === '127.0.0.1' ? '127.0.0.1' : '0.0.0.0' // testler yalnız bu bilgisayarı dinler (güvenlik duvarı sorusu çıkmaz)
+    });
+  }
+  return belgeKopru;
+}
+const KOPRU_BOS = Object.freeze({ acik: false, adresler: [], port: 0, bekleyen: 0, alinan: 0 });
+const kopruKimlik = (id) => { if (typeof id !== 'string' || !/^[0-9a-f]{16}$/.test(id)) throw new Error('Belge kimliği geçersiz.'); return id; };
+safeHandle('kopru-ac', anaPencereden(() => belgeKopruKur().ac()));
+safeHandle('kopru-kapat', anaPencereden(() => (belgeKopru ? belgeKopru.kapat() : { ...KOPRU_BOS })));
+safeHandle('kopru-bilgi', anaPencereden(() => (belgeKopru ? { ...belgeKopru.durum(), liste: belgeKopru.liste() } : { ...KOPRU_BOS, liste: [] })));
+safeHandle('kopru-al', anaPencereden((id) => { if (!belgeKopru) throw new Error('Belge gelen kutusunda yok.'); return belgeKopru.al(kopruKimlik(id)); }));
+safeHandle('kopru-sil', anaPencereden((id) => (belgeKopru ? belgeKopru.sil(kopruKimlik(id)) : { ...KOPRU_BOS, liste: [] })));
+
 // Sesli komutların pencere işleri: yalnız ana pencere, yalnız bu sabit liste. Dönen değer işin gerçek sonucudur (false: yapılamadı).
 // Dosya seçici kullanıcı hareketi ister; düğme adı da sabit listededir
 const SESLI_DOSYA = new Set(['xmlBtn', 'studyoGorselBtn', 'studyoDosyaBtn', 'beyanDosyaBtn', 'yedekImportBtn', 'masrafYukleBtn']);
@@ -1714,6 +1734,7 @@ app.on('before-quit', (event) => {
 
 app.on('will-quit', () => {
   if (ikinciEkran) ikinciEkran.kapat();
+  if (belgeKopru) belgeKopru.temizle();
   if (rehber) rehber.kapat();
   if (uyandirma) uyandirma.dur();
   globalShortcut.unregisterAll();

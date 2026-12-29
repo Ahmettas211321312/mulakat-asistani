@@ -16,11 +16,13 @@
   const FORMAT_MASRAF = 2; // masraf kaydı içeren yedek: masrafı tanımayan eski sürüm onu sessizce atlamaz, "önce uygulamayı güncelle" der
   const FORMAT_ODEME = 3; // ödeme hesabı, çalışan cari (320), alıcı VKN, belgesiz ödeme ya da kapanmış dönem içeren masraf yedeği: biçim 2 okuyucusu bunları sessizce kırpardı
   const FORMAT_DEFTER = 4; // takvim uzatması, kapanış listesi, başvuru, banka kuralı ya da kur içeren yedek: eski sürüm bunları sessizce atardı
+  const FORMAT_PANO = 5; // teklif, mükellef panosu ya da nakit planı içeren yedek: eski sürüm bunları sessizce atardı
   const DEFTER = ['basvurular', 'vergiUzatma', 'kapanisListesi', 'bankaKurallari', 'hizliKur'];
+  const PANO = ['teklifler', 'mukellefler', 'nakitPlan']; // ayar ve durum haritası (teklifAyar, mukellefDurum) tek başına biçimi yükseltmez
   const MAX_CHARS = 20 * 1024 * 1024;
   const SECRETS = ['dgKey', 'gmKey'];
   const EDITS_MAX = 300; // duzeltme.js MAX_ITEMS
-  const LABELS = { jdProfiles: 'şirket profili', answerEdits: 'düzenlenmiş cevap', provaHistory: 'prova kaydı', companyHistories: 'şirket hafızası', basvurular: 'başvuru', vergiUzatma: 'süre uzatımı' };
+  const LABELS = { jdProfiles: 'şirket profili', answerEdits: 'düzenlenmiş cevap', provaHistory: 'prova kaydı', companyHistories: 'şirket hafızası', basvurular: 'başvuru', vergiUzatma: 'süre uzatımı', teklifler: 'teklif', mukellefler: 'mükellef', nakitPlan: 'nakit planı' };
 
   const isObj = (v) => !!v && typeof v === 'object' && !Array.isArray(v);
   const isStr = (v) => typeof v === 'string';
@@ -92,6 +94,16 @@
   const mergeUzatma = (cur, inc) => { const o = mergeMap(cur, {}); Object.keys(inc).forEach((k) => { o[k] = yeniKalir(o[k], inc[k]); }); return o; };
   const mergeKapanis = (cur, inc) => { const c = isObj(cur) ? cur : {}; const d = mergeMap(c.donem, {}); Object.keys(inc.donem || {}).forEach((k) => { d[k] = mergeMap(d[k], inc.donem[k]); }); const o = new Map([...(c.ozel || []), ...(inc.ozel || [])].map((x) => [x.id, x])); return { donem: d, ozel: [...o.values()] }; };
 
+  // Teklif ve mükellef: aynı kimlikte en yeni kayıt. Teklifte sınır aşılırsa en yeni 12 kalır; mükellefte birleştirme hiç yapılmaz (kayıt sessizce düşmesin)
+  const mergeTeklif = (cur, inc) => { const m = new Map((Array.isArray(cur) ? cur.filter(isObj) : []).map((x) => [x.id, x])); inc.forEach((x) => m.set(x.id, yeniKalir(m.get(x.id), x))); return [...m.values()].sort((a, b) => (b.ts || 0) - (a.ts || 0)).slice(0, 12).sort((a, b) => (a.ts || 0) - (b.ts || 0)); };
+  const mergeMukellef = (cur, inc) => { const m = new Map((Array.isArray(cur) ? cur.filter(isObj) : []).map((x) => [x.id, x])); inc.forEach((x) => m.set(x.id, yeniKalir(m.get(x.id), x))); if (m.size > 200) throw new Error('Mükellef sayısı birleşince 200 sınırını aşıyor; önce eski kayıtları sil.'); return [...m.values()]; };
+  // Nakit planı: plan plan birleşir. Kalemler kimlikle, en yeni kazanır; açılış bakiyesi, vergi tahminleri ve senaryo en son değişen plandan gelir
+  const mergeNakit = (cur, inc) => {
+    const o = mergeMap(cur, {});
+    Object.keys(inc).forEach((k) => { const e = isObj(o[k]) ? o[k] : null; const y = inc[k]; if (!e) { o[k] = y; return; } const m = new Map((Array.isArray(e.kalemler) ? e.kalemler : []).filter(isObj).map((x) => [x.id, x])); (Array.isArray(y.kalemler) ? y.kalemler : []).filter(isObj).forEach((x) => m.set(x.id, yeniKalir(m.get(x.id), x))); o[k] = { ...((y.ts || 0) >= (e.ts || 0) ? y : e), kalemler: [...m.values()].slice(-300) }; });
+    return o;
+  };
+
   const text = { clean: pick(isStr) };
   const flag = { clean: pick(isBool) };
   const SCHEMA = {
@@ -137,6 +149,11 @@
     kapanisListesi: { clean: (v) => (isObj(v) ? { donem: isObj(v.donem) ? v.donem : {}, ozel: Array.isArray(v.ozel) ? v.ozel : [] } : undefined), merge: mergeKapanis },
     bankaKurallari: { clean: (v) => (Array.isArray(v) && v.length ? v : undefined) },
     hizliKur: { clean: pick((v) => isObj(v) && isStr(v.tarih)), merge: (cur, inc) => (isObj(cur) && isStr(cur.tarih) && cur.tarih > inc.tarih ? cur : inc) },
+    teklifler: { clean: cleanList((x) => isStr(x.id) && isStr(x.ad)), merge: mergeTeklif },
+    teklifAyar: { clean: pick((v) => isObj(v) && Object.keys(v).length > 0) },
+    mukellefler: { clean: cleanList((x) => isStr(x.id) && isStr(x.ad)), merge: mergeMukellef },
+    mukellefDurum: { clean: cleanMap(isObj), merge: mergeUzatma },
+    nakitPlan: { clean: cleanMap(isObj), merge: mergeNakit },
     dgKey: { clean: secret }, gmKey: { clean: secret }
   };
 
@@ -158,13 +175,14 @@
   function createPart(data, { includeKeys = false, now = new Date() } = {}, keys) {
     const veri = cleanData(data, includeKeys === true);
     for (const k of Object.keys(veri)) if (!SECRETS.includes(k)) veri[k] = V.scrub(veri[k], keys);
-    const y = { uygulama: APP, tur: 'yedek', bicim: defterVar(veri) ? FORMAT_DEFTER : !masrafVar(veri) ? FORMAT : V.masrafYeniAlan(veri.masraf) ? FORMAT_ODEME : FORMAT_MASRAF, tarih: now.toISOString(), anahtarDahil: SECRETS.some((k) => !!veri[k]), veri };
+    const y = { uygulama: APP, tur: 'yedek', bicim: panoVar(veri) ? FORMAT_PANO : defterVar(veri) ? FORMAT_DEFTER : !masrafVar(veri) ? FORMAT : V.masrafYeniAlan(veri.masraf) ? FORMAT_ODEME : FORMAT_MASRAF, tarih: now.toISOString(), anahtarDahil: SECRETS.some((k) => !!veri[k]), veri };
     let ham = JSON.stringify(y, null, 2); if (ham.length > MAX_CHARS) ham = JSON.stringify(y); // büyük yedek girintisiz yazılır
     if (ham.length > MAX_CHARS) throw Object.assign(new Error('Yedek 20 MB sınırını aşıyor; bu dosya geri yüklenemezdi.'), { code: 'YEDEK_SINIR' });
     return ham;
   }
   const defterVar = (veri) => DEFTER.some((k) => { const v = veri[k]; return k === 'kapanisListesi' ? isObj(v) && (Object.keys(v.donem || {}).length > 0 || (v.ozel || []).length > 0) : Array.isArray(v) ? v.length > 0 : isObj(v) && Object.keys(v).length > 0; });
   const masrafVar = (veri) => isObj(veri.masraf) && Object.keys(veri.masraf).length > 0;
+  const panoVar = (veri) => PANO.some((k) => { const v = veri[k]; return Array.isArray(v) ? v.length > 0 : isObj(v) && Object.keys(v).length > 0; });
   // Tek dosyaya sığmazsa masraf kayıtları ayrı dosyalara bölünür; öbür verilerin yedeği bundan etkilenmez. → [genel yedek, masraf yedeği...]
   function createAll(data, o = {}) {
     const keys = [...SECRETS, 'gistPat'].map(k => data && data[k]);
@@ -185,7 +203,7 @@
     try { j = JSON.parse(raw.replace(/^\uFEFF/, '')); } catch { throw new Error('Dosya okunamadı: geçerli bir JSON değil.'); }
     if (!isObj(j) || j.uygulama !== APP || j.tur !== 'yedek' || !isObj(j.veri)) throw new Error('Bu dosya bir Copilot PRO yedeği değil.');
     if (Object.hasOwn(j, 'bicim') && !((isStr(j.bicim) || typeof j.bicim === 'number') && /^[1-9]\d*$/.test(String(j.bicim)))) throw new Error('Yedek biçim numarası geçersiz.');
-    if (Number(j.bicim) > (defterVar(j.veri) ? FORMAT_DEFTER : masrafVar(j.veri) ? FORMAT_ODEME : FORMAT)) throw new Error('Bu yedek daha yeni bir sürümle alınmış; önce uygulamayı güncelle.');
+    if (Number(j.bicim) > (panoVar(j.veri) ? FORMAT_PANO : defterVar(j.veri) ? FORMAT_DEFTER : masrafVar(j.veri) ? FORMAT_ODEME : FORMAT)) throw new Error('Bu yedek daha yeni bir sürümle alınmış; önce uygulamayı güncelle.');
     const veri = cleanData(j.veri, true);
     if (!Object.keys(veri).length) throw new Error('Yedekte aktarılacak veri yok.');
     return { tarih: isStr(j.tarih) ? j.tarih : '', veri };

@@ -828,3 +828,169 @@ test('Kapanış: ikinci ekran açık ve bir telefon bağlıyken × ile çıkıl�
     await expect(yerelIstek(Number(m[1]), `/${m[2]}/`)).rejects.toThrow(/ECONNREFUSED|ECONNRESET|socket hang up/);
   } finally { ag.kapat(); }
 });
+
+/* ============================================================
+ * Teklif simülatörü, mükellef panosu, nakit akışı, asistan ve telefondan belge alma (gerçek pencere, gerçek disk; model ve internet yok)
+ * ============================================================ */
+const dugme = (kutu, ad) => kutu.getByRole('button', { name: ad, exact: true });
+const alanDoldur = async (kutu, etiket, deger) => { const i = kutu.locator('label', { hasText: etiket }).locator('input, textarea').first(); await i.fill(deger); await i.press('Tab'); };
+const odakEtiketi = (pencere) => () => pencere.evaluate(() => { const l = document.activeElement && document.activeElement.closest('label'); const e = l && l.querySelector('span'); return e ? e.textContent : ''; });
+const gunIso = (fark = 0) => { const d = new Date(Date.now() + 3 * 3600000 + fark * 86400000); return d.toISOString().slice(0, 10); }; // Türkiye saati (uygulamayla aynı)
+
+test('Teklif: iki teklif ay ay bordroyla karşılaştırılır, pazarlık planı kopyalanır, Excel diske yazılır; model provası Ayarlar’dan açılmadıkça görünmez', async ({ uyg: { app, pencere, db } }) => {
+  const ExcelJS = require('exceljs'); const k = pencere.locator('#bolum_teklif'); const bildirim = pencere.locator('#toastBar'); const kayit = () => JSON.parse(fs.readFileSync(db, 'utf8')); const masaustu = await app.evaluate(({ app: a }) => a.getPath('desktop'));
+  await soyle(app, 'teklif karşılaştırmayı aç'); await expect(k).toBeVisible(); await expect(k).toContainText('Henüz teklif yok'); await expect(pencere.locator('#provaNextBtn')).toBeHidden(); // alt sekmede yalnız kendi bölümü
+
+  await test.step('İki teklif: brüt ve net anlaşma', async () => {
+    await dugme(k, 'Yeni Teklif').click(); await alanDoldur(k, 'Şirket / teklif adı', 'Kaya Tekstil'); await alanDoldur(k, 'Aylık maaş', '120.000'); await dugme(k, 'Teklifi Kaydet').click(); await expect(bildirim).toContainText('Teklif kaydedildi');
+    await dugme(k, 'Yeni Teklif').click(); await alanDoldur(k, 'Şirket / teklif adı', 'Setur'); await k.locator('label', { hasText: 'Tutarlar' }).locator('select').selectOption('net'); await alanDoldur(k, 'Aylık maaş', '90.000'); await alanDoldur(k, 'Aylık yan haklar', '6.000'); await dugme(k, 'Teklifi Kaydet').click();
+    await expect.poll(() => (kayit().teklifler || []).map((x) => [x.ad, x.tur, x.maas, x.yanAylik]), { message: 'teklifler diskte' }).toEqual([['Kaya Tekstil', 'brut', 120000, 0], ['Setur', 'net', 90000, 6000]]);
+    const satirlar = k.locator('.st-tablo').first().locator('tbody tr'); await expect(satirlar).toHaveCount(2); await expect(satirlar.first()).toContainText('Setur (net)'); await expect(satirlar.first()).toContainText('1.152.000,00'); // 12 × 90.000 + 12 × 6.000
+    await expect(satirlar.nth(1)).toContainText('980.980,03'); await expect(satirlar.nth(1)).toContainText('-171.019,97'); await expect(k.locator('.st-ozet').first()).toContainText('Setur'); await expect(k.locator('svg').first()).toBeVisible(); // aylara göre net grafiği
+  });
+  await test.step('Excel: özet ve her teklifin 12 aylık bordrosu', async () => {
+    await dugme(k, 'Karşılaştırma (.xlsx)').click(); await expect(bildirim).toContainText('Masaüstüne kaydedildi'); const dosya = fs.readdirSync(masaustu).find((x) => /Teklif Karşılaştırma 2026.*\.xlsx$/.test(x)); expect(dosya).toBeTruthy();
+    const w = new ExcelJS.Workbook(); await w.xlsx.readFile(path.join(masaustu, dosya)); expect(w.worksheets.map((s) => s.name)).toEqual(['Karşılaştırma', '1-Setur', '2-Kaya Tekstil']); expect(w.worksheets[0].getRow(2).getCell(1).value).toBe('Setur');
+    const kaya = w.worksheets[2]; expect(kaya.getRow(13).getCell(1).value).toBe('Aralık'); expect(kaya.getRow(13).getCell(13).value).toBe(79415); expect(kaya.getRow(2).getCell(13).value).toBe(90251.23); // finans şablonundaki Ocak ve Aralık neti
+  });
+  await test.step('Pazarlık planı: hedef yazılır, rakamlar ve cümleler çıkar, panoya kopyalanır', async () => {
+    await alanDoldur(k, 'Hedef aylık net', '95.000'); await expect.poll(() => (kayit().teklifAyar || {}).hedef).toBe(95000); await expect.poll(odakEtiketi(pencere), { message: 'bölüm yeniden kurulurken odak Tab ile geçilen kutuda kalır' }).toBe('Alt sınır net (TL)');
+    // Kutudan çıkmadan doğrudan düğmeye basılır: değer kaydedilir ve tek tıklama kaybolmaz
+    await k.locator('label', { hasText: 'Alt sınır net' }).locator('input').fill('85.000'); await dugme(k.locator('article', { hasText: 'Kaya Tekstil' }), 'Pazarlık Planı').click(); await expect(k).toContainText('Pazarlık planı: Kaya Tekstil'); await expect.poll(() => kayit().teklifAyar.alt).toBe(85000); await expect(k).toContainText('İlk söyleyeceğin rakam (çapa)'); await expect(k).toContainText('102.000,00'); await expect(k).toContainText('Opening: "Thank you for the offer.');
+    await dugme(k, 'Planı Kopyala').click(); await expect(bildirim).toContainText('panoya kopyalandı'); expect(await app.evaluate(({ clipboard }) => clipboard.readText())).toMatch(/^Pazarlık planı: Kaya Tekstil\n[\s\S]*Hedef: net 95\.000,00 TL → brüt [\d.]+,\d\d TL/);
+    await expect(k).toContainText('Model destekli pazarlık provası kapalı'); await expect(dugme(k, 'Provayı Başlat')).toHaveCount(0);
+  });
+  await test.step('Yayımlanmamış yıl kilitlidir; ayar varsayılan kapalıdır, açılınca prova düğmesi gelir', async () => {
+    await k.locator('label', { hasText: 'Yıl' }).locator('select').selectOption('2027'); await expect(k).toContainText('Hesaplanamayan teklif'); await expect(k).toContainText('2027 ücret gelir vergisi tarifesi'); await k.locator('label', { hasText: 'Yıl' }).locator('select').selectOption('2026'); await expect(k).not.toContainText('Hesaplanamayan teklif');
+    await ayarlariAc(pencere); const chk = pencere.locator('#pazarlikChk'); await chk.scrollIntoViewIfNeeded(); await expect(chk).not.toBeChecked(); expect(kayit().pazarlikProva).not.toBe(true); await chk.check(); await expect.poll(() => kayit().pazarlikProva).toBe(true);
+    await soyle(app, 'teklif karşılaştırmayı aç'); await expect(k).toBeVisible(); await expect(k).toContainText('Pazarlık planı: Kaya Tekstil'); await expect(dugme(k, 'Provayı Başlat')).toBeVisible(); // açık plan yerinde, prova kutusu geldi
+  });
+  await test.step('Prova: yalnız modelin yanıtı hazırdır; her tur tek istek, istem teklifi ve cevabı taşır, konuşma diske yazılmaz', async () => {
+    await dugme(k, 'Provayı Başlat').click(); await expect(bildirim).toContainText('Gemini API anahtarını gir'); await expect(k.locator('.pz-ik')).toHaveCount(0); // anahtar yokken istek yok
+    await pencere.evaluate(() => { /* eslint-disable no-undef */ store.set('gmKey', 'demo'); window.__istek = []; const y = ['{"ik":"Bütçemiz bu pozisyon için sınırlı; beklentiniz nedir?","not":"Önce çapayı söyle.","bitti":false}', 'Tabii: {"ik":"Yüzde beş artış ve yemek kartı önerebilirim.","not":"Somut gerekçe iyi.","bitti":true} <script>window.__saldiri=1</script>']; geminiGenerateText = async (o) => { window.__istek.push({ metin: o.body.contents[0].parts[0].text, arka: o.background, ham: o.raw, cikti: o.body.generationConfig.maxOutputTokens }); return { text: y[window.__istek.length - 1] }; }; });
+    await dugme(k, 'Provayı Başlat').click(); await expect(k.locator('.pz-ik')).toHaveText(['İK: Bütçemiz bu pozisyon için sınırlı; beklentiniz nedir?']); await expect(k).toContainText('Koç: Önce çapayı söyle.');
+    await k.locator('textarea.pz-cevap').fill('Sorumluluk alanıma göre aylık net 102.000 TL bekliyorum.'); await dugme(k, 'Cevabı İK’ya Gönder').click(); await expect(k.locator('.pz-ik')).toHaveCount(2); await expect(k.locator('.pz-aday')).toHaveText(['Sen: Sorumluluk alanıma göre aylık net 102.000 TL bekliyorum.']); await expect(k).toContainText('Prova bitti');
+    const istek = await pencere.evaluate(() => [window.__istek, typeof window.__saldiri, document.querySelectorAll('#bolum_teklif script').length]); expect(istek[0].map((x) => [x.arka, x.ham, x.cikti])).toEqual([[true, true, 500], [true, true, 500]]); expect(istek.slice(1)).toEqual(['undefined', 0]);
+    expect(istek[0][0].metin).toContain('Sen Kaya Tekstil şirketinin deneyimli İK iş ortağısın'); expect(istek[0][0].metin).toContain('aylık brüt 120.000,00 TL'); expect(istek[0][1].metin).toContain('ADAY: Sorumluluk alanıma göre aylık net 102.000 TL bekliyorum.');
+    await dugme(k, 'Provayı Sıfırla').click(); await expect(dugme(k, 'Provayı Başlat')).toBeVisible(); await bekle(500); expect(JSON.stringify(kayit()), 'prova konuşması diske yazılmaz').not.toMatch(/Bütçemiz bu pozisyon|102\.000 TL bekliyorum/);
+  });
+});
+
+test('Mükellef panosu ve nakit akışı: durum ilerler ve diske yazılır; nakit açığı ve takvimden gelen vergi görünür; iki Excel diske iner', async ({ uyg: { app, pencere, db } }) => {
+  const ExcelJS = require('exceljs'); const m = pencere.locator('#bolum_mukellef'); const n = pencere.locator('#bolum_nakit'); const bildirim = pencere.locator('#toastBar'); const kayit = () => JSON.parse(fs.readFileSync(db, 'utf8')); const masaustu = await app.evaluate(({ app: a }) => a.getPath('desktop'));
+  await test.step('Mükellef: eklenir, geçmiş 60 günün yükümlülükleri gecikmiş görünür, durum düğmesi ilerletir', async () => {
+    await pencere.locator('#mevzuatBtn').click(); await pencere.locator('#alt_mukellef').click(); await expect(m).toContainText('Henüz mükellef yok'); await expect(pencere.locator('#mevzuatKritikBtn')).toBeHidden();
+    await dugme(m, 'Yeni Mükellef').click(); await alanDoldur(m, 'Ad / unvan', 'Kaya Tekstil A.Ş.'); await m.locator('label', { hasText: 'Takip başlangıcı' }).locator('input').fill(gunIso(-60)); await dugme(m, 'Mükellefi Kaydet').click(); await expect(bildirim).toContainText('Mükellef kaydedildi');
+    await expect.poll(() => (kayit().mukellefler || []).map((x) => [x.ad, x.tur, x.bas])).toEqual([['Kaya Tekstil A.Ş.', 'kurum', gunIso(-60)]]); await expect(m.locator('.tk-kalem').first()).toContainText('gecikmiş'); await expect(m.locator('.st-ozet')).toContainText('Gecikmiş');
+    const durum = m.locator('button.ms-durum').first(); await expect(durum).toHaveText('Bekliyor'); await durum.click(); await expect(m.locator('button.ms-durum').first()).toHaveText('Hazır'); await m.locator('button.ms-durum').first().click();
+    await expect.poll(() => Object.values(kayit().mukellefDurum || {}).map((x) => x.d), { message: 'durum diskte' }).toEqual(['verildi']);
+    await dugme(m, 'Mükellef Panosu (.xlsx)').click(); await expect.poll(() => fs.readdirSync(masaustu).filter((x) => /Mükellef Panosu.*\.xlsx$/.test(x)).length).toBe(1);
+    const w = new ExcelJS.Workbook(); await w.xlsx.readFile(path.join(masaustu, fs.readdirSync(masaustu).find((x) => /Mükellef Panosu/.test(x)))); expect(w.worksheets.map((s) => s.name)).toEqual(['Yükümlülükler', 'Özet']); expect(w.worksheets[0].getRow(2).getCell(1).value).toBe('Kaya Tekstil A.Ş.');
+  });
+  await test.step('Nakit: sesle açılır; maaş kalemi açık verir; mükellefe bağlı planda vergi takvimin son gününe düşer', async () => {
+    await soyle(app, 'nakit akışını göster'); await expect(n).toBeVisible(); await expect(n).toContainText('Henüz nakit kalemi yok'); await alanDoldur(n, 'Açılış bakiyesi', '100.000'); await expect.poll(() => ((kayit().nakitPlan || {}).genel || {}).acilis).toBe(100000);
+    await dugme(n, 'Yeni Nakit Kalemi').click(); await alanDoldur(n, 'Kalem', 'Maaşlar'); await alanDoldur(n, 'Tutar', '500.000'); await n.locator('label', { hasText: 'Tarih' }).locator('input').fill(gunIso(1)); await n.locator('label', { hasText: 'Tekrar' }).locator('select').selectOption('ay'); await dugme(n, 'Kalemi Kaydet').click();
+    await expect(bildirim).toContainText('Nakit kalemi kaydedildi'); await expect(n.locator('.fis-hata')).toContainText('Nakit açığı:'); await expect(n.locator('.fis-hata')).toContainText('400.000,00 TL açık'); await expect(n.locator('.st-tablo').first().locator('tbody tr')).toHaveCount(13); await expect(n.locator('svg').first()).toBeVisible();
+    await expect.poll(() => kayit().nakitPlan.genel.kalemler.map((x) => [x.ad, x.yon, x.tutar, x.tekrar, x.tarih])).toEqual([['Maaşlar', 'cikis', 500000, 'ay', gunIso(1)]]);
+    await n.locator('label', { hasText: 'Plan' }).locator('select').selectOption({ label: 'Kaya Tekstil A.Ş.' }); await alanDoldur(n, 'KDV-1', '70.000'); await expect(n).toContainText(/KDV-1 · \S+ \d{4} \(vergi\)/); expect([await odakEtiketi(pencere)(), await n.locator('details').evaluate((d) => d.open)], 'tahmin yazarken bölüm kapanmaz, odak sıradaki kutuya geçer').toEqual(['KDV-2 (aylık) (TL)', true]); await expect(n.locator('.st-ozet').first()).toContainText('Toplam vergi');
+    await expect.poll(() => { const plan = Object.entries(kayit().nakitPlan).find(([a]) => a !== 'genel'); return plan ? plan[1].vergi : null; }, { message: 'mükellefin planı diskte, genel plandan ayrı' }).toEqual({ kdv1: 70000 }); expect(kayit().nakitPlan.genel.vergi).toEqual({});
+    await dugme(n, 'Nakit Planı (.xlsx)').click(); await expect.poll(() => fs.readdirSync(masaustu).filter((x) => /Nakit Akışı Kaya Tekstil.*\.xlsx$/.test(x)).length).toBe(1);
+    const w = new ExcelJS.Workbook(); await w.xlsx.readFile(path.join(masaustu, fs.readdirSync(masaustu).find((x) => /Nakit Akışı/.test(x)))); const s = w.worksheets[0]; expect(s.name).toBe('Haftalık Nakit'); expect(s.getRow(3).getCell(6).value.formula).toBe('B3+C3-D3-E3'); expect(s.getRow(3).getCell(2).value.formula).toBe('F2'); expect(s.rowCount).toBe(15); // başlık + 13 hafta + toplam
+  });
+  await test.step('Yeniden açılışta kayıtlar yerinde: mükellef silinince durumu da gider', async () => {
+    await soyle(app, 'mükellef panosunu aç'); await expect(m).toBeVisible(); await dugme(m, 'Mükellefi Düzenle').click(); const sil = dugme(m, 'Mükellefi Sil'); await sil.click(); await expect(m.getByRole('button', { name: 'Emin?' })).toBeVisible(); await m.getByRole('button', { name: 'Emin?' }).click();
+    await expect.poll(() => [kayit().mukellefler.length, Object.keys(kayit().mukellefDurum).length, Object.keys(kayit().silinenler || {}).filter((x) => x.startsWith('m:')).length]).toEqual([0, 0, 1]);
+  });
+});
+
+test('Asistan: kayıtlar arasında doğal dille sorgu (yazıyla ve sesle), günlük brifing ve günde bir hatırlatma; soru ve kayıt bilgisayardan çıkmaz', async ({ uyg: { app, pencere, db } }) => {
+  const a = pencere.locator('#bolum_asistan'); const sonuc = pencere.locator('#asistanSonuc'); const bildirim = pencere.locator('#toastBar'); const kayit = () => JSON.parse(fs.readFileSync(db, 'utf8'));
+  const gecenAy = (() => { const d = new Date(Date.now() + 3 * 3600000); return new Date(Date.UTC(d.getUTCFullYear(), d.getUTCMonth() - 1, 15)).toISOString().slice(0, 10); })();
+  await pencere.evaluate(([tarih, bugun]) => { /* eslint-disable no-undef */
+    const fis = (id, no, t, satici, toplam, kalemler, durum) => ({ id, companyId: 'Kaya Tekstil', no, durum, personel: 'Ali Kaya', an: 1, ts: 1, gecmis: [], kaynak: 'elle', belge: { tur: 'okc_fisi', tarih: t, satici, toplam, toplamKdv: 10, kalemler } });
+    store.set('masraf', { 'Kaya Tekstil': { politika: {}, sira: 2, siraD: 0, dosyalar: [], fisler: [fis('f1', 1, tarih, 'Lezzet Lokantası', 1200, [{ ad: 'Yemek', kat: 'yemek', o: 10, t: 1200 }], 'onaylandi'), fis('f2', 2, tarih, 'Shell', 3000, [{ ad: 'Benzin', kat: 'binek_yakit', o: 20, t: 2500 }, { ad: 'Sandviç', kat: 'yemek', o: 10, t: 500 }], 'taslak')] } });
+    store.set('basvurular', [{ id: 'b1', sirket: 'Setur', pozisyon: 'Muhasebe Uzmanı', asama: 'teknik', tarih: bugun, ts: 1 }]);
+  }, [gecenAy, gunIso(0)]);
+
+  await test.step('Sesle sorgu: şirket + geçen ay + kategori + toplam', async () => {
+    await soyle(app, 'asistana sor kaya tekstil geçen ay yemek giderleri toplamı'); await expect(a).toBeVisible(); await expect(sonuc).toContainText('Şöyle anladım: Masraf fişleri · Kaya Tekstil · geçen ay · Yemek · toplam'); await expect(sonuc).toContainText('2 fiş, toplam 1.700,00 TL.');
+    await expect(bildirim).toContainText('2 fiş, toplam 1.700,00 TL.'); await expect(sonuc.locator('tbody tr')).toHaveCount(3); // 2 fiş + toplam satırı
+  });
+  await test.step('Yazıyla sorgu ve örnek çipi; anlaşılmayan soruda tahmin yok', async () => {
+    const giris = a.locator('.as-soru input'); await giris.fill('onay bekleyen fişler'); await giris.press('Enter'); await expect(sonuc).toContainText('Masraf fişleri · Taslak / Uyarılı'); await expect(sonuc).toContainText('1 fiş, toplam 3.000,00 TL.');
+    expect(await pencere.evaluate(() => { const e = document.activeElement; return [e.matches('.as-soru input'), e.value, e.selectionStart]; }), 'Enter sonrası imleç soru kutusunun sonunda: soru art arda daraltılabilir').toEqual([true, 'onay bekleyen fişler', 20]);
+    await pencere.keyboard.type(' toplamı'); await pencere.keyboard.press('Enter'); await expect(sonuc).toContainText('Masraf fişleri · Taslak / Uyarılı · toplam');
+    await a.locator('.as-soru input').fill('yarın hava nasıl'); await dugme(a, 'Asistana Sor').click(); await expect(sonuc).toContainText('Soruyu anlayamadım'); await expect(sonuc.locator('table')).toHaveCount(0);
+    await a.locator('.by-cip button', { hasText: 'teklif aşamasındaki başvurular' }).click(); await expect(sonuc).toContainText('Başvurular · Teklif'); await expect(sonuc).toContainText('Bu süzgece uyan kayıt yok.');
+  });
+  await test.step('Brifing: bugünkü görüşme ve onay bekleyen fiş listede; madde bölümüne götürür; sesle okunur', async () => {
+    const liste = pencere.locator('#brifingListe'); await expect(liste).toContainText('Bugün 1 görüşme / aşama tarihi'); await expect(liste).toContainText('Onay bekleyen masraf fişleri'); await expect(liste.locator('.tk-acil').first()).toBeVisible();
+    await dugme(liste.locator('article', { hasText: 'Bugün 1 görüşme' }), 'Bölüme Git').click(); await expect(pencere.locator('#bolum_basvuru')).toBeVisible(); await expect(pencere.locator('#bolum_basvuru')).toContainText('Setur');
+    await soyle(app, 'bugün ne var'); await expect(a).toBeVisible(); await expect(bildirim).toContainText('acil iş var'); await expect(bildirim).toContainText('Bugün 1 görüşme / aşama tarihi');
+  });
+  await test.step('Hatırlatma günde bir kezdir, dinlerken çıkmaz; kapatılabilir', async () => {
+    expect(await pencere.evaluate(() => { store.set('brifingGun', ''); isListening = true; const r = BRIFING_HATIRLAT(); isListening = false; return [r, store.get('brifingGun', '')]; })).toEqual([false, '']); // eslint-disable-line no-undef
+    expect(await pencere.evaluate(() => BRIFING_HATIRLAT())).toBe(true); await expect(bildirim).toContainText('Günlük brifing —'); await expect.poll(() => kayit().brifingGun).toBe(gunIso(0)); expect(await pencere.evaluate(() => BRIFING_HATIRLAT())).toBe(false); // eslint-disable-line no-undef
+    await a.locator('label.chk input').uncheck(); await expect.poll(() => kayit().brifingHatirlat).toBe(false); await pencere.evaluate(() => store.set('brifingGun', '')); expect(await pencere.evaluate(() => BRIFING_HATIRLAT())).toBe(false); // eslint-disable-line no-undef
+  });
+});
+
+test('Telefondan belge: köprü Masraf’tan açılır; telefon sayfası fotoğrafı küçültüp şifreli gönderir; belge Stüdyo’da açılır ve masraf fişi olarak okunur; otomatik okuma ayarla açılır', async ({ uyg: { app, pencere, db } }) => {
+  test.setTimeout(150000);
+  const K = require('../main/belge_kopru.js'); const KAREKOD = require('../renderer/karekod.js'); const http = require('http'); const kutu = pencere.locator('#bolum_telefon'); const bildirim = pencere.locator('#toastBar'); const kayit = () => JSON.parse(fs.readFileSync(db, 'utf8'));
+  const fisler = () => (((kayit().masraf || {})['Kaya Tekstil'] || {}).fisler || []).map((f) => f.belge.satici);
+  const okuma = [{ belgeTuru: 'okc_fisi', satici: 'Lezzet Lokantası', vkn: '1460415308', tarih: '15.12.2026', belgeNo: '0046', kalemler: [{ ad: 'Izgara köfte', kategori: 'yemek', kdvOrani: '10', tutar: '*550,00' }], toplamKdv: '*50,00', toplam: '*550,00' }, { belgeTuru: 'okc_fisi', satici: 'Kırtasiye Dünyası', vkn: '1460415308', tarih: '16.12.2026', belgeNo: '0102', kalemler: [{ ad: 'Toner', kategori: 'kirtasiye', kdvOrani: '20', tutar: '*1.200,00' }], toplamKdv: '*200,00', toplam: '*1.200,00' }];
+  // Yalnız Gemini'nin yanıtı hazırdır; sunucu, şifreleme, telefon sayfası, görsel küçültme, dosya kutusu, denetim ve disk gerçektir
+  await pencere.evaluate((l) => { /* eslint-disable no-undef */ store.set('gmKey', 'demo'); let i = 0; window.STUDYO_ARAC.gonder = async () => ({ ok: true, status: 200, json: { candidates: [{ content: { parts: [{ text: JSON.stringify({ belgeler: [l[Math.min(i++, l.length - 1)]] }) }] } }] } }); }, okuma);
+  const png = Buffer.from('iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNk+M9QDwADhgGAWjR9awAAAABJRU5ErkJggg==', 'base64');
+  const bmp = (w, h) => { const satir = Math.ceil(w * 3 / 4) * 4; const v = Buffer.alloc(54 + satir * h); v.write('BM'); v.writeUInt32LE(v.length, 2); v.writeUInt32LE(54, 10); v.writeUInt32LE(40, 14); v.writeInt32LE(w, 18); v.writeInt32LE(h, 22); v.writeUInt16LE(1, 26); v.writeUInt16LE(24, 28); v.writeUInt32LE(satir * h, 34); for (let y = 0; y < h; y++) for (let x = 0; x < w; x++) { const i = 54 + y * satir + x * 3; v[i] = x & 255; v[i + 1] = (y * 3) & 255; v[i + 2] = (x + y) & 255; } return v; };
+  await soyle(app, 'Kaya Tekstil şirketini kaydet'); await expect(bildirim).toContainText('Şirket kaydedildi: Kaya Tekstil');
+
+  let adres; let port; let taban; let telefon;
+  await test.step('Köprü: varsayılan kapalı; açılınca karekod adresi taşır; yolu ya da anahtarı bilmeyen bir şey gönderemez', async () => {
+    await soyle(app, 'telefondan belge almayı aç'); await expect(kutu).toBeVisible(); await expect(kutu).toContainText('Kapalı'); await expect(kutu.locator('svg')).toHaveCount(0); expect(await pencere.evaluate(async () => (await window.copilot.invoke('kopru-bilgi')).acik), 'uygulama açıldığında köprü kapalıdır').toBe(false);
+    await dugme(kutu, 'Telefondan Belge Almayı Aç').click(); await expect(bildirim).toContainText('karekodu telefonunla okut'); adres = await kutu.locator('.ekran2-adres').textContent(); const m = adres.match(/^http:\/\/127\.0\.0\.1:(\d+)\/([\w-]{22})\/#([\w-]{43})$/); expect(m, `adres biçimi: ${adres.replace(/#.*/, '#…')}`).toBeTruthy(); port = Number(m[1]); taban = adres.split('#')[0];
+    expect(await kutu.locator('.ekran2-kare svg path').getAttribute('d'), 'karekod ekrandaki adresi taşır').toBe(KAREKOD.yol(KAREKOD.matris(adres), 4).d); expect(await yerelIstek(port, '/'), 'yolu bilmeyen istek').toBe(404); expect(await yerelIstek(port, `/${m[2]}/b`), 'yazma ucu okunmaz').toBe(404);
+    const post = (govde) => new Promise((coz, red) => { const r = http.request({ host: '127.0.0.1', port, path: `/${m[2]}/b`, method: 'POST', agent: false, headers: { 'Content-Length': govde.length } }, (res) => { res.resume(); res.on('end', () => coz(res.statusCode)); }); r.on('error', red); r.end(govde); });
+    expect(await post(K.parcaKur(Buffer.alloc(32, 7), { k: 'a'.repeat(16), i: 0, n: 1, b: png.length, tur: 'image/png', ad: 'sahte.png' }, png)), 'anahtarı bilmeyen belge koyamaz').toBe(403); await expect(kutu).toContainText('Gelen kutusu (0)');
+  });
+  await test.step('Telefon sayfası: uygulamaya erişemez; küçük görsel olduğu gibi, büyük görsel küçültülüp JPEG olarak gider', async () => {
+    [telefon] = await Promise.all([app.waitForEvent('window'), app.evaluate(({ BrowserWindow }, u) => { const w = new BrowserWindow({ width: 390, height: 780, x: 700, y: 20, useContentSize: true, webPreferences: { sandbox: true, contextIsolation: true, nodeIntegration: false } }); w.loadURL(u); }, adres)]);
+    await telefon.waitForLoadState(); await expect(telefon.locator('#baglanti')).toHaveText('Bilgisayara bağlı'); await expect(telefon.locator('#cekBtn')).toBeEnabled();
+    expect(await telefon.evaluate(() => [typeof window.copilot, typeof window.electronAPI, typeof window.require, document.scripts.length, [...document.scripts].every((s) => s.src && !s.textContent), localStorage.length]), 'telefon sayfası uygulamaya erişemez; satır içi betik ve depo yok').toEqual(['undefined', 'undefined', 'undefined', 2, true, 0]);
+    await telefon.locator('#dosya').setInputFiles([{ name: 'fis-1.png', mimeType: 'image/png', buffer: png }, { name: 'fis-buyuk.bmp', mimeType: 'image/bmp', buffer: bmp(2600, 100) }]);
+    await expect(telefon.locator('#durum')).toHaveText(/2 belge bilgisayara gönderildi/, { timeout: 30000 }); await expect(telefon.locator('#liste li')).toHaveCount(2); await expect(telefon.locator('#liste li .iyi')).toHaveCount(2);
+    await expect(kutu).toContainText('Gelen kutusu (2)'); await expect(kutu).toContainText('fis-1.png'); await expect(kutu).toContainText('fis-buyuk.jpg'); await expect(bildirim).toContainText('Telefondan belge geldi');
+    await bekle(600); expect(fisler(), 'gelen belge kendiliğinden okunmaz').toEqual([]); expect(JSON.stringify(kayit())).not.toContain('fis-buyuk');
+  });
+  await test.step('Stüdyo’da Aç: küçültülmüş görsel bozulmadan gelir (2600 → 2000 px)', async () => {
+    await dugme(kutu.locator('article', { hasText: 'fis-buyuk.jpg' }), 'Stüdyo’da Aç').click(); await expect(pencere.locator('#studyoPanel')).toBeVisible(); const img = pencere.locator('#studyoOnizleme img'); await expect(img).toBeVisible();
+    await expect.poll(() => img.evaluate((e) => [e.naturalWidth, e.naturalHeight, e.src.slice(0, 22)])).toEqual([2000, 77, 'data:image/jpeg;base64']); await expect(pencere.locator('#faturaBtn')).toHaveText('Görseldeki Faturayı / Belgeyi Kaydet');
+  });
+  await test.step('Masraf Fişi Olarak Oku: belge masraf panelinin kendi yolundan okunur, etkin şirkete yazılır, kutudan çıkar', async () => {
+    await pencere.locator('#masrafBtn').click(); await pencere.locator('#alt_telefon').click(); await expect(kutu).toContainText('Gelen kutusu (1)'); await dugme(kutu, 'Masraf Fişi Olarak Oku').click();
+    await expect(pencere.locator('#masrafDurum')).toContainText('1 fiş okundu'); await expect.poll(fisler, { message: 'fiş diskte' }).toEqual(['Lezzet Lokantası']); await pencere.locator('#alt_telefon').click(); await expect(kutu).toContainText('Gelen kutusu (0)');
+  });
+  await test.step('Otomatik okuma: Ayarlar’da varsayılan kapalı; açılınca telefondan gelen belge kendiliğinden okunur', async () => {
+    await ayarlariAc(pencere); const chk = pencere.locator('#kopruOtoChk'); await chk.scrollIntoViewIfNeeded(); await expect(chk).not.toBeChecked(); await chk.check(); await expect.poll(() => kayit().kopruOto).toBe(true); await pencere.locator('#anaMenuBtn').click();
+    await telefon.locator('#dosya').setInputFiles([{ name: 'fis-2.png', mimeType: 'image/png', buffer: png }]); await expect(telefon.locator('#durum')).toHaveText(/Belge bilgisayara gönderildi/, { timeout: 30000 });
+    await expect.poll(fisler, { timeout: 20000, message: 'otomatik okunan fiş diskte' }).toEqual(['Lezzet Lokantası', 'Kırtasiye Dünyası']); expect(await pencere.evaluate(async () => (await window.copilot.invoke('kopru-bilgi')).bekleyen)).toBe(0);
+  });
+  await test.step('Kapat: telefon penceresi kapanır, port dinlenmez; uygulama hatasız sürer', async () => {
+    await app.evaluate(({ BrowserWindow }) => BrowserWindow.getAllWindows().filter((w) => !/index\.html$/.test(w.webContents.getURL())).forEach((w) => w.destroy())); await expect.poll(() => app.windows().length, { message: 'telefon penceresi kapandı' }).toBe(1);
+    await soyle(app, 'telefondan belge almayı aç'); await expect(kutu).toBeVisible(); await dugme(kutu, 'Belge Almayı Kapat').click(); await expect(bildirim).toContainText('kapatıldı'); await expect(kutu.locator('svg')).toHaveCount(0);
+    await expect(yerelIstek(port, `/${taban.split('/')[3]}/`)).rejects.toThrow(/ECONNREFUSED|ECONNRESET|socket hang up/); expect(await pencere.evaluate(async () => (await window.copilot.invoke('kopru-bilgi')).acik)).toBe(false);
+  });
+});
+
+test('Kapanış: telefondan belge alma açık ve kutuda belge varken × ile çıkılırsa sunucu durur, hiçbir süreç askıda kalmaz', async ({ uyg: { app, pencere } }) => {
+  const K = require('../main/belge_kopru.js'); const http = require('http'); const kutu = pencere.locator('#bolum_telefon');
+  await soyle(app, 'telefondan belge almayı aç'); await expect(kutu).toBeVisible(); await dugme(kutu, 'Telefondan Belge Almayı Aç').click();
+  const m = (await kutu.locator('.ekran2-adres').textContent()).match(/^http:\/\/127\.0\.0\.1:(\d+)\/([\w-]{22})\/#([\w-]{43})$/); expect(m).toBeTruthy(); const port = Number(m[1]);
+  // Telefonun yaptığı gibi: karekoddaki anahtarla mühürlenmiş tek parçalık belge
+  const png = Buffer.from('iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNk+M9QDwADhgGAWjR9awAAAABJRU5ErkJggg==', 'base64'); const govde = K.parcaKur(Buffer.from(m[3], 'base64url'), { k: 'ab'.repeat(8), i: 0, n: 1, b: png.length, tur: 'image/png', ad: 'fis.png' }, png);
+  const kod = await new Promise((coz, red) => { const r = http.request({ host: '127.0.0.1', port, path: `/${m[2]}/b`, method: 'POST', agent: false, headers: { 'Content-Length': govde.length } }, (res) => { res.resume(); res.on('end', () => coz(res.statusCode)); }); r.on('error', red); r.end(govde); });
+  expect(kod, 'anahtarı bilen telefon belgeyi bırakır').toBe(200); await expect(kutu).toContainText('Gelen kutusu (1)'); await expect(kutu).toContainText('fis.png');
+  await kapat(app, () => pencere.locator('#hideBtn').click());
+  await expect(yerelIstek(port, `/${m[2]}/`)).rejects.toThrow(/ECONNREFUSED|ECONNRESET|socket hang up/);
+});

@@ -13,7 +13,7 @@
 (function (root) {
   if (typeof document === 'undefined' || root.TEMBEL) return;
   const PANEL = { beyan: 'beyanBtn', masraf: 'masrafBtn' }; // grup → panelini açan düğme
-  const ALT = { mutabakat: 'beyan', sozlesme: 'beyan', xml: 'masraf', banka: 'masraf' }; // alt sekme (modul_arayuz.js) → grup
+  const ALT = { mutabakat: 'beyan', sozlesme: 'beyan', xml: 'masraf', banka: 'masraf', telefon: 'masraf' }; // alt sekme (modul_arayuz.js) → grup. telefon (telefon_belge.js) açılışta yüklenir ama paneli Masraf grubuyla açılır
   const dosyalar = [];
   try {
     document.querySelectorAll('template.tembel').forEach((t) => {

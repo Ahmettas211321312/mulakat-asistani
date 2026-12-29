@@ -441,6 +441,11 @@
     #provaPanel .alt-bolum textarea { min-height: 60px; } .st-form textarea { width: 100%; resize: vertical; }
     .birak { display: flex; flex-direction: column; align-items: flex-start; gap: 6px; padding: 12px; border: 1px dashed var(--cizgi-2); border-radius: 10px; } .birak.ustunde { background: var(--vurgu-zemin); border-color: var(--vurgu-cizgi); } .cm-dosya { display: grid; grid-template-columns: repeat(auto-fit, minmax(200px, 1fr)); gap: 9px; }
     .tk-liste { display: grid; grid-template-columns: repeat(auto-fill, minmax(min(100%, 300px), 1fr)); gap: 7px; } .tk-kalem { display: flex; flex-direction: column; gap: 4px; min-width: 0; padding: 9px 11px; overflow-wrap: anywhere; background: var(--y1); border: 1px solid var(--cizgi); border-radius: 8px; } .tk-kalem.tk-acil { background: var(--hata-zemin); border-color: var(--hata-cizgi); } .tk-kalem.tk-bekle { border-color: var(--uyari-cizgi); }
+    /* Teklif, mükellef panosu, nakit akışı, asistan */
+    .pz-cumle { display: flex; flex-direction: column; gap: 5px; padding: 8px 11px; font-size: 12.5px; line-height: 1.5; background: var(--kuyu); border-radius: 8px; user-select: text; } .pz-ik, .pz-aday { padding: 6px 10px; font-size: 12.5px; line-height: 1.5; border-radius: 8px; user-select: text; } .pz-ik { background: var(--y2); } .pz-aday { background: var(--vurgu-zemin); } .tk-liste-tek { display: flex; flex-direction: column; gap: 5px; } .pz-cevap { min-height: 54px; }
+    .mk-kalem { display: grid; grid-template-columns: minmax(0, 1fr) auto auto auto; gap: 8px; align-items: center; padding: 4px 0; border-top: 1px solid var(--cizgi); font-size: 12px; } .mk-ad { min-width: 0; overflow-wrap: anywhere; } .mk-kalan { color: var(--yazi-3); font-variant-numeric: tabular-nums; } .mk-gec .mk-kalan { color: var(--hata); font-weight: 600; } .mk-acil .mk-kalan { color: var(--uyari); font-weight: 600; }
+    button.ms-durum { min-height: 22px; border: 0; cursor: pointer; } .ms-durum.mk-hazir { color: var(--uyari); background: var(--uyari-zemin); } .ms-durum.mk-verildi { color: var(--onay); background: var(--onay-zemin); } .ms-durum.mk-odendi { color: var(--vurgu-acik); background: var(--vurgu-zemin); }
+    .nk-giris { color: var(--onay); } .nk-cikis { color: var(--yazi-2); } .as-soru input { min-height: 30px; } .as-ozet { font-size: 14px; font-weight: 600; line-height: 1.45; user-select: text; }
     .tk-ust { display: flex; justify-content: space-between; align-items: baseline; gap: 10px; } .tk-kalan { flex: 0 0 auto; font-variant-numeric: tabular-nums; } .tk-acil .tk-kalan { color: var(--hata); } .tk-tarih { font-variant-numeric: tabular-nums; }
     .kl-donem { justify-content: space-between; } .kl-tam { color: var(--onay); } .kl-liste { display: flex; flex-direction: column; } .kl-madde { padding: 5px 0; border-bottom: 1px solid var(--cizgi); } .kl-madde .chk { white-space: normal; } .kl-bitti { color: var(--yazi-3); text-decoration: line-through; }
     .hh-sonuc { font-size: 15px; font-weight: 600; font-variant-numeric: tabular-nums; } .erp-satir { margin-top: 7px; padding-top: 7px; border-top: 1px solid var(--cizgi); } .erp-satir select { flex: 0 1 auto; min-width: 0; }
@@ -941,6 +946,8 @@
       <div class="ayar-bas">Prova ve hız</div>
       <div class="row" style="flex-wrap:wrap; gap:12px;">
         <label class="chk" title="Prova panelinde mülakatçı rolünde soru sorar, cevabını değerlendirir ve ona göre zorlaşır. Her soru ve değerlendirme bir Gemini isteği gönderir; kapalıyken hiçbir istek gitmez"><input id="simChk" type="checkbox"> Mülakatçı simülasyonu</label>
+        <label class="chk" title="Prova → Teklif sekmesinde model İK rolünde maaş pazarlığı yapar ve her cevabına koçluk notu yazar. Her tur bir Gemini isteği gönderir; kapalıyken hiçbir istek gitmez. Teklif karşılaştırma ve pazarlık planı bu ayardan bağımsızdır: cihazda, ücretsiz hesaplanır"><input id="pazarlikChk" type="checkbox"> Pazarlık provası</label>
+        <label class="chk" title="Masraf → Telefondan Al ile gelen belge, sen düğmeye basmadan masraf fişi olarak okunur. Her belge bir Gemini okumasıdır; kapalıyken gelen belge yalnız gelen kutusunda bekler. Dinleme sürerken okunmaz"><input id="kopruOtoChk" type="checkbox"> Telefondan gelen fişi kendiliğinden oku</label>
       </div>
       <div class="row" style="justify-content: space-between; align-items: center;">
         <span id="gecikmeOzet" class="hint" role="status" title="Canlı cevapların ilk görünüm süresi. Yalnız süreler saklanır; ayrıntı için alt çubuktaki ⚡ göstergesine tıkla"></span>
@@ -1083,6 +1090,11 @@
   <template class="tembel" data-grup="masraf"><script src="renderer/banka_fis.js"></script></template>
   <script src="renderer/tembel.js"></script>
   <script src="renderer/basvuru.js"></script>
+  <script src="renderer/teklif.js"></script>
+  <script src="renderer/mukellef.js"></script>
+  <script src="renderer/nakit.js"></script>
+  <script src="renderer/asistan.js"></script>
+  <script src="renderer/telefon_belge.js"></script>
   <script src="renderer/senkron.js"></script>
   <script src="renderer/arayuz.js"></script>
   <script src="renderer/sesli_niyet.js"></script>

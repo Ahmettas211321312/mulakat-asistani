@@ -14,7 +14,7 @@
   kopru.on('pwa-uyari', (m) => toast(m, 'err'));
 
   /* ---------- 1) Masaüstüne özel öğeler ---------- */
-  const DESKTOP_ONLY = ['screenBtn', 'camBtn', 'protectBtn', 'kucultBtn', 'buyutBtn', 'hideBtn', 'quitAppBtn', 'opaklikBtn', 'opacitySlider', 'updateInstallBtn', 'ghostBanner', 'audioSource', 'echoChk', 'studyoKirp', 'studyoTam', 'rehberAyar'];
+  const DESKTOP_ONLY = ['screenBtn', 'camBtn', 'protectBtn', 'kucultBtn', 'buyutBtn', 'hideBtn', 'quitAppBtn', 'opaklikBtn', 'opacitySlider', 'updateInstallBtn', 'ghostBanner', 'audioSource', 'echoChk', 'studyoKirp', 'studyoTam', 'rehberAyar', 'kopruOtoChk'];
   DESKTOP_ONLY.forEach((id) => {
     const e = el(id);
     if (!e) return;
@@ -287,16 +287,21 @@
       case 'oku_son_cevap': { const a = getLatestAnswerText(); if (!a) return 'Okunacak cevap yok.'; speak(a, true); return 'Son cevap okunuyor.'; }
       case 'modul': { const ad = root.MODUL && root.MODUL.nerede(arg); return ad && root.MODUL.ac(ad, arg) ? 'B\u00f6l\u00fcm a\u00e7\u0131ld\u0131.' : ''; }
       case 'hesap': root.HIZLI_SOYLE(arg).then((r) => { if (r) { toast(r.ozet, 'ok'); speak(r.ozet); } else toast('Hesab\u0131 anlamad\u0131m.', 'info'); }).catch((e) => toast(e.message, 'err')); return '';
+      // Asistan (renderer/asistan.js): g\u00fcnl\u00fck brifing ve kay\u0131t sorgusu cihazda \u00e7\u00f6z\u00fcl\u00fcr; internet ve yapay zek\u00e2 kullan\u0131lmaz
+      case 'brifing': return root.MODUL && root.ASISTAN_BRIFING && root.MODUL.ac('studyo', 'asistan') ? root.ASISTAN_BRIFING().metin : '';
+      case 'sorgu': { if (!(root.MODUL && root.ASISTAN_SOR && root.MODUL.ac('studyo', 'asistan'))) return ''; const r = root.ASISTAN_SOR(arg); return r && r.anlasildi ? r.yorum + ': ' + r.ozet + (r.atlanan ? ' ' + r.atlanan : '') : (r ? r.mesaj : 'Soruyu anlamad\u0131m.'); }
       case 'sor': return askQuestionInApp(arg) ? 'Cevap haz\u0131rlan\u0131yor.' : '';
       default: return '';
     }
   }
   // Hesaplayıcı sözü ("65 bin brütün neti") ve yeni alt sekmeler: internet ve yapay zekâ kullanılmaz
-  const MODUL_SOZ = [['hesaplayici', /hesaplay\u0131c\u0131|hesap makine/], ['takvim', /vergi takvim|beyan takvim/], ['kapanis', /kapan\u0131\u015f (kontrol )?liste/], ['mutabakat', /(ekstre|cari) mutabakat/], ['sozlesme', /s\u00f6zle\u015fme/], ['banka', /banka (ekstre|fi\u015f)/], ['xml', /toplu (xml|e fatura|e-fatura)/], ['basvuru', /ba\u015fvuru/]];
+  const MODUL_SOZ = [['hesaplayici', /hesaplay\u0131c\u0131|hesap makine/], ['takvim', /vergi takvim|beyan takvim/], ['kapanis', /kapan\u0131\u015f (kontrol )?liste/], ['mutabakat', /(ekstre|cari) mutabakat/], ['sozlesme', /s\u00f6zle\u015fme/], ['banka', /banka (ekstre|fi\u015f)/], ['xml', /toplu (xml|e fatura|e-fatura)/], ['basvuru', /ba\u015fvuru/], ['teklif', /teklif (kar\u015f\u0131la\u015ft\u0131r|sim\u00fclat\u00f6r|pazarl\u0131k)|tekliflerimi|maa\u015f pazarl\u0131/], ['mukellef', /m\u00fckellef/], ['nakit', /nakit (ak\u0131\u015f|ak\u0131m|plan)/], ['asistan', /asistan(\u0131|i)? (a\u00e7|g\u00f6ster)|\u00e7apraz sorgu/]];
   function runLocalFastCommand(raw) {
     const norm = normCmd(raw);
     if (!norm) return null;
     if (root.HIZLI && root.HIZLI.cozumle(raw)) return { steps: [{ a: 'hesap', q: raw }], silent: true };
+    const sorgu = /^asistana sor (.{3,300})$/.exec(norm); if (sorgu && root.ASISTAN_SOR) return { steps: [{ a: 'sorgu', q: sorgu[1] }] };
+    if (root.ASISTAN_BRIFING && /^(bug\u00fcn (ne|neler) var|(g\u00fcnl\u00fck )?brifing(i)?( oku| g\u00f6ster| getir)?)$/.test(norm)) return { steps: [{ a: 'brifing' }] };
     if (norm.split(' ').length <= 5 && !/nedir|nas\u0131l|ne zaman|\?/.test(norm)) { const m = MODUL_SOZ.find((x) => x[1].test(norm)); if (m) return { steps: [{ a: 'modul', q: m[0] }] }; }
     if (norm.split(' ').length > 4 || /(ne zaman|nedir|nas\u0131l|ka\u00e7|hangi|fark|\u00f6rnek|\?)/i.test(norm)) return null;
     const t = ' ' + norm + ' ';

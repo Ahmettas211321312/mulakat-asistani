@@ -73,5 +73,19 @@ if (typeof document !== 'undefined' && typeof store !== 'undefined' && window.ST
     s.addEventListener('change', ayarCiz); ayarCiz(); ay.append(f, kaydet, bilgi); kutu.append(r, ay); return kutu;
   }
   const acikBolum = (ad) => { const p = kayit[ad]; const x = p && Object.values(p.bolum).find((y) => !y.kutu.hidden); return x ? x.kutu : null; };
-  window.MODUL = { PANEL, altSekme, ac, ana, acikBolum, nerede, el, dugme, alan, sec, girdi, kimlik, dosyaSatirlari, dosyaAlani, fisTablo, erpSatiri, kopyala, tabloCiz: U.tabloCiz, rozet: U.rozet, indir: U.indir, hataMetni: U.hataMetni, goster: U.goster, ozet(l) { const o = el('div', 'st-ozet'); l.forEach(([ad, v, sinif]) => { const c = el('div', sinif || ''); c.append(el('span', '', ad), el('b', '', typeof v === 'number' ? U.goster(v, 'tl') : v)); o.append(c); }); return o; } };
+  /* ---------- Değer değişince bölümü yeniden kurma ----------
+   * Bölümü hemen yeniden kurmak, Tab ile geçilen kutuyu ve fareyle basılmış düğmeyi yok eder: odak sayfaya düşer, tıklama kaybolur.
+   * Kurulum bu yüzden bir tur ertelenir; fare basılıysa bırakılması beklenir; sonra odak aynı etiketli kutuya geri verilir */
+  let basili = false; let bekleyen = [];
+  const birak = () => { basili = false; if (!bekleyen.length) return; const l = bekleyen; bekleyen = []; setTimeout(() => l.forEach((f) => f()), 0); };
+  document.addEventListener('pointerdown', () => { basili = true; }, true); document.addEventListener('pointerup', birak, true); document.addEventListener('pointercancel', birak, true);
+  function tazele(kok, ciz) {
+    const etiket = (l) => { const s = l && l.querySelector('span'); return s ? s.textContent : ''; }; const ayni = (ad) => [...kok.querySelectorAll('label')].filter((x) => etiket(x) === ad);
+    const calis = () => {
+      const e = document.activeElement; const l = e && kok && kok.contains(e) && e.closest ? e.closest('label') : null; const ad = etiket(l); const sira = ad ? ayni(ad).indexOf(l) : -1;
+      ciz(); if (sira < 0) return; const y = ayni(ad)[sira]; const i = y && y.querySelector('input, select, textarea'); if (!i) return; i.focus({ preventScroll: true }); if (i.tagName === 'INPUT' && i.select) i.select();
+    };
+    setTimeout(() => { if (!basili) { calis(); return; } bekleyen.push(calis); setTimeout(() => { const i = bekleyen.indexOf(calis); if (i >= 0) { bekleyen.splice(i, 1); calis(); } }, 1500); }, 0);
+  }
+  window.MODUL = { PANEL, altSekme, ac, ana, acikBolum, nerede, el, dugme, alan, sec, girdi, tazele, kimlik, dosyaSatirlari, dosyaAlani, fisTablo, erpSatiri, kopyala, tabloCiz: U.tabloCiz, rozet: U.rozet, indir: U.indir, hataMetni: U.hataMetni, goster: U.goster, ozet(l) { const o = el('div', 'st-ozet'); l.forEach(([ad, v, sinif]) => { const c = el('div', sinif || ''); c.append(el('span', '', ad), el('b', '', typeof v === 'number' ? U.goster(v, 'tl') : v)); o.append(c); }); return o; } };
 })();
