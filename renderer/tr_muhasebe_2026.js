@@ -14,10 +14,11 @@
  *   codes/steps metnini güncellemek yeterlidir.
  */
 (function (root, factory) {
-  const api = factory();
-  if (typeof module === 'object' && module.exports) module.exports = api;
+  const dugum = typeof module === 'object' && module.exports; const OVR = dugum ? require('./mevzuat_override.js') : root.MEVZUAT_OVERRIDE;
+  const api = factory((tablo) => (OVR ? OVR.yukle(tablo, OVR.acilis(root)) : { hadler: tablo, var: false, hata: '', guncelleme: '', uygulanan: [], atlanan: [] }));
+  if (dugum) module.exports = api;
   else root.TR_MUHASEBE_2026 = api;
-}(typeof self !== 'undefined' ? self : this, function () {
+}(typeof self !== 'undefined' ? self : this, function (onayliYukle) {
   'use strict';
 
   const VERSION = '2027.01-v20';
@@ -2299,6 +2300,7 @@
    *     deger her zaman null'dır; yeniden değerleme oranıyla tahmin yazılmaz, o tutara bağlı fiş ve beyanname kilitli kalır.
    *   - Tebliğ çıkınca yalnız ilgili 'bekliyor' kaydına deger ve kaynak yazılır, durum 'kesin' olur; eski yılın kaydı silinmez.
    *   - Tablo 1.1.2026'dan başlar: daha eski tarih için kayıt yoktur, hadBul null döner.
+   *   - Kullanıcının onayladığı güncellemeler (mevzuat-override.json) açılışta bu tablonun üzerine birleşir: aşağıda TABLO.
    */
   // 01.01.2027 kontrolü: 2027 gelir vergisi tarifesi, yemek/ulaşım istisnası, vergiye uyumlu mükellef indirimi ve binek araç sınırları (337 S.No. GVK GT),
   // VUK hadleri (602 S.No. VUK GT) ve e-Arşiv sınırı (603 S.No. VUK GT) RG 31.12.2026/33477 5. Mükerrer'den işlendi.
@@ -2383,9 +2385,14 @@
     // Dış ticaret
     'ibkb.satis': had('İhracat bedelinin Merkez Bankası\'na satışı', '%', kesin(35, 'İhracat Genelgesi geçici md. 4 (31.01.2027 dahil)', '2026-01-01', '2027-01-31'))
   });
+  /*
+   * Yerleşik tablo (HADLER) + kullanıcının onayladığı güncellemeler = geçerli tablo (TABLO). Aşağıdaki bütün okumalar TABLO'dandır.
+   * Dosya yoksa ya da tek kaydı bile geçersizse TABLO yerleşik tablonun kendisidir; nedeni ONAYLI.hata alanında durur (renderer/mevzuat_override.js).
+   */
+  const { hadler, ...ONAYLI } = onayliYukle(HADLER); const TABLO = dondur(hadler); dondur(ONAYLI);
   // Verilen günde (YYYY-AA-GG) geçerli kayıt. Tabloda o gün için kayıt yoksa null
   function hadBul(anahtar, tarih) {
-    const h = HADLER[anahtar]; if (!h) throw new Error(`Tanımsız had: ${anahtar}`);
+    const h = TABLO[anahtar]; if (!h) throw new Error(`Tanımsız had: ${anahtar}`);
     const t = String(tarih || ''); if (!/^\d{4}-\d{2}-\d{2}$/.test(t)) return null;
     const gun = new Date(t + 'T00:00:00Z');
     if (!Number.isFinite(gun.getTime()) || gun.toISOString().slice(0, 10) !== t) return null;
@@ -2399,7 +2406,7 @@
    */
   function hadDurumu(yil) {
     const bas = `${yil}-01-01`; const son = `${yil}-12-31`; const s = { yil: Number(yil), kesin: [], suren: [], bekliyor: [] };
-    Object.entries(HADLER).forEach(([anahtar, h]) => h.kayit.filter((k) => k.baslangic <= son && (!k.bitis || k.bitis >= bas)).forEach((k) => {
+    Object.entries(TABLO).forEach(([anahtar, h]) => h.kayit.filter((k) => k.baslangic <= son && (!k.bitis || k.bitis >= bas)).forEach((k) => {
       const x = { ...k, anahtar, ad: h.ad, birim: h.birim }; (k.durum !== 'kesin' ? s.bekliyor : k.baslangic >= bas || k.bitis ? s.kesin : s.suren).push(x);
     }));
     return s;
@@ -2422,7 +2429,7 @@
     gun: Object.freeze({ kdv1: 28, kdv2: 25, kdv3: 28, kdv4: 28, muhsgk: 26, damga: 26, konaklama: 26, gecici: 17, bsmv: 15, oiv: 15, kkdf: 15, otv: 15, otv1: [25, 10], sov: 20, etv: 20, dkv: 20, damgaMunferit: 15 })
   });
 
-  return { VERSION, VERIFIED_AT, BLOCKS, EXPIRING, HADLER, HAD_KONTROL, hadBul, hadDegeri, hadDurumu, oranSeti, BEYAN, MIN_SCORE, norm, scoreBlocks, clearAnalysis, setSektorKaynak, selectAccountingContext, formatReference,
+  return { VERSION, VERIFIED_AT, BLOCKS, EXPIRING, HADLER: TABLO, HAD_YERLESIK: HADLER, HAD_ONAYLI: ONAYLI, HAD_KONTROL, hadBul, hadDegeri, hadDurumu, oranSeti, BEYAN, MIN_SCORE, norm, scoreBlocks, clearAnalysis, setSektorKaynak, selectAccountingContext, formatReference,
     needsLiveCheck, checkFreshness, isAccountingFollowUp, isTechnicalQuestion, isShortReference, isWideReference, stripTrailingFiller, PROMPT_RULES,
     glossaryFor, missingCodes, checkSpokenCodes, quickJournalStrip, extractTdhpCodes, setCorrections, blockFullText,
     requiredCodeGroups, codeGroupSatisfied, codeGroupLabel, forbidRulesFor, findForbidden,

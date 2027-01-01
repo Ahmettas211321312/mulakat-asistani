@@ -599,6 +599,56 @@ safeHandle('app-info', () => ({ electron: process.versions.electron, chrome: pro
 let updater = null;
 safeHandle('update-status', () => (updater ? { ...updater.state } : { status: 'off', reason: 'Başlatılmadı.', current: app.getVersion() }));
 safeHandle('update-install', () => !!(updater && updater.install()));
+safeHandle('update-check', () => (updater ? updater.denetle() : { status: 'off', reason: 'Başlatılmadı.', current: app.getVersion() }));
+
+/* ============================================================
+ * Onaylı mevzuat güncellemeleri (renderer/mevzuat_override.js, main/mevzuat_denetim.js)
+ * Kurulu uygulamanın dosyaları salt okunurdur (app.asar): onaylanan tutarlar kullanıcı klasöründeki bu dosyada durur.
+ * Sayfa dosyayı açılırken, had tablosu kurulmadan önce eşzamanlı ister. Denetim yalnız öneri getirir; yazma ayrı ve onaylı bir adımdır.
+ * ============================================================ */
+const overrideDosya = () => path.join(app.getPath('userData'), 'mevzuat-override.json');
+// null: dosya yok. Okunamayan dosyayı sayfa '' olarak alır ve geçersiz dosya diye bildirir; denetim ve onayda ise hata verilir: kilitli dosya boş sayılırsa önceki onaylar silinirdi
+function overrideOku(sayfa = true) {
+  try { return fs.readFileSync(overrideDosya(), 'utf8'); } catch (err) {
+    if (err.code === 'ENOENT') return null;
+    console.warn('[Mevzuat] mevzuat-override.json okunamadı:', err.message);
+    if (!sayfa) throw new Error('Onaylı mevzuat dosyası şu an okunamıyor; biraz sonra yeniden dene.');
+    return '';
+  }
+}
+function overrideYaz(metin) {
+  const dosya = overrideDosya();
+  fs.mkdirSync(path.dirname(dosya), { recursive: true });
+  fs.writeFileSync(`${dosya}.tmp`, metin, 'utf8');
+  yerineKoy(`${dosya}.tmp`, dosya, metin); // tek adımda değişir: yarım dosya kalmaz
+}
+// Kaynak sayfanın metni. gib.gov.tr sayfaları içeriği betikle doldurur: düz istekte metin azsa gizli, izole pencere denenir
+async function resmiSayfaMetni(url, sinyal) {
+  const resmi = (adres) => { const m = require('./renderer/mevzuat'); return !!m.resmiBaglanti(adres, m.RESMI_HAD); };
+  const s = await fetchPage(url, 12000, sinyal).catch(() => null);
+  if (s && (s.status === 404 || s.status === 410)) return { metin: '', yok: true };
+  if (/\.pdf(?:$|[?#])/i.test(url) || (s && /pdf/i.test(s.contentType))) return { metin: '', pdf: true };
+  const metin = s && s.status < 400 && resmi(s.url) ? webtext.htmlToText(s.html, 600000).text : '';
+  if (metin.length >= 400 || (sinyal && sinyal.aborted)) return { metin };
+  const p = await renderOffscreen(url, 8000, sinyal);
+  return { metin: resmi(p.url) && p.text.length > metin.length ? p.text : metin };
+}
+let mevzuatDenetim = null;
+function mevzuatKur() {
+  if (!mevzuatDenetim) {
+    mevzuatDenetim = require('./main/mevzuat_denetim.js').olustur({
+      uc: LLM_ORIGIN, anahtar: () => String(decryptedView(readDB()).gmKey || ''), istek: (url, init, ms, sinyal) => sureliIstek(url, init, ms, 4 * 1024 * 1024, sinyal), sayfa: resmiSayfaMetni,
+      oku: () => overrideOku(false), yaz: overrideYaz, sil: () => fs.rmSync(overrideDosya(), { force: true }), sakla: () => fs.copyFileSync(overrideDosya(), overrideDosya().replace(/\.json$/, '.bozuk.json')),
+      dinliyor: () => listeningActive, cevrimici: () => typeof net.isOnline !== 'function' || net.isOnline(), bildir: (metin) => sendToRenderer('mevzuat-denetim-durum', metin)
+    });
+  }
+  return mevzuatDenetim;
+}
+safeOn('mevzuat-override-sync', (e) => { e.returnValue = overrideOku(); });
+safeHandle('mevzuat-denetle', (e, modeller) => mevzuatKur().denetle(modeller));
+safeHandle('mevzuat-denetim-durdur', () => !!(mevzuatDenetim && mevzuatDenetim.durdur()));
+safeHandle('mevzuat-uygula', (e, secim) => mevzuatKur().uygula(secim));
+safeHandle('mevzuat-sifirla', () => mevzuatKur().sifirla());
 
 safeHandle('capture-screen', async () => {
   const display = screen.getDisplayNearestPoint(screen.getCursorScreenPoint());
@@ -922,6 +972,7 @@ let listeningActive = false; // otomatik güncelleme görüşme sırasında yeni
 function listeningState(active) {
   listeningActive = !!active;
   if (active && uyandirma) uyandirma.dur();
+  if (active && mevzuatDenetim) mevzuatDenetim.durdur('Görüşme başladığı için mevzuat denetimi durduruldu.'); // uzun arama, canlı cevapla aynı Gemini kotasını kullanır
   if (active && powerBlockerId === -1) {
     powerBlockerId = powerSaveBlocker.start('prevent-app-suspension');
   } else if (!active && powerBlockerId !== -1) {
@@ -970,9 +1021,9 @@ async function sinirliMetin(res, enCok) {
   for (;;) { const { done, value } = await r.read(); if (done) break; n += value.length; if (n > enCok) { r.cancel().catch(() => {}); throw new Error('Yanıt çok büyük.'); } l.push(value); }
   return Buffer.concat(l.map((x) => Buffer.from(x))).toString('utf8');
 }
-async function sureliIstek(url, init, ms, enCok) {
-  const c = new AbortController(); const t = setTimeout(() => c.abort(), ms);
-  try { const res = await doFetch(url, { ...init, signal: c.signal }); return { status: res.status, metin: await sinirliMetin(res, enCok) }; } catch (err) { throw new Error(c.signal.aborted ? 'Sunucu zamanında yanıt vermedi.' : err.message); } finally { clearTimeout(t); }
+async function sureliIstek(url, init, ms, enCok, dis = null) { // dis: isteği süre dolmadan kesebilen sinyal
+  const c = new AbortController(); const t = setTimeout(() => c.abort(), ms); const kes = () => c.abort(); if (dis) { if (dis.aborted) kes(); else dis.addEventListener('abort', kes, { once: true }); }
+  try { const res = await doFetch(url, { ...init, signal: c.signal }); return { status: res.status, metin: await sinirliMetin(res, enCok) }; } catch (err) { throw new Error(c.signal.aborted ? 'Sunucu zamanında yanıt vermedi.' : err.message); } finally { clearTimeout(t); if (dis) dis.removeEventListener('abort', kes); }
 }
 safeHandle('tcmb-kur', async () => {
   const r = await sureliIstek('https://www.tcmb.gov.tr/kurlar/today.xml', { method: 'GET', headers: { Accept: 'application/xml,text/xml' } }, 12000, 400000);
@@ -1008,6 +1059,7 @@ safeHandle('senkron-kaydet', async (e, paket) => {
 function releaseRenderer() {
   listeningState(false);
   if (uyandirma) uyandirma.dur();
+  if (mevzuatDenetim) mevzuatDenetim.durdur();
   abortAllLlmJobs();
   abortWebRequests();
 }
@@ -1726,6 +1778,7 @@ app.on('before-quit', (event) => {
     return;
   }
   updater?.dispose?.();
+  mevzuatDenetim?.durdur();
   if (winAlive() && !isCamMode && !gozOnce && !buyuk && !win.isMinimized()) {
     readDB().windowBounds = win.getBounds();
     dirty = true;

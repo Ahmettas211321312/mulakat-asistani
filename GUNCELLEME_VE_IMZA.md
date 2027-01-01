@@ -12,7 +12,8 @@
    ya da sürümler ayrı, herkese açık bir repoda yayınlanmalıdır.
 3. `owner` alanı `GITHUB_KULLANICI_ADIN` yer tutucusuna döndürülürse otomatik
    güncelleme kendini kapalı tutar (hata vermez). Geliştirme modunda
-   (`npm start`) güncelleme hiçbir zaman çalışmaz.
+   (`npm start`) güncelleme hiçbir zaman çalışmaz; Ayarlar'da "Geliştirme
+   modunda çalışıyorsunuz" yazar.
 4. Elle yayın (aşağıdaki 2. bölüm) için GitHub → Settings → Developer settings →
    Personal access tokens → **Fine-grained token**: yalnızca `mulakat-asistani`
    reposu, izin *Contents: Read and write*. Token'ı hiçbir dosyaya yazma.
@@ -60,7 +61,7 @@ güncelleyicinin beklediği adlarla GitHub Release olarak yayınlanır.
 3. GitHub'daki `mulakat-asistani` → Releases sayfasında sürüm görünür.
    Kurulu uygulamalar açılıştan ~20 sn sonra (sonra 6 saatte bir) yeni sürümü
    arka planda indirir. Dinleme açıkken yeni kontrol başlatmaz ve asla yeniden
-   başlatmaz; uygulama kapanınca ya da Ayarlar → "Şimdi yeniden başlat" ile kurulur.
+   başlatmaz; uygulama kapanınca ya da Ayarlar → "Yeniden Başlat ve Kur" ile kurulur.
 
 Yalnızca kendin için kurulum dosyası üretmek istersen `npm run dist` yeterli
 (hiçbir şey yayınlamaz).
@@ -113,7 +114,25 @@ Sonra iki `.bak` dosyasını başka bir klasöre taşı: güncelleyici eski yede
 Ana sürüm atlamalarında (ör. Electron 45 → 46) testler geçse bile uygulamayı
 bir kez açıp Dinle / Ayarlar ekranlarını kontrol etmen önerilir.
 
-## 7) Gemini model güncellemesi (uygulama içinde)
+## 7) Tek tıkla denetim: Ayarlar → Güncellemeler → "Güncellemeleri Denetle"
+
+Düğme iki şeyi birlikte denetler. Dinleme açıkken çalışmaz; görüşme başlarsa mevzuat denetimi durur.
+
+* **Uygulama sürümü:** Yeni sürüm varsa sürüm notu ve indirme yüzdesi görünür, inince **Yeniden Başlat ve Kur** çıkar. Electron ve npm paketleri kullanıcıya yalnız yeni uygulama sürümünün içinde gelir (6. bölüm geliştirici içindir). Gemini ve Deepgram için ayrı bir SDK yoktur; ikisine doğrudan bağlanılır.
+* **Vergi, SGK ve VUK tutarları:** Ayarlar'daki Gemini anahtarıyla Google aramalı üç istek gönderilir. Bulunan her fark "Mevcut → Yeni" ve resmî kaynağıyla listelenir. **Hiçbir tutar kendiliğinden değişmez:** yalnız işaretleyip **Onayla ve Uygula** dediğin satırlar yazılır. Kuşkulu satır işaretsiz gelir ve nedeni altında yazar: değer resmî sayfanın metninde bulunamadı, kaynak PDF, yürürlük günü 2027'den önce ya da yayım gününe benziyor, tutar önceki bir yılınkiyle aynı, uygulamaya işlenmiş resmî değerle ya da brüt ücretten yapılan hesapla çelişiyor ya da olağan dışı değişiyor. Böyle bir satırı kaynağını açıp görmeden onaylama.
+
+Onaylanan tutarlar `%APPDATA%\mulakat-asistani\mevzuat-override.json` dosyasında durur (kurulu uygulamanın kendi dosyaları salt okunurdur) ve her açılışta uygulamayla gelen tablonun üzerine birleşir:
+
+* Dosyada tek bir geçersiz kayıt bile varsa (sayı yerine metin, mantıksız tutar, eksik kaynak) dosyanın tamamı yok sayılır; Ayarlar nedenini yazar.
+* Uygulamanın yeni sürümü bir kalemi kendisi güncellediyse o kalemin eski onayı kullanılmaz; onayın uygulamanın tablosundan daha yeniyse Ayarlar yeniden denetlemeni ister.
+* Bir satırı onaylamak yalnız gösterdiği günleri değiştirir. Önceden onayladığın başka bir değer o günlerin bir bölümünde ya da hemen sonrasında geçerliyse satırda yazar.
+* Değeri aynı kalıp süresi uzatılan kalem de öneri olarak gelir. Süresi kısaltılan kalem yalnız bildirilir, buradan uygulanamaz.
+* **Varsayılana Sıfırla** dosyayı siler; uygulamayla gelen tutarlara dönülür. Onay da sıfırlama da uygulamayı yeniden yükler. O oturumda bir panelde çalıştıysan ya da açık işin varsa (yüklü mizan, Stüdyo sonucu, yarım form, ekrandaki rapor, yarım cevap düzeltmesi) işin silinmesin diye yükleme yapılmaz; hazır olunca **Şimdi Yenile**'ye basarsın.
+* KDV oranları, binek gider kısıtı (%30), SGK teşvik puanları ve kural metinleri bu yolla değişmez: fiş şablonları bunlara göre yazılıdır, yeni sürüm gerekir.
+* Yıl içinde başlayan değişiklik bordro, teklif, tazminat ve amortisman şablonlarına yansımaz; bunlar 1 Ocak değerini kullanır. Hazır cevap metinleri de değişmez; onlar için "Mevzuatı Kontrol Et" düğmesi vardır.
+* Telefon sürümünde bu bölüm yoktur; orada uygulamayla gelen tablo geçerlidir.
+
+## 8) Gemini model güncellemesi (uygulama içinde)
 
 Ayarlar açıldığında (en çok 6 saatte bir) anahtarının erişebildiği modeller
 listelenir. Daha yeni **kararlı** bir Flash sürümü varsa model kutusunun altında

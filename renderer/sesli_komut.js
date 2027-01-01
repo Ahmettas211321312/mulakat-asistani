@@ -366,6 +366,7 @@
   islem('sirket.bilgi', 'Şirket bilgisini siteden çek', '({SIRKET}) bilgi~ (cek!/getir!)', 'fetch company info', 'Şirket bilgilerini çek', 'fetchCompanyBtn', 'Şirket bilgisi çekiliyor.');
   komut('sektor.profil', 'sistem', 'Sektör profilini yenile', { tr: ['sektor? profil~ yenile!'], en: ['refresh sector? profile'], ornek: ['Sektör profilini yenile'], calistir: (u) => u.sektorProfili() });
   islem('guncelle', 'İndirilen güncellemeyi kur', 'guncelleme~ (kur!/yukle!) | (yeni surum~) (kur!/yukle!)', 'install update', 'Güncellemeyi kur', 'updateInstallBtn', 'Güncelleme kuruluyor.', { ortam: MASA, onayAdi: ['kur'], s: { gorunur: true, yok: 'İndirilmiş güncelleme yok.' } });
+  islem('guncelleme.denetle', 'Güncellemeleri denetle (uygulama sürümü ve mevzuat tutarları)', '(guncelleme~ | yeni surum~) (denetle! | kontrol (et!/ed!))', 'check (for)? updates', 'Güncellemeleri denetle', 'guncelleDenetleBtn', 'Güncelleme denetimi başladı; sonuç Ayarlar’da görünecek.', { ortam: MASA, s: { sure: 900000, suren: 'Denetim zaten sürüyor; sonuç Ayarlar’da görünecek.' } }); // üç bölüm: en çok 9 dakika arama ve kaynak sayfaların okunması
   islem('gecikme.sifirla', 'Gecikme ölçümlerini sıfırla', 'gecikme~ (olcum~)? sifirla!', 'reset latency', 'Gecikme ölçümlerini sıfırla', 'latResetBtn', '', { s: { panelsiz: true } });
   islem('not.eski', 'Önceki notları getir', 'onceki notlar~ (getir!/yukle!/ac!)', 'restore previous notes', 'Önceki notları getir', 'notGetirBtn', 'Önceki notlar yüklendi.', { s: { panelsiz: true, gorunur: true, yok: 'Önceki oturumdan not yok.' } });
   komut('rehber', 'sistem', 'Ekran Rehberi’ni aç, profilini seç', { tr: ['ekran? rehber~ {AC}', 'ekran? rehber~ profil~ <rprofil> {YAP}?'], en: ['open screen guide', 'guide profile <rprofil>'], ortam: MASA, ornek: ['Ekran rehberini aç', 'Rehber profilini Excel yap'], kontrol: ['rehberAcBtn', 'rehberProfil'], calistir: (u, p) => (p.rprofil === undefined ? u.rehberAc() : u.sec('rehberProfil', p.rprofil, 'Rehber profili')) }); // yalnız arayüz açılır: bilgisayar yetkisini her sözün kendi "Windows" ön eki verir
@@ -699,11 +700,11 @@ if (typeof document !== 'undefined' && typeof bridge !== 'undefined' && typeof s
   const yeniBildirim = () => { const once = sonBildirim; return () => (sonBildirim && sonBildirim !== once && sonBildirim !== kendi ? sonBildirim : null); };
   const SURE_MS = 185000; const SURUYOR = Symbol('sürüyor'); const DOLDU = Symbol('doldu');
   // baslat(): işin değeri ya da sözü (Promise). false → yapılmadı. Uygulamanın o sırada verdiği bildirim yalnız ekranda okunacak metindir
-  async function sonucla(baslat, { mesaj = '', yok = 'İşlem tamamlanamadı.' } = {}) {
+  async function sonucla(baslat, { mesaj = '', yok = 'İşlem tamamlanamadı.', sure = SURE_MS } = {}) {
     const bak = yeniBildirim(); const soz = Promise.resolve(baslat()); const ilk = await Promise.race([soz, uyu(0).then(() => SURUYOR)]);
     const hata = () => { const b = bak(); return olmadi(b ? b.msg : yok, { tur: b && b.type !== 'ok' ? b.type : 'err' }); }; if (ilk === false) return hata();
     const b = bak(); const r = { ok: true, mesaj: b ? b.msg : mesaj, tur: b ? b.type : 'ok' }; if (ilk !== SURUYOR) return r;
-    return { ...r, bitis: sureli(soz, SURE_MS, DOLDU).then((v) => (v === DOLDU ? olmadi('İşlem 3 dakikada bitmedi.') : v === false ? hata() : ok('', { tur: undefined }))) };
+    return { ...r, bitis: sureli(soz, sure, DOLDU).then((v) => (v === DOLDU ? olmadi(`İşlem ${Math.floor(sure / 60000)} dakikada bitmedi.`) : v === false ? hata() : ok('', { tur: undefined }))) };
   }
   // Öğeye olay verir ve işleyicisinin sonucunu okur: isBildir kaydı (app.js) ya da onclick / onchange işlevinin dönüş değeri
   function olayla(e, olay, ver) {
@@ -712,9 +713,9 @@ if (typeof document !== 'undefined' && typeof bridge !== 'undefined' && typeof s
     if (sargi) e[ad] = sargi; try { ver(); } finally { if (sargi && e[ad] === sargi) e[ad] = asil; }
     return isSonuclari.has(e) ? isSonuclari.get(e) : donus;
   }
-  async function tikla(hedef, { mesaj = '', yok = '', gorunur = false } = {}) {
+  async function tikla(hedef, { mesaj = '', yok = '', gorunur = false, sure } = {}) {
     const b = typeof hedef === 'string' ? $(hedef) : hedef; if (!b || b.disabled || b.hidden || (gorunur && b.style.display === 'none')) return olmadi(yok || 'Bu düğme şu an kullanılamıyor.', BILGI);
-    return sonucla(() => olayla(b, 'click', () => b.click()), { mesaj });
+    return sonucla(() => olayla(b, 'click', () => b.click()), { mesaj, sure });
   }
   async function sec(id, deger, etiket = '', { yok } = {}) {
     const s = typeof id === 'string' ? $(id) : id; const o = s && [...s.options].find((x) => x.value === String(deger)); if (!o || s.disabled) return olmadi('Bu seçenek kullanılamıyor.', BILGI);
@@ -1065,7 +1066,7 @@ if (typeof document !== 'undefined' && typeof bridge !== 'undefined' && typeof s
     const g = $('companyName'); let isim = ad || g.value.trim() || (activeCompanyKey !== 'Genel' ? activeCompanyKey : ''); if (!isim) return olmadi('Şirket adını da söyle: "Kaya Tekstil şirketini kaydet".', BILGI); if (!veri.validKey(isim)) return olmadi('Geçersiz şirket adı.'); const hala = nobetci();
     const e = S.sirketBul(isim, sirketler()); if (e && e.tam) isim = e.ad; if (g.value.trim() !== isim) { g.value = isim; degisti(g, 'input'); } // alan değişince önceki şirketin ilanı ve adresleri taşınmaz
     if ($('jdText').value.trim()) { const r = await sonunda(await tikla('saveProfileBtn')); if (!hala()) return IPTAL; if (!r.ok) return r; } else { // ilansız kayıt: Ayarlar'daki "Kaydet" gibi şirket hafızası açılır
-      flushSpokenSave(); saveCompanyProfile(isim, {}); store.set('lastCompany', isim); if (isim !== activeCompanyKey) { loadCompanyHistory(isim); fillCompanyFields(isim); } loadProfiles(); updateMemoryBadge();
+      flushSpokenSave(); saveCompanyProfile(isim, {}); store.merge({ jdText: '', lastCompany: isim }); /* ilan kutusu boş: depoda önceki şirketin ilanı kalmaz */ if (isim !== activeCompanyKey) { loadCompanyHistory(isim); fillCompanyFields(isim); } loadProfiles(); updateMemoryBadge();
     }
     const kayitli = sirketler().includes(isim) && activeCompanyKey === isim; return await diske() && kayitli ? ok(`Şirket kaydedildi: ${isim}.`, { sirket: isim }) : olmadi(`${isim} diske kaydedilemedi.`, { sirket: isim });
   }
@@ -1087,7 +1088,7 @@ if (typeof document !== 'undefined' && typeof bridge !== 'undefined' && typeof s
   }
   function hassasiyet(has, yon = 0) { const l = ['dusuk', 'orta', 'yuksek']; const v = has || l[l.indexOf($('uyandirmaHas').value) + yon]; return v ? sec('uyandirmaHas', v) : ok(`Hassasiyet zaten en ${yon > 0 ? 'yüksek' : 'düşük'} kademede.`, BILGI); }
   async function ayarKaydet() { const is = tikla('saveSettings'); const sirket = activeCompanyKey; /* şirket adı alanı değiştiyse kayıt onu hemen açar */ const r = await sonunda(await is); if (!r.ok) return { ...r, sirket }; return await diske() ? ok('Ayarlar kaydedildi.', { sirket }) : olmadi('Disk kaydı doğrulanamadı. Ayarlar bu oturumda geçerli.', { sirket }); }
-  async function ayarDugmesi(id, { panelsiz = false, ...x } = {}) { const b = $(id); if (panelsiz) return tikla(b, x); if (x.gorunur && b.style.display === 'none') return olmadi(x.yok, BILGI); return panelde('ayarlar', () => { b.scrollIntoView({ block: 'center' }); return tikla(b, x); }); }
+  async function ayarDugmesi(id, { panelsiz = false, ...x } = {}) { const b = $(id); if (panelsiz) return tikla(b, x); if (x.gorunur && b.style.display === 'none') return olmadi(x.yok, BILGI); return panelde('ayarlar', () => { b.scrollIntoView({ block: 'center' }); return x.suren && b.dataset.suruyor ? ok(x.suren, BILGI) : tikla(b, x); }); } // düğme sürerken "durdur" anlamına gelir: söz onu durdurmaz
   const sektorProfili = () => panelde('ayarlar', () => tikla([...$('settings').querySelectorAll('button')].find((b) => yazi(b) === 'Profili Yenile'), { yok: 'Önce bir şirket seç.', mesaj: 'Sektör profili hazırlanıyor.' }));
   async function duzeltmeler(ac) {
     const f = () => { const e = $('editsList'); const acik = () => e.style.display !== 'none'; if (acik() !== ac) $('editsToggleBtn').click(); if (ac) e.scrollIntoView({ block: 'center' }); return acik() === ac ? ok(`Kayıtlı düzeltmeler ${ac ? 'gösteriliyor' : 'gizlendi'}.`) : olmadi('Kayıtlı düzeltmeler açılamadı.'); };

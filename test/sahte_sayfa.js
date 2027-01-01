@@ -103,7 +103,7 @@ function htmlOku(sayfa, html) {
 }
 
 // seed: açılıştaki ayarlar · mobil: telefon sürümü (window.electronAPI yok) · invoke: köprü yanıtları (kanal → işlev) · an: sahte saatin başlangıcı (ms; varsayılan 27.12.2026 09:00 UTC)
-function sayfaAc({ seed = {}, mobil = false, invoke = {}, an = Date.UTC(2026, 11, 27, 9) } = {}) {
+function sayfaAc({ seed = {}, mobil = false, invoke = {}, kopru = {}, an = Date.UTC(2026, 11, 27, 9) } = {}) { // kopru: preload köprüsünün eşzamanlı ek işlevleri
   const sayfa = { belgeOlay: {}, dosyaIstegi: [], zamanlar: new Map() }; const sockets = []; const events = []; const cagri = []; const dinleyen = {}; const db = structuredClone({ dgKey: 'demo', ...seed }); let now = an; let no = 0;
   sayfa.zaman = (f, ms) => { sayfa.zamanlar.set(++no, { f, at: now + (Number(ms) || 0) }); return no; };
   const ilerlet = (ms) => { const son = now + ms; for (;;) { const x = [...sayfa.zamanlar].sort((a, b) => a[1].at - b[1].at || a[0] - b[0])[0]; if (!x || x[1].at > son) break; sayfa.zamanlar.delete(x[0]); now = Math.max(now, x[1].at); x[1].f(); } now = son; };
@@ -113,7 +113,7 @@ function sayfaAc({ seed = {}, mobil = false, invoke = {}, an = Date.UTC(2026, 11
   class WS { constructor(url) { this.url = url; this.readyState = 0; this.bufferedAmount = 0; sockets.push(this); } open() { this.readyState = 1; this.onopen(); } close(code = 1006) { this.readyState = 3; this.onclose?.({ code }); } send() {} de(metin, ek = {}) { this.onmessage({ data: JSON.stringify({ type: 'Results', is_final: true, speech_final: true, channel: { alternatives: [{ transcript: metin }] }, ...ek }) }); } }
   WS.CONNECTING = 0; WS.OPEN = 1;
   const bridge = {
-    ...(mobil ? { mobil: true, messages: {} } : {}), loadDbSync: () => structuredClone(db), on: (k, f) => { (dinleyen[k] = dinleyen[k] || []).push(f); return () => {}; },
+    ...(mobil ? { mobil: true, messages: {} } : {}), ...kopru, loadDbSync: () => structuredClone(db), on: (k, f) => { (dinleyen[k] = dinleyen[k] || []).push(f); return () => {}; },
     invoke: async (k, ...a) => { cagri.push([k, ...a]); if (invoke[k]) return invoke[k](...a); return k === 'db-flush' || k === 'db-health' ? {} : k === 'uyandirma-durum' ? { mesaj: '', mesgul: false } : k === 'xlsx-write' || k === 'rapor-pdf' || k === 'export-log' ? 'dosya' : {}; },
     send: (...a) => { const x = structuredClone(a); events.push(x); if (x[0] === 'db-set') db[x[1]] = x[2]; if (x[0] === 'db-merge') Object.assign(db, x[1]); if (x[0] === 'goz-modu') yay('goz-modu-changed', !belge.classList.contains('goz')); if (x[0] === 'toggle-cam-mode') yay('cam-mode-changed', !bul('camBtn').classList.contains('auto-on')); }
   };

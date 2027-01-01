@@ -18,7 +18,7 @@
   DESKTOP_ONLY.forEach((id) => {
     const e = el(id);
     if (!e) return;
-    const box = id === 'updateInstallBtn' ? e.closest('.row') : (e.closest('.opacity-wrap') || e.closest('label') || e);
+    const box = id === 'updateInstallBtn' ? e.closest('#guncelleAyar') : (e.closest('.opacity-wrap') || e.closest('label') || e);
     box.hidden = true;
     if ('disabled' in e) e.disabled = true;
   });

@@ -35,6 +35,9 @@
   const STOPAJ = [1, 2, 4, 5, 10, 15, 17, 20, 22];
   const NAZIM = { 950: 'Kanunen Kabul Edilmeyen Giderler', 951: 'Kanunen Kabul Edilmeyen Giderler Karşılığı' };
   const KKEG = M.BEYAN.binekKkeg / 100;
+  // Stopaj oranı belgenin tarihine göredir; tarihi okunamayan ya da tablodan eski belgede 2026 oranı yazılır
+  const stopajO = (kira, gun) => { const o = hadAl(kira ? 'stopaj.kira' : 'stopaj.smk', gun); return o === null ? M.BEYAN[kira ? 'stopajKira' : 'stopajSmk'] : o; };
+  const stopajY = (kira, gun) => (gun ? `%${tamTL(stopajO(kira, gun))} ` : ''); // oran güne bağlıdır: belgenin tarihi okunamadıysa yazılmaz
 
   /* ---------- Kayıt türleri: hesap kodları modelden değil bu tablodan gelir ---------- */
   const T = (ad, yon, hesap, dayanak, blok, ek = {}) => ({ ad, yon, hesap, dayanak, blok, ...ek });
@@ -53,8 +56,8 @@
     binek_gider: T('Binek araç gideri (yakıt, bakım, sigorta)', 'alis', '770', ['GVK md. 40/5: binek araç giderinin %30\'u KKEG\'dir.', 'KDVK md. 30/d: KKEG\'ye isabet eden %30 KDV indirilmez; 770 KKEG alt hesabına yazılır, 950/951 nazımda izlenir.'], ['binek_gider_kisiti'], { soz: 'Binek araç giderinin yüzde 30\'u KKEG olduğu için bu kısmın KDV\'sini de indirmem.' }),
     binek_kira: T('Binek araç kirası', 'alis', '770', [yilli('binek.kira', (v, y) => `GVK md. 40/1: ${y} yılında araç başına aylık ${v} TL'yi (KDV hariç) aşan kira KKEG'dir.`, () => 'GVK md. 40/1: araç başına aylık sınırı aşan kira KKEG\'dir.'), 'KDVK md. 30/d: aşan kısmın KDV\'si indirilmez.'], ['binek_gider_kisiti'], { soz: yilli('binek.kira', (v) => `Binek araç kirasında aylık ${v} lirayı aşan kısım KKEG'dir.`, () => '') }),
     binek_alis: T('Binek araç alımı', 'alis', '254', ['KDVK md. 30/b: binek otomobil alışında KDV indirilmez; ÖTV gibi maliyete ya da gidere alınır.', yilli('binek.vergi', (v, y) => `ÖTV+KDV gider yazılırsa ${y} üst sınırı ${v} TL'dir (GVK md. 40/1).`, () => 'ÖTV+KDV gider yazılırsa yılın üst sınırı uygulanır (GVK md. 40/1).')], ['binek_gider_kisiti'], { soz: 'Binek otomobil alışında KDV\'yi indirmem, maliyete alırım.' }),
-    smm: T('Serbest meslek makbuzu', 'alis', '770', ['GVK md. 94/2-b: brüt ücretten %20 stopaj kesilir; 360\'a yazılır, izleyen ayın 26\'sında MUHSGK ile beyan edilir.', INDIRIM], ['diger_hesap_vergiler:parts:kira_sm_stopaj'], { soz: 'Stopajı brüt ücret üzerinden keserim.' }),
-    kira: T('İşyeri kirası (gerçek kişiden)', 'alis', '770', ['GVK md. 94/5-a: brüt kiradan %20 stopaj kesilir; 360\'a yazılır, izleyen ayın 26\'sında MUHSGK ile beyan edilir.'], ['diger_hesap_vergiler:parts:kira_sm_stopaj'], { kdvsiz: true, soz: 'Stopajı brüt kira üzerinden keserim.' }),
+    smm: T('Serbest meslek makbuzu', 'alis', '770', [(t) => `GVK md. 94/2-b: brüt ücretten ${stopajY(false, t)}stopaj kesilir; 360'a yazılır, izleyen ayın 26'sında MUHSGK ile beyan edilir.`, INDIRIM], ['diger_hesap_vergiler:parts:kira_sm_stopaj'], { soz: 'Stopajı brüt ücret üzerinden keserim.' }),
+    kira: T('İşyeri kirası (gerçek kişiden)', 'alis', '770', [(t) => `GVK md. 94/5-a: brüt kiradan ${stopajY(true, t)}stopaj kesilir; 360'a yazılır, izleyen ayın 26'sında MUHSGK ile beyan edilir.`], ['diger_hesap_vergiler:parts:kira_sm_stopaj'], { kdvsiz: true, soz: 'Stopajı brüt kira üzerinden keserim.' }),
     ithalat: T('İthalat: yurt dışı mal faturası', 'alis', '159', ['Mal bedeli ithalat dosyasında (159) toplanır; mal depoya girince 153 (B) / 159 (A) devredilir.', 'İthalde KDV gümrükte ödenir ve 191\'de indirilir (KDVK md. 21, 29); yurt dışı faturasında KDV olmaz.'], ['ithalat_detay', 'dis_ticaret'], { kdvsiz: true, soz: 'KDV faturada değil, gümrükte ödenir.' }),
     ithalat_gumruk: T('İthalat: gümrük vergisi ve KDV', 'alis', '159', ['Gümrük vergisi ve KKDF ithalat dosyasında (159) maliyete, gümrükte ödenen KDV 191\'e alınır (KDVK md. 21, 29).'], ['ithalat_detay', 'dis_ticaret'], { sabit: '102', soz: 'Gümrük vergisi maliyete girer, KDV\'yi indiririm.' }),
     yurtdisi_hizmet: T('Yurt dışından hizmet alımı', 'alis', '770', ['KDVK md. 9: KDV sorumlu sıfatıyla 2 No.lu beyanla ödenir, ödendikten sonra indirilir.', 'Gayrimaddi hak, serbest meslek ve internet reklamında KVK md. 30 stopajı ayrıca kontrol edilir.'], ['kdv2_tevkifat', 'ithalat_detay:parts:hizmet_ithalati'], { kdvsiz: true, hesapSec: ['770', '760', '740', '730', '260'], soz: 'KDV\'yi sorumlu sıfatıyla 2 numaralı beyanla öderim.' }),
@@ -257,14 +260,14 @@
         else { tev = r2(kdvT * pay / 10); if (b.tevkifat.t !== null) { if (esit(tev, b.tevkifat.t)) { if (b.tevkifat.pay !== null) S.kanit.push(`${para(kdvT)} × ${pay}/10 = ${para(b.tevkifat.t)}`); tev = b.tevkifat.t; } else hata('tevkifat', `Tevkifat: belgede ${Y(b.tevkifat.t)}, ${para(kdvT)} × ${pay}/10 = ${Y(tev)} (fark ${Y(Math.abs(tev - b.tevkifat.t))}).`); } else uyar('Tevkifat tutarı belgede yazmıyor; KDV × oran ile hesaplandı.'); }
       }
     }
-    let sto = 0; let stoO = b.stopaj.o;
+    let sto = 0; let stoO = b.stopaj.o; const stopajlar = [...new Set([...STOPAJ, stopajO(true, b.tarih), stopajO(false, b.tarih), hadAl('stopaj.yillaraSari', b.tarih)])].filter(Boolean);
     if (stoO || b.stopaj.t) {
-      if (stoO !== null && !STOPAJ.includes(stoO)) hata('stopaj', `Stopaj oranı %${stoO} tanınmadı.`);
+      if (stoO !== null && !stopajlar.includes(stoO)) hata(b.tarih ? 'stopaj' : 'tarih', b.tarih ? `Stopaj oranı %${tamTL(stoO)} tanınmadı.` : `Belge tarihi okunamadı: %${tamTL(stoO)} stopaj oranı tarihe göre sınanır. Tarihi gir, sonra yeniden hesapla.`);
       else if (taban > 0) {
-        if (!stoO) { const o = STOPAJ.find((x) => esit(r2(taban * x / 100), b.stopaj.t)); if (o) stoO = o; else hata('stopaj', `Stopaj oranı okunamadı: ${Y(b.stopaj.t)} / ${Y(taban)} geçerli bir orana denk gelmiyor.`); }
-        if (stoO) { sto = r2(taban * stoO / 100); if (b.stopaj.t !== null) { if (esit(sto, b.stopaj.t)) { S.kanit.push(`${para(taban)} × %${stoO} stopaj = ${para(b.stopaj.t)}`); sto = b.stopaj.t; } else hata('stopaj', `Stopaj: belgede ${Y(b.stopaj.t)}, ${para(taban)} × %${stoO} = ${Y(sto)} (fark ${Y(Math.abs(sto - b.stopaj.t))}).`); } else uyar('Stopaj tutarı belgede yazmıyor; brüt × oran ile hesaplandı.'); }
+        if (!stoO) { const o = stopajlar.find((x) => esit(r2(taban * x / 100), b.stopaj.t)); if (o) stoO = o; else { hata('stopaj', `Stopaj oranı okunamadı: ${Y(b.stopaj.t)} / ${Y(taban)} geçerli bir orana denk gelmiyor.`); if (!b.tarih) hata('tarih', 'Belge tarihi okunamadı: stopaj oranı tarihe göre sınanır. Tarihi gir, sonra yeniden hesapla.'); } }
+        if (stoO) { sto = r2(taban * stoO / 100); if (b.stopaj.t !== null) { if (esit(sto, b.stopaj.t)) { S.kanit.push(`${para(taban)} × %${tamTL(stoO)} stopaj = ${para(b.stopaj.t)}`); sto = b.stopaj.t; } else hata('stopaj', `Stopaj: belgede ${Y(b.stopaj.t)}, ${para(taban)} × %${tamTL(stoO)} = ${Y(sto)} (fark ${Y(Math.abs(sto - b.stopaj.t))}).`); } else uyar('Stopaj tutarı belgede yazmıyor; brüt × oran ile hesaplandı.'); }
       }
-    } else if (id === 'smm' || id === 'kira') uyar(`Belgede stopaj görünmüyor; ödemeyi yapan GVK md. 94 kapsamındaysa %${id === 'kira' ? M.BEYAN.stopajKira : M.BEYAN.stopajSmk} kesinti gerekir.`);
+    } else if (id === 'smm' || id === 'kira') uyar(`Belgede stopaj görünmüyor; ödemeyi yapan GVK md. 94 kapsamındaysa ${stopajY(id === 'kira', b.tarih)}kesinti gerekir.`);
 
     /* 4) Belgenin toplamlarıyla uyum */
     const vd = taban === null ? null : r2(id === 'ithalat_gumruk' ? kdvT + disT() : taban + kdvT + disT()); let kurusFark = 0;
@@ -369,7 +372,7 @@
       S.girdi.push({ k: 'kdvOran', ad: 'Hizmetin KDV oranı', tur: 'sec', v: String(kO), liste: ol.map((x) => [String(x), x ? `%${x}` : 'KDV yok (yurt dışında faydalanılan ya da istisna)']) });
       yaz('B', hs, 'yurt dışı hizmet', M0, fxNot); digerGider(hs);
       if (kO) { const o = h('Sorumlu sıfatıyla KDV oranı', kO / 100, '', 'yuzde', 'kural'); const k = h('Sorumlu sıfatıyla KDV (2 No.lu)', r2(M0.v * kO / 100), `ROUND(${ref(M0)}*${ref(o)},2)`); bekleyen(k); yaz('A', '360', 'sorumlu sıfatıyla KDV', k, 'KDV-2: izleyen ayın 25\'i'); } else { uyar('Sorumlu sıfatıyla KDV hesaplanmadı: hizmetten yurt dışında faydalanıldığını ya da istisnayı belgele.'); soz = ''; dayanak = ['KDVK md. 6/b: hizmetten Türkiye\'de faydalanılmıyorsa KDV doğmaz; Türkiye\'de faydalanılan hizmette 2 No.lu beyan gerekir.', ...dayanak.slice(1)]; }
-      if (ST) yaz('A', '360', `dar mükellef stopajı (%${stoO})`, ST, 'KVK md. 30; MUHSGK: izleyen ayın 26\'sı');
+      if (ST) yaz('A', '360', `dar mükellef stopajı (%${tamTL(stoO)})`, ST, 'KVK md. 30; MUHSGK: izleyen ayın 26\'sı');
     } else if (y === 'alis') { // mal, gider, serbest meslek makbuzu, kira, satıştan iade
       if (id === 'satis_iade' && hs !== '610') dayanak = ['KDVK md. 35: matrahı azaltan iskonto ve indirimin KDV\'si 191\'de indirim konusu yapılır.'];
       if (id === 'demirbas_alis') { // VUK md. 313: had birim değerle karşılaştırılır; iktisadi ve teknik bütünlük varsa toplamla
@@ -384,7 +387,7 @@
         const ik = h(id === 'satis_iade' ? 'Düzeltilecek KDV (tevkifat dışı kısım)' : 'Satıcıya ödenen KDV', r2(KD.v - TV.v), cikar(KD, [TV])); yaz('B', '191', '', ik);
         if (id !== 'satis_iade') { bekleyen(TV); yaz('A', '360', `sorumlu sıfatıyla KDV (${payAd})`, TV, 'KDV-2: izleyen ayın 25\'i'); }
       } else kdvYaz('B', '191');
-      if (ST) yaz('A', '360', `gelir vergisi stopajı (%${stoO})`, ST, 'MUHSGK: izleyen ayın 26\'sı');
+      if (ST) yaz('A', '360', `gelir vergisi stopajı (%${tamTL(stoO)})`, ST, 'MUHSGK: izleyen ayın 26\'sı');
     } else if (id === 'alis_iade') {
       const kp = TV && KD ? h('Düzeltilecek KDV (tevkifat dışı kısım)', r2(KD.v - TV.v), cikar(KD, [TV])) : KD; yaz('A', hs, 'alıştan iade', M0); if (TV) yaz('A', '391', 'alıştan iade', kp); else kdvYaz('A', '391', () => 'alıştan iade');
       const t = h('Satıcıdan düşülecek', r2(M0.v + (kp ? kp.v : 0)), topla([M0, kp])); yaz('B', karsi, '', t, b.alici); cari = t; if (!secim.hesap) uyar(`Mal ${hs}'ten çıkarıldı; iade edilen gider, stok ya da demirbaşın hesabını "İade edilen hesap"tan seç.`);
@@ -392,7 +395,7 @@
       yaz('A', '600', 'ihraç kayıtlı', M0); kdvYaz('A', '391'); if (KD) yaz('B', '192', 'tecil edilebilir', KD, 'KDVK md. 11/1-c');
     } else { // satış, ihracat
       yaz('A', tr.hesap, '', M0, b.aciklama); if (TV && KD) { const ik = h('Hesaplanan KDV (tevkifat sonrası)', r2(KD.v - TV.v), cikar(KD, [TV])); yaz('A', '391', `tevkifat sonrası (${payAd} alıcıda)`, ik, 'KDVK md. 9'); } else kdvYaz('A', '391');
-      dl.forEach((x) => yaz('A', '360', 'konaklama vergisi', x.x, '6802 md. 34')); if (ST) yaz('B', '193', `kesilen stopaj (%${stoO})`, ST);
+      dl.forEach((x) => yaz('A', '360', 'konaklama vergisi', x.x, '6802 md. 34')); if (ST) yaz('B', '193', `kesilen stopaj (%${tamTL(stoO)})`, ST);
     }
     if (!cari) cari = kapat();
     if (kkeg.length) { no = '2'; const t = h('KKEG toplamı (nazım)', kkeg.reduce((a, x) => a + x.v, 0), topla(kkeg)); yaz('B', '950', '', t); yaz('A', '951', '', t); }

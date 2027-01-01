@@ -3,17 +3,22 @@
  * Canlı mülakat istemlerine hiç girmez: app.js / ozellikler.js bu modülü çağırmaz (test korur).
  * Senaryo: { id, ad, alanlar:[[anahtar, etiket, varsayılan]], fis(p) → [[fişNo, 'B'|'A', kod, ad, tutar, not]] }
  * Tutarlar girdiden hesaplanır; her fişte Toplam Borç = Toplam Alacak zorunludur (denge()).
- * Oranlar alan olarak açıktır: kullanıcı kendi durumuna göre değiştirebilir.
+ * Oranlar alan olarak açıktır: kullanıcı kendi durumuna göre değiştirebilir. Had tablosunda bulunan oranların varsayılanı tablodan, bugünün değeriyle gelir.
  * ============================================================ */
 (function (root, factory) {
-  const api = factory(typeof module === 'object' && module.exports ? require('./finans.js') : root.FINANS);
-  if (typeof module === 'object' && module.exports) module.exports = api;
+  const d = typeof module === 'object' && module.exports; const api = factory(d ? require('./finans.js') : root.FINANS, d ? require('./tr_muhasebe_2026.js') : root.TR_MUHASEBE_2026);
+  if (d) module.exports = api;
   else root.SEKTOR = api;
-}(typeof self !== 'undefined' ? self : this, function (FIN) {
+}(typeof self !== 'undefined' ? self : this, function (FIN, MUH) {
   'use strict';
   const { r2 } = FIN;
   const y = (tutar, yuzde) => r2(tutar * yuzde / 100);
   const KDV = ['kdv', 'KDV (%)', 20];
+  const bugun = new Date(Date.now() + 3 * 3600000).toISOString().slice(0, 10); const oran = (anahtar, yoksa) => MUH.hadDegeri(anahtar, bugun) ?? yoksa; // Türkiye günü
+  // Fiş notları tablodan yazılır: süreli oranın son günü ve tevkifatın alt sınırı. Onaylanan süre uzatması ayrı kayıttır: aynı değer kesintisiz sürdükçe sonraki kayda geçilir
+  const ertesi = (g) => new Date(Date.parse(g) + 86400000).toISOString().slice(0, 10);
+  const sonGun = (anahtar) => { let h = MUH.hadBul(anahtar, bugun); for (let z = h; z && z.durum === 'kesin' && z.deger === h.deger; z = h.bitis ? MUH.hadBul(anahtar, ertesi(h.bitis)) : null) h = z; return !h || h.durum !== 'kesin' ? 'oran tabloda yok, kontrol et; ' : h.bitis ? `tablodaki %${String(h.deger).replace('.', ',')} oranının son günü ${h.bitis.split('-').reverse().join('.')}; ` : ''; };
+  const tevkifatAlt = () => { const v = oran('kdv.tevkifatAlt', null); return v === null ? '' : `, KDV dahil ${v.toLocaleString('tr-TR')} TL üstü (${bugun.slice(0, 4)})`; };
 
   const SEKTORLER = [
     {
@@ -99,7 +104,7 @@
       anahtar: ['insaat', 'taahhut', 'hakedis', 'yillara sari', 'yillara yaygin', 'gecici kabul', 'santiye', 'yuklenici', 'muteahhit', 'teminat kesintisi'],
       senaryolar: [
         {
-          id: 'hakedis', ad: 'Yıllara sari iş: maliyet ve hakediş', alanlar: [['maliyet', 'Dönem maliyeti', 700000], ['hakedis', 'Hakediş (KDV hariç)', 1000000], KDV, ['tevkifat', 'KDV tevkifatı (…/10, yoksa 0)', 4], ['stopaj', 'Stopaj (%)', 5], ['teminat', 'Teminat kesintisi (%)', 10]],
+          id: 'hakedis', ad: 'Yıllara sari iş: maliyet ve hakediş', alanlar: [['maliyet', 'Dönem maliyeti', 700000], ['hakedis', 'Hakediş (KDV hariç)', 1000000], KDV, ['tevkifat', 'KDV tevkifatı (…/10, yoksa 0)', 4], ['stopaj', 'Stopaj (%)', oran('stopaj.yillaraSari', 5)], ['teminat', 'Teminat kesintisi (%)', 10]],
           fis: (p) => {
             const k = y(p.hakedis, p.kdv); const tk = r2(k * p.tevkifat / 10); const st = y(p.hakedis, p.stopaj); const te = y(p.hakedis, p.teminat);
             return [
@@ -188,16 +193,16 @@
       anahtar: ['otel', 'konaklama', 'turizm', 'rezervasyon', 'acente', 'acenta', 'booking', 'geceleme', 'tur operatoru'],
       senaryolar: [
         {
-          id: 'konaklama', ad: 'Konaklama faturası ve konaklama vergisi', alanlar: [['bedel', 'Geceleme (KDV hariç)', 100000], ['kdv', 'KDV (%)', 10], ['kv', 'Konaklama vergisi (%)', 1]],
-          fis: (p) => [[1, 'B', '120', 'Alıcılar', p.bedel + y(p.bedel, p.kdv) + y(p.bedel, p.kv)], [1, 'A', '600', 'Yurt İçi Satışlar', p.bedel], [1, 'A', '391', 'Hesaplanan KDV', y(p.bedel, p.kdv)], [1, 'A', '360', 'Ödenecek Vergi ve Fonlar – Konaklama Vergisi', y(p.bedel, p.kv), '6802 md. 34; %1 oranı 31.12.2027\'ye kadar; KDV matrahına girmez']]
+          id: 'konaklama', ad: 'Konaklama faturası ve konaklama vergisi', alanlar: [['bedel', 'Geceleme (KDV hariç)', 100000], ['kdv', 'KDV (%)', 10], ['kv', 'Konaklama vergisi (%)', oran('konaklama', 1)]],
+          fis: (p) => [[1, 'B', '120', 'Alıcılar', p.bedel + y(p.bedel, p.kdv) + y(p.bedel, p.kv)], [1, 'A', '600', 'Yurt İçi Satışlar', p.bedel], [1, 'A', '391', 'Hesaplanan KDV', y(p.bedel, p.kdv)], [1, 'A', '360', 'Ödenecek Vergi ve Fonlar – Konaklama Vergisi', y(p.bedel, p.kv), `6802 md. 34; ${sonGun('konaklama')}KDV matrahına girmez`]]
         },
         {
-          id: 'erken', ad: 'Erken rezervasyon avansı ve konaklama', alanlar: [['bedel', 'Konaklama (KDV hariç)', 50000], ['avans', 'Alınan avans', 20000], ['kdv', 'KDV (%)', 10], ['kv', 'Konaklama vergisi (%)', 1]],
+          id: 'erken', ad: 'Erken rezervasyon avansı ve konaklama', alanlar: [['bedel', 'Konaklama (KDV hariç)', 50000], ['avans', 'Alınan avans', 20000], ['kdv', 'KDV (%)', 10], ['kv', 'Konaklama vergisi (%)', oran('konaklama', 1)]],
           fis: (p) => {
             const t = p.bedel + y(p.bedel, p.kdv) + y(p.bedel, p.kv);
             return [
               [1, 'B', '102', 'Bankalar', p.avans], [1, 'A', '340', 'Alınan Sipariş Avansları', p.avans, 'Fatura kesilmediyse KDV doğmaz'],
-              [2, 'B', '340', 'Alınan Sipariş Avansları', p.avans], [2, 'B', '120', 'Alıcılar', t - p.avans], [2, 'A', '600', 'Yurt İçi Satışlar', p.bedel], [2, 'A', '391', 'Hesaplanan KDV', y(p.bedel, p.kdv)], [2, 'A', '360', 'Ödenecek Vergi ve Fonlar – Konaklama Vergisi', y(p.bedel, p.kv)]
+              [2, 'B', '340', 'Alınan Sipariş Avansları', p.avans], [2, 'B', '120', 'Alıcılar', t - p.avans], [2, 'A', '600', 'Yurt İçi Satışlar', p.bedel], [2, 'A', '391', 'Hesaplanan KDV', y(p.bedel, p.kdv)], [2, 'A', '360', 'Ödenecek Vergi ve Fonlar – Konaklama Vergisi', y(p.bedel, p.kv), `6802 md. 34; ${sonGun('konaklama')}KDV matrahına girmez`]
             ];
           }
         },
@@ -261,7 +266,7 @@
       senaryolar: [
         {
           id: 'yurtici', ad: 'Yurt içi navlun satışı (2/10 tevkifat)', alanlar: [['navlun', 'Navlun (KDV hariç)', 50000], KDV, ['tevkifat', 'KDV tevkifatı (…/10)', 2]],
-          fis: (p) => { const k = y(p.navlun, p.kdv); const n = r2(k * (10 - p.tevkifat) / 10); return [[1, 'B', '120', 'Alıcılar', p.navlun + n], [1, 'A', '600', 'Yurt İçi Satışlar', p.navlun], [1, 'A', '391', 'Hesaplanan KDV (tevkifat sonrası)', n, 'KDVGUT I/C-2.1.3.2.11; karayolu yük taşıma, KDV dahil 12.000 TL üstü (2026)']]; }
+          fis: (p) => { const k = y(p.navlun, p.kdv); const n = r2(k * (10 - p.tevkifat) / 10); return [[1, 'B', '120', 'Alıcılar', p.navlun + n], [1, 'A', '600', 'Yurt İçi Satışlar', p.navlun], [1, 'A', '391', 'Hesaplanan KDV (tevkifat sonrası)', n, `KDVGUT I/C-2.1.3.2.11; karayolu yük taşıma${tevkifatAlt()}`]]; }
         },
         {
           id: 'taseron', ad: 'Alt taşıyıcıdan navlun alımı', alanlar: [['navlun', 'Navlun (KDV hariç)', 40000], KDV, ['tevkifat', 'KDV tevkifatı (…/10)', 2]],
@@ -353,7 +358,7 @@
           ]
         },
         {
-          id: 'faktoring', ad: 'Faktoring: gayrikabili rücu temlik', alanlar: [['alacak', 'Temlik edilen alacak', 200000], ['faiz', 'Faktoring faizi', 16000], ['komisyon', 'Komisyon', 2000], ['bsmv', 'BSMV (%)', 5]],
+          id: 'faktoring', ad: 'Faktoring: gayrikabili rücu temlik', alanlar: [['alacak', 'Temlik edilen alacak', 200000], ['faiz', 'Faktoring faizi', 16000], ['komisyon', 'Komisyon', 2000], ['bsmv', 'BSMV (%)', oran('bsmv', 5)]],
           fis: (p) => { const g = p.faiz + p.komisyon; const b = y(g, p.bsmv); return [[1, 'B', '102', 'Bankalar', p.alacak - g - b], [1, 'B', '780', 'Finansman Giderleri – Faiz ve Komisyon', g], [1, 'B', '780', 'Finansman Giderleri – BSMV', b, 'BSMV indirilemez, giderdir'], [1, 'A', '120', 'Alıcılar', p.alacak, 'Rücu hakkı varsa alacak bilançoda kalır, tahsilat kısa vadeli borç (300) yazılır (TFRS 9)']]; }
         },
         {
@@ -361,7 +366,7 @@
           fis: (p) => [[1, 'B', 'BNK-KREDİ', 'Krediler', p.kredi, 'BDDK Tek Düzen Hesap Planı'], [1, 'A', 'BNK-MEVDUAT', 'Müşteri Mevduatı', p.kredi], [2, 'B', 'BNK-FAİZ REESK.', 'Kredi Faiz Tahakkuk ve Reeskontları', p.faiz], [2, 'A', 'BNK-FAİZ GELİRİ', 'Kredilerden Alınan Faizler', p.faiz]]
         },
         {
-          id: 'sigorta', ad: 'Sigorta: prim üretimi ve KPK (özel plan)', alanlar: [['prim', 'Yazılan prim', 120000], ['kpk', 'Kazanılmamış prim', 90000], ['bsmv', 'BSMV (%)', 5]],
+          id: 'sigorta', ad: 'Sigorta: prim üretimi ve KPK (özel plan)', alanlar: [['prim', 'Yazılan prim', 120000], ['kpk', 'Kazanılmamış prim', 90000], ['bsmv', 'BSMV (%)', oran('bsmv', 5)]],
           fis: (p) => [[1, 'B', 'SGT-SİGORTALI', 'Sigortalılardan Alacaklar', p.prim + y(p.prim, p.bsmv)], [1, 'A', 'SGT-YAZILAN PRİM', 'Yazılan Primler', p.prim, 'Sigortacılık Hesap Planı (SEDDK)'], [1, 'A', 'SGT-BSMV', 'Ödenecek BSMV', y(p.prim, p.bsmv)], [2, 'B', 'SGT-KPK DEĞ.', 'Kazanılmamış Primler Karşılığı Değişimi', p.kpk], [2, 'A', 'SGT-KPK', 'Kazanılmamış Primler Karşılığı', p.kpk, 'TFRS 17 uygulayanda ölçüm farklıdır']]
         }
       ]

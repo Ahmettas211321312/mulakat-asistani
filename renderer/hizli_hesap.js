@@ -70,10 +70,10 @@
     for (const [tur, re, f] of KALIP) { const m = re.exec(s); if (!m) continue; const taban = FIN.sayi(m[1]); const t = taban * ({ bin: 1000, milyon: 1e6 }[m[2]] || 1) + (m[3] ? (m[2] === 'milyon' ? Number(m[3]) * 1000 : Number(m[3])) : 0); if (!(t > 0) || (m[3] && !m[2])) return null; const p = f(m, t); if (tur === 'kdv' && (!KDV.includes(p.oran) || (p.pay && !PAY.includes(p.pay)))) return null; if ((tur === 'brutnet' || tur === 'netbrut') && t < 1000) return null; return { tur, ...p }; }
     return null;
   }
-  // Yılın ücret tarifesi uygulamaya işlenmediyse tarifesi bilinen son yıl kullanılır ama sonuçta açıkça söylenir (kural: finans.js aktifYil)
+  // Yılın ücret tarifesi, asgari ücreti ya da SGK tavanı uygulamaya işlenmediyse hazır olan son yıl kullanılır ama sonuçta açıkça söylenir (kural: finans.js aktifYil)
   const bordroYili = (bugun) => FIN.aktifYil(bugun);
   function hesapla(c, { bugun = '', kur = null } = {}) {
-    const ay = Number(String(bugun).slice(5, 7)) || 1; const yil = bordroYili(bugun); const eski = bugun && yil !== Number(bugun.slice(0, 4)); const ek = (r) => (eski ? { ...r, notlar: [`UYARI: ${bugun.slice(0, 4)} ücret tarifesi uygulamaya henüz işlenmedi; ${yil} parametreleri kullanıldı.`, ...r.notlar] } : r);
+    const ay = Number(String(bugun).slice(5, 7)) || 1; const yil = bordroYili(bugun); const eski = bugun && yil !== Number(bugun.slice(0, 4)); const ek = (r) => (eski ? { ...r, notlar: [`UYARI: ${bugun.slice(0, 4)} ${FIN.yilOran(bugun.slice(0, 4)).gvUcret ? 'asgari ücreti ya da SGK tavanı' : 'ücret tarifesi'} uygulamaya henüz işlenmedi; ${yil} parametreleri kullanıldı.`, ...r.notlar] } : r);
     if (c.tur === 'brutnet') return ek(brutNet(c.tutar, { ay, yil })); if (c.tur === 'netbrut') return ek(netBrut(c.tutar, { ay, yil })); if (c.tur === 'kdv') return kdv(c.tutar, c); if (c.tur === 'iskonto') return iskonto(c.tutar, c.oranlar); if (c.tur === 'komisyon') return komisyon(c.tutar, c.oran); if (c.tur === 'doviz') return doviz(c.tutar, c.pb, kur, { bugun }); throw new Error('Hesap türü bilinmiyor.');
   }
   return { AY, KDV, PAY, PB, brutNet, netBrut, kdv, iskonto, komisyon, kidem, tcmbCoz, doviz, cozumle, hesapla, bordroYili };

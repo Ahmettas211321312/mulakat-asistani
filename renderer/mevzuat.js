@@ -3,7 +3,7 @@
  * Resmî Gazete, GİB, e-Belge ve HMB duyurularını Gemini + Google Arama ile tarar: kritik tarama (4 saatte bir) ve haftalık özet (Pazartesi).
  * Canlı mülakat hattından ayrıdır: kendi isteğini kurar, model soğuma listesine ve canlı istemlere dokunmaz. app.js'ten yalnız
  * ipcFetch/readApiError/store/showToast kullanır; aynı kod masaüstünde ana süreç, telefonda pwa/kopru.js üzerinden ağa çıkar.
- * Üstte saf işlevler (Node'da test edilir; bağlantı süzgecini index.js de kullanır), altta arayüz.
+ * Üstte saf işlevler (Node'da test edilir; bağlantı süzgecini index.js, model zincirini main/mevzuat_denetim.js de kullanır), altta arayüz.
  * ============================================================ */
 (function (root, factory) {
   const api = factory();
@@ -17,17 +17,18 @@
   // gemini-2.5-flash 1.12.2026'da kapandığı için listede yoktur
   const YEDEKLER = ['gemini-3.8-flash', 'gemini-2.5-flash-lite'];
   const RESMI = ['resmigazete.gov.tr', 'gib.gov.tr', 'hmb.gov.tr']; // ebelge.gib.gov.tr dahil alt alan adları geçerlidir
-  const resmiAlan = (h) => RESMI.some((r) => h === r || h.endsWith(`.${r}`));
+  const RESMI_HAD = [...RESMI, 'mevzuat.gov.tr', 'sgk.gov.tr', 'csgb.gov.tr', 'tcmb.gov.tr']; // tutar ve oranların kendi kurumu (had denetimi, main/mevzuat_denetim.js)
+  const alanda = (l, h) => l.some((r) => h === r || h.endsWith(`.${r}`)); const resmiAlan = (h) => alanda(RESMI, h);
 
   /* ---------- Bağlantılar ---------- */
   function adres(url) {
     try { const u = new URL(String(url || '').trim().replace(/^http:/i, 'https:')); return u.protocol === 'https:' && !u.username && !u.password && !u.port ? u : null; } catch { return null; }
   }
-  function resmiBaglanti(url) { const u = adres(url); return u && resmiAlan(u.hostname.toLowerCase()) ? u.href : ''; }
+  function resmiBaglanti(url, liste = RESMI) { const u = adres(url); return u && alanda(liste, u.hostname.toLowerCase()) ? u.href : ''; }
   // Uygulamanın dışarıda açabileceği adresler: resmî siteler, Google'ın kaynak yönlendirmesi ve Google araması
   function acilabilir(url) {
     const u = adres(url); if (!u) return ''; const h = u.hostname.toLowerCase();
-    return resmiAlan(h) || (h === 'vertexaisearch.cloud.google.com' && u.pathname.startsWith('/grounding-api-redirect/')) || (h === 'www.google.com' && u.pathname === '/search') ? u.href : '';
+    return alanda(RESMI_HAD, h) || (h === 'vertexaisearch.cloud.google.com' && u.pathname.startsWith('/grounding-api-redirect/')) || (h === 'www.google.com' && u.pathname === '/search') ? u.href : '';
   }
 
   /* ---------- Tarih ---------- */
@@ -63,12 +64,11 @@ Hiç düzenleme yoksa yalnız şunu yaz: DÜZENLEME YOK`;
       ? `Bugün ${trGun(an)}. ${aralik(2)} arasında yayımlanan KRİTİK vergi ve muhasebe duyurularını araştır: beyanname, ödeme, e-Defter ve berat süre uzatımları; mücbir sebep; vergi oranı ve had değişiklikleri; acil GİB sirküleri, tebliğ ve Cumhurbaşkanı kararları. Yalnız bu aralıkta yayımlananları yaz, en önemlisi başta, en çok 6 madde.`
       : `Bugün ${trGun(an)}. ${aralik(7)} arasında yayımlanan ve e-Fatura, e-Arşiv, e-İrsaliye, e-Defter, KDV, tevkifat ve stopaj uygulamalarını etkileyen düzenlemeleri araştır (tebliğ, sirküler, karar, kılavuz ve taslaklar). Yalnız bu aralıkta yayımlananları yaz, en çok 10 madde.`;
   }
-  function istekKur(tur, an, dusunme) {
-    return {
-      systemInstruction: { parts: [{ text: SISTEM }] }, contents: [{ role: 'user', parts: [{ text: istem(tur, an) }] }], tools: [{ google_search: {} }],
-      generationConfig: { maxOutputTokens: MAX_TOKENS, ...(dusunme ? { thinkingConfig: { thinkingLevel: dusunme } } : {}) } // sıcaklık gönderilmez: yeni modeller yok sayar ya da reddeder
-    };
-  }
+  const aramaGovdesi = (sistem, metin, dusunme) => ({
+    systemInstruction: { parts: [{ text: sistem }] }, contents: [{ role: 'user', parts: [{ text: metin }] }], tools: [{ google_search: {} }],
+    generationConfig: { maxOutputTokens: MAX_TOKENS, ...(dusunme ? { thinkingConfig: { thinkingLevel: dusunme } } : {}) } // sıcaklık gönderilmez: yeni modeller yok sayar ya da reddeder
+  });
+  const istekKur = (tur, an, dusunme) => aramaGovdesi(SISTEM, istem(tur, an), dusunme);
 
   /* ---------- Yanıt ---------- */
   // Akış (alt=sse) satırlarını JSON parçalarına ayırır
@@ -104,6 +104,11 @@ Hiç düzenleme yoksa yalnız şunu yaz: DÜZENLEME YOK`;
     });
   }
   const yokMu = (metin) => /duzenleme yok/.test(sade(metin).slice(0, 200));
+  // topla() sonucundan duyurular; null: yanıt boş ya da biçimsiz
+  function duyuruOku(c, an) {
+    const maddeler = coz(c.metin, an); if (c.bitis === 'MAX_TOKENS' && maddeler.length > 1) maddeler.pop(); // yarım kalan son madde
+    return maddeler.length > 0 || yokMu(c.metin) ? { maddeler } : null;
+  }
 
   /* ---------- Yeni kritik duyuru ----------
    * Model aynı duyuruyu her taramada başka sözcüklerle yazar; metin özeti karşılaştırılırsa her tarama "yeni" sayılır. Aynı belge adresi ya da benzer başlık eskidir */
@@ -134,13 +139,14 @@ Hiç düzenleme yoksa yalnız şunu yaz: DÜZENLEME YOK`;
   const BITTI = new Set(['', 'STOP', 'MAX_TOKENS', 'FINISH_REASON_UNSPECIFIED']);
 
   // gonder(model, govde) → { ok, status, hata, parcalar }. Ağ hatasında ve zaman aşımında fırlatır
-  async function calistir({ gonder, modeller, tur, an, durum = () => {}, cevrimici = () => true, iptal = () => false }) {
+  // kur(dusunme) ve oku(topla sonucu) verilirse aynı zincir başka bir Google aramalı soru için çalışır (had denetimi)
+  async function calistir({ gonder, modeller, tur, an, durum = () => {}, cevrimici = () => true, iptal = () => false, kur = (d) => istekKur(tur, an, d), oku = (c) => duyuruOku(c, an) }) {
     const hatalar = []; let aramasiz = null; let kota = false;
     for (const model of modeller) {
       let dusunme = ilkDusunme(model); let bos = 0;
       for (let i = 0; i < 4; i++) {
         if (iptal()) throw new Error('Tarama süresi doldu.'); durum(`${model}: resmî kaynaklar taranıyor...`); let r;
-        try { r = await gonder(model, istekKur(tur, an, dusunme)); } catch (e) { if (!cevrimici()) throw new Error('İnternet bağlantısı yok.'); hatalar.push(`${model}: ${e.message}`); break; }
+        try { r = await gonder(model, kur(dusunme)); } catch (e) { if (!cevrimici()) throw new Error('İnternet bağlantısı yok.'); hatalar.push(`${model}: ${e.message}`); break; }
         if (!r.ok) {
           if (r.status === 401 || /api key (?:not valid|not found|expired)|API_KEY_INVALID/i.test(r.hata)) throw new Error('Gemini anahtarı geçersiz; Ayarlar’dan kontrol et.');
           if (r.status === 400 && dusunme && /think/i.test(r.hata)) { dusunme = AZALT[dusunme]; continue; }
@@ -148,22 +154,21 @@ Hiç düzenleme yoksa yalnız şunu yaz: DÜZENLEME YOK`;
         }
         const c = topla(r.parcalar);
         if (c.engel || c.hata || !BITTI.has(c.bitis)) { hatalar.push(`${model}: ${c.hata || c.engel || c.bitis}`); if (!c.metin) break; }
-        const maddeler = coz(c.metin, an); if (c.bitis === 'MAX_TOKENS' && maddeler.length > 1) maddeler.pop(); // yarım kalan son madde
-        const dolu = maddeler.length > 0 || yokMu(c.metin);
-        if (!dolu) { // boş, yalnız düşünme ya da biçimsiz yanıt: aynı model daha az düşünmeyle bir kez daha, sonra sıradaki
+        const icerik = oku(c);
+        if (!icerik) { // boş, yalnız düşünme ya da biçimsiz yanıt: aynı model daha az düşünmeyle bir kez daha, sonra sıradaki
           hatalar.push(`${model}: ${c.metin ? 'yanıt anlaşılamadı' : `boş yanıt (${c.bitis || 'metin yok'})`}`); if (bos++) break; dusunme = dusunme ? AZALT[dusunme] : ''; continue;
         }
-        const s = { an, model, maddeler, kaynaklar: c.kaynaklar, aramalar: c.aramalar };
+        const s = { an, model, ...icerik, kaynaklar: c.kaynaklar, aramalar: c.aramalar };
         if (c.kaynaklar.length || c.aramalar.length) return s;
         hatalar.push(`${model}: Google araması yapılmadı`); aramasiz = aramasiz || { ...s, aramasiz: true }; break;
       }
     }
-    if (aramasiz && aramasiz.maddeler.length) return aramasiz; // ekranda "doğrulanmadı" diye gösterilir, bildirim çıkmaz
+    if (aramasiz && aramasiz.maddeler && aramasiz.maddeler.length) return aramasiz; // ekranda "doğrulanmadı" diye gösterilir, bildirim çıkmaz
     const ek = kota ? ' Google araması Gemini 3 ve sonrası modellerde ücretli katman ister; anahtarın kotasını ve faturalandırmasını AI Studio’dan kontrol et.' : '';
     throw new Error(`Hiçbir model doğrulanmış yanıt vermedi. ${hatalar.slice(-4).join(' · ')}.${ek}`);
   }
 
-  return { RESMI, YEDEKLER, resmiBaglanti, acilabilir, trGun, tarihAn, haftaBasi, istekKur, sseCoz, topla, coz, yokMu, ayniMi, yeniler, gorulenEkle, sira, modelZinciri, calistir };
+  return { RESMI, RESMI_HAD, YEDEKLER, resmiBaglanti, acilabilir, trGun, tarihAn, haftaBasi, aramaGovdesi, istekKur, sseCoz, topla, coz, yokMu, ayniMi, yeniler, gorulenEkle, sira, modelZinciri, calistir };
 }));
 
 /* ============================================================
@@ -195,6 +200,7 @@ if (typeof document !== 'undefined' && typeof store !== 'undefined' && window.ME
     if (window.electronAPI) a.addEventListener('click', (e) => { e.preventDefault(); bridge.invoke('baglanti-ac', uri).then((ok) => { if (!ok) showToast('Bağlantı açılamadı.', 'err'); }, () => showToast('Bağlantı açılamadı.', 'err')); });
     return a;
   }
+  window.MEVZUAT_BAG = baglanti; // onaylı mevzuat güncellemelerinin kaynakları da aynı denetimden geçer (renderer/guncelleme.js)
   function madde(m, dogrulanmadi) { // süre uzatımı varsa takvim düğmesi (renderer/vergi_takvimi.js)
     const k = el('article', `mv-madde mv-${m.statu}`); const ust = el('div', 'mv-ust'); ust.append(el('b', '', m.baslik), el('span', 'mv-statu', STATU[m.statu] || STATU.belirsiz)); k.append(ust);
     const t = [['Yayım', m.yayim || 'belirtilmemiş'], ['Yürürlük', m.yururluk || 'belirtilmemiş'], ...(m.son ? [['Son tarih', m.son]] : [])]; const s = el('div', 'mv-tarih'); t.forEach(([a, b]) => { const x = el('span', '', `${a}: `); x.append(el('b', '', b)); s.append(x); }); k.append(s);

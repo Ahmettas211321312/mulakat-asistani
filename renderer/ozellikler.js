@@ -955,6 +955,8 @@ function mzPrompt(title, text) {
 }
 
 let mzSuggestions = [];
+// Süren kontrol bulduklarını bu diziye ekler: sonuçlanan öneri yerinde çıkarılır, dizi yenilenmez
+const mzSil = (sg) => { const i = mzSuggestions.indexOf(sg); if (i >= 0) mzSuggestions.splice(i, 1); };
 let mzStatus = '';
 
 function mzRender(container, suggestions = mzSuggestions, status = mzStatus) {
@@ -978,19 +980,19 @@ function mzRender(container, suggestions = mzSuggestions, status = mzStatus) {
     okBtn.onclick = () => {
       // Aynı bloğa gelen başka bir öneri onaylanınca bu önerinin "eski" ifadesi metinden çıkmış olabilir
       if (!mzApplies(sg.block, sg.eski)) {
-        mzSuggestions = mzSuggestions.filter((x) => x !== sg);
+        mzSil(sg);
         item.remove();
         return showToast('Bu öneri artık metinle eşleşmiyor (aynı yeri başka bir onay değiştirdi). Gerekirse kontrolü yeniden çalıştır.', 'info');
       }
       const list = mzList().filter((c) => !(c.block === sg.block && c.eski === sg.eski));
       list.push({ block: sg.block, eski: sg.eski, yeni: sg.yeni, kaynak: sg.kaynak, aciklama: sg.aciklama, tarih: new Date().toISOString() });
       mzSave(list);
-      mzSuggestions = mzSuggestions.filter((x) => x !== sg);
+      mzSil(sg);
       item.remove();
       mzRenderActive(container);
       showToast('Düzeltme uygulandı; cevaplar artık yeni ifadeyi kullanır.', 'ok');
     };
-    noBtn.onclick = () => { mzSuggestions = mzSuggestions.filter((x) => x !== sg); item.remove(); };
+    noBtn.onclick = () => { mzSil(sg); item.remove(); };
     row.appendChild(okBtn);
     row.appendChild(noBtn);
     item.appendChild(row);
@@ -1079,6 +1081,7 @@ async function runMevzuatCheck() {
   const suggestions = [];
   const errors = [];
   let checked = 0;
+  let bulunan = 0; // kontrol sürerken sonuçlandırılanlar da sayılır
   let stopReason = '';
   mzSuggestions = suggestions;
   const ask = (title, text) => geminiGenerateText({
@@ -1117,7 +1120,9 @@ async function runMevzuatCheck() {
             throw err2;
           }
         }
-        suggestions.push(...mzParse(rawOut, id, text));
+        const yeni = mzParse(rawOut, id, text);
+        suggestions.push(...yeni);
+        bulunan += yeni.length;
         checked++;
       } catch (err) {
         errors.push(`${title}: ${err && err.message ? err.message : err}`);
@@ -1126,7 +1131,7 @@ async function runMevzuatCheck() {
     const done = stopReason || errors.length ? `${checked}/${ids.length} blok kontrol edildi` : `${ids.length} blok kontrol edildi`;
     const status = suggestions.length
       ? `${done}: ${suggestions.length} öneri. Kaynağı inceleyip onayla ya da reddet.`
-      : `${done}: düzeltme önerisi yok.`;
+      : bulunan ? `${done}: bulunan önerilerin hepsini sonuçlandırdın.` : `${done}: düzeltme önerisi yok.`;
     mzStatus = (stopReason ? stopReason + '\n' : '') + status + (errors.length ? `\nKontrol edilemeyen: ${errors.join(' | ')}` : '');
     mzRender(out, suggestions, mzStatus);
     return checked > 0 && !stopReason; // hiçbir istek tamamlanmadıysa kontrol yapılmamıştır; kısmi hatada toplanan öneriler durur
@@ -1300,7 +1305,7 @@ function updateStatusText(st) {
     case 'ready': return `${cur} · ${st.version || 'yeni sürüm'} hazır: uygulamayı kapatınca kurulur`;
     case 'error': return `${cur} · güncelleme denetlenemedi: ${st.error || 'bilinmeyen hata'}`;
     case 'idle': return `${cur} · otomatik güncelleme açık`;
-    default: return `${cur} · otomatik güncelleme kapalı${st.reason ? ` (${st.reason})` : ''}`;
+    default: return st.gelistirme ? `${cur} · ${st.mesaj}: sürüm denetimi yalnız kurulu uygulamada yapılır` : `${cur} · otomatik güncelleme kapalı${st.reason ? ` (${st.reason})` : ''}`;
   }
 }
 
@@ -1309,6 +1314,19 @@ function renderUpdateStatus() {
   const btn = $('updateInstallBtn');
   if (el) el.textContent = updateStatusText(updState);
   if (btn) btn.style.display = updState && updState.status === 'ready' ? '' : 'none';
+  const yuzde = $('updateYuzde');
+  if (yuzde) { yuzde.hidden = !updState || updState.status !== 'downloading'; yuzde.value = (updState && updState.percent) || 0; }
+  const not = $('updateNot');
+  if (not) { not.textContent = (updState && updState.notlar) || ''; not.parentElement.hidden = !not.textContent; }
+  guncelleRozeti();
+}
+
+// Dişli düğmesindeki nokta: kurulmayı bekleyen sürüm ya da onay bekleyen mevzuat değeri var (ikincisini renderer/guncelleme.js bildirir)
+let mevzuatBekliyor = false;
+function guncelleRozeti(bekliyor = mevzuatBekliyor) {
+  mevzuatBekliyor = bekliyor;
+  const r = $('guncelleRozet');
+  if (r) r.hidden = !(bekliyor || (updState && updState.status === 'ready'));
 }
 
 function onUpdateStatus(st) {
@@ -1318,7 +1336,7 @@ function onUpdateStatus(st) {
   // Görüşme sırasında dikkat dağıtma: bildirim yalnızca dinleme kapalıyken, bir kez
   if (st.status === 'ready' && !updReadyToastShown && !isListening) {
     updReadyToastShown = true;
-    showToast(`Yeni sürüm ${st.version || ''} indirildi; uygulamayı kapatınca kurulur (Ayarlar → Şimdi yeniden başlat).`, 'info');
+    showToast(`Yeni sürüm ${st.version || ''} indirildi; uygulamayı kapatınca kurulur (Ayarlar → Yeniden Başlat ve Kur).`, 'info');
   }
 }
 

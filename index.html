@@ -423,7 +423,8 @@
     .ms-cubuklar { display: flex; flex-direction: column; gap: 11px; } .ms-cubuk > div:first-child { display: flex; justify-content: space-between; gap: 8px; font-size: 12px; } .ms-cubuk b { font-weight: 600; font-variant-numeric: tabular-nums; white-space: nowrap; } .ms-ray { height: 6px; margin-top: 4px; background: var(--y3); border-radius: 3px; } .ms-ray i { display: block; height: 100%; background: var(--vurgu-acik); border-radius: 3px; }
 
     /* Mevzuat */
-    .mv-rozet { display: inline-block; width: 6px; height: 6px; margin: 0 0 6px 3px; background: var(--hata); border-radius: 50%; }
+    .mv-rozet { display: inline-block; width: 6px; height: 6px; margin: 0 0 6px 3px; background: var(--hata); border-radius: 50%; } #settingsBtn { position: relative; } #guncelleRozet { position: absolute; top: 3px; right: 2px; margin: 0; }
+    #updateYuzde { width: 100%; height: 5px; accent-color: var(--vurgu); } #guncelleSonuc b { color: var(--yazi); } .gn-bas { white-space: normal; } .gn-fark { display: flex; flex-wrap: wrap; gap: 1px 7px; } .gn-fark > .hint { flex: 1 1 100%; } .gn-tamam { color: var(--onay); } .gn-liste { display: flex; flex-direction: column; gap: 7px; }
     .mv-bas { padding-top: 8px; font-size: 13px; font-weight: 600; border-top: 1px solid var(--cizgi); } .mv-hata { color: var(--hata); }
     .mv-bolum { display: flex; flex-direction: column; gap: 8px; font-size: 12.5px; line-height: 1.5; color: var(--yazi-2); overflow-wrap: anywhere; user-select: text; } .mv-bolum p { margin: 0; }
     .mv-madde { display: flex; flex-direction: column; gap: 5px; padding: 9px 11px; background: var(--y1); border: 1px solid var(--cizgi); border-radius: 8px; } .mv-madde b { color: var(--yazi); }
@@ -522,7 +523,7 @@
         <button id="protectBtn" class="auto-on" title="Ekran paylaşımından gizle">Gizli: AÇIK</button>
         <button id="paletBtn" type="button" title="Komut Paleti: bütün komutlarda ara ve çalıştır (Ctrl+K)" aria-label="Komut paleti" aria-expanded="false" aria-controls="paletKutu"><svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" aria-hidden="true"><circle cx="10.8" cy="10.8" r="6.2"></circle><path d="M15.4 15.4L20 20"></path></svg></button>
         <button id="opaklikBtn" type="button" title="Opaklık" aria-label="Opaklık" aria-expanded="false" aria-controls="opaklikKutu"><svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="1.7" aria-hidden="true"><circle cx="12" cy="12" r="8.2"></circle><path d="M12 3.8a8.2 8.2 0 0 1 0 16.4z" fill="currentColor" stroke="none"></path></svg></button>
-        <button id="settingsBtn" title="Ayarlar" aria-label="Ayarlar"><svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="1.7" aria-hidden="true"><circle cx="12" cy="12" r="6.3"></circle><circle cx="12" cy="12" r="2.3"></circle><path d="M18.6 12L21.4 12M16.7 16.7L18.6 18.6M12 18.6L12 21.4M7.3 16.7L5.4 18.6M5.4 12L2.6 12M7.3 7.3L5.4 5.4M12 5.4L12 2.6M16.7 7.3L18.6 5.4" stroke-width="3.2"></path></svg></button>
+        <button id="settingsBtn" title="Ayarlar" aria-label="Ayarlar"><span id="guncelleRozet" class="mv-rozet" hidden></span><svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="1.7" aria-hidden="true"><circle cx="12" cy="12" r="6.3"></circle><circle cx="12" cy="12" r="2.3"></circle><path d="M18.6 12L21.4 12M16.7 16.7L18.6 18.6M12 18.6L12 21.4M7.3 16.7L5.4 18.6M5.4 12L2.6 12M7.3 7.3L5.4 5.4M12 5.4L12 2.6M16.7 7.3L18.6 5.4" stroke-width="3.2"></path></svg></button>
       </div>
       <div class="pencere-dugmeleri" role="group" aria-label="Pencere">
         <button id="anaMenuBtn" type="button" title="Ana menü: açık paneli kapatıp canlı görünüme döner" aria-label="Ana menü"><svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" aria-hidden="true"><path d="M5.25 9.75h13.5M5.25 14.25h13.5"></path></svg></button>
@@ -982,7 +983,7 @@
       <div id="ekran2Kutu"></div>
       <div class="ayar-bas">Cihazlar arası senkron</div>
       <div id="senkronKutu"></div>
-      <div class="ayar-bas">Yedek ve sürüm</div>
+      <div class="ayar-bas">Yedek</div>
       <div class="row" style="flex-wrap:wrap;">
         <button id="yedekExportBtn" class="esnek" title="Profiller, CV/STAR, düzenlenmiş cevaplar, notlar, şirket hafızası, masraf fişleri ve prova geçmişini tek dosyaya yazar">Yedeği Dışa Aktar (JSON)</button>
         <button id="yedekImportBtn" class="esnek" title="Yedek dosyasını seç; önce özet gösterilir, onaylayınca birleştirilir">Yedeği İçe Aktar (JSON)</button>
@@ -990,9 +991,22 @@
       </div>
       <label class="chk" style="white-space:normal;" title="İşaretliyken anahtarlar dosyaya açık metin yazılır; dosyayı kimseyle paylaşma, aktardıktan sonra sil"><input id="yedekKeysChk" type="checkbox"> API anahtarlarını da yedeğe ekle (dosyada açık metin olur)</label>
       <div id="yedekOnizleme" class="mevzuat-result" style="display:none;"></div>
-      <div class="row" style="justify-content: space-between;">
-        <span id="updateStatus" class="hint" title="Otomatik güncelleme: yeni sürüm arka planda iner, görüşme sırasında asla yeniden başlatmaz">Sürüm: -</span>
-        <button id="updateInstallBtn" style="display:none;" title="İndirilen sürümü şimdi kurar (dinleme kapalıyken)">Şimdi yeniden başlat</button>
+      <div id="guncelleAyar" style="display:flex; flex-direction:column; gap:9px;">
+        <div class="ayar-bas">Güncellemeler</div>
+        <div class="row" style="justify-content: space-between;">
+          <span id="updateStatus" class="hint" title="Otomatik güncelleme: yeni sürüm arka planda iner, görüşme sırasında asla yeniden başlatmaz">Sürüm: -</span>
+          <button id="updateInstallBtn" style="display:none;" title="İndirilen sürümü şimdi kurar (dinleme kapalıyken)">Yeniden Başlat ve Kur</button>
+        </div>
+        <progress id="updateYuzde" max="100" value="0" aria-label="Yeni sürümün indirme yüzdesi" hidden></progress>
+        <details hidden><summary>Yeni sürümün notları</summary><div id="updateNot" class="hint" style="white-space:pre-line;line-height:1.6"></div></details>
+        <div class="row" style="align-items: flex-start;">
+          <div id="mevzuatTabloDurum" class="hint esnek"></div>
+          <button id="mevzuatSifirlaBtn" title="Onayladığın mevzuat güncellemelerini siler; uygulamayla gelen tutarlara dönülür ve uygulama yeniden yüklenir (2 tık)" disabled>Varsayılana Sıfırla</button>
+        </div>
+        <div class="row">
+          <button id="guncelleDenetleBtn" class="esnek" title="Yeni uygulama sürümünü ve vergi, SGK, VUK tutarlarındaki değişiklikleri denetler (bölüm başına 1 Google aramalı Gemini isteği, 3 bölüm). Sen onaylamadan hiçbir tutar değişmez.">Güncellemeleri Denetle</button>
+        </div>
+        <div id="guncelleSonuc" class="mevzuat-result" role="status"></div>
       </div>
       <div id="connectionHealth" class="hint" role="status" style="white-space:pre-line;line-height:1.55"></div>
       <details><summary>Mevzuat geçerliliği: süresi dolan ve 45 gün içinde dolacak kurallar</summary>
@@ -1053,6 +1067,7 @@
   <script src="renderer/kavram.js"></script>
   <script src="renderer/nlp.js"></script>
   <script src="renderer/pool.js"></script>
+  <script src="renderer/mevzuat_override.js"></script>
   <script src="renderer/tr_muhasebe_2026.js"></script>
   <script src="renderer/kalite.js"></script>
   <script src="renderer/hesap.js"></script>
@@ -1106,6 +1121,7 @@
   <script src="renderer/vaka.js"></script>
   <script src="renderer/vaka_akis.js"></script>
   <script src="renderer/mevzuat.js"></script>
+  <script src="renderer/guncelleme.js"></script>
   <script src="renderer/vergi_takvimi.js"></script>
   <script src="renderer/kapanis_liste.js"></script>
   <template class="tembel" data-grup="beyan masraf"><script src="renderer/cari_mutabakat.js"></script></template>

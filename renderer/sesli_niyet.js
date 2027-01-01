@@ -150,6 +150,7 @@
     'sirket.bilgi': ['sirket bilgisi', 'cek', D, ['şirketin sitesinden bilgi al', 'şirketi araştır'], ['kaya tekstil şirketini seç', 'ilanı çek']],
     'sektor.profil': ['sektor profili', 'yenile', D, ['sektör özetini yenile', 'sektör profilini güncelle'], ['sektörü yazılım yap', 'uygulamayı yenile']],
     guncelle: ['uygulama guncellemesi', 'kur', Y, ['yeni sürüme geç', 'indirilen sürümü kur'], ['güncel modele geç', 'güncellemeyi kurma']],
+    'guncelleme.denetle': ['guncelleme', 'denetle', D, ['uygulama güncel mi', 'yeni sürüm çıktı mı'], ['güncellemeyi kur', 'mevzuatı kontrol et']],
     'gecikme.sifirla': ['gecikme olcumleri', 'sifirla', D, ['gecikme kayıtlarını temizle'], ['gecikme panelini aç', 'yazı boyutunu sıfırla']],
     'not.eski': ['onceki notlar', 'getir', G, ['eski notlarımı getir', 'geçen seferki notları getir'], ['notları aç', 'cevabı geri al']],
     rehber: ['ekran rehberi', 'ac-sec', G, ['ekran rehberine geç', 'rehber çubuğunu aç'], ['muhtasar doldurma rehberini aç', 'yardım']],

@@ -931,6 +931,39 @@ test('2027 geçişi: had tablosu, Stüdyo bordrosu, Beyanname had kartı ve takv
     expect(g).toEqual([['2027-05-17', '2027-05-20', true, true], ['2027-02-28', '2027-03-01', true, true], ['2027-08-28', '2027-08-31', true, true], ['2027-04-30', '2027-04-30', false, true], ['2027-12-26', '2027-12-27', true, true]]);
   });
 });
+test('Güncellemeleri Denetle: geliştirme modunda bilgi verir; mevzuat farkı onaylanmadan uygulanmaz, onaylanınca kullanıcı klasörüne yazılıp yeniden yüklemede geçerli olur; sıfırlanınca ve dosya bozulunca yerleşik tutar kullanılır; yüklü mizan sorulmadan silinmez', async ({ uyg: { app, pencere, profil } }) => {
+  const sonuc = pencere.locator('#guncelleSonuc'); const denetle = pencere.locator('#guncelleDenetleBtn'); const rozet = pencere.locator('#guncelleRozet'); const klasor = await app.evaluate(({ app: a }) => a.getPath('userData')); const dosya = path.join(klasor, 'mevzuat-override.json'); expect(path.relative(profil, dosya)).not.toMatch(/^\.\.|^[A-Z]:/i);
+  const had = () => pencere.evaluate(() => [['ucret.brut', '2027-06-30'], ['ucret.brut', '2027-07-01'], ['sgk.tavan', '2027-08-01'], ['stopaj.kira', '2027-08-01']].map(([a, g]) => window.TR_MUHASEBE_2026.hadDegeri(a, g))); const YERLESIK = [42966, 42966, 386694, 20];
+  const yenilenerek = async (is) => { const y = pencere.waitForEvent('load'); await is(); await y; await pencere.waitForLoadState(); };
+  // Sahte ağ: Gemini'nin üç bölüm yanıtı ve Resmî Gazete sayfası. Gerçek internet bu testlerde zaten kapalıdır
+  await app.evaluate(({ net }) => {
+    const url = 'https://www.resmigazete.gov.tr/eskiler/2027/06/20270630-1.htm'; const X = (anahtar, deger) => ({ anahtar, deger, baslangic: '2027-07-01', bitis: '2027-12-31', kaynak: 'Deneme Kararı (RG 30.06.2027/33650)', url }); const yanit = [[X('ucret.brut', 50000)], [], [{ ...X('stopaj.kira', 10), bitis: null }]]; let n = 0; const gercek = process.mainModule.require.bind(process.mainModule);
+    net.isOnline = () => true; net.fetch = async () => new Response(`data: ${JSON.stringify({ candidates: [{ content: { parts: [{ text: JSON.stringify(yanit[n++ % 3]) }] }, finishReason: 'STOP', groundingMetadata: { webSearchQueries: ['a'] } }] })}\n\n`, { status: 200 });
+    gercek('dns').promises.lookup = async () => [{ address: '93.184.216.34', family: 4 }]; const { EventEmitter } = gercek('events'); const { PassThrough } = gercek('stream'); const sayfa = Array.from({ length: 12 }, (_, i) => `<p>Madde ${i + 1} – Bu Kararın ${i + 1}. maddesi deneme metnidir ve yalnız testte kullanılır.</p>`).join('');
+    net.request = () => { const r = new EventEmitter(); r.setHeader = r.abort = () => {}; r.end = () => { const g = new PassThrough(); g.statusCode = 200; g.headers = { 'content-type': 'text/html; charset=utf-8' }; r.emit('response', g); g.end(`<html><body>${sayfa}<p>Aylık brüt asgari ücret 50.000,00 TL.</p></body></html>`); }; return r; };
+  });
+  await test.step('Geliştirme modu bilgisi ve anahtar yokken uyarı', async () => {
+    await ayarlariAc(pencere); await expect(pencere.locator('#updateStatus')).toContainText('Geliştirme modunda çalışıyorsunuz'); await expect(pencere.locator('#mevzuatSifirlaBtn')).toBeDisabled(); await expect(rozet).toBeHidden(); await denetle.click(); await expect(sonuc).toContainText('Önce Gemini API anahtarını gir'); await expect(denetle).toHaveText('Güncellemeleri Denetle');
+  });
+  await test.step('Fark listesi: mevcut → yeni ve resmî kaynak; İptal hiçbir şey yazmaz', async () => {
+    await pencere.evaluate(() => { /* eslint-disable no-undef */ store.set('gmKey', 'SAHTE_ANAHTAR_0123456789'); }); await denetle.dblclick(); /* çift tıklamanın ikincisi denetimi durdurmaz */ await expect(sonuc).toContainText('2 değişiklik bulundu'); await expect(sonuc).toContainText('Mevcut: 42.966 TL'); await expect(sonuc).toContainText('Yeni: 50.000 TL'); await expect(sonuc.getByRole('link', { name: /resmigazete\.gov\.tr/ }).first()).toBeVisible();
+    const kutu = sonuc.getByRole('checkbox'); await expect(kutu.nth(0)).toBeChecked(); await expect(kutu.nth(1)).not.toBeChecked(); await expect(rozet).toBeVisible(); expect(await had()).toEqual(YERLESIK); expect(fs.existsSync(dosya)).toBe(false); await sonuc.getByRole('button', { name: 'İptal' }).click(); await expect(sonuc).toBeEmpty(); await expect(rozet).toBeHidden(); expect(fs.existsSync(dosya)).toBe(false);
+  });
+  await test.step('Onay: yalnız işaretli grup yazılır ve sayfa yeni tutarla açılır', async () => {
+    await denetle.click(); await expect(sonuc).toContainText('2 değişiklik bulundu'); const ad = pencere.locator('#companyName'); const uygula = sonuc.getByRole('button', { name: 'Onayla ve Uygula' }); await ad.fill('Kaydedilmemiş Şirket'); await uygula.click(); await expect(pencere.locator('#toastBar')).toContainText('kaydedilmemiş'); expect(fs.existsSync(dosya)).toBe(false); await expect(ad).toHaveValue('Kaydedilmemiş Şirket'); await ad.fill('');
+    await yenilenerek(() => uygula.click()); expect(await had()).toEqual([42966, 50000, 450000, 20]); expect(JSON.parse(fs.readFileSync(dosya, 'utf8')).kayitlar.map((k) => k.anahtar)).toEqual(['ucret.brut', 'ucret.net', 'ucret.gunluk', 'sgk.taban', 'sgk.tavan']);
+    await ayarlariAc(pencere); await expect(pencere.locator('#mevzuatTabloDurum')).toContainText('5 onaylı güncelleme geçerli');
+  });
+  await test.step('Varsayılana Sıfırla: mizan yüklüyken sayfa kendiliğinden yenilenmez; "Şimdi Yenile" ile yerleşik tutara dönülür', async () => {
+    const yuklu = () => pencere.evaluate(() => !!(window.BEYAN_ARAC && window.BEYAN_ARAC.veri())); await pencere.locator('#beyanBtn').click(); await expect.poll(() => pencere.evaluate(() => typeof window.BEYAN_ARAC), { message: 'Beyan grubu yüklendi' }).toBe('object'); await dosyaSec(pencere, pencere.locator('#beyanDosyaBtn'), 'mizan.csv', 'Hesap Kodu;Hesap Adı;Borç;Alacak\n100;Kasa;1000;0\n500;Sermaye;0;1000'); await expect.poll(yuklu, { message: 'mizan yüklendi' }).toBe(true);
+    await ayarlariAc(pencere); const sifirla = pencere.locator('#mevzuatSifirlaBtn'); await sifirla.click(); await expect(sifirla).toHaveText('Emin?'); expect(fs.existsSync(dosya)).toBe(true); await sifirla.click(); const yenile = sonuc.getByRole('button', { name: 'Şimdi Yenile' }); await expect(yenile).toBeVisible(); await expect(pencere.locator('#toastBar')).toContainText('Açık işin silinmesin diye'); expect([await yuklu(), fs.existsSync(dosya)]).toEqual([true, false]); expect(await had()).toEqual([42966, 50000, 450000, 20]);
+    await yenilenerek(() => yenile.click()); expect(await yuklu()).toBe(false); expect(await had()).toEqual(YERLESIK);
+  });
+  await test.step('Bozuk dosya açılışı engellemez', async () => {
+    fs.writeFileSync(dosya, '{"sema":1,"kayitlar":[{"anahtar":"ucret.brut","deger":"elli bin"}]}'); await yenilenerek(() => pencere.reload()); expect(await had()).toEqual(YERLESIK); await expect(rozet).toBeVisible(); await expect(pencere.locator('#toastBar')).toContainText('Onaylı mevzuat dosyası geçersiz');
+  });
+});
+
 test('Mükellef panosu ve nakit akışı: durum ilerler ve diske yazılır; nakit açığı ve takvimden gelen vergi görünür; iki Excel diske iner', async ({ uyg: { app, pencere, db } }) => {
   const ExcelJS = require('exceljs'); const m = pencere.locator('#bolum_mukellef'); const n = pencere.locator('#bolum_nakit'); const bildirim = pencere.locator('#toastBar'); const kayit = () => JSON.parse(fs.readFileSync(db, 'utf8')); const masaustu = await app.evaluate(({ app: a }) => a.getPath('desktop'));
   await test.step('Mükellef: eklenir, geçmiş 60 günün yükümlülükleri gecikmiş görünür, durum düğmesi ilerletir', async () => {
