@@ -143,11 +143,14 @@ test('Büyük tutarlı yarım kuruş iki yönde de yuvarlanır', () => {
     assert.equal(r2(sign * 1.005), sign * 1.01);
   }
 });
-test('Geçersiz belge tarihi had seçmez, kesinleşmeyen tutar devretmez', () => {
+test('Geçersiz belge tarihi had seçmez; tutar yıldan yıla devretmez: işlenen 2027 tutarı gelir, işlenmeyen ve tabloda olmayan yıl null kalır', () => {
   for (const d of ['2026-02-29', '2026-04-31', '2027-00-15']) assert.equal(M.hadDegeri('ucret.brut', d), null);
   assert.equal(M.hadDegeri('ucret.brut', '2027-01-01'), 42966);
   assert.equal(M.hadDegeri('binek.kira', '2026-12-31'), 46000);
-  assert.equal(M.hadDegeri('binek.kira', '2027-01-01'), null);
+  assert.equal(M.hadDegeri('binek.kira', '2027-01-01'), 58000);
+  assert.equal(M.hadDegeri('binek.kira', '2028-01-01'), null, '2027 tutarı 2028\'e devretmez');
+  assert.equal(M.hadDegeri('damga.ust', '2026-12-31'), 29115961.1);
+  assert.equal(M.hadDegeri('damga.ust', '2027-01-01'), null, 'tutarı işlenmeyen had önceki yıldan devretmez');
 });
 test('Builder ve yerel modül derleyicisi güncel API ile çalışır', () => {
   const req = createRequire(require.resolve('app-builder-lib'));

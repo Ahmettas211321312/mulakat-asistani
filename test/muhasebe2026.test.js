@@ -158,10 +158,16 @@ test('Konaklama notu yalnızca konaklama sorusunda (damga sorusunda değil) — 
   assert.ok(/doldu/.test(M.formatReference(M.selectAccountingContext('Konaklama vergisi oranı nedir?', { now: at('2028-01-05') }))));
   assert.ok(!/doldu/.test(M.formatReference(M.selectAccountingContext('Damga vergisi ne zaman ödenir?', { now: at('2028-01-05') }))));
 });
-test('checkFreshness: bugün (22.12.2026) binek 2026 tutarları ve 2026 SGK tavanı yaklaşıyor', () => {
+test('checkFreshness: 22.12.2026 → 2027 tutarları işlendiği için yıl sonunda biten süreli kural yok; yalnız İBKB yaklaşıyor', () => {
   const f = M.checkFreshness(at('2026-12-22'));
-  assert.deepStrictEqual([f.expired.length, f.soon.map((r) => r.block), f.staleDays], [0, ['binek_gider_kisiti', 'dis_ticaret', 'bordro_detay'], -2]); // içerik 24.12.2026'da doğrulandı
-  assert.strictEqual(f.soon[0].daysLeft, 10);
+  assert.deepStrictEqual([f.expired.length, f.soon.map((r) => r.block), f.staleDays], [0, ['dis_ticaret'], -10]); // içerik 01.01.2027'de doğrulandı
+  assert.strictEqual(f.soon[0].daysLeft, 41);
+});
+test('checkFreshness: 15.12.2027 → 2027 tutarlı kurallar (binek, ücret tarifesi) ve yıl sonu kuralları yaklaşıyor; 05.01.2028 → süresi doldu', () => {
+  const f = M.checkFreshness(at('2027-12-15'));
+  assert.deepStrictEqual([f.expired.map((r) => r.block), f.soon.map((r) => r.block)], [['dis_ticaret'], ['binek_gider_kisiti', 'diger_hesap_vergiler', 'bordro_detay', 'bordro_detay', 'vergi_uygulama', 'kurumlar_vergisi']]);
+  assert.ok(f.soon.every((r) => r.daysLeft === 17 && r.until === '2027-12-31')); assert.deepStrictEqual(f.soon.filter((r) => /2027/.test(r.label) && /2028/.test(r.label)).map((r) => r.key), ['58.000', '240.000']);
+  assert.deepStrictEqual(M.checkFreshness(at('2028-01-05')).expired.map((r) => r.block), ['binek_gider_kisiti', 'dis_ticaret', 'diger_hesap_vergiler', 'bordro_detay', 'bordro_detay', 'vergi_uygulama', 'kurumlar_vergisi']);
 });
 test('checkFreshness: 10.01.2027 → İBKB 22 gün sonra bitiyor', () => {
   const f = M.checkFreshness(at('2027-01-10'));
@@ -170,7 +176,7 @@ test('checkFreshness: 10.01.2027 → İBKB 22 gün sonra bitiyor', () => {
 });
 test('checkFreshness: 01.02.2027 → İBKB süresi doldu', () => {
   const f = M.checkFreshness(at('2027-02-01'));
-  assert.deepStrictEqual(f.expired.map((r) => r.block), ['binek_gider_kisiti', 'dis_ticaret', 'bordro_detay']);
+  assert.deepStrictEqual(f.expired.map((r) => r.block), ['dis_ticaret']);
 });
 test('checkFreshness: 6 aydan eski doğrulama gün sayısı', () => assert.ok(M.checkFreshness(at('2027-07-01')).staleDays > 180));
 
@@ -346,10 +352,15 @@ test('blockFullText parçaları satır sonuyla ayırır; iki parçaya yayılan i
 });
 test('Düzeltilen süreli kural artık "süresi doldu" uyarısı vermez', () => {
   const at = new Date('2027-02-01T12:00:00+03:00');
-  assert.strictEqual(M.checkFreshness(at).expired.length, 3);
+  assert.strictEqual(M.checkFreshness(at).expired.length, 1);
   M.setCorrections([{ block: 'dis_ticaret', eski: '31.01.2027', yeni: '31.01.2028' }]);
-  assert.deepStrictEqual(M.checkFreshness(at).expired.map((r) => r.block), ['binek_gider_kisiti', 'bordro_detay']);
+  assert.deepStrictEqual(M.checkFreshness(at).expired.map((r) => r.block), []);
   assert.ok(!/doldu/.test(M.formatReference(M.selectAccountingContext('İhracatta döviz bozdurma zorunlu mu?', { now: at }))));
+  M.setCorrections([]);
+  // 2028'de 2027 tutarlı kurallar dolar; tutarı düzeltilen kural listeden çıkar, öbürleri kalır
+  const y28 = new Date('2028-01-05T12:00:00+03:00'); assert.strictEqual(M.checkFreshness(y28).expired.length, 7);
+  M.setCorrections([{ block: 'binek_gider_kisiti', eski: '58.000', yeni: '99.000' }]);
+  assert.deepStrictEqual(M.checkFreshness(y28).expired.map((r) => r.block), ['dis_ticaret', 'diger_hesap_vergiler', 'bordro_detay', 'bordro_detay', 'vergi_uygulama', 'kurumlar_vergisi']);
   M.setCorrections([]);
 });
 
@@ -877,13 +888,14 @@ test('Mali Müşavir denetimi (P0/P1/P2): Kâr dağıtımı %15, Ortaklar adat 1
   for (const [sp, ans] of cleanValid) assert.deepStrictEqual(M.findForbidden(ans, [sp]), [], `${sp}: ${ans}`);
 });
 
-test('Regresyon 9 (güncellik 15.12.2026): 2027 değişiklikleri — e-Arşiv, DHV, KVK 32/8, binek süreli kural', () => {
-  // e-Arşiv: basit usul/işletme 3.000 TL kağıt istisnası 31.12.2026'da biter
+test('Regresyon 9 (güncellik 01.01.2027): 2027 değişiklikleri — e-Arşiv 5.000 TL ve 2028, DHV, KVK 32/8, binek süreli kural', () => {
+  // e-Arşiv (603 sıra no.lu VUK GT): basit usul/işletme hesabında 2027 boyunca vergiler dahil 5.000 TL'yi aşan fatura e-Arşiv; 1.1.2028'den tümü
   const ea = ref('Basit usul mükellefi 2027de kağıt fatura kesebilir mi? e-Arşiv');
-  has(ea, ['basit usul/işletme hesabında 1.1.2027', '31.12.2026']);
-  lacks(ea, ['2026 sonuna dek']);
+  has(ea, ["basit usul/işletme hesabında 2027'de vergiler dahil 5.000 TL'yi aşan fatura e-Arşiv", "1.1.2028'den tümü", '603 sıra no.lu VUK GT']);
+  lacks(ea, ['2026 sonuna dek', '3.000 TL', "31.12.2026'da"]);
   const eb = M.BLOCKS.find((b) => b.id === 'efatura_earsiv');
   assert.ok(M.formatReference([{ ...eb, codesLabel: 'X', parts: [] }]).length <= 1000);
+  assert.deepStrictEqual(['2026-12-31', '2027-01-01', '2027-12-31', '2028-01-01'].map((t) => M.hadDegeri('vuk.earsiv', t)), [3000, 5000, 5000, 0], 'metin ve tablo aynı');
   // DHV: 2026 %5, 2027 %2,5
   has(ref('Dijital hizmet vergisi oranı nedir?'), ['%5;', '1.1.2027\'den %2,5']);
   // KVK 32/7-8 notu: yalnız sorulunca; sade KV sorusunda dolgu yok
@@ -902,11 +914,14 @@ test('Regresyon 9 (güncellik 15.12.2026): 2027 değişiklikleri — e-Arşiv, D
   assert.ok(M.findForbidden('2026 yılında enflasyon düzeltmesi tüm mükelleflerde uygulanır.', ['kurumlar_vergisi']).length > 0);
   // Ertelenmiş vergi: 2027 üretim kazancı oranı hatırlatması, blok ≤ 1000
   has(ref('Ertelenmiş vergi nasıl hesaplanır?'), ['genel oran %25', "2027'den %12,5"]);
-  // Binek: 2026 tutarları 31.12.2026'dan sonra "süresi doldu" + Google doğrulaması alır; öncesinde almaz
-  assert.ok(!/doldu/.test(M.formatReference(M.selectAccountingContext('Binek araç kira gideri sınırı?', { now: at('2026-12-31') }))));
-  has(M.formatReference(M.selectAccountingContext('Binek araç kira gideri sınırı?', { now: at('2027-01-02') })), ['Binek araç 2026', '31.12.2026 tarihinde doldu', 'Google ile doğrula']);
-  M.setCorrections([{ block: 'binek_gider_kisiti', eski: '46.000', yeni: '58.801' }]);
-  assert.ok(!M.checkFreshness(at('2027-01-02')).expired.some((r) => r.block === 'binek_gider_kisiti'));
+  // Binek: metin 2027 tutarlarını (337 seri no.lu GVK Tebliği) taşır, 2026 tutarları karşılaştırma olarak kalır; 2027 boyunca "süresi doldu" demez
+  const binek = (t) => M.formatReference(M.selectAccountingContext('Binek araç kira gideri sınırı?', { now: at(t) }));
+  has(binek('2027-01-02'), ['2027 aylık kira tavanı 58.000 TL (2026: 46.000 TL', 'ÖTV+KDV gider tavanı 1.500.000 TL (2026: 1.200.000 TL)', 'vergisiz 1.700.000, ÖTV+KDV dahil 3.300.000 TL (2026: 1.380.000 TL ve 2.600.000 TL']);
+  assert.ok(!/doldu/.test(binek('2026-12-31')) && !/doldu/.test(binek('2027-01-02')) && !/doldu/.test(binek('2027-12-31')));
+  // 2027 tutarları 31.12.2027'den sonra "süresi doldu" + Google doğrulaması alır; tutar düzeltilince (2028 tutarı işlenince) uyarı kalkar
+  has(binek('2028-01-02'), ['Binek araç 2027', '31.12.2027 tarihinde doldu', 'Google ile doğrula']);
+  M.setCorrections([{ block: 'binek_gider_kisiti', eski: '58.000', yeni: '99.000' }]);
+  assert.ok(!M.checkFreshness(at('2028-01-02')).expired.some((r) => r.block === 'binek_gider_kisiti'));
   M.setCorrections([]);
 });
 
@@ -1244,17 +1259,19 @@ test('R16-2: komşu konular yerinde kalır (binek, kredi, kur değerlemesi, bord
     assert.deepStrictEqual(ids(q), [], q);
   }
 });
-test('R16-3: güncel oran ve hadler (2026) metinde; eski değerler yok', () => {
+test('R16-3: güncel oran ve hadler (2027; 2026 karşılaştırmasıyla) metinde; eski değerler yok', () => {
   has(ref('Uzlaşma nasıl yapılır?'), ['vergi aslı uzlaşma konusu değildir']);
-  has(ref('Brütten nete maaş nasıl hesaplanır?'), ['%21,75', '%23,75', '9 katıdır (297.270 TL)', 'brüt ücrete binde 7,59']);
+  has(ref('Brütten nete maaş nasıl hesaplanır?'), ['%21,75', '%23,75', "9 katıdır: 2027'de 386.694 TL (2026: 297.270 TL)", '2027 ücret dilimleri 240.000, 500.000, 1.900.000 ve 6.700.000 TL', 'brüt ücrete binde 7,59']);
   has(ref('Bağımsız denetime hangi şirketler tabidir?'), ['500 milyon TL', '1 milyar TL', '150 çalışan', 'art arda iki hesap döneminde']);
   has(ref('İştirak hissesi satışında istisna nedir?'), ["%50'si istisnadır", '15.7.2023', '%25']);
   has(ref('Yeniden değerleme nasıl yapılır?'), ['%27,83', '522']);
   has(ref('Teknik iflas nedir?'), ['1.1.2028']);
   has(ref('Transit ticaret nasıl muhasebeleştirilir?'), ['%95', '7582']);
   has(ref('Yurt dışına yazılım hizmeti ihraç eden firmanın vergi avantajı nedir?'), ["%100'ü", '10/1-ğ']);
+  // 2027 hadleri (602 sıra no.lu VUK Tebliği, 337 seri no.lu GVK Tebliği): fatura ve doğrudan gider 15.000 TL, yemek 380 TL, ulaşım 200 TL
+  has(ref('Fatura düzenleme sınırı ne kadar?'), ["sınırı 12.000 TL'den 2027'de 15.000 TL'ye çıktı", 'küçük alacak sınırı 31.000 TL', 'alış 3.100.000, satış 4.400.000, hizmet 1.500.000 TL', 'günlük yemek istisnası 380 TL, ulaşım 200 TL']);
 });
-test('R16-4: yeni alt maddeler — şerit 20-125, metin ≤ 720, kod-ad ve kendi yasak alarmı yok; süresi dolan SGK bilgisi işaretlenir', () => {
+test('R16-4: yeni alt maddeler — şerit 20-125, metin ≤ 720, kod-ad ve kendi yasak alarmı yok; süresi dolan ücret tarifesi ve SGK bilgisi işaretlenir', () => {
   for (const id of ['vergi_uygulama', 'kayit_detay', 'bordro_detay', 'denetim_tfrs', 'maliyet_butce']) {
     const b = M.BLOCKS.find((x) => x.id === id);
     assert.deepStrictEqual(M.findCodeNameMismatches(M.blockFullText(id)), [], id);
@@ -1265,7 +1282,10 @@ test('R16-4: yeni alt maddeler — şerit 20-125, metin ≤ 720, kod-ad ve kendi
       (p.mustCodes || []).forEach((g) => assert.ok(M.codeGroupSatisfied(p.text, g), `${id}:${p.id} ${g}`));
     }
   }
-  const later = M.selectAccountingContext('Brütten nete maaş nasıl hesaplanır?', { now: at('2027-01-05') });
+  // 2027 ücret tarifesi ve SGK tavanı işlendi: 2027 boyunca uyarı yok; 2028'de tutarlar güncellenmediyse işaretlenir
+  const simdi = M.selectAccountingContext('Brütten nete maaş nasıl hesaplanır?', { now: at('2027-01-05') });
+  assert.ok(!simdi[0].expired && !/doldu/.test(M.formatReference(simdi)));
+  const later = M.selectAccountingContext('Brütten nete maaş nasıl hesaplanır?', { now: at('2028-01-05') });
   assert.ok(later[0].expired && /doldu/.test(M.formatReference(later)));
 });
 

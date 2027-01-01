@@ -116,7 +116,9 @@ test('Fiş kilidi: dengesiz fiş, yanlış kod–ad, TDHP dışı kod, iki taraf
 });
 test('Mevzuat kilidi: yasak ifade fişi durdurur; motorun sınırları tr_muhasebe_2026.js metniyle aynıdır', () => {
   const l = [{ fis: '1', kod: '770', ad: 'Genel Yönetim Giderleri', borc: 1, alacak: 0 }, { fis: '1', kod: '320', ad: 'Satıcılar', borc: 0, alacak: 1 }]; const k = F.fisKilidi(l, { metin: 'Binek araç %30 KKEG payı 689 hesabına yazılır', blok: ['binek_gider_kisiti'] }); assert.equal(k.tamam, false); assert.match(k.hatalar[0], /Mevzuat kilidi/);
-  const b = M.blockFullText('binek_gider_kisiti'); assert.ok(b.includes(`${F.HAD.binekKira.toLocaleString('tr-TR')} TL (KDV hariç`) && b.includes(`gider tavanı ${F.HAD.binekVergi.toLocaleString('tr-TR')} TL`)); assert.equal(M.BEYAN.binekKkeg, 30); const v = M.blockFullText('vergi_uygulama'); assert.ok(v.includes('sınırı 12.000 TL') && F.HAD.dogrudanGider === 12000 && v.includes('30.000 TL') && F.HAD.nakit === 30000);
+  // Metin iki yılı da söyler: 2027 tutarı tablonun 2027 kaydıyla, 2026 tutarı motorun 2026 görünümüyle (F.HAD) aynıdır
+  const b = M.blockFullText('binek_gider_kisiti'); const n = (x) => x.toLocaleString('tr-TR'); const h27 = (k) => M.hadDegeri(k, '2027-01-01'); assert.ok(b.includes(`2027 aylık kira tavanı ${n(h27('binek.kira'))} TL (2026: ${n(F.HAD.binekKira)} TL; KDV hariç`) && b.includes(`gider tavanı ${n(h27('binek.vergi'))} TL (2026: ${n(F.HAD.binekVergi)} TL)`), b); assert.deepEqual([h27('binek.kira'), h27('binek.vergi'), F.HAD.binekKira, F.HAD.binekVergi], [58000, 1500000, 46000, 1200000]); assert.equal(M.BEYAN.binekKkeg, 30);
+  const v = M.blockFullText('vergi_uygulama'); assert.ok(v.includes(`sınırı ${n(F.HAD.dogrudanGider)} TL'den 2027'de ${n(h27('vuk.demirbas'))} TL'ye çıktı`) && F.HAD.dogrudanGider === 12000 && h27('vuk.demirbas') === 15000 && v.includes('30.000 TL') && F.HAD.nakit === 30000);
   Object.values(F.TUR).forEach((t) => { assert.ok(F.resmiAd(t.hesap), t.ad); t.blok.forEach((x) => assert.ok(M.BLOCKS.some((y) => y.id === x.split(':')[0]), x)); }); assert.deepEqual(F.TEVKIFAT, [2, 3, 4, 5, 7, 9, 10]);
 });
 

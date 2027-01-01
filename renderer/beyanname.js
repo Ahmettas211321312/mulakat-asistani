@@ -83,15 +83,15 @@
     if (!b.gerekmez) { if (b.satirlar.length) k.appendChild(bolum(`${b.id}-t`, 'Taslak tablo', [TB.satir(b)], !b.kilitli)); k.appendChild(bolum(`${b.id}-r`, 'BDP / e-Beyanname doldurma rehberi', [TB.rehber(b), el('div', 'hint', 'e-Beyan ekranında kulakçık adı biraz farklı olabilir. "EKSİK" yazan satırı doldurmadan onaylama.')])); }
     if (b.fisler.length) k.appendChild(bolum(`${b.id}-f`, `Yevmiye fişleri (${b.fisler.length})`, b.fisler.flatMap((f) => [el('div', 'st-alt', `${f.ad}${f.tarih ? ` · ${gun(f.tarih)}` : ''}`), TB.fis(f, true), ...f.satirlar.filter((x) => x.not).map((x) => el('div', 'hint', `${x.kod}: ${x.not}`))]).concat(window.MODUL ? [window.MODUL.erpSatiri(() => ({ satirlar: b.fisler.flatMap((f, i) => f.satirlar.map((x) => ({ ...x, fis: String(i + 1), tarih: f.tarih || '' }))), tarih: new Date(Date.UTC(son.p.yil, son.p.ay, 0)).toISOString().slice(0, 10), ad: b.ad }))] : []))); b.notlar.forEach((x) => k.appendChild(el('div', 'hint', x))); return k;
   }
-  // Yılın kesinleşen kuralları ile Resmî Gazete'de bekleyen hadleri ayrı tablolardadır; bekleyen için rakam gösterilmez
+  // Yılın kesinleşen kuralları ile uygulamaya işlenmeyen hadleri ayrı tablolardadır; işlenmeyen için rakam gösterilmez
   const hadTablo = (h) => ({
     kesin: tablo(['Kural', 'Değer', 'Geçerlilik', 'Kaynak'], h.kesin.map((x) => ({ h: [x.ad, M.hadMetni(x), M.hadSure(x), x.kaynak] })), []),
-    bekliyor: tablo(['Had', 'Durum', 'Beklenen düzenleme'], h.bekliyor.map((x) => ({ h: [x.ad, 'Bekliyor', x.kaynak] })), [])
+    bekliyor: tablo(['Had', 'Durum', 'Dayanak düzenleme'], h.bekliyor.map((x) => ({ h: [x.ad, 'İşlenmedi', x.kaynak] })), [])
   });
-  const hadMesaj = (h) => `${h.yil} için ${h.bekliyor.length} had Resmî Gazete'de henüz kesinleşmedi: tahmin yazılmaz, bunlara bağlı tahakkuk ve fiş kilitli kalır.`;
+  const hadMesaj = (h) => `${h.yil} için ${h.bekliyor.length} had uygulamaya henüz işlenmedi: tahmin yazılmaz, bunlara bağlı tahakkuk ve fiş kilitli kalır.`;
   function hadKart(h) {
     const k = el('div', 'st-kart'); k.appendChild(ust(`${h.yil} oran ve hadleri`)); const t = hadTablo(h); k.appendChild(rozet(true, `${h.kesin.length} kural kesinleşti`)); if (h.bekliyor.length) k.appendChild(rozet(false, hadMesaj(h)));
-    k.appendChild(bolum('had-kesin', `Kesinleşen ${h.yil} kuralları (${h.kesin.length})`, [t.kesin])); if (h.bekliyor.length) k.appendChild(bolum('had-bekliyor', `Resmî Gazete'de bekleyen ${h.yil} hadleri (${h.bekliyor.length})`, [t.bekliyor])); k.appendChild(el('div', 'hint', window.HESAP.PLAN_NOTU.tr)); return k;
+    k.appendChild(bolum('had-kesin', `Kesinleşen ${h.yil} kuralları (${h.kesin.length})`, [t.kesin])); if (h.bekliyor.length) k.appendChild(bolum('had-bekliyor', `Uygulamaya işlenmeyen ${h.yil} hadleri (${h.bekliyor.length})`, [t.bekliyor])); k.appendChild(el('div', 'hint', window.HESAP.PLAN_NOTU.tr)); return k;
   }
   // Mizan bulguları maskelenip yuvarlanarak Prova'ya soru olarak eklenebilir (vaka_akis.js)
   function vakaSatiri(l) { const v = l.filter((x) => x.vaka).slice(0, 8); if (!window.vakaDugme || !v.length) return null; const r = el('div', 'row st-dugme'); v.forEach((x) => r.appendChild(window.vakaDugme(() => ({ tur: 'mizan', vaka: x.vaka }), `Provaya ekle: ${x.vaka.tip === 'ters' ? `${x.vaka.kod} ters bakiye` : x.ad}`))); return r; }
@@ -115,7 +115,7 @@
     if (son.gelecekYil) { if (son.hadler.bekliyor.length) r.appendChild(el('div', 'not', `UYARI: ${hadMesaj(son.hadler)} Liste raporun sonunda.`)); r.appendChild(el('div', 'not', window.HESAP.PLAN_NOTU.tr)); }
     r.appendChild(el('h2', '', 'Özet')); r.appendChild(T(tablo(['Beyanname', 'Son gün', 'Durum', 'Tutar (TL)'], son.beyan.filter((b) => !b.gerekmez).map((b) => ({ h: [b.ad, sonGun(b), b.kilitli ? `Kilitli: ${b.kilit.join('; ')}` : b.sonuc ? b.sonuc.ad : 'Tutar yok', b.sonuc ? TL(b.sonuc.v) : ''] })), [3]))); if (veri) r.appendChild(el('h2', '', 'Mizan sağlığı')); son.saglik.forEach((x) => r.appendChild(el('div', '', `${{ hata: 'HATA', uyari: 'Uyarı', tamam: 'Tamam' }[x.durum]} — ${x.ad}: ${x.mesaj}`)));
     son.beyan.filter((b) => !b.gerekmez).forEach((b) => { r.appendChild(el('h2', '', b.ad)); b.uyarilar.forEach((x) => r.appendChild(el('div', 'not', `Uyarı: ${x}`))); if (b.satirlar.length) r.appendChild(T(TB.satir(b))); r.appendChild(el('h3', '', 'Doldurma rehberi')); r.appendChild(T(TB.rehber(b))); b.fisler.forEach((f) => { r.appendChild(el('h3', '', `Fiş: ${f.ad} ${gun(f.tarih)}`)); const t = T(TB.fis(f)); t.className = 'fis'; r.appendChild(t); }); }); if (son.capraz.length) { r.appendChild(el('h2', '', 'Çapraz kontrol')); r.appendChild(T(TB.capraz(son.capraz))); }
-    if (son.gelecekYil) { const h = son.hadler; const t = hadTablo(h); r.appendChild(el('h2', '', `Kesinleşen ${h.yil} kuralları`)); r.appendChild(T(t.kesin)); if (h.bekliyor.length) { r.appendChild(el('h2', '', `Resmî Gazete'de bekleyen ${h.yil} hadleri`)); r.appendChild(T(t.bekliyor)); } }
+    if (son.gelecekYil) { const h = son.hadler; const t = hadTablo(h); r.appendChild(el('h2', '', `Kesinleşen ${h.yil} kuralları`)); r.appendChild(T(t.kesin)); if (h.bekliyor.length) { r.appendChild(el('h2', '', `Uygulamaya işlenmeyen ${h.yil} hadleri`)); r.appendChild(T(t.bekliyor)); } }
   }
   $('beyanPdf').addEventListener('click', (e) => { if (!son) { isBildir(e.currentTarget, false); return; } rapor(); isBildir(e.currentTarget, indir(e.currentTarget, () => bridge.invoke('rapor-pdf', `Beyanname Raporu ${son.p.yil}-${String(son.p.ay).padStart(2, '0')}`), 'Yazdırma ekranından "PDF olarak kaydet"i seç.')); });
 })();

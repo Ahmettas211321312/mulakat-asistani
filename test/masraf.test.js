@@ -14,6 +14,7 @@ const S = require('../renderer/sesli_komut');
 const XY = require('../renderer/xlsx_yaz');
 const { main } = require('./canli_ortam');
 const { sayfaAc, src, kok } = require('./sahte_sayfa');
+const { bekleyenle } = require('./had_bekleyen');
 
 /* ---------- Örnek belgeler: modelin döndürdüğü JSON biçiminde ---------- */
 const VKN = '1460415308'; const VKN2 = '3900383669'; const BUGUN = '2026-12-27'; let sayac = 0;
@@ -77,11 +78,23 @@ test('ÖKC fişi, belge yılının VUK fatura sınırını aşınca reddedilir; 
   const y = denetle(okc([['Motorin', 'binek_yakit', '20', tr(had.deger + 3000)]], { toplam: tr(had.deger + 3000) })); assert.ok(y.tamam); assert.match(hepsi(y), /pompaya bağlı ÖKC/); assert.ok(y.sari.some((x) => /68 Seri No\.lu ÖKC GT/.test(x.dayanak)), 'pompa fişi tutarına bakılmadan fatura yerine geçer: uyarılır, reddedilmez');
 });
 
-test('Kesinleşmemiş yıl: önceki yılın sınırı yerine kullanılmaz; küçük fiş uyarılır, sınıra yakın fiş ve kira kilitlenir', () => {
-  assert.equal(M.hadBul('vuk.fatura', '2027-01-05').durum, 'bekliyor', '2027 sınırı yayımlanınca bu test de güncellenmeli'); const o = { bugun: '2027-01-20' };
-  const k = denetle(yemek({ tarih: '05.01.2027' }), {}, o); assert.ok(k.tamam && !k.temiz && /2027 fatura düzenleme sınırı henüz kesinleşmedi/.test(hepsi(k))); const b = denetle(okc([['Yemek', 'yemek', '10', '12.500,00']], { toplam: '12.500,00', tarih: '05.01.2027' }), {}, o); assert.equal(b.tamam, false); assert.equal(b.kirmizi.length, 0, 'bilinmeyen sınırla kesin hüküm verilmez'); assert.match(b.engel.join(), /karşılaştırılamadı/);
-  const r = denetle({ belgeTuru: 'e_arsiv_fatura', satici: 'Oto', vkn: VKN2, tarih: '05.01.2027', belgeNo: 'RNT2027000000001', gun: 2, kalemler: [{ ad: 'Kira', kategori: 'binek_kira', kdvOrani: '20', tutar: '1.000,00' }], toplamKdv: '200,00', toplam: '1.200,00' }, {}, o); assert.match(r.engel.join(), /2027 binek kira tavanı.*kesinleşmedi/);
-  assert.match(denetle(yemek({ tarih: '05.01.2025' })).engel.join(), /2025 tarihli: bu yılın sınırları katalogda yok/); assert.match(denetle(yemek({ tarih: '28.12.2026' })).engel.join(), /ileri bir tarih/); assert.equal(denetle(yemek({ tarih: '27.12.2026' })).tamam, true, 'bugünün fişi geçer'); assert.match(denetle(yemek({ tarih: '' })).engel.join(), /tarihi gir/);
+test('Yıl geçişi: 2027 fişine 2027 sınırları uygulanır (fatura 15.000 TL, binek kira 58.000 TL, bilgi fişi kalktı); haddi işlenmemiş yılda önceki yılın sınırı yerine kullanılmaz', () => {
+  const o = { bugun: '2027-01-20' }; assert.deepEqual([M.hadBul('vuk.fatura', '2027-01-05').durum, M.hadDegeri('vuk.fatura', '2027-01-05'), M.hadDegeri('vuk.fatura', '2026-12-31')], ['kesin', 15000, 12000]); assert.equal(denetle(yemek({ tarih: '05.01.2027' }), {}, o).temiz, true);
+  // 12.500 TL'lik ÖKC fişi: 2026'da fatura sınırını aşar, 2027'de geçerlidir. 2027 sınırı 15.000 TL'dir (602 S.No. VUK GT); sınırın kendisi dahil
+  const B = (t, tarih, O = o) => denetle(okc([['Yemek', 'yemek', '10', t]], { toplam: t, tarih }), {}, O); assert.match(hepsi(B('12.500,00', '20.12.2026')), /ÖKC fişi 2026 fatura düzenleme sınırını \(12\.000 TL\) aşıyor/); assert.equal(B('12.500,00', '05.01.2027').tamam, true); assert.equal(B('15.000,00', '05.01.2027').tamam, true);
+  const a = B('15.000,01', '05.01.2027'); assert.equal(a.tamam, false); assert.match(hepsi(a), /ÖKC fişi 2027 fatura düzenleme sınırını \(15\.000 TL\) aşıyor\. Satıcı fatura kesmek zorundadır; faturasını iste\. VUK md\. 232 \(602 S\.No\. VUK GT/);
+  // Binek kiralama: günlük tavan aylık sınırdan gelir; 2027'de 58.000 ÷ 31, 2026'da 46.000 ÷ 31
+  const kira = (tarih, O = o) => denetle({ belgeTuru: 'e_arsiv_fatura', satici: 'Oto', vkn: VKN2, tarih, belgeNo: `RNT2027${String(++sayac).padStart(9, '0')}`, gun: 2, kalemler: [{ ad: 'Kira', kategori: 'binek_kira', kdvOrani: '20', tutar: '5.000,00' }], toplamKdv: '1.000,00', toplam: '6.000,00' }, {}, O);
+  assert.match(hepsi(kira('05.01.2027')), /2 gün × 1\.870,97 TL \(aylık 58\.000 TL ÷ 31 gün\) = 3\.741,94 TL, KDV hariç\. Aşan 1\.258,06 TL ve 251,61 TL KDV'si KKEG/); assert.match(hepsi(kira('05.12.2026')), /2 gün × 1\.483,87 TL \(aylık 46\.000 TL ÷ 31 gün\) = 2\.967,74 TL, KDV hariç\. Aşan 2\.032,26 TL ve 406,45 TL KDV'si KKEG/);
+  // Bilgi fişi 1.1.2027'de kaldırıldı (598 S.No. VUK GT): 2027 tarihli "bilgi fişi" yine gider belgesi değildir, ayrıca türü kontrol ettirilir
+  const bf = denetle(yemek({ belgeTuru: 'bilgi_fisi', tarih: '05.01.2027' }), {}, o); assert.equal(bf.tamam, false); assert.match(hepsi(bf), /Bilgi fişinin mali değeri yoktur/); assert.ok(bf.sari.some((x) => /ÖKC bilgi fişi uygulaması 01\.01\.2027 itibarıyla kaldırıldı: 2027 tarihli belgenin türünü kontrol et/.test(x.mesaj) && /598 S\.No\. VUK GT/.test(x.dayanak))); assert.doesNotMatch(hepsi(denetle(yemek({ belgeTuru: 'bilgi_fisi' }))), /kaldırıldı/, '2026 fişinde bu not yok');
+  // Tabloda olmayan yıl (2028) kilitlenir; tutarı işlenmemiş yılda (sınama kaydı) 2027 sınırı yalnız alt eşiktir, yerine kullanılmaz
+  const o8 = { bugun: '2028-01-20' }; assert.match(denetle(yemek({ tarih: '05.01.2028' }), {}, o8).engel.join(), /2028 tarihli: bu yılın sınırları katalogda yok/);
+  bekleyenle(['vuk.fatura', 'binek.kira'], 2028, () => {
+    const k = denetle(yemek({ tarih: '05.01.2028' }), {}, o8); assert.ok(k.tamam && !k.temiz && /2028 fatura düzenleme sınırı uygulamaya henüz işlenmedi\. Tutar 2027 sınırının \(15\.000 TL\) altında/.test(hepsi(k))); const b = B('15.500,00', '05.01.2028', o8); assert.equal(b.tamam, false); assert.equal(b.kirmizi.length, 0, 'bilinmeyen sınırla kesin hüküm verilmez'); assert.match(b.engel.join(), /karşılaştırılamadı/);
+    assert.match(kira('05.01.2028', o8).engel.join(), /2028 binek kira tavanı uygulamaya henüz işlenmedi.*KKEG ayrılamadı/);
+  });
+  assert.equal(M.hadDegeri('vuk.fatura', '2027-06-01'), 15000, 'sınama kaydı tabloda iz bırakmaz'); assert.match(denetle(yemek({ tarih: '05.01.2025' })).engel.join(), /2025 tarihli: bu yılın sınırları katalogda yok/); assert.match(denetle(yemek({ tarih: '28.12.2026' })).engel.join(), /ileri bir tarih/); assert.equal(denetle(yemek({ tarih: '27.12.2026' })).tamam, true, 'bugünün fişi geçer'); assert.match(denetle(yemek({ tarih: '' })).engel.join(), /tarihi gir/);
 });
 
 test('Diğer belge ve kategorisiz kalem: kullanıcı doğrulamadan yevmiye çıkmaz', () => {

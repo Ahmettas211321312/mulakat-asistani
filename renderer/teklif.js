@@ -6,9 +6,11 @@
  *  • İkramiye, yıllık prim ve işe giriş primi ödendiği ayın matrahına girer: dilim atlaması ve SGK tavanı gerçek ayında görünür. Tavanı aşan
  *    ücret dışı ödeme, izleyen iki ayın prime esas kazancına devreder (5510 s.K. md. 80).
  *  • Net anlaşmada her ay istenen neti veren brüt kuruşu kuruşuna aranır: dilim yükseldikçe brüt ve işveren maliyeti artar.
- *  • Oran ve hadler tr_muhasebe_2026.js → HADLER'den gelir. Tarifesi Resmî Gazete'de yayımlanmamış yıl için hesap yapılmaz; tahmin yazılmaz.
+ *  • Oran ve hadler tr_muhasebe_2026.js → HADLER'den gelir. Tarifesi tabloya işlenmemiş yıl için hesap yapılmaz; tahmin yazılmaz.
+ *  • Ekran, tarifesi işlenmiş güncel yılla açılır (finans.js aktifYil; 1.1.2027'den beri 2027). Başka bir yıl elle seçilince seçim saklanır (yilElle);
+ *    açılış yılına dönülünce işaret kalkar ve ekran sonraki yıl yine takvimi izler.
  *  • Yan haklar (yemek, yol, sağlık sigortası) girilen tutarla sayılır: vergi ve SGK istisna sınırı hesaplanmaz, sonuçta ayrı gösterilir.
- * Kayıt: store 'teklifler' → [{ id, ad, tur, maas, maasSayisi, prim, primAy, imza, yanAylik, yanYillik, uzaktan, not, ts }] · 'teklifAyar' → { yil, bas, devir, mevcut, hedef, alt }
+ * Kayıt: store 'teklifler' → [{ id, ad, tur, maas, maasSayisi, prim, primAy, imza, yanAylik, yanYillik, uzaktan, not, ts }] · 'teklifAyar' → { yil, yilElle, bas, devir, mevcut, hedef, alt }
  * ============================================================ */
 (function (root, factory) {
   const d = typeof module === 'object' && module.exports; const api = factory(d ? require('./finans.js') : root.FINANS, d ? require('./fis_ortak.js') : root.FISORTAK); if (d) module.exports = api; else root.TEKLIF = api;
@@ -35,6 +37,11 @@
     const o = a && typeof a === 'object' ? a : {}; const s = (k, ust) => say(o[k] === undefined || o[k] === '' ? 0 : o[k], ust) || 0;
     return { yil: tam(o.yil, 2026, 2040, 2026), bas: tam(o.bas, 1, 12, 1), devir: s('devir', 1e9), mevcut: s('mevcut', 1e8), hedef: s('hedef', 1e8), alt: s('alt', 1e8), tesvik: Object.hasOwn(TESVIK, o.tesvik) ? o.tesvik : 'genel' };
   }
+  // Ekran ayarı: yıl elle seçilmediyse (yilElle) kayıttaki yıl yerine tarifesi işlenmiş güncel yıl gelir; seçildiyse kullanıcının yılı kalır
+  const varsayilanYil = (bugun) => FIN.aktifYil(bugun);
+  function ekranAyari(ham, bugun) { const a = ayarTemiz(ham); const elle = !!ham && typeof ham === 'object' && ham.yilElle === true; return { ...a, yil: elle ? a.yil : varsayilanYil(bugun), yilElle: elle }; }
+  // Seçilebilir yıllar: 2026'dan bugünün yılına (en az 2027); tarifesi işlenmemiş yıl listede durur ama hesaplanmaz
+  const yillar = (bugun) => { const son = Math.max(2027, Math.min(2040, Number(String(bugun || '').slice(0, 4)) || 2027)); return Array.from({ length: son - 2025 }, (_, i) => 2026 + i); };
   function kaydet(liste, x, an) {
     const l = Array.isArray(liste) ? liste : []; const y = temiz(x, an); if (!y.id) throw new Error('Kayıt kimliği yok.'); const i = l.findIndex((z) => z.id === y.id);
     if (i < 0 && l.length >= EN_COK) throw new Error(`En çok ${EN_COK} teklif karşılaştırılır; eski bir teklifi sil.`); return i < 0 ? [...l, y] : l.map((z) => (z.id === y.id ? y : z));
@@ -49,8 +56,8 @@
   /* ---------- Bordro: ay ay ---------- */
   function yilVerisi(yil) {
     const Y = FIN.yilOran(yil);
-    if (!Y.gvUcret) throw new Error(`${yil} ücret gelir vergisi tarifesi (GVK md. 103) henüz yayımlanmadı: teklif hesaplanmadı, önceki yılın tarifesi kullanılmadı. Yılı ${yil - 1} seçerek o yılın kesinleşmiş parametreleriyle karşılaştırabilirsin.`);
-    if (!(Y.asgariBrut > 0) || !(Y.sgkTavan > 0) || !(Y.asgariMatrah > 0) || Y.damga === null || Y.asgariDamga === null) throw new Error(`${yil} asgari ücret ya da SGK tavanı kesinleşmedi: teklif hesaplanmadı.`);
+    if (!Y.gvUcret) throw new Error(`${yil} ücret gelir vergisi tarifesi (GVK md. 103) uygulamaya henüz işlenmedi: teklif hesaplanmadı, önceki yılın tarifesi kullanılmadı. Yılı ${FIN.aktifYil(`${yil}-01-01`)} seçerek o yılın kesinleşmiş parametreleriyle karşılaştırabilirsin.`);
+    if (!(Y.asgariBrut > 0) || !(Y.sgkTavan > 0) || !(Y.asgariMatrah > 0) || Y.damga === null || Y.asgariDamga === null) throw new Error(`${yil} asgari ücret ya da SGK tavanı uygulamaya henüz işlenmedi: teklif hesaplanmadı.`);
     return Y;
   }
   // Prime esas kazanç: ücret + ücret dışı ödeme tavana kadar; tavanı aşan ÜCRET DIŞI ödeme izleyen iki aya devreder (md. 80). Kuyruk değişmez, yenisi döner
@@ -157,18 +164,18 @@
     let j; try { j = JSON.parse(s.slice(a, b + 1)); } catch { throw new Error('Model beklenen biçimde yanıt vermedi; yeniden dene.'); }
     const ik = met(j && j.ik, PROVA.yanit); if (!ik) throw new Error('Model boş yanıt verdi; yeniden dene.'); return { ik, not: met(j.not, 240), bitti: j.bitti === true };
   }
-  return { AY, TUR, EN_COK, IKRAMIYE, PROVA, temiz, ayarTemiz, kaydet, tutarOku, hesapla, karsilastir, gereken, esdegerMaas, pazarlik, planMetni, excelBelge, grafik, sgkMatrahi, provaIstemi, provaCoz };
+  return { AY, TUR, EN_COK, IKRAMIYE, PROVA, temiz, ayarTemiz, ekranAyari, varsayilanYil, yillar, kaydet, tutarOku, hesapla, karsilastir, gereken, esdegerMaas, pazarlik, planMetni, excelBelge, grafik, sgkMatrahi, provaIstemi, provaCoz };
 }));
 
 /* ============================================================ Arayüz ============================================================ */
 if (typeof document !== 'undefined' && typeof store !== 'undefined' && window.MODUL && window.TEKLIF && document.getElementById('provaPanel')) (() => {
   const T = window.TEKLIF; const M = window.MODUL; const { el, dugme } = M; const O = window.FISORTAK; const para = O.para; let kok = null; let acik = ''; let secili = ''; let prova = null; // prova: { id, gecmis: [{ kim, metin }], mesgul, bitti }
-  const liste = () => { const l = store.get('teklifler', null); return Array.isArray(l) ? l : []; }; const ayar = () => T.ayarTemiz(store.get('teklifAyar', null)); const provaAcik = () => store.get('pazarlikProva', false) === true;
+  const liste = () => { const l = store.get('teklifler', null); return Array.isArray(l) ? l : []; }; const bugun = () => new Date(Date.now() + 3 * 3600000).toISOString().slice(0, 10); /* Türkiye saati */ const ayar = () => T.ekranAyari(store.get('teklifAyar', null), bugun()); const provaAcik = () => store.get('pazarlikProva', false) === true;
   const sayiYaz = (v) => (v ? para(v).replace(/,00$/, '') : '');
 
   function ayarFormu() {
-    const a = ayar(); const f = el('div', 'st-form'); const yaz = (k) => (v) => { store.set('teklifAyar', T.ayarTemiz({ ...ayar(), [k]: v })); prova = null; M.tazele(kok, ciz); }; // kurulum ertelenir: Tab ile geçilen kutu ve basılan düğme yerinde kalır
-    M.sec(f, 'Yıl', [['2026', '2026'], ['2027', '2027']], String(a.yil), yaz('yil')); M.sec(f, 'İşe başlama ayı', T.AY.map((ad, i) => [String(i + 1), ad]), String(a.bas), yaz('bas'));
+    const a = ayar(); const f = el('div', 'st-form'); const yaz = (k) => (v) => { const a0 = ayar(); store.set('teklifAyar', { ...T.ayarTemiz({ ...a0, [k]: v }), yilElle: k === 'yil' ? Number(v) !== T.varsayilanYil(bugun()) : a0.yilElle }); /* açılış yılına dönülürse işaret kalkar: ekran sonraki yıl yine takvimi izler */ prova = null; M.tazele(kok, ciz); }; // kurulum ertelenir: Tab ile geçilen kutu ve basılan düğme yerinde kalır
+    M.sec(f, 'Yıl', T.yillar(bugun()).map((y) => [String(y), String(y)]), String(a.yil), yaz('yil')); M.sec(f, 'İşe başlama ayı', T.AY.map((ad, i) => [String(i + 1), ad]), String(a.bas), yaz('bas'));
     M.girdi(f, 'Mevcut aylık net (TL)', sayiYaz(a.mevcut), { sayi: true, ipucu: 'isteğe bağlı', degisti: yaz('mevcut') }); M.girdi(f, 'Hedef aylık net (TL)', sayiYaz(a.hedef), { sayi: true, ipucu: 'boşsa teklif + %10', degisti: yaz('hedef') }); M.girdi(f, 'Alt sınır net (TL)', sayiYaz(a.alt), { sayi: true, ipucu: 'boşsa teklifin neti', degisti: yaz('alt') });
     M.girdi(f, 'Devreden vergi matrahı (TL)', sayiYaz(a.devir), { sayi: true, ipucu: '0', not: 'Yıl içinde iş değiştiriyorsan önceki işyerindeki kümülatif gelir vergisi matrahın.', degisti: yaz('devir') }); return f;
   }

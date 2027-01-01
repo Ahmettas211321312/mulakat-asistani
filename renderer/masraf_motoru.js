@@ -222,7 +222,10 @@
     const ib = fold(b.ibare); const gecerliGun = gunGecerli(b.tarih);
     if (/faturaya donustur/.test(ib)) gecersizYap('Taşıt tanıma fişi faturaya dönüştürülecek: gider, istasyonun keseceği faturayla bir kez yazılır.', '68 Seri No.lu ÖKC GT, böl. 1-2');
     else if (/\biptal\b/.test(ib)) gecersizYap('Belge iptal edilmiş.', 'VUK md. 227');
-    else if (Object.hasOwn(BELGESIZ, b.tur)) { S.belgesizTur = true; S.belgesiz = belgesizMi(f); gecersizYap(...BELGESIZ[b.tur], BELGESIZ_EK); } // iptal ya da faturaya dönüşecek belge anahtarla da ödenmez
+    else if (Object.hasOwn(BELGESIZ, b.tur)) { // iptal ya da faturaya dönüşecek belge anahtarla da ödenmez
+      S.belgesizTur = true; S.belgesiz = belgesizMi(f); gecersizYap(...BELGESIZ[b.tur], BELGESIZ_EK); const kalkti = b.tur === 'bilgi_fisi' && gecerliGun ? M.hadBul('vuk.bilgiFisi', b.tarih) : null;
+      if (kalkti && kalkti.deger === 'kaldırıldı') sari(`ÖKC bilgi fişi uygulaması ${gunTr(kalkti.baslangic)} itibarıyla kaldırıldı: ${b.tarih.slice(0, 4)} tarihli belgenin türünü kontrol et; gider için fatura ya da ÖKC fişi iste.`, kalkti.kaynak);
+    }
     else if (b.tur === 'okc_fisi' && /mali degeri yoktur/.test(ib)) sari('Fişte "mali değeri yoktur" ibaresi var: yalnız alttaki banka slipine ait olduğunu kontrol et.', '435 S.No. VUK GT');
     else if (b.tur === 'e_arsiv_fatura' && !sb) { const a = aliciHata(b, p.vkn); if (a) gecersizYap(a, 'VUK md. 230, KDVK md. 29/1-a'); }
     if (!gecersiz) C.hatalar.filter((x) => !S.belgesiz || TUTAR_HATASI.has(x.alan)).forEach((x) => engel(x.mesaj)); C.uyarilar.forEach((x) => sari(x)); S.bilgi.push(...C.bilgi);
@@ -232,9 +235,9 @@
       if (h && h.durum === 'kesin' && C.toplam > kr(h.deger)) {
         if (pompa) sari(`Akaryakıt fişi ${yil} fatura sınırını (${TL0(h.deger)}) aşıyor. Yalnız pompaya bağlı ÖKC'den çıkan fiş tutarına bakılmadan fatura yerine geçer; pompa fişi olduğunu kontrol et.`, '68 Seri No.lu ÖKC GT, böl. 1');
         else gecersizYap(`ÖKC fişi ${yil} fatura düzenleme sınırını (${TL0(h.deger)}) aşıyor. Satıcı fatura kesmek zorundadır; faturasını iste.`, h.kaynak);
-      } else if (h && h.durum !== 'kesin' && !pompa) { // yeni yılın sınırı yayımlanmadı: önceki yılınki yalnız alt eşik olarak bakılır, yerine kullanılmaz
-        const on = M.hadDegeri('vuk.fatura', `${Number(yil) - 1}-12-31`); if (on === null || C.toplam > kr(on)) engel(`${yil} fatura düzenleme sınırı Resmî Gazete'de henüz kesinleşmedi; bu tutardaki ÖKC fişi karşılaştırılamadı. Faturasını iste ya da sınır yayımlanınca yeniden denetle.`);
-        else sari(`${yil} fatura düzenleme sınırı henüz kesinleşmedi. Tutar ${Number(yil) - 1} sınırının (${TL0(on)}) altında; yeni sınır yayımlanınca yeniden denetlenir.`, h.kaynak);
+      } else if (h && h.durum !== 'kesin' && !pompa) { // yeni yılın sınırı tabloya işlenmedi: önceki yılınki yalnız alt eşik olarak bakılır, yerine kullanılmaz
+        const on = M.hadDegeri('vuk.fatura', `${Number(yil) - 1}-12-31`); if (on === null || C.toplam > kr(on)) engel(`${yil} fatura düzenleme sınırı uygulamaya henüz işlenmedi; bu tutardaki ÖKC fişi karşılaştırılamadı. Faturasını iste ya da sınır işlenince yeniden denetle.`);
+        else sari(`${yil} fatura düzenleme sınırı uygulamaya henüz işlenmedi. Tutar ${Number(yil) - 1} sınırının (${TL0(on)}) altında; yeni sınır işlenince yeniden denetlenir.`, h.kaynak);
       }
     }
     if (b.vkn && !X.vknGecerli(b.vkn)) sari('VKN/TCKN kontrol hanesi tutmuyor; belgeden kontrol et.'); else if (!b.vkn && !gecersiz) S.bilgi.push('VKN okunamadı: mükerrer denetimi satıcı adı, tarih ve tutarla yapıldı.');
@@ -253,7 +256,7 @@
         koy(gider, k.alt, e.mat - mk); kkegEkle(`binek araç %${o}`, mk, 'GVK md. 40/5');
         sari(`Kısmi kısıtlama, ${k.ad}: %${100 - o}'i ${P(e.mat - mk)} gider, %${o}'u ${P(mk)} KKEG${e.kdv ? `; KDV'nin ${P(vk)} kısmı indirilmez` : ''}. Araç binek değilse kategoriyi "${KATEGORI.ticari_arac.ad}" yap.`, 'GVK md. 40/5, KDVK md. 30/d');
       } else if (k.kural === 'kira') {
-        const h = gecerliGun ? M.hadBul('binek.kira', b.tarih) : null; const gun = b.gun; if (!h) continue; if (h.durum !== 'kesin') { engel(`${h.yil} binek kira tavanı Resmî Gazete'de henüz kesinleşmedi (${h.kaynak}); KKEG ayrılamadı.`); continue; }
+        const h = gecerliGun ? M.hadBul('binek.kira', b.tarih) : null; const gun = b.gun; if (!h) continue; if (h.durum !== 'kesin') { engel(`${h.yil} binek kira tavanı uygulamaya henüz işlenmedi (${h.kaynak}); KKEG ayrılamadı.`); continue; }
         if (!Number.isInteger(gun) || gun < 1) { engel('Araç kiralama gün sayısını gir: günlük tavan bununla hesaplanır.'); continue; } if (gun > 31) { engel('Bir aydan uzun kiralamayı Stüdyo\'daki fatura kaydıyla işle (aylık tavan).'); continue; }
         const ag = ayGunu(b.tarih);
         if (gun > ag) { engel('Kiralama gün sayısı belge ayındaki günleri aşıyor. Ayları ayrı dönemler halinde işle.'); continue; }

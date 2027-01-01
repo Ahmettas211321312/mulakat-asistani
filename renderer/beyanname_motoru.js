@@ -5,7 +5,7 @@
  *   - Mizandan bulunamayan bilgi UYDURULMAZ: "Eksik Bilgi Girişi" alanı olur; zorunlu alan boşken sonuç ve fiş KİLİTLİDİR (0 yazmak da bir cevaptır)
  *   - Yevmiye fişleri Borç = Alacak değilse üretilmez
  *   - Oran ve hadler tek kaynaktan gelir: tr_muhasebe_2026.js → HADLER. Değer işlemin tarihine göre seçilir; Resmî Gazete'de
- *     yayımlanmamış had tahmin edilmez, ona bağlı beyanname kilitli kalır
+ *     tabloya işlenmemiş had tahmin edilmez, ona bağlı beyanname kilitli kalır
  * Çıktı taslaktır; beyanı veren mali müşavir kontrol eder.
  * ============================================================ */
 (function (root, factory) {
@@ -198,7 +198,7 @@
     return l.length ? { ad, tarih: tarih_, satirlar: l } : null;
   }
 
-  // O beyannameyi ilgilendiren ama hesaba girmeyen, yıldan yıla yenilenen hadler: dönemin tutarı yayımlanmadıysa kartta adıyla söylenir.
+  // O beyannameyi ilgilendiren ama hesaba girmeyen, yıldan yıla yenilenen hadler: dönemin tutarı tabloya işlenmediyse kartta adıyla söylenir.
   // Hesaba giren had (gelir vergisi tarifesi, damga üst sınırı, değerli konut dilimi…) K.had ile alınır ve beyannameyi kilitler
   const KAZANC_HAD = ['binek.kira', 'binek.vergi', 'binek.amortisman', 'vuk.demirbas'];
   const ILGILI = { kdv1: ['kdv.tevkifatAlt', 'kdv.iadeAlt'], kdv2: ['kdv.tevkifatAlt'], kdv2b: ['kdv.tevkifatAlt'], muhsgk: ['gv.tarifeUcret'], muhsgk2: ['gv.tarifeUcret'], gecici: KAZANC_HAD, kurumlar: KAZANC_HAD, gelir: KAZANC_HAD };
@@ -216,10 +216,10 @@
       },
       satir(k, etiket, v, o = {}) { b.satirlar.push({ k, ad: etiket, v: v === null || v === undefined ? null : typeof v === 'number' ? r2(v) : v, t: o.t || 'tl', kaynak: o.kaynak || 'hesap', f: o.f || '', kalin: !!o.kalin }); return v; },
       yer(kulakcik, satir, v) { b.rehber.push({ kulakcik, satir, v: v === undefined ? null : v }); },
-      // Verilen günün oranı ya da haddi. Yayımlanmamışsa beyanname kilitlenir ve null döner: başka yılın tutarı ya da tahmin kullanılmaz
+      // Verilen günün oranı ya da haddi. Tabloya işlenmemişse beyanname kilitlenir ve null döner: başka yılın tutarı ya da tahmin kullanılmaz
       had(anahtar, gun) {
         const h = MUH.hadBul(anahtar, gun); if (h && h.durum === 'kesin') return h.deger;
-        K.kilitle(`${MUH.HADLER[anahtar].ad}: ${String(gun).slice(0, 4)} tutarı ${h ? `Resmî Gazete'de kesinleşmedi (beklenen: ${h.kaynak})` : 'uygulamanın tablosunda yok'}. Tahminle hesap yapılmadı, fiş üretilmedi.`); return null;
+        K.kilitle(`${MUH.HADLER[anahtar].ad}: ${String(gun).slice(0, 4)} tutarı ${h ? `uygulamaya henüz işlenmedi (dayanak: ${h.kaynak})` : 'uygulamanın tablosunda yok'}. Tahminle hesap yapılmadı, fiş üretilmedi.`); return null;
       },
       kilitle(m) { b.kilit.push(m); }, uyar(m) { b.uyarilar.push(m); }, not(m) { b.notlar.push(m); },
       fis(ad_, l, t) { const x = fis(ad_, l, t); if (x) b.fisler.push(x); },
@@ -227,7 +227,7 @@
       bitir(ek) { b.kilitli = b.kilit.length > 0; if (b.kilitli) { b.fisler = []; b.sonuc = null; b.rehber = b.rehber.map((x) => (x.sabit ? x : { ...x })); } if (ek) Object.assign(b, ek); return b; }
     };
     const bek = (ILGILI[id] || []).filter((a) => MUH.hadDegeri(a, aySon(p.yil, p.ay)) === null).map((a) => MUH.HADLER[a].ad);
-    if (bek.length) K.uyar(`${p.yil} için Resmî Gazete'de kesinleşmedi: ${bek.join(', ')}. Tahmin yazılmadı; bunlara bağlı tutarları tebliğ yayımlanınca gir ya da kontrol et.`);
+    if (bek.length) K.uyar(`${p.yil} için uygulamaya henüz işlenmedi: ${bek.join(', ')}. Tahmin yazılmadı; bunlara bağlı tutarları Resmî Gazete'deki tebliğden gir ya da kontrol et.`);
     return K;
   }
   const EH = [['evet', 'Evet'], ['hayir', 'Hayır']];
@@ -449,11 +449,11 @@
   /* ---------- Sektöre bağlı beyannameler ---------- */
   function damga(veri, p, g) {
     const O = p.oran; const K = kurucu('damga', 'Damga Vergisi Beyannamesi (sürekli mükellef)', p, g, izleyen(p, O.gun.damga)); const b = K.b; const ust = K.had('damga.ust', aySon(p.yil, p.ay)); // yılın tarifesi yayımlanmadan tahakkuk yok
-    const s = K.iste('sozlesme', 'Bu ay imzalanan sözleşme/taahhüt tutarı (KDV hariç, damga istisnası olmayan)', { ipucu: 'Yoksa 0' }); const k = K.iste('kira', 'Bu ay imzalanan kira sözleşmelerinin süre boyunca toplam bedeli', { ipucu: 'Yoksa 0' }); const n = K.iste('enBuyuk', 'Kâğıt başına üst sınırı aşan sözleşme var mı?', { tur: 'sec', secenek: EH, ipucu: ust === null ? `${p.yil} üst sınırı kesinleşmedi` : `Üst sınır ${TL(ust)} vergi` }); if (n === 'evet') K.kilitle('Üst sınırı aşan kâğıtlar tek tek hesaplanmalı; bu tutarı elle belirle.');
+    const s = K.iste('sozlesme', 'Bu ay imzalanan sözleşme/taahhüt tutarı (KDV hariç, damga istisnası olmayan)', { ipucu: 'Yoksa 0' }); const k = K.iste('kira', 'Bu ay imzalanan kira sözleşmelerinin süre boyunca toplam bedeli', { ipucu: 'Yoksa 0' }); const n = K.iste('enBuyuk', 'Kâğıt başına üst sınırı aşan sözleşme var mı?', { tur: 'sec', secenek: EH, ipucu: ust === null ? `${p.yil} üst sınırı uygulamaya işlenmedi` : `Üst sınır ${TL(ust)} vergi` }); if (n === 'evet') K.kilitle('Üst sınırı aşan kâğıtlar tek tek hesaplanmalı; bu tutarı elle belirle.');
     const v1 = hep(s, ust) ? r2(s * O.damga.sozlesme / 1000) : null; const v2 = hep(k, ust) ? r2(k * O.damga.kira / 1000) : null; const v = hep(v1, v2) ? r2(v1 + v2) : null; K.satir('s', 'Sözleşme tutarı', s, { kaynak: 'giris' }); K.satir('v1', `Binde ${yuzde(O.damga.sozlesme)}`, v1, { f: `ROUND({s}*${O.damga.sozlesme}/1000,2)` }); K.satir('k', 'Kira toplamı', k, { kaynak: 'giris' }); K.satir('v2', `Binde ${yuzde(O.damga.kira)}`, v2, { f: `ROUND({k}*${O.damga.kira}/1000,2)` }); K.satir('ode', 'Ödenecek damga vergisi', v, { f: '{v1}+{v2}', kalin: true }); K.yer('Matrah', '1 sayılı tablo I/A-1 mukavelename', s); K.yer('Matrah', '1 sayılı tablo I/A-2 kira mukavelenamesi', k); K.yer('Sonuç', 'Ödenecek damga vergisi', v);
     if (!b.kilit.length && v) { K.fis('Damga vergisi tahakkuku (kayıtlı değilse)', [['B', '770', 'Genel Yönetim Giderleri – Damga Vergisi', v], ['A', '360', 'Ödenecek Vergi ve Fonlar – Damga', v]], aySon(p.yil, p.ay)); K.fis('Damga vergisi ödemesi', [['B', '360', 'Ödenecek Vergi ve Fonlar – Damga', v], ['A', '102', 'Bankalar', v]], b.sure.son); b.sonuc = { ad: 'Ödenecek damga vergisi', v }; } return K.bitir();
   }
-  // oran(K, p): dönemin oranı; yayımlanmamış ya da süresi dolmuşsa K.had kilitler ve null döner
+  // oran(K, p): dönemin oranı; tabloya işlenmemiş ya da süresi dolmuşsa K.had kilitler ve null döner
   function oranli(id, ad, sure, alan, oran, birim, tur, hesap, yer) {
     return (veri, p, g) => {
       const K = kurucu(id, ad, p, g, sure(p)); const H = erisim(veri, p); const b = K.b; const o = oran(K, p); const m = K.iste('matrah', alan, { ipucu: H.mu || p.kapsam === 'donem' ? `600 dönem net satışı ${TL(-H.ay(['600', '610', '611', '612']))}` : `600 kümülatif net satış ${TL(-H.bak(['600', '610', '611', '612']))}; yalnız bu dönemin tutarını yaz` }); const v = hep(m, o) ? r2(m * o / birim) : null;
@@ -469,7 +469,7 @@
   // Miktar × birim tutarlı beyannameler: tarife uygulamada TUTULMAZ, güncel tutarı kullanıcı girer
   function kalemli(id, ad, sureF, ornek, tur, hesap, yerAd) {
     return (veri, p, g) => {
-      const K = kurucu(id, ad, p, g, sureF(p)); const H = erisim(veri, p); const b = K.b; if (p.gelecek) K.uyar(`${p.yil} birim tutarları uygulamada tutulmaz. Resmî Gazete'de kesinleşmediyse önceki yılın tutarını ya da tahmin yazma.`); const s = K.iste('kalem', `Kalemler: her satıra "ad; miktar; birim tutar" (${ornek})`, { tur: 'uzun', ipucu: 'Birim tutarı yürürlükteki tarifeden gir; uygulama tahmin etmez. Hiç yoksa "yok; 0; 0" yaz' }); const l = [];
+      const K = kurucu(id, ad, p, g, sureF(p)); const H = erisim(veri, p); const b = K.b; if (p.gelecek) K.uyar(`${p.yil} birim tutarları uygulamada tutulmaz. Resmî Gazete'deki yürürlükteki tarifeden gir; önceki yılın tutarını ya da tahmin yazma.`); const s = K.iste('kalem', `Kalemler: her satıra "ad; miktar; birim tutar" (${ornek})`, { tur: 'uzun', ipucu: 'Birim tutarı yürürlükteki tarifeden gir; uygulama tahmin etmez. Hiç yoksa "yok; 0; 0" yaz' }); const l = [];
       if (s) s.split(/\r?\n/).filter((x) => x.trim()).slice(0, 60).forEach((x, i) => { const [a, m, t] = x.split(';').map((y) => y.trim()); const mm = sayi(m); const bt = sayi(t); if (!a || !(mm >= 0) || !(bt >= 0)) K.kilitle(`${i + 1}. satır okunamadı: "ad; miktar; birim tutar" biçiminde yaz.`); else l.push({ a: a.slice(0, 60), m: mm, t: bt, v: r2(mm * bt) }); });
       l.forEach((x, i) => { K.satir(`q${i}`, `${x.a} — miktar`, x.m, { t: 'sayi', kaynak: 'giris' }); K.satir(`t${i}`, `${x.a} — birim tutar`, x.t, { t: 'katsayi', kaynak: 'giris' }); b.satirlar[b.satirlar.length - 1].v = x.t; b.satirlar[b.satirlar.length - 2].v = x.m; K.satir(`v${i}`, `${x.a} — tutar`, x.v, { f: `ROUND({q${i}}*{t${i}},2)` }); K.yer(yerAd, `${x.a}: ${x.m.toLocaleString('tr-TR')} × ${x.t.toLocaleString('tr-TR', { maximumFractionDigits: 6 })}`, x.v); }); const v = s === null ? null : r2(l.reduce((n, x) => n + x.v, 0)); K.satir('ode', 'Ödenecek tutar', v, { f: l.length ? l.map((_, i) => `{v${i}}`).join('+') : '', kalin: true }); K.karsi(`${ad} ↔ 360`, v, t360(H, tur), 'Fark: tahakkuk kaydı eksik');
       if (id === 'gekap' && p.ay % 3) K.uyar('GEKAP 3 aylık dönemle verilir: miktarları çeyreğin tamamı için gir.'); if (!b.kilit.length && v) { if (hesap) K.fis(`${ad} tahakkuku (kayıtlı değilse)`, [['B', hesap[0], hesap[1], v], ['A', '360', 'Ödenecek Vergi ve Fonlar', v]], aySon(p.yil, p.ay)); K.fis(`${ad} ödemesi`, [['B', '360', 'Ödenecek Vergi ve Fonlar', v], ['A', '102', 'Bankalar', v]], b.sure.son); b.sonuc = { ad: 'Ödenecek tutar', v }; } return K.bitir();
@@ -512,7 +512,7 @@
   const katkv = atvYap('katkv', 'Küresel Asgari Tamamlayıcı Kurumlar Vergisi Beyannamesi (KATKV)', true);
   const dkvHesap = (d, T = B26.dkv) => r2(T.reduce((t, [alt, o], i) => t + Math.max(0, d - alt) * (o - (i ? T[i - 1][1] : 0)) / 1000, 0));
   function dkv(veri, p, g) {
-    const K = kurucu('dkv', 'Değerli Konut Vergisi Beyannamesi', p, g, gunAyarla(p.yil, 2, p.oran.gun.dkv)); const T = K.had('dkv', aySon(p.yil, p.ay)); const t = K.iste('tek', 'Kapsama giren başka konutun var mı? (en düşük değerli tek konut muaf)', { tur: 'sec', secenek: EH }); const d = K.iste('deger', 'Vergiye tabi konutun bina vergi değeri (TL)', { ipucu: T ? `Sınır ${TL(T[0][0])}` : `${p.yil} sınırı kesinleşmedi` }); const h = K.iste('hisse', 'Hissen (%)', { ipucu: 'Tamamı seninse 100' }); if (h !== null && (h > 100 || h <= 0)) K.kilitle('Hisse 0 ile 100 arasında olmalı.');
+    const K = kurucu('dkv', 'Değerli Konut Vergisi Beyannamesi', p, g, gunAyarla(p.yil, 2, p.oran.gun.dkv)); const T = K.had('dkv', aySon(p.yil, p.ay)); const t = K.iste('tek', 'Kapsama giren başka konutun var mı? (en düşük değerli tek konut muaf)', { tur: 'sec', secenek: EH }); const d = K.iste('deger', 'Vergiye tabi konutun bina vergi değeri (TL)', { ipucu: T ? `Sınır ${TL(T[0][0])}` : `${p.yil} sınırı uygulamaya işlenmedi` }); const h = K.iste('hisse', 'Hissen (%)', { ipucu: 'Tamamı seninse 100' }); if (h !== null && (h > 100 || h <= 0)) K.kilitle('Hisse 0 ile 100 arasında olmalı.');
     if (t === 'hayir') { K.not('Kapsama giren tek konut muaftır; beyanname verilmez.'); K.b.kilit = []; return K.bitir({ gerekmez: true }); } const tam = hep(d, T) ? dkvHesap(d, T) : null; const v = hep(tam, h) ? r2(tam * h / 100) : null; K.satir('d', 'Bina vergi değeri', d, { kaynak: 'giris' }); K.satir('tam', 'Konutun toplam vergisi (binde 3 / 6 / 10)', tam, { f: T ? `ROUND(${T.map(([a, o], i) => `MAX(0,{d}-${a})*${(o - (i ? T[i - 1][1] : 0)) / 1000}`).join('+')},2)` : '' }); K.satir('ode', 'Hissene düşen vergi', v, { f: `ROUND({tam}*${h || 0}/100,2)`, kalin: true }); K.satir('tak', 'Taksit (Şubat ve Ağustos sonu)', v === null ? null : r2(v / 2), { f: 'ROUND({ode}/2,2)' }); K.yer('Taşınmaz Bilgileri', 'Bina vergi değeri', d); K.yer('Taşınmaz Bilgileri', 'Hisse oranı', h === null ? null : `%${h}`); K.yer('Vergi Bildirimi', 'Hesaplanan vergi', v); sonucYaz(K, 'Yıllık değerli konut vergisi', v); return K.bitir();
   }
   const vivHesap = (m, tur, V = B26.viv) => { let k = m; let t = 0; V[tur].forEach((o, i) => { const d = i < V.dilim.length ? Math.min(k, V.dilim[i]) : k; t += d * o / 100; k -= d; }); return r2(t); };
@@ -573,6 +573,8 @@
   function hadMetni(h) {
     if (h.durum !== 'kesin') return 'Bekliyor'; const d = h.deger; const n = (x) => x.toLocaleString('tr-TR', { minimumFractionDigits: h.birim === 'TL' && x % 1 ? 2 : 0, maximumFractionDigits: 2 });
     if (h.anahtar === 'kv.uretim') return d.oran ? `%${n(d.oran)}; zirai üretim dahil, ${d.haric.join(', ')} hariç` : `${d.puan} puan indirim`; if (h.anahtar === 'vuk.earsiv' && !d) return 'Sınır kalktı: tutarına bakılmaksızın e-Arşiv';
+    if (h.anahtar === 'gv.tarife' || h.anahtar === 'gv.tarifeUcret') return d.map(([, oran], i) => (d[i + 1] ? `${n(d[i + 1][0])} TL'ye kadar %${oran}` : `üzeri %${oran}`)).join('; ');
+    if (h.anahtar === 'vuk.bilanco') return `alış ${n(d.alis)} TL; satış ${n(d.satis)} TL; hizmet ${n(d.hizmet)} TL`;
     return typeof d === 'string' ? d : typeof d !== 'number' ? 'Tarife' : { TL: `${n(d)} TL`, '%': `%${n(d)}`, puan: `${n(d)} puan`, binde: `binde ${n(d)}` }[h.birim] || n(d);
   }
   const gunTr = (t) => t.split('-').reverse().join('.'); const hadSure = (h) => (h.bitis ? `${gunTr(h.baslangic)} – ${gunTr(h.bitis)}` : `${gunTr(h.baslangic)}'den itibaren`);
@@ -583,7 +585,7 @@
     const miz = (k, y) => { const c = (h) => `SUMIFS(Mizan!$${h}$2:$${h}$${n},Mizan!$A$2:$A$${n},"${k}*")`; return y === 'B' ? `(${c('E')}-${c('F')})` : `(${c('F')}-${c('E')})`; };
     const sayfa = (b) => { const yer = new Map(b.satirlar.map((x, i) => [x.k, i + 2])); return { ad: kisa[b.id], sutunlar: [T('Satır', 'metin'), T('Tutar'), T('Kaynak', 'metin')], satirlar: b.satirlar.map((x) => { let f = (b.kilitli && x.v === null) || (!s.liste.length && /\[\d+:/.test(x.f)) ? '' : x.f; if (f) f = f.replace(/\{(\w+)\}/g, (_, k) => (yer.has(k) ? `B${yer.get(k)}` : '0')).replace(/\[(\d+):([AB])\]/g, (_, k, y) => miz(k, y)); return [x.ad, x.v === null ? { v: 'EKSİK BİLGİ', t: 'metin' } : { v: x.v, t: x.t, ...(f ? { f } : {}) }, { mizan: 'Mizan/muavin', giris: 'Kullanıcı girişi', sabit: 'Mevzuat', hesap: 'Formül' }[x.kaynak]]; }) }; };
     const bey = s.beyan.filter((b) => !b.gerekmez); const say = [{ ad: 'Özet', sutunlar: [T('Beyanname', 'metin'), T('Son gün', 'tarih'), T('Durum', 'metin'), T('Sonuç', 'metin'), T('Tutar')], satirlar: bey.map((b) => [b.ad, b.sure.son || null, b.kilitli ? `KİLİTLİ: ${b.kilit.length} eksik/hata` : 'Taslak hazır', b.sonuc ? b.sonuc.ad : '', b.sonuc ? b.sonuc.v : null]) }, ...bey.filter((b) => b.satirlar.length).map(sayfa)];
-    if (s.gelecekYil) say.splice(1, 0, { ad: 'Had Durumu', sutunlar: [T('Durum', 'metin'), T('Kural / had', 'metin'), T(`${s.p.yil} değeri`, 'metin'), T('Geçerlilik', 'metin'), T('Kaynak', 'metin')], satirlar: [...s.hadler.kesin.map((h) => ['Kesinleşti', h.ad, hadMetni(h), hadSure(h), h.kaynak]), ...s.hadler.bekliyor.map((h) => ['Bekliyor: hesap yapılmaz', h.ad, '', '', `Beklenen: ${h.kaynak}`])] });
+    if (s.gelecekYil) say.splice(1, 0, { ad: 'Had Durumu', sutunlar: [T('Durum', 'metin'), T('Kural / had', 'metin'), T(`${s.p.yil} değeri`, 'metin'), T('Geçerlilik', 'metin'), T('Kaynak', 'metin')], satirlar: [...s.hadler.kesin.map((h) => ['Kesinleşti', h.ad, hadMetni(h), hadSure(h), h.kaynak]), ...s.hadler.bekliyor.map((h) => ['İşlenmedi: hesap yapılmaz', h.ad, '', '', `Dayanak: ${h.kaynak}`])] });
     if (s.fisler.length) { const l = s.fisler.flatMap((f, i) => f.satirlar.map((x) => ({ ...x, fis: `${i + 1} ${f.ad}`, not: [f.tarih, x.not].filter(Boolean).join(' · ') }))); say.push({ ...xy.yevmiyeSayfalari(l, 'Fişler')[0], ad: 'Fişler' }); }
     if (s.capraz.length) say.push({ ad: 'Çapraz Kontrol', sutunlar: [T('Beyanname', 'metin'), T('Kontrol', 'metin'), T('Beyanname tutarı'), T('Mizan tutarı'), T('Fark'), T('Durum', 'metin'), T('Açıklama', 'metin')], satirlar: s.capraz.map((c, i) => [c.beyanname, c.ad, c.beyan, c.mizan, c.fark === null ? null : { v: c.fark, f: `ROUND(C${i + 2}-D${i + 2},2)` }, { tamam: 'Uyumlu', hata: 'FARK VAR', eksik: 'Eksik bilgi', uyari: 'Kontrol et', bilgi: 'Uyumlu (bilgi)' }[c.durum], c.aciklama]) });
     const reh = bey.flatMap((b) => b.rehber.map((r) => [b.ad, r.kulakcik, r.satir, r.v === null ? { v: 'EKSİK', t: 'metin' } : typeof r.v === 'string' ? { v: r.v, t: 'metin' } : { v: r.v, t: 'tl' }])); say.push({ ad: 'BDP Rehberi', sutunlar: [T('Beyanname', 'metin'), T('Kulakçık / tablo', 'metin'), T('Satır', 'metin'), T('Yazılacak değer')], satirlar: reh });

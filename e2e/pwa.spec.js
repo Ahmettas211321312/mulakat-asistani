@@ -250,6 +250,28 @@ test('Telefonda mali tablolar, iki dönem ve yeniden sınıflandırma: seçenek 
 });
 
 /* ---------- Çevrimdışı ---------- */
+test('Telefonda 2027: had tablosu aynı tek kaynaktan; Teklif tarifesi işlenmiş güncel yılla açılır ve 2027 bordrosuyla hesaplar, elle seçilen yıl telefonda saklanır; Stüdyo bordrosu 2027 asgari ücretini verir', async ({ tel }) => {
+  const { pencere } = tel; const FIN = require('../renderer/finans.js'); const aktif = FIN.aktifYil(gunIso());
+  await test.step('Had tablosu: PWA paketindeki tek kaynak 2027 tutarlarını taşır', async () => {
+    const t = await pencere.evaluate(() => { const M = window.TR_MUHASEBE_2026; const d = (k, g) => M.hadDegeri(k, g); return [M.HAD_KONTROL, d('ucret.brut', '2027-01-01'), d('ucret.net', '2027-01-01'), d('sgk.tavan', '2027-01-01'), d('gv.tarifeUcret', '2027-01-01')[3][0], d('vuk.fatura', '2027-01-05'), d('binek.kira', '2027-01-05'), d('vuk.earsiv', '2027-06-01'), d('vuk.earsiv', '2028-01-01'), d('vuk.fatura', '2026-12-31'), M.hadDurumu(2027).bekliyor.length]; });
+    expect(t).toEqual(['2027-01-01', 42966, 36521.1, 386694, 1900000, 15000, 58000, 5000, 0, 12000, 7]);
+  });
+  await test.step('Teklif: 2026\'da yazılmış eski ayar yılı 2026\'da tutmaz; 2027\'de 120.000 brütün Ocak neti 91.593,48; tablo yana taşmaz', async () => {
+    await pencere.evaluate(() => { store.set('teklifler', [{ id: 't1', ad: 'Kaya Tekstil', tur: 'brut', maas: 120000, ts: 1 }, { id: 't2', ad: 'Setur', tur: 'net', maas: 95000, ts: 2 }]); store.set('teklifAyar', { yil: 2026, hedef: 95000 }); }); // eslint-disable-line no-undef
+    await pencere.locator('#provaBtn').click(); await pencere.locator('#alt_teklif').click(); const k = pencere.locator('#bolum_teklif'); await expect(k).toBeVisible(); const yil = k.locator('label', { hasText: 'Yıl' }).locator('select');
+    if (gunIso() >= '2027-01-01') expect(aktif, '2027 tarifesi işlendi').toBeGreaterThanOrEqual(2027); await expect(yil).toHaveValue(String(aktif)); await expect(k.locator('label', { hasText: 'Hedef aylık net' }).locator('input')).toHaveValue('95.000');
+    await yil.selectOption('2027'); await expect(k).toContainText('2027 · Ocak–Aralık (12 ay)'); await expect(k).not.toContainText('Hesaplanamayan teklif'); const satirlar = k.locator('.st-tablo').first().locator('tbody tr'); await expect(satirlar).toHaveCount(2);
+    await expect(satirlar.first()).toContainText('Setur (net)'); await expect(satirlar.nth(1)).toContainText('91.593,48'); await expect(satirlar.nth(1)).toContainText('1.009.154,39'); await expect(satirlar.nth(1)).toContainText('-130.845,61'); expect(await tasma(pencere)).toBeLessThanOrEqual(0);
+    await expect.poll(async () => { const a = await depo(pencere, 'teklifAyar'); return a ? [a.yil, a.yilElle] : null; }, { message: 'seçilen yıl telefonun deposunda; açılış yılıysa elle seçim işareti yok' }).toEqual([2027, aktif !== 2027]);
+    await yil.selectOption('2026'); await expect(k).toContainText('2026 · Ocak–Aralık (12 ay)'); await expect(satirlar.nth(1)).toContainText('980.980,03'); await expect.poll(async () => { const a = await depo(pencere, 'teklifAyar'); return [a.yil, a.yilElle]; }, { message: 'açılış yılından farklı yıl elle seçim olarak saklanır' }).toEqual([2026, aktif !== 2026]);
+    await pencere.reload(); await expect(pencere.locator('#menuBtn')).toBeVisible(); await pencere.locator('#provaBtn').click(); await pencere.locator('#alt_teklif').click(); await expect(pencere.locator('#bolum_teklif').locator('label', { hasText: 'Yıl' }).locator('select'), 'elle seçilen yıl yenilemeden sonra korunur').toHaveValue('2026');
+  });
+  await test.step('Stüdyo: bordro şablonu güncel yılla açılır; 2027 asgari ücreti 42.966,00 → 36.521,10', async () => {
+    await pencere.locator('#studyoBtn').click(); await pencere.locator('#alt_studyo').click(); const s = pencere.locator('#studyoPanel'); await s.locator('summary', { hasText: 'Finans şablonları' }).click(); await s.locator('#studyoSablon').selectOption('bordro');
+    const f = s.locator('#studyoSablonForm'); const yil = f.locator('label', { hasText: 'Yıl' }).locator('select'); await expect(yil).toHaveValue(String(aktif)); await yil.selectOption('2027'); await f.locator('label', { hasText: 'Aylık brüt' }).locator('input').fill('42.966'); await s.locator('#studyoHesapla').click();
+    const sonuc = s.locator('#studyoSonuc'); await expect(sonuc).toContainText('Ocak net36.521,10'); await expect(sonuc).toContainText('SGK tavanı 386.694 TL'); expect(await tasma(pencere)).toBeLessThanOrEqual(0);
+  });
+});
 test('Çevrimdışı: sunucu kapanınca uygulama önbellekten açılır; kayıtlar yerinde, tembel modül ve Excel bileşeni ağ olmadan çalışır', async ({ tel }) => {
   const { app, pencere, adres } = tel; const bildirim = pencere.locator('#toastBar'); const sunucu = () => new Promise((r) => { require('http').get(adres, (y) => { y.resume(); r('açık'); }).on('error', () => r('kapalı')); });
   await pencere.evaluate((t) => { store.set('basvurular', [{ id: 'b1', sirket: 'Setur', pozisyon: 'Muhasebe Uzmanı', asama: 'teknik', tarih: t, ts: 1 }]); }, gunIso(3)); // eslint-disable-line no-undef

@@ -10,7 +10,7 @@
  * - Karma blokta (diger_hesap_vergiler) yalnızca soruyla eşleşen alt maddeler eklenir.
  * - needsLiveCheck(soru): yalnızca değişebilen güncel had/oran/ceza sorularında true.
  * - Tarayıcıda window.TR_MUHASEBE_2026, Node'da module.exports (birim test için).
- * - İçerik 22.12.2026 itibarıyla doğrulanmıştır; mevzuat değişirse ilgili bloğun
+ * - İçerik 01.01.2027 itibarıyla doğrulanmıştır (2027 tarifesi ve hadleri: RG 25.12.2026 ve 31.12.2026/33477 5. Mük.); mevzuat değişirse ilgili bloğun
  *   codes/steps metnini güncellemek yeterlidir.
  */
 (function (root, factory) {
@@ -20,8 +20,8 @@
 }(typeof self !== 'undefined' ? self : this, function () {
   'use strict';
 
-  const VERSION = '2026.12-v19';
-  const VERIFIED_AT = '2026-12-24';   // içeriğin son doğrulandığı gün
+  const VERSION = '2027.01-v20';
+  const VERIFIED_AT = '2027-01-01';   // içeriğin son doğrulandığı gün
 
   /*
    * Süreli kurallar: bitiş tarihi geçince açılışta uyarı verilir, ilgili bloğa
@@ -29,10 +29,10 @@
    */
   const EXPIRING = [
     // key: onaylı bir düzeltme bu ifadeyi değiştirdiyse kural güncellenmiş sayılır ve uyarı kalkar
-    { block: 'binek_gider_kisiti', until: '2026-12-31', label: 'Binek araç 2026 gider/amortisman tutarları (2027 tutarları GVK tebliğiyle)', key: '46.000' },
+    { block: 'binek_gider_kisiti', until: '2027-12-31', label: 'Binek araç 2027 gider/amortisman tutarları (2028 tutarları GVK tebliğiyle)', key: '58.000' },
     { block: 'dis_ticaret', until: '2027-01-31', label: 'İBKB %35 zorunlu döviz satışı', part: 'ihracat', key: '31.01.2027' },
     { block: 'diger_hesap_vergiler', until: '2027-12-31', label: 'Konaklama Vergisi %1 indirimli oran', part: 'konaklama', key: '31.12.2027' },
-    { block: 'bordro_detay', until: '2026-12-31', label: 'Ücret gelir vergisi tarifesi 2026 (2027 dilimleri GVK tebliğiyle)', part: 'brut_net', key: '2027 dilimleri' },
+    { block: 'bordro_detay', until: '2027-12-31', label: 'Ücret gelir vergisi tarifesi 2027 (2028 dilimleri GVK tebliğiyle)', part: 'brut_net', key: '240.000' },
     { block: 'bordro_detay', until: '2027-12-31', label: 'İmalatta 5 puan SGK indirimi (12145 sayılı CK)', part: 'brut_net', key: '31.12.2027' },
     { block: 'vergi_uygulama', until: '2027-12-31', label: 'TTK 376 kur farkı zararı istisnası', part: 'ttk376', key: '1.1.2028' },
     { block: 'kurumlar_vergisi', until: '2027-12-31', label: 'VUK enflasyon düzeltmesi ertelemesi (2025-2027)', note: 'enflasyon', key: '2027' },
@@ -777,14 +777,14 @@
     {
       id: 'efatura_earsiv',
       title: 'e-Fatura, e-Arşiv ve e-İrsaliye',
-      strip: 'VUK 231/5: 7 gün düzenleme (ay sarkmaz) · Ticari ret: 8 gün · Temelde KEP · Tutarsız e-Arşiv: bilanço 2026, işletme 2027',
+      strip: 'VUK 231/5: 7 gün düzenleme (ay sarkmaz) · Ticari ret: 8 gün · Temelde KEP · e-Arşiv: işletme 2027\'de 5.000 TL üstü, 2028 tümü',
       codesLabel: 'ZORUNLU BELGE VE SÜRELER',
       codes: '7 gün fatura süresi (VUK md. 231/5), Temel / Ticari e-Fatura (8 gün sistem içi kabul/ret), GİB İptal/İtiraz Portalı ve KEP, 2026 bilanço usulünde tutarsız e-Arşiv, e-İrsaliye',
       steps: [
         'VUK md. 231/5: fatura, teslim veya hizmet ifasından itibaren azami 7 gün içinde düzenlenir (KDV teslim ayına aittir); sevkten önce e-İrsaliye düzenlenip fiili sevk zamanı yazılır.',
         'Temel e-Fatura teknik hata yoksa alıcıya ulaştığı an kabul edilmiş sayılır ve sistem içinden reddedilemez; itiraz 8 gün içinde KEP, noter veya GİB İptal/İtiraz Portalı ile yapılır.',
         'Ticari e-Faturada alıcının sistem üzerinden 8 gün içinde kabul veya ret hakkı vardır; yanıt verilmezse kabul edilmiş sayılır, sonrasında iade faturası kesilir.',
-        'Bilanço esasında 1.1.2026\'dan, basit usul/işletme hesabında 1.1.2027\'den (3.000 TL kağıt istisnası 31.12.2026\'da biter) tutar sınırı olmaksızın tüm faturalar e-Fatura/e-Arşiv düzenlenir; ihlalde VUK 353/1 özel usulsüzlük cezası.'
+        'Bilanço esasında 1.1.2026\'dan tüm faturalar e-Fatura/e-Arşiv\'dir; basit usul/işletme hesabında 2027\'de vergiler dahil 5.000 TL\'yi aşan fatura e-Arşiv, 1.1.2028\'den tümü (603 sıra no.lu VUK GT); ihlalde VUK 353/1 özel usulsüzlük cezası.'
       ],
       forbid: [
         { label: 'Temel e-Fatura sistem içinden reddedilir deniyor (yanlış — yalnız Ticari reddedilir)', re: /temel (e-?)?fatura[^.]{0,45}sistem (üzerinden|içinden) reddedil(ir|ebilir)/i },
@@ -800,14 +800,14 @@
     {
       id: 'binek_gider_kisiti',
       title: 'Binek Araç Gider ve KDV Kısıtlaması',
-      strip: 'GVK 40/5: 770/760 %70+%30 KKEG · 191 yalnız %70, %30 KDV indirilmez (KDVK 30/d) · 950/951 · GVK 40/1 kira 46B',
+      strip: 'GVK 40/5: 770/760 %70+%30 KKEG · 191 yalnız %70, %30 KDV indirilmez (KDVK 30/d) · 950/951 · GVK 40/1 kira 58B',
       mustCodes: ['770|760', '191', '254', '257', '950|951'], // 320/102 karşı bacak metinde var, zorunlu değil
       codes: '770/760 (%70 + %30 KKEG alt hesabı) ve 191 (%70 KDV) (B), 320/102 (A); 254 Taşıtlar, 257 Birikmiş Amortismanlar, 950/951 KKEG nazım',
       steps: [
         'GVK md. 40/5 (serbest meslek 68/5): kiralama/işletme işi olmayanlarda yakıt, bakım, sigorta giderinin %70\'i indirilir; %30\'u 770/760 KKEG alt hesabına ve 950 (B) / 951 (A) nazıma yazılır.',
         'KDVK md. 30/d: %30 KKEG ve tavan aşımı KDV\'si 191\'de indirilmez (KKEG); MTV\'nin tamamı MTVK md. 14 gereği KKEG\'dir.',
-        'GVK md. 40/1: 2026 aylık kira tavanı 46.000 TL (KDV hariç; aşan kira ve KDV KKEG). Alışta KDVK md. 30/b ile KDV indirilmez; ÖTV+KDV gider tavanı 1.200.000 TL.',
-        'Araç tam iktisap bedeliyle 254 Taşıtlar\'a (B) alınır; gider amortismanı GVK md. 40/7 (vergisiz 1.380.000 TL, ÖTV+KDV dahil 2.600.000 TL; serbest meslek 68/4) ile sınırlıdır (aşan KKEG); VUK md. 320 kıst amortisman (770/760 B, 257 A) ayrılır, ilk yıl kalanı 5. yılda itfa edilir.'
+        'GVK md. 40/1: 2027 aylık kira tavanı 58.000 TL (2026: 46.000 TL; KDV hariç, aşanı ve KDV\'si KKEG). Alışta KDV indirilmez (KDVK md. 30/b); ÖTV+KDV gider tavanı 1.500.000 TL (2026: 1.200.000 TL).',
+        'Araç tam iktisap bedeliyle 254 Taşıtlar\'a (B) alınır; GVK md. 40/7 amortisman sınırı vergisiz 1.700.000, ÖTV+KDV dahil 3.300.000 TL (2026: 1.380.000 TL ve 2.600.000 TL; serbest meslek 68/4), aşan KKEG; VUK md. 320 kıst amortisman (770/760 B, 257 A) ayrılır, ilk yıl kalanı 5. yılda itfa edilir.'
       ],
       forbid: [
         { label: 'Binek araç kira tavanı VUK\'a dayandırılıyor (yanlış — GVK md. 40/1)', re: /vuk'?un belirlediği[^.]{0,25}kira tavan|vuk uyarınca[^.]{0,25}kira tavan/i },
@@ -981,11 +981,12 @@
           text: 'Gecikme zammı (6183 sayılı Kanun md. 51): 27.11.2026\'dan itibaren aylık %3,2\'dir (12028 sayılı CK, önceden %3,7); gecikme faizi ve pişmanlık zammı da bu orana bağlıdır. Tecil faizi yıllık %29\'dur (önceden %39). Eski borçta oran değişmeden önceki aylara eski oran uygulanır. Ödenen gecikme zammı KKEG\'dir: 689 (B) / 102 (A), nazımda 950/951. Oranlar yıl içinde değişebilir; ödeme günü GİB\'den teyit edilir.',
           keys: [['gecikme zammi', 12], ['gecikme faizi', 12], ['tecil faizi', 12], ['pismanlik zammi', 9]] },
         { group: 'detay', id: 'hadler',
-          // 2027 tutarı sorulunca (binek, tarife, damga, ceza, harç…) asıl konunun yanına "tebliğ çıkmadan kesin söylenmez" kuralı da gelir. Kesinleşenler (asgari ücret, SGK, e-Arşiv) ve anahtarı zaten bu maddede olanlar hariç
-          when: (n) => (/ 2027 /.test(n) && / (sinir|siniri\w*|sinirlar\w*|haddi\w*|hadler\w*|tavan\w*|dilim\w*|tarife\w*|harci|harclar\w*|usulsuzluk) /.test(n) && !/ (sgk|prim|asgari ucret|kidem|e arsiv|fatura|demirbas|dogrudan gider|maas|beklenti|butce|hedef|kariyer)/.test(n) ? 5 : 0),
-          strip: '2026: fatura ve doğrudan gider sınırı 12.000 TL · YDO %27,83 · 2027 hadleri tebliğle kesinleşir',
-          text: 'Yıllık hadler: 2026\'da fatura düzenleme (VUK md. 232) ve doğrudan gider yazma (VUK md. 313) sınırı 12.000 TL\'dir. Hadler her yıl yeniden değerleme oranıyla artar; 2026 oranı %27,83\'tür (599 sıra no.lu VUK Tebliği, RG 24.11.2026). 2027 tutarları Resmî Gazete\'deki yıl sonu tebliğleriyle kesinleşir; tebliğ çıkmadan hesaplanan rakam kesin had gibi söylenmez.',
-          keys: [['vuk had', 10], ['yillik had', 10], ['fatura duzenleme sinir', 14], ['fatura duzenleme had', 14], ['fatura kesme sinir', 14], ['dogrudan gider', 8], ['demirbas sinir', 10], ['demirbas had', 10]] },
+          // 2027 haddi sorulunca (tarife, damga, ceza, harç…) asıl konunun yanına bu madde de gelir: işlenen tutarlar burada yazar, işlenmeyenler için "tahminle kesin had gibi söylenmez"
+          // kuralı. Tutarı kendi bloğunda yazanlar (asgari ücret, SGK, e-Arşiv, binek) ve anahtarı zaten bu maddede olanlar hariç
+          when: (n) => (/ 2027 /.test(n) && / (sinir|siniri\w*|sinirlar\w*|haddi\w*|hadler\w*|tavan\w*|dilim\w*|tarife\w*|harci|harclar\w*|usulsuzluk) /.test(n) && !/ (sgk|prim|asgari ucret|kidem|e arsiv|binek|fatura|demirbas|dogrudan gider|gelir vergisi dilim|gelir vergisi tarife|maas|beklenti|butce|hedef|kariyer)/.test(n) ? 5 : 0),
+          strip: '2027: fatura ve doğrudan gider sınırı 15.000 TL (2026: 12.000) · GV ilk dilim 240.000 · YDO %27,83',
+          text: 'Yıllık hadler: fatura düzenleme (VUK md. 232) ve doğrudan gider yazma (VUK md. 313) sınırı 12.000 TL\'den 2027\'de 15.000 TL\'ye çıktı; şüpheli alacakta küçük alacak sınırı 31.000 TL, bilanço esası hadleri alış 3.100.000, satış 4.400.000, hizmet 1.500.000 TL\'dir (602 sıra no.lu VUK Tebliği). 2027 gelir vergisi dilimleri 240.000, 500.000, 1.270.000 (ücrette 1.900.000) ve 6.700.000 TL; günlük yemek istisnası 380 TL, ulaşım 200 TL, vergiye uyumlu mükellef indirimi üst sınırı 15.000.000 TL\'dir (337 seri no.lu GVK Tebliği). Hadler yeniden değerleme oranıyla (2026: %27,83) artar. Burada yazmayan 2027 tutarı (damga üst sınırı, özel usulsüzlük cezası, harç) tahminle kesin had gibi söylenmez; tebliğden teyit edilir.',
+          keys: [['vuk had', 10], ['yillik had', 10], ['fatura duzenleme sinir', 14], ['fatura duzenleme had', 14], ['fatura kesme sinir', 14], ['dogrudan gider', 8], ['demirbas sinir', 10], ['demirbas had', 10], ['yemek istisna', 12], ['yemek bedeli istisna', 12], ['ulasim istisna', 12], ['yol istisna', 12], ['bilanco esasi had', 12], ['defter tutma had', 12], ['gelir vergisi dilim', 6], ['gelir vergisi tarife', 6], ['uyumlu mukellef indirimi ust', 12]] },
         { group: 'detay', id: 'inceleme',
           strip: 'Defter ibrazı en az 15 gün · Tam inceleme 1 yıl, sınırlı 6 ay · Zamanaşımı 5 yıl (VUK 114) · TTK saklama 10 yıl',
           text: 'Vergi incelemesi: incelemeye başlama tutanağı düzenlenir, defter ve belge ibrazı için en az 15 gün süre verilir; tam inceleme 1 yıl, sınırlı inceleme 6 ay içinde bitirilir (VUK md. 140). Tarh zamanaşımı vergiyi doğuran olayı izleyen yıl başından 5 yıldır (VUK md. 114); belgeler VUK\'a göre 5, TTK md. 82\'ye göre 10 yıl saklanır. Hazırlıkta mizan, beyanname ve e-Defter uyumu kontrol edilir, istenen belge tek elden ve tutanakla verilir, itiraz tutanağa yazdırılır.',
@@ -1138,7 +1139,7 @@
           when: (n) => (/ (imalat|uretim|uretic|sanayi|manufactur)/.test(n) && / (sgk|prim|primi\w*|sigorta|social security) /.test(n) && / (tesvik|puan|indirim|destek|incentive|discount)/.test(n) ? 13 : 0),
           strip: 'Net = brüt − SGK %14 − işsizlik %1 − GV − damga ‰7,59 · İşveren %23,75; Hazine desteğiyle %21,75, imalatta %18,75',
           mustCodes: ['335', '360', '361'],
-          text: 'Brütten nete: brüt ücretten SGK işçi payı %14 ve işsizlik %1 düşülür, kalan matraha artan oranlı gelir vergisi (GVK md. 103; 2027 dilimleri yıl sonu tebliğiyle kesinleşir), brüt ücrete binde 7,59 damga vergisi uygulanır; asgari ücrete isabet eden vergi istisnadır. İşveren payı %21,75 SGK + %2 işsizlik = %23,75\'tir (7566 sayılı Kanun, RG 19.12.2025). Hazine teşviki (5510 md. 81/ı): primini süresinde ödeyen özel sektörde 2 puan (yük %21,75), imalatta 31.12.2027\'ye kadar 5 puan (%18,75; 12145 sayılı CK, RG 24.12.2026). 2026 prim tavanı asgari ücretin 9 katıdır (297.270 TL), 2027\'de 386.694 TL olur. Kayıt 770 (B) / 335 + 360 + 361 (A). Netten brüte aynı hesap tersine çözülür.',
+          text: 'Brütten nete: brüt ücretten SGK işçi payı %14 ve işsizlik %1 düşülür, kalan matraha artan oranlı gelir vergisi (GVK md. 103; 2027 ücret dilimleri 240.000, 500.000, 1.900.000 ve 6.700.000 TL; %15-%40), brüt ücrete binde 7,59 damga vergisi uygulanır; asgari ücrete isabet eden vergi istisnadır. İşveren payı %21,75 SGK + %2 işsizlik = %23,75\'tir (7566 sayılı Kanun, RG 19.12.2025). Hazine teşviki (5510 md. 81/ı): primini süresinde ödeyen özel sektörde 2 puan (yük %21,75), imalatta 31.12.2027\'ye kadar 5 puan (%18,75; 12145 sayılı CK, RG 24.12.2026). Prim tavanı asgari ücretin 9 katıdır: 2027\'de 386.694 TL (2026: 297.270 TL). Kayıt 770 (B) / 335 + 360 + 361 (A). Netten brüte aynı hesap tersine çözülür.',
           keys: [['brutten net', 11], ['netten brut', 11], ['brut net', 9], ['net maas', 9], ['sgk prim oran', 11], ['prim orani', 8], ['sgk tavan', 9], ['isveren maliyet', 9], ['isveren pay', 8], ['gross to net', 10], ['sgk tesvik', 9], ['prim tesvik', 13], ['prim indirim', 13], ['5 puan sgk', 13], ['5 puanlik sgk', 13]] },
         { group: 'detay', id: 'asgari_ucret',
           strip: 'Asgari ücret 2026: net 28.075,50 / brüt 33.030 · 2027: net 36.521,10 / brüt 42.966 (RG 25.12.2026) · tavan 9 kat',
@@ -2294,14 +2295,16 @@
    * Her değer KENDİ geçerlilik aralığı ve kesinleşme durumuyla durur; "hangi yıl" diye tek bir bayrak yoktur:
    *   { deger, yil, baslangic, bitis, durum: 'kesin' | 'bekliyor', kaynak }
    *   - Değer, işlemin TARİHİNE göre hadBul(anahtar, tarih) ile seçilir. bitis null: değiştirilene kadar geçerli.
-   *   - 'bekliyor': tutar Resmî Gazete'de yayımlanmadı. deger her zaman null'dır; yeniden değerleme oranıyla tahmin yazılmaz,
-   *     o tutara bağlı fiş ve beyanname kilitli kalır.
+   *   - 'bekliyor': tutar bu tabloya işlenmedi (Resmî Gazete'de yayımlanmadı ya da yayımlandı ama resmî rakam buraya girilmedi).
+   *     deger her zaman null'dır; yeniden değerleme oranıyla tahmin yazılmaz, o tutara bağlı fiş ve beyanname kilitli kalır.
    *   - Tebliğ çıkınca yalnız ilgili 'bekliyor' kaydına deger ve kaynak yazılır, durum 'kesin' olur; eski yılın kaydı silinmez.
    *   - Tablo 1.1.2026'dan başlar: daha eski tarih için kayıt yoktur, hadBul null döner.
    */
-  // 28.12.2026 kontrolü: 2027 gelir vergisi tarifesi, binek araç sınırları, VUK hadleri, damga üst sınırı ve harç tarifesi tebliğleri henüz yayımlanmadı
-  // (geçen yıl 31 Aralık mükerrer sayısında çıktı). Yayımlanana kadar ilgili kayıtlar 'bekliyor' kalır; yeniden değerleme oranıyla tahmin yazılmaz
-  const HAD_KONTROL = '2026-12-28'; // tablonun Resmî Gazete ile son karşılaştırıldığı gün
+  // 01.01.2027 kontrolü: 2027 gelir vergisi tarifesi, yemek/ulaşım istisnası, vergiye uyumlu mükellef indirimi ve binek araç sınırları (337 S.No. GVK GT),
+  // VUK hadleri (602 S.No. VUK GT) ve e-Arşiv sınırı (603 S.No. VUK GT) RG 31.12.2026/33477 5. Mükerrer'den işlendi.
+  // Rakamı buraya girilmeyen 2027 tutarları (özel usulsüzlük cezası, damga üst sınırı, harç tarifesi, KDV iade alt sınırı, değerli konut ve veraset
+  // tarifeleri, asgari ücret desteği) 'bekliyor' kalır: yeniden değerleme oranıyla tahmin yazılmaz, resmî rakam girilince 'kesin' olur
+  const HAD_KONTROL = '2027-01-01'; // tablonun Resmî Gazete ile son karşılaştırıldığı gün
   const dondur = (x) => { if (x && typeof x === 'object' && !Object.isFrozen(x)) { Object.values(x).forEach(dondur); Object.freeze(x); } return x; };
   const kesin = (deger, kaynak, baslangic, bitis = null) => ({ deger, yil: Number(baslangic.slice(0, 4)), baslangic, bitis, durum: 'kesin', kaynak });
   const surekli = (deger, kaynak) => kesin(deger, kaynak, '2026-01-01');
@@ -2313,14 +2316,19 @@
     // Asgari ücret ve SGK
     'ucret.brut': had('Brüt asgari ücret (aylık)', 'TL', y26(33030, 'Asgari Ücret Tespit Komisyonu Kararı'), y27(42966, 'Asgari Ücret Tespit Komisyonu Kararı 2026/1 (RG 25.12.2026/33471)')),
     'ucret.net': had('Net asgari ücret (aylık)', 'TL', y26(28075.50, 'Asgari Ücret Tespit Komisyonu Kararı'), y27(36521.10, 'Asgari Ücret Tespit Komisyonu Kararı 2026/1 (RG 25.12.2026/33471)')),
+    'ucret.gunluk': had('Brüt asgari ücret (günlük)', 'TL', y26(1101, 'Asgari Ücret Tespit Komisyonu Kararı'), y27(1432.20, 'Asgari Ücret Tespit Komisyonu Kararı 2026/1 (RG 25.12.2026/33471)')),
     'ucret.destek': had('Asgari ücret desteği', 'TL', bekle27('Komisyonun önerisi 2.270 TL; yasal düzenleme çıkmadan hesaba katılmaz', { oneri: 2270 })),
     'sgk.tavan': had('SGK prime esas kazanç tavanı (aylık)', 'TL', y26(297270, '5510 md. 82: asgari ücretin 9 katı'), y27(386694, '5510 md. 82: asgari ücretin 9 katı')),
+    'sgk.taban': had('SGK prime esas kazanç tabanı (aylık)', 'TL', y26(33030, '5510 md. 82: brüt asgari ücret'), y27(42966, '5510 md. 82: brüt asgari ücret')),
     'sgk.imalatPuan': had('İmalatta SGK işveren indirimi', 'puan', kesin(5, '5510 geçici md. 108 (12145 s. CK, RG 24.12.2026/33470)', '2026-01-01', '2027-12-31')),
     'sgk.genelPuan': had('Diğer sektörlerde SGK işveren indirimi', 'puan', surekli(2, '5510 md. 81/ı')),
     // Gelir ve kurumlar vergisi
-    'gv.tarife': had('Gelir vergisi tarifesi (ücret dışı)', 'dilim', y26([[0, 15], [190000, 20], [400000, 27], [1000000, 35], [5300000, 40]], 'GVK md. 103 (332 S.No. GVK GT)'), bekle27('Gelir Vergisi Genel Tebliği')),
-    'gv.tarifeUcret': had('Gelir vergisi tarifesi (ücret)', 'dilim', y26([[0, 15], [190000, 20], [400000, 27], [1500000, 35], [5300000, 40]], 'GVK md. 103 (332 S.No. GVK GT)'), bekle27('Gelir Vergisi Genel Tebliği')),
+    'gv.tarife': had('Gelir vergisi tarifesi (ücret dışı)', 'dilim', y26([[0, 15], [190000, 20], [400000, 27], [1000000, 35], [5300000, 40]], 'GVK md. 103 (332 S.No. GVK GT)'), y27([[0, 15], [240000, 20], [500000, 27], [1270000, 35], [6700000, 40]], 'GVK md. 103 (337 S.No. GVK GT, RG 31.12.2026/33477 5. Mük.)')),
+    'gv.tarifeUcret': had('Gelir vergisi tarifesi (ücret)', 'dilim', y26([[0, 15], [190000, 20], [400000, 27], [1500000, 35], [5300000, 40]], 'GVK md. 103 (332 S.No. GVK GT)'), y27([[0, 15], [240000, 20], [500000, 27], [1900000, 35], [6700000, 40]], 'GVK md. 103 (337 S.No. GVK GT, RG 31.12.2026/33477 5. Mük.)')),
     'gv.gecici': had('Geçici vergi (şahıs)', '%', surekli(15, 'GVK mük. md. 120')),
+    'gv.uyumluUst': had('Vergiye uyumlu mükellef indirimi üst sınırı', 'TL', y27(15000000, 'GVK mük. md. 121 (337 S.No. GVK GT, RG 31.12.2026/33477 5. Mük.)')),
+    'istisna.yemek': had('Günlük yemek bedeli istisnası', 'TL', y27(380, 'GVK md. 23/8 (337 S.No. GVK GT, RG 31.12.2026/33477 5. Mük.)')),
+    'istisna.yol': had('Günlük ulaşım bedeli istisnası', 'TL', y27(200, 'GVK md. 23/10 (337 S.No. GVK GT, RG 31.12.2026/33477 5. Mük.)')),
     'kv.genel': had('Kurumlar vergisi, genel oran', '%', surekli(25, 'KVK md. 32')),
     'kv.finans': had('Kurumlar vergisi, finans kurumları', '%', surekli(30, 'KVK md. 32')),
     'kv.asgari': had('Yurt içi asgari kurumlar vergisi', '%', surekli(10, 'KVK md. 32/C')),
@@ -2334,18 +2342,21 @@
     'stopaj.yillaraSari': had('Yıllara sari işte stopaj', '%', surekli(5, 'GVK md. 94/3')),
     'stopaj.karPayi': had('Kâr payı stopajı', '%', surekli(15, 'GVK md. 94/6 (9286 s. CK)')),
     // Gider kısıtları
-    'binek.kira': had('Binek araç aylık kira gider sınırı (KDV hariç)', 'TL', y26(46000, 'GVK md. 40/1 (332 S.No. GVK GT)'), bekle27('Gelir Vergisi Genel Tebliği')),
-    'binek.vergi': had('Binek araçta ÖTV + KDV gider sınırı', 'TL', y26(1200000, 'GVK md. 40/1 (332 S.No. GVK GT)'), bekle27('Gelir Vergisi Genel Tebliği')),
-    'binek.amortisman': had('Binek araç amortisman sınırı (vergiler hariç)', 'TL', y26(1380000, 'GVK md. 40/7 (332 S.No. GVK GT)'), bekle27('Gelir Vergisi Genel Tebliği')),
-    'binek.amortismanVergili': had('Binek araç amortisman sınırı (ÖTV + KDV dahil)', 'TL', y26(2600000, 'GVK md. 40/7 (332 S.No. GVK GT)'), bekle27('Gelir Vergisi Genel Tebliği')),
+    'binek.kira': had('Binek araç aylık kira gider sınırı (KDV hariç)', 'TL', y26(46000, 'GVK md. 40/1 (332 S.No. GVK GT)'), y27(58000, 'GVK md. 40/1 (337 S.No. GVK GT, RG 31.12.2026/33477 5. Mük.)')),
+    'binek.vergi': had('Binek araçta ÖTV + KDV gider sınırı', 'TL', y26(1200000, 'GVK md. 40/1 (332 S.No. GVK GT)'), y27(1500000, 'GVK md. 40/1 (337 S.No. GVK GT, RG 31.12.2026/33477 5. Mük.)')),
+    'binek.amortisman': had('Binek araç amortisman sınırı (vergiler hariç)', 'TL', y26(1380000, 'GVK md. 40/7 (332 S.No. GVK GT)'), y27(1700000, 'GVK md. 40/7 (337 S.No. GVK GT, RG 31.12.2026/33477 5. Mük.)')),
+    'binek.amortismanVergili': had('Binek araç amortisman sınırı (ÖTV + KDV dahil)', 'TL', y26(2600000, 'GVK md. 40/7 (332 S.No. GVK GT)'), y27(3300000, 'GVK md. 40/7 (337 S.No. GVK GT, RG 31.12.2026/33477 5. Mük.)')),
     'binek.kkeg': had('Binek araç giderinde KKEG payı', '%', surekli(30, 'GVK md. 40/5')),
     'kkeg.finansman': had('Finansman gider kısıtlaması', '%', surekli(10, 'KVK md. 11/1-i, GVK md. 41/9')),
     // VUK
-    'vuk.fatura': had('Fatura düzenleme sınırı', 'TL', y26(12000, 'VUK md. 232 (588 S.No. VUK GT)'), bekle27('Vergi Usul Kanunu Genel Tebliği')),
-    'vuk.demirbas': had('Demirbaşta doğrudan gider sınırı', 'TL', y26(12000, 'VUK md. 313 (588 S.No. VUK GT)'), bekle27('Vergi Usul Kanunu Genel Tebliği')),
+    'vuk.fatura': had('Fatura düzenleme sınırı', 'TL', y26(12000, 'VUK md. 232 (588 S.No. VUK GT)'), y27(15000, 'VUK md. 232 (602 S.No. VUK GT, RG 31.12.2026/33477 5. Mük.)')),
+    'vuk.demirbas': had('Demirbaşta doğrudan gider sınırı', 'TL', y26(12000, 'VUK md. 313 (588 S.No. VUK GT)'), y27(15000, 'VUK md. 313 (602 S.No. VUK GT, RG 31.12.2026/33477 5. Mük.)')),
+    'vuk.supheli': had('Şüpheli alacakta küçük alacak sınırı', 'TL', y27(31000, 'VUK md. 323 (602 S.No. VUK GT, RG 31.12.2026/33477 5. Mük.)')),
+    'vuk.bilanco': had('Bilanço esasına göre defter tutma hadleri', 'had', y27({ alis: 3100000, satis: 4400000, hizmet: 1500000 }, 'VUK md. 177 (602 S.No. VUK GT, RG 31.12.2026/33477 5. Mük.)')),
     'vuk.usulsuzluk': had('Faturada asgari özel usulsüzlük cezası', 'TL', y26(17000, 'VUK md. 353 (588 S.No. VUK GT)'), bekle27('Vergi Usul Kanunu Genel Tebliği')),
     'vuk.tevsik': had('Tahsilat ve ödemede banka zorunluluğu sınırı', 'TL', surekli(30000, '459 S.No. VUK GT (575 ile değişik)')),
-    'vuk.earsiv': had('Basit usul ve işletme hesabında kâğıt fatura sınırı', 'TL', y26(3000, '589 S.No. VUK GT (RG 31.12.2025/33124 5. Mük.)'), kesin(0, '589 S.No. VUK GT: tutarına bakılmaksızın e-Arşiv', '2027-01-01')),
+    'vuk.earsiv': had('Basit usul ve işletme hesabında kâğıt fatura sınırı', 'TL', y26(3000, '589 S.No. VUK GT (RG 31.12.2025/33124 5. Mük.)'), y27(5000, '603 S.No. VUK GT (RG 31.12.2026/33477 5. Mük.): vergiler dahil 5.000 TL\'yi aşan fatura e-Arşiv'), kesin(0, '603 S.No. VUK GT: tutarına bakılmaksızın e-Arşiv', '2028-01-01')),
+    'vuk.bilgiFisi': had('ÖKC bilgi fişi', 'kural', y26('düzenlenir', '509 S.No. VUK GT (Bilgi Fişi tanımı)'), kesin('kaldırıldı', '598 S.No. VUK GT (RG 24.11.2026/33440; 1.1.2027\'den itibaren)', '2027-01-01')),
     'vuk.enflasyon': had('VUK enflasyon düzeltmesi', 'kural', kesin('uygulanmıyor', 'VUK geçici md. 37 (7571 md. 34, RG 25.12.2025/33118); işlenmiş altın-gümüş ve TMS 29 ayrı', '2026-01-01', '2027-12-31')),
     'vuk.ydo': had('Yeniden değerleme oranı', '%', y26(27.83, '599 S.No. VUK GT (RG 24.11.2026/33440)')),
     'harc.tarife': had('Harç tarifeleri', 'tarife', y26('98 Seri No.lu tebliğ tarifesi', 'Harçlar Kanunu Genel Tebliği (Seri No: 98)'), bekle27('Harçlar Kanunu Genel Tebliği')),
@@ -2353,8 +2364,8 @@
     'kdv.oranlar': had('KDV oranları', '%', surekli([20, 10, 1], 'KDVK md. 28 (7346 s. CK)')),
     'kdv.sorumlu': had('Sorumlu sıfatıyla KDV, genel oran', '%', surekli(20, 'KDVK md. 9, 28')),
     'kdv.hasilat': had('Hasılat esaslı KDV, şehir içi yolcu taşıma', '%', surekli(1.5, 'KDVK md. 38 (718 s. CK)')),
-    'kdv.tevkifatAlt': had('Kısmi KDV tevkifatı alt sınırı (KDV dahil)', 'TL', y26(12000, 'KDVGUT I/C-2.1.3 (VUK 232 haddi)'), bekle27('Vergi Usul Kanunu Genel Tebliği')),
-    'kdv.iadeAlt': had('İndirimli oranda KDV iadesi alt sınırı', 'TL', y26(164000, 'KDVK md. 29/2 (56 Seri No.lu KDVGUT değişikliği)'), bekle27('59 Seri No.lu KDVGUT değişikliği taslak hâlinde')),
+    'kdv.tevkifatAlt': had('Kısmi KDV tevkifatı alt sınırı (KDV dahil)', 'TL', y26(12000, 'KDVGUT I/C-2.1.3 (VUK 232 haddi)'), y27(15000, 'KDVGUT I/C-2.1.3 (VUK 232 haddi: 602 S.No. VUK GT, RG 31.12.2026/33477 5. Mük.)')),
+    'kdv.iadeAlt': had('İndirimli oranda KDV iadesi alt sınırı', 'TL', y26(164000, 'KDVK md. 29/2 (56 Seri No.lu KDVGUT değişikliği)'), bekle27('KDV Genel Uygulama Tebliği değişikliği (Seri No: 59)')),
     // Damga ve diğer vergiler
     'damga.sozlesme': had('Damga vergisi, sözleşme', 'binde', surekli(9.48, '488 s.K. (1) sayılı tablo I/A-1')),
     'damga.kira': had('Damga vergisi, kira sözleşmesi', 'binde', surekli(1.89, '488 s.K. (1) sayılı tablo I/A-2')),

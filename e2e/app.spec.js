@@ -839,18 +839,35 @@ const alanDoldur = async (kutu, etiket, deger) => { const i = kutu.locator('labe
 const odakEtiketi = (pencere) => () => pencere.evaluate(() => { const l = document.activeElement && document.activeElement.closest('label'); const e = l && l.querySelector('span'); return e ? e.textContent : ''; });
 const gunIso = (fark = 0) => { const d = new Date(Date.now() + 3 * 3600000 + fark * 86400000); return d.toISOString().slice(0, 10); }; // Türkiye saati (uygulamayla aynı)
 
-test('Teklif: iki teklif ay ay bordroyla karşılaştırılır, pazarlık planı kopyalanır, Excel diske yazılır; model provası Ayarlar’dan açılmadıkça görünmez', async ({ uyg: { app, pencere, db } }) => {
-  const ExcelJS = require('exceljs'); const k = pencere.locator('#bolum_teklif'); const bildirim = pencere.locator('#toastBar'); const kayit = () => JSON.parse(fs.readFileSync(db, 'utf8')); const masaustu = await app.evaluate(({ app: a }) => a.getPath('desktop'));
+test('Teklif: ekran tarifesi işlenmiş güncel yılla açılır ve 2027 bordrosuyla hesaplar; iki teklif ay ay karşılaştırılır, pazarlık planı kopyalanır, Excel diske yazılır; model provası Ayarlar’dan açılmadıkça görünmez', async ({ uyg: { app, pencere, db } }) => {
+  const ExcelJS = require('exceljs'); const FIN = require('../renderer/finans.js'); const bugunTR = new Date(Date.now() + 3 * 3600000).toISOString().slice(0, 10); const aktifYil = FIN.aktifYil(bugunTR); const k = pencere.locator('#bolum_teklif'); const yilSec = k.locator('label', { hasText: 'Yıl' }).locator('select'); const bildirim = pencere.locator('#toastBar'); const kayit = () => JSON.parse(fs.readFileSync(db, 'utf8')); const masaustu = await app.evaluate(({ app: a }) => a.getPath('desktop'));
   await soyle(app, 'teklif karşılaştırmayı aç'); await expect(k).toBeVisible(); await expect(k).toContainText('Henüz teklif yok'); await expect(pencere.locator('#provaNextBtn')).toBeHidden(); // alt sekmede yalnız kendi bölümü
 
   await test.step('İki teklif: brüt ve net anlaşma', async () => {
     await dugme(k, 'Yeni Teklif').click(); await alanDoldur(k, 'Şirket / teklif adı', 'Kaya Tekstil'); await alanDoldur(k, 'Aylık maaş', '120.000'); await dugme(k, 'Teklifi Kaydet').click(); await expect(bildirim).toContainText('Teklif kaydedildi');
     await dugme(k, 'Yeni Teklif').click(); await alanDoldur(k, 'Şirket / teklif adı', 'Setur'); await k.locator('label', { hasText: 'Tutarlar' }).locator('select').selectOption('net'); await alanDoldur(k, 'Aylık maaş', '90.000'); await alanDoldur(k, 'Aylık yan haklar', '6.000'); await dugme(k, 'Teklifi Kaydet').click();
     await expect.poll(() => (kayit().teklifler || []).map((x) => [x.ad, x.tur, x.maas, x.yanAylik]), { message: 'teklifler diskte' }).toEqual([['Kaya Tekstil', 'brut', 120000, 0], ['Setur', 'net', 90000, 6000]]);
-    const satirlar = k.locator('.st-tablo').first().locator('tbody tr'); await expect(satirlar).toHaveCount(2); await expect(satirlar.first()).toContainText('Setur (net)'); await expect(satirlar.first()).toContainText('1.152.000,00'); // 12 × 90.000 + 12 × 6.000
-    await expect(satirlar.nth(1)).toContainText('980.980,03'); await expect(satirlar.nth(1)).toContainText('-171.019,97'); await expect(k.locator('.st-ozet').first()).toContainText('Setur'); await expect(k.locator('svg').first()).toBeVisible(); // aylara göre net grafiği
+    // Açılış yılı: bugünün yılı, ücret tarifesi o yıl için işlendiyse (1.1.2027'den beri 2027); kayıtta elle seçim işareti yok
+    if (bugunTR >= '2027-01-01') expect(aktifYil, '2027 tarifesi işlendi').toBeGreaterThanOrEqual(2027); await expect(yilSec).toHaveValue(String(aktifYil)); expect(await yilSec.locator('option').allTextContents()).toEqual(expect.arrayContaining(['2026', '2027'])); expect((kayit().teklifAyar || {}).yilElle).not.toBe(true);
+    await expect(k).not.toContainText('Hesaplanamayan teklif'); await expect(k.locator('.st-ozet').first()).toContainText('Setur'); await expect(k.locator('svg').first()).toBeVisible(); // aylara göre net grafiği
   });
-  await test.step('Excel: özet ve her teklifin 12 aylık bordrosu', async () => {
+  await test.step('2027: kilit açık; 2027 ücret tarifesi, asgari ücret istisnası ve SGK tavanıyla hesaplanır; Excel 2027 bordrosunu taşır', async () => {
+    // 2027 açılış yılıysa seçim gerekmez (kilit yok, hiçbir ayar yazılmadan hesaplanır); değilse 2027 elle seçilir
+    if (aktifYil !== 2027) await yilSec.selectOption('2027'); await expect(yilSec).toHaveValue('2027'); await expect(k).toContainText('2027 · Ocak–Aralık (12 ay)'); await expect(k).not.toContainText('Hesaplanamayan teklif');
+    const satirlar = k.locator('.st-tablo').first().locator('tbody tr'); await expect(satirlar).toHaveCount(2); await expect(satirlar.first()).toContainText('Setur (net)'); await expect(satirlar.first()).toContainText('1.152.000,00'); // 12 × 90.000 + 12 × 6.000
+    // 120.000 brüt, Ocak 2027: matrah 102.000 × %15 = 15.300 − asgari ücret istisnası 5.478,17; damga 584,69 → net 91.593,48
+    await expect(satirlar.nth(1)).toContainText('91.593,48'); await expect(satirlar.nth(1)).toContainText('81.179,53'); await expect(satirlar.nth(1)).toContainText('1.009.154,39'); await expect(satirlar.nth(1)).toContainText('-142.845,61');
+    await dugme(k, 'Karşılaştırma (.xlsx)').click(); await expect(bildirim).toContainText('Masaüstüne kaydedildi'); const dosya = fs.readdirSync(masaustu).find((x) => /Teklif Karşılaştırma 2027.*\.xlsx$/.test(x)); expect(dosya).toBeTruthy();
+    const w = new ExcelJS.Workbook(); await w.xlsx.readFile(path.join(masaustu, dosya)); expect(w.worksheets.map((s) => s.name)).toEqual(['Karşılaştırma', '1-Setur', '2-Kaya Tekstil']); const kaya = w.worksheets[2]; expect(kaya.getRow(13).getCell(1).value).toBe('Aralık'); expect(kaya.getRow(13).getCell(13).value).toBe(81179.53); expect(kaya.getRow(2).getCell(13).value).toBe(91593.48);
+    // 2026 asgari ücretinin (33.030) biraz üstündeki teklif 2027'de hesaplanamaz: 2027 brüt asgari ücreti 42.966,00 TL
+    await dugme(k, 'Yeni Teklif').click(); await alanDoldur(k, 'Şirket / teklif adı', 'Düşük'); await alanDoldur(k, 'Aylık maaş', '40.000'); await dugme(k, 'Teklifi Kaydet').click(); await expect(k).toContainText('Hesaplanamayan teklif'); await expect(k).toContainText('Düşük: 2027 brüt asgari ücreti 42.966,00 TL');
+  });
+  await test.step('2026: yıl elle seçilince 2026 sonuçları aynen; Excel: özet ve her teklifin 12 aylık bordrosu', async () => {
+    await yilSec.selectOption('2026'); await expect(k).toContainText('2026 · Ocak–Aralık (12 ay)'); await expect(k).not.toContainText('Hesaplanamayan teklif'); // 40.000 TL 2026 asgari ücretinin üstünde
+    await expect.poll(() => { const a = kayit().teklifAyar || {}; return [a.yil, a.yilElle]; }, { message: 'elle seçilen yıl diske yazılır' }).toEqual([2026, true]);
+    await dugme(k.locator('article', { hasText: 'Düşük' }), 'Teklifi Düzenle').click(); await dugme(k, 'Teklifi Sil').click(); await k.getByRole('button', { name: 'Emin?' }).click(); await expect.poll(() => kayit().teklifler.map((x) => x.ad)).toEqual(['Kaya Tekstil', 'Setur']);
+    const satirlar = k.locator('.st-tablo').first().locator('tbody tr'); await expect(satirlar).toHaveCount(2); await expect(satirlar.first()).toContainText('Setur (net)'); await expect(satirlar.first()).toContainText('1.152.000,00');
+    await expect(satirlar.nth(1)).toContainText('980.980,03'); await expect(satirlar.nth(1)).toContainText('-171.019,97');
     await dugme(k, 'Karşılaştırma (.xlsx)').click(); await expect(bildirim).toContainText('Masaüstüne kaydedildi'); const dosya = fs.readdirSync(masaustu).find((x) => /Teklif Karşılaştırma 2026.*\.xlsx$/.test(x)); expect(dosya).toBeTruthy();
     const w = new ExcelJS.Workbook(); await w.xlsx.readFile(path.join(masaustu, dosya)); expect(w.worksheets.map((s) => s.name)).toEqual(['Karşılaştırma', '1-Setur', '2-Kaya Tekstil']); expect(w.worksheets[0].getRow(2).getCell(1).value).toBe('Setur');
     const kaya = w.worksheets[2]; expect(kaya.getRow(13).getCell(1).value).toBe('Aralık'); expect(kaya.getRow(13).getCell(13).value).toBe(79415); expect(kaya.getRow(2).getCell(13).value).toBe(90251.23); // finans şablonundaki Ocak ve Aralık neti
@@ -862,8 +879,8 @@ test('Teklif: iki teklif ay ay bordroyla karşılaştırılır, pazarlık planı
     await dugme(k, 'Planı Kopyala').click(); await expect(bildirim).toContainText('panoya kopyalandı'); expect(await app.evaluate(({ clipboard }) => clipboard.readText())).toMatch(/^Pazarlık planı: Kaya Tekstil\n[\s\S]*Hedef: net 95\.000,00 TL → brüt [\d.]+,\d\d TL/);
     await expect(k).toContainText('Model destekli pazarlık provası kapalı'); await expect(dugme(k, 'Provayı Başlat')).toHaveCount(0);
   });
-  await test.step('Yayımlanmamış yıl kilitlidir; ayar varsayılan kapalıdır, açılınca prova düğmesi gelir', async () => {
-    await k.locator('label', { hasText: 'Yıl' }).locator('select').selectOption('2027'); await expect(k).toContainText('Hesaplanamayan teklif'); await expect(k).toContainText('2027 ücret gelir vergisi tarifesi'); await k.locator('label', { hasText: 'Yıl' }).locator('select').selectOption('2026'); await expect(k).not.toContainText('Hesaplanamayan teklif');
+  await test.step('Ayar varsayılan kapalıdır, açılınca prova düğmesi gelir; elle seçilen yıl korunur', async () => {
+    await expect(yilSec).toHaveValue('2026'); expect(kayit().teklifAyar.yilElle).toBe(true);
     await ayarlariAc(pencere); const chk = pencere.locator('#pazarlikChk'); await chk.scrollIntoViewIfNeeded(); await expect(chk).not.toBeChecked(); expect(kayit().pazarlikProva).not.toBe(true); await chk.check(); await expect.poll(() => kayit().pazarlikProva).toBe(true);
     await soyle(app, 'teklif karşılaştırmayı aç'); await expect(k).toBeVisible(); await expect(k).toContainText('Pazarlık planı: Kaya Tekstil'); await expect(dugme(k, 'Provayı Başlat')).toBeVisible(); // açık plan yerinde, prova kutusu geldi
   });
@@ -878,6 +895,42 @@ test('Teklif: iki teklif ay ay bordroyla karşılaştırılır, pazarlık planı
   });
 });
 
+test('2027 geçişi: had tablosu, Stüdyo bordrosu, Beyanname had kartı ve takvim gerçek pencerede 2027 tutarlarını ve son günlerini taşır; 2026 hesabı aynen durur', async ({ uyg: { pencere } }) => {
+  const FIN = require('../renderer/finans.js'); const aktif = FIN.aktifYil(new Date(Date.now() + 3 * 3600000).toISOString().slice(0, 10)); const CSV = 'Hesap Kodu;Hesap Adı;Borç;Alacak\n120;Alıcılar;110000,00;\n391.01;Hesaplanan KDV %20;;10000,00\n600;Satışlar;;100000,00';
+  await test.step('Tek kaynak: yalnız verilen resmî 2027 tutarları işlendi; tutarı verilmeyen 7 kalem bekliyor; 2026 tutarları yerinde', async () => {
+    const t = await pencere.evaluate(() => {
+      const M = window.TR_MUHASEBE_2026; const d = (k, g) => M.hadDegeri(k, g); const h = M.hadDurumu(2027);
+      return { kontrol: M.HAD_KONTROL, ucret: [d('ucret.brut', '2027-01-01'), d('ucret.net', '2027-01-01'), d('ucret.gunluk', '2027-01-01'), d('sgk.taban', '2027-01-01'), d('sgk.tavan', '2027-01-01')], ucretDilim: d('gv.tarifeUcret', '2027-06-30').map((x) => x[0]), digerDilim: d('gv.tarife', '2027-06-30').map((x) => x[0]), oran: d('gv.tarife', '2027-06-30').map((x) => x[1]), istisna: [d('istisna.yemek', '2027-01-05'), d('istisna.yol', '2027-01-05'), d('gv.uyumluUst', '2027-01-05')],
+        binek: [d('binek.kira', '2027-01-05'), d('binek.vergi', '2027-01-05'), d('binek.amortisman', '2027-01-05'), d('binek.amortismanVergili', '2027-01-05')], vuk: [d('vuk.fatura', '2027-01-05'), d('vuk.demirbas', '2027-01-05'), d('vuk.supheli', '2027-01-05'), d('vuk.earsiv', '2027-12-31'), d('vuk.earsiv', '2028-01-01'), d('vuk.bilgiFisi', '2027-01-05'), d('dhv', '2027-01-05')], bilanco: d('vuk.bilanco', '2027-01-05'),
+        eski: [d('ucret.brut', '2026-12-31'), d('sgk.tavan', '2026-12-31'), d('binek.kira', '2026-12-31'), d('vuk.fatura', '2026-12-31'), d('vuk.earsiv', '2026-12-31'), d('dhv', '2026-12-31')], kesin: h.kesin.length, bekleyen: h.bekliyor.map((x) => x.anahtar).sort(), bekleyenTutar: h.bekliyor.map((x) => x.deger), aktif: window.FINANS.aktifYil('2027-01-01') };
+    });
+    expect(t).toEqual({ kontrol: '2027-01-01', ucret: [42966, 36521.1, 1432.2, 42966, 386694], ucretDilim: [0, 240000, 500000, 1900000, 6700000], digerDilim: [0, 240000, 500000, 1270000, 6700000], oran: [15, 20, 27, 35, 40], istisna: [380, 200, 15000000], binek: [58000, 1500000, 1700000, 3300000], vuk: [15000, 15000, 31000, 5000, 0, 'kaldırıldı', 2.5], bilanco: { alis: 3100000, satis: 4400000, hizmet: 1500000 },
+      eski: [33030, 297270, 46000, 12000, 3000, 5], kesin: 27, bekleyen: ['damga.ust', 'dkv', 'harc.tarife', 'kdv.iadeAlt', 'ucret.destek', 'viv', 'vuk.usulsuzluk'], bekleyenTutar: [null, null, null, null, null, null, null], aktif: 2027 });
+  });
+  await test.step('Stüdyo: bordro şablonu güncel yılla açılır; 2027 asgari ücreti 42.966,00 → 36.521,10, SGK tavanı 386.694; 2026 sonucu 33.030 → 28.075,50', async () => {
+    await pencere.locator('#studyoBtn').click(); const s = pencere.locator('#studyoPanel'); await expect(s).toBeVisible(); await s.locator('summary', { hasText: 'Finans şablonları' }).click(); await s.locator('#studyoSablon').selectOption('bordro');
+    const f = s.locator('#studyoSablonForm'); const yil = f.locator('label', { hasText: 'Yıl' }).locator('select'); const brut = f.locator('label', { hasText: 'Aylık brüt' }).locator('input'); const sonuc = s.locator('#studyoSonuc'); await expect(yil).toHaveValue(String(aktif));
+    await yil.selectOption('2027'); await brut.fill('42.966'); await s.locator('#studyoHesapla').click(); await expect(sonuc).toContainText('Ocak net36.521,10'); await expect(sonuc).toContainText('2027 parametreleri: ücret tarifesi GVK md. 103 (337 S.No. GVK GT, RG 31.12.2026/33477 5. Mük.), SGK tavanı 386.694 TL.');
+    await brut.fill('60.000'); await s.locator('#studyoHesapla').click(); await expect(sonuc).toContainText('Ocak net48.698,88'); // matrah 51.000 × %15 − 5.478,17 istisna; damga 129,29
+    await yil.selectOption('2026'); await brut.fill('33.030'); await s.locator('#studyoHesapla').click(); await expect(sonuc).toContainText('Ocak net28.075,50'); await expect(sonuc).toContainText('SGK tavanı 297.270 TL');
+    await s.locator('#studyoSablon').selectOption('amortisman'); await expect(f.locator('label', { hasText: 'Alım yılı' }).locator('select')).toHaveValue(String(aktif));
+  });
+  await test.step('Beyanname: Ocak 2027 son günleri (28 Şubat Pazar → KDV-1 1 Mart) ve had kartı: 27 kural kesin, 7 had işlenmedi; işlenmeyen için rakam yok', async () => {
+    await pencere.locator('#beyanBtn').click(); const b = pencere.locator('#beyanPanel'); await expect(b).toBeVisible(); await expect.poll(() => pencere.evaluate(() => typeof window.BEYAN_ARAC), { message: 'Beyan grubu yüklendi' }).toBe('object');
+    await pencere.locator('#beyanYil').selectOption('2027'); await pencere.locator('#beyanAy').selectOption('1'); await dosyaSec(pencere, pencere.locator('#beyanDosyaBtn'), 'mizan.csv', CSV); const kok = pencere.locator('#beyanSonuc');
+    await expect(kok.locator('.st-kart', { hasText: '1 No.lu KDV Beyannamesi' }).first()).toContainText('Son gün 01.03.2027'); await expect(kok.locator('.st-kart', { hasText: 'Muhtasar ve Prim Hizmet Beyannamesi' }).first()).toContainText('Son gün 26.02.2027'); await expect(kok.locator('.st-kart', { hasText: '2 No.lu KDV Beyannamesi' }).first()).toContainText('Son gün 25.02.2027');
+    const kart = kok.locator('.st-kart', { hasText: '2027 oran ve hadleri' }); await expect(kart).toContainText('27 kural kesinleşti'); await expect(kart).toContainText('2027 için 7 had uygulamaya henüz işlenmedi: tahmin yazılmaz');
+    const kesin = kart.locator('details', { hasText: 'Kesinleşen 2027 kuralları' }); for (const x of ['Fatura düzenleme sınırı15.000 TL', 'Binek araç aylık kira gider sınırı (KDV hariç)58.000 TL', 'Gelir vergisi tarifesi (ücret)240.000 TL\'ye kadar %15; 500.000 TL\'ye kadar %20; 1.900.000 TL\'ye kadar %27; 6.700.000 TL\'ye kadar %35; üzeri %40', 'Günlük yemek bedeli istisnası380 TL', 'Günlük ulaşım bedeli istisnası200 TL', 'Vergiye uyumlu mükellef indirimi üst sınırı15.000.000 TL', 'Şüpheli alacakta küçük alacak sınırı31.000 TL', 'alış 3.100.000 TL; satış 4.400.000 TL; hizmet 1.500.000 TL', 'Basit usul ve işletme hesabında kâğıt fatura sınırı5.000 TL', 'ÖKC bilgi fişikaldırıldı', 'Dijital hizmet vergisi%2,5']) await expect(kesin).toContainText(x);
+    const bekleyen = kart.locator('details', { hasText: 'Uygulamaya işlenmeyen 2027 hadleri' }); for (const x of ['Kâğıt başına damga vergisi üst sınırıİşlenmedi', 'Faturada asgari özel usulsüzlük cezasıİşlenmedi', 'Harç tarifeleriİşlenmedi', 'İndirimli oranda KDV iadesi alt sınırıİşlenmedi']) await expect(bekleyen).toContainText(x); expect(await bekleyen.textContent()).not.toMatch(/29\.115|37\.2|17\.000|21\.7|164\.000|209\.6/);
+    // 2026 dönemi seçilince kart kalkar: 2026'nın bütün hadleri tabloda
+    await pencere.locator('#beyanYil').selectOption('2026'); await pencere.locator('#beyanAy').selectOption('12'); await expect(kok.locator('.st-kart', { hasText: '1 No.lu KDV Beyannamesi' }).first()).toContainText('Son gün 28.01.2027'); await expect(kok).not.toContainText('oran ve hadleri');
+  });
+  await test.step('Takvim: 2027 son günleri resmî tatil ve hafta sonuna göre kayar (bayramdaki geçici vergi 20 Mayıs, 28 Ağustos Cumartesi + 30 Ağustos → 31 Ağustos)', async () => {
+    await expect.poll(() => pencere.evaluate(() => typeof window.TAKVIM), { message: 'takvim motoru yüklü' }).toBe('object');
+    const g = await pencere.evaluate(() => { const son = (gun, id) => { const k = window.TAKVIM.tumu(Date.parse(`${gun}T09:00:00+03:00`), { mukellef: 'kurum', berat: 'ay' }, {}).find((x) => x.id === id); return k ? [k.yasal, k.son, k.kaydi, k.tatilBilinir] : null; }; return [son('2027-05-18', 'gecici:2027-1'), son('2027-02-20', 'kdv1:2027-01'), son('2027-08-20', 'kdv1:2027-07'), son('2027-04-20', 'kurumlar:2026'), son('2027-12-20', 'muhsgk:2027-11')]; });
+    expect(g).toEqual([['2027-05-17', '2027-05-20', true, true], ['2027-02-28', '2027-03-01', true, true], ['2027-08-28', '2027-08-31', true, true], ['2027-04-30', '2027-04-30', false, true], ['2027-12-26', '2027-12-27', true, true]]);
+  });
+});
 test('Mükellef panosu ve nakit akışı: durum ilerler ve diske yazılır; nakit açığı ve takvimden gelen vergi görünür; iki Excel diske iner', async ({ uyg: { app, pencere, db } }) => {
   const ExcelJS = require('exceljs'); const m = pencere.locator('#bolum_mukellef'); const n = pencere.locator('#bolum_nakit'); const bildirim = pencere.locator('#toastBar'); const kayit = () => JSON.parse(fs.readFileSync(db, 'utf8')); const masaustu = await app.evaluate(({ app: a }) => a.getPath('desktop'));
   await test.step('Mükellef: eklenir, geçmiş 60 günün yükümlülükleri gecikmiş görünür, durum düğmesi ilerletir', async () => {

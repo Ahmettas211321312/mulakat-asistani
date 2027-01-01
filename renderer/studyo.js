@@ -280,7 +280,8 @@ if (typeof document !== 'undefined' && typeof store !== 'undefined' && document.
     alanlar.forEach((a) => {
       const l = el('label', a.tur === 'uzun' ? 'genis' : ''); l.appendChild(el('span', '', a.ad)); let i;
       if (a.tur === 'sec') { i = el('select'); a.secenek.forEach(([v, m]) => { const o = el('option', '', m); o.value = v; i.appendChild(o); }); } else { i = el('input'); i.type = a.tur === 'tarih' ? 'date' : 'text'; if (a.tur === 'sayi') i.inputMode = 'decimal'; }
-      i.value = a.v; g[a.k] = i; l.appendChild(i); kutu.appendChild(l);
+      i.value = a.v; if (a.k === 'yil' && a.tur === 'sec') { const y = String(FIN.aktifYil(new Date(Date.now() + 3 * 3600000).toISOString().slice(0, 10))); if (a.secenek.some(([v]) => v === y)) i.value = y; } // yıl, tarifesi işlenmiş güncel yılla açılır (Türkiye saati)
+      g[a.k] = i; l.appendChild(i); kutu.appendChild(l);
     });
     return () => Object.fromEntries(Object.entries(g).map(([k, i]) => [k, i.value]));
   }

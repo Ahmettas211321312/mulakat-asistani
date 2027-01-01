@@ -137,6 +137,52 @@ test('Nakit ekranı: kalem eklenir, haftalık tablo ve açık uyarısı görün�
   }
 });
 
+/* ================= 2027 yıl geçişi: son günler ve resmî tatil kaymaları ================= */
+// Bağımsız hesap (VUK md. 18): kanuni gün hafta sonuna ya da resmî tatile rastlarsa izleyen ilk iş günü. 2027 tam gün tatilleri burada ayrıca yazılıdır:
+// 1 Ocak · Ramazan Bayramı 9–11 Mart · 23 Nisan · 1 Mayıs · Kurban Bayramı 16–19 Mayıs (19 Mayıs dahil) · 15 Temmuz · 30 Ağustos · 29 Ekim
+const TATIL27 = new Set(['01-01', '03-09', '03-10', '03-11', '04-23', '05-01', '05-16', '05-17', '05-18', '05-19', '07-15', '08-30', '10-29'].map((x) => `2027-${x}`));
+const isGunu27 = (iso) => { let d = new Date(`${iso}T00:00:00Z`); while ([0, 6].includes(d.getUTCDay()) || TATIL27.has(d.toISOString().slice(0, 10))) d = new Date(d.getTime() + 86400000); return d.toISOString().slice(0, 10); };
+const M27 = { id: 'm27', ad: 'Yıl Geçişi A.Ş.', tur: 'kurum', berat: 'ay', bas: '2026-12-01' }; const saat27 = (gun) => Date.parse(`${gun}T09:00:00+03:00`); const iki = (n) => String(n).padStart(2, '0');
+
+test('2027 panosu: her ayın KDV-1, KDV-2 ve MUHSGK son günü kanuni günde ya da izleyen ilk iş günündedir; bayram ve hafta sonu kaymaları doğru', () => {
+  const gorulen = new Map();
+  for (let ay = 1; ay <= 12; ay++) {
+    const k = K.kalemler(M27, {}, saat27(`2027-${iki(ay)}-05`), {}); k.forEach((x) => { if (!gorulen.has(x.id)) gorulen.set(x.id, x); }); const donem = ay === 1 ? '2026-12' : `2027-${iki(ay - 1)}`;
+    for (const [tur, gun] of [['kdv1', 28], ['kdv2', 25], ['muhsgk', 26]]) { const x = k.find((y) => y.id === `${tur}:${donem}`); assert.ok(x, `${tur}:${donem}`); assert.equal(x.yasal, `2027-${iki(ay)}-${gun}`, x.id); assert.equal(x.son, isGunu27(x.yasal), x.id); assert.equal(x.kaydi, x.son !== x.yasal, x.id); assert.ok(x.tatilBilinir, '2027 tatil listesi uygulamada'); }
+  }
+  K.kalemler({ ...M27, tur: 'sahis', berat: 'yok', id: 'm28' }, {}, saat27('2027-03-05'), {}).forEach((x) => { if (!gorulen.has(x.id)) gorulen.set(x.id, x); });
+  // Elle yazılmış beklenen günler (yardımcıdan bağımsız): tatile ya da hafta sonuna rastlayan son günler
+  const BEKLENEN = { 'kdv1:2027-01': '2027-03-01', /* 28 Şubat Pazar */ 'kdv1:2027-02': '2027-03-29', /* 28 Mart Pazar */ 'kdv2:2027-03': '2027-04-26', /* 25 Nisan Pazar */ 'gecici:2027-1': '2027-05-20', /* 17 Mayıs Kurban Bayramı 2. günü; bayram 16–19 Mayıs */
+    'muhsgk:2027-05': '2027-06-28', /* 26 Haziran Cumartesi */ 'kdv2:2027-06': '2027-07-26', /* 25 Temmuz Pazar */ 'kdv1:2027-07': '2027-08-31', /* 28 Ağustos Cumartesi, 30 Ağustos Pazartesi Zafer Bayramı */ 'kdv2:2027-08': '2027-09-27', 'muhsgk:2027-08': '2027-09-27', 'kdv1:2027-10': '2027-11-29', 'kdv2:2027-11': '2027-12-27', 'muhsgk:2027-11': '2027-12-27',
+    'berat:2026-10': '2027-02-15', 'berat:2026-11': '2027-03-15', 'berat:2027-04': '2027-08-16', 'berat:2027-07': '2027-11-15',
+    // Kaymayanlar: kanuni gün iş günü
+    'kdv1:2026-12': '2027-01-28', 'muhsgk:2026-12': '2027-01-26', 'kdv2:2026-12': '2027-01-25', 'gecici:2026-4': '2027-02-17', 'gelir:2026': '2027-03-31', 'kurumlar:2026': '2027-04-30', 'gecici:2027-2': '2027-08-17', 'gecici:2027-3': '2027-11-17', 'kdv1:2027-11': '2027-12-28' };
+  for (const [id, son] of Object.entries(BEKLENEN)) { const x = gorulen.get(id); assert.ok(x, `${id} panoda`); assert.equal(x.son, son, id); assert.equal(x.son, isGunu27(x.yasal), `${id} bağımsız hesapla aynı`); }
+  // 28 Ekim 2027 öğleden sonra tatil (yarım gün): son gün kaymaz, "öğleden önce ver" notu için işaretlenir
+  const ekim = gorulen.get('kdv1:2027-09'); assert.deepEqual([ekim.son, ekim.yarimGun, ekim.kaydi], ['2027-10-28', true, false]);
+});
+
+test('2027 panosu: bayram haftasında kaymış son gün gecikmiş sayılmaz; 2026 dönemlerinin 2027\'deki günleri ve durum akışı aynı çalışır', () => {
+  // 18 Mayıs 2027 (Kurban Bayramı 3. günü): geçici vergi 2027/1'in kanuni günü 17 Mayıs geçti ama son gün 20 Mayıs Perşembe
+  const p = K.pano([M27], {}, saat27('2027-05-18'), {}); const g = p.mukellefler[0].kalemler.find((x) => x.id === 'gecici:2027-1'); assert.deepEqual([g.yasal, g.son, g.gunAd, g.kalan, g.acil, g.gecikti, g.kaydi], ['2027-05-17', '2027-05-20', 'Perşembe', 2, true, false, true]); assert.equal(p.ozet.acil, 1);
+  // Ocak 2027: Aralık 2026 dönemleri ve 2026 4. dönem geçici vergi takvimde; takip başlangıcından önceki dönem gecikmiş görünmez
+  const yeni = { ...M27, bas: '2027-01-01' }; const oc = K.kalemler(yeni, {}, saat27('2027-01-04'), {}); assert.deepEqual(oc.map((x) => [x.id, x.son]), [['berat:2026-09', '2027-01-14'], ['kdv2:2026-12', '2027-01-25'], ['muhsgk:2026-12', '2027-01-26'], ['kdv1:2026-12', '2027-01-28']]); assert.equal(oc.filter((x) => x.gecikti).length, 0);
+  assert.deepEqual(K.kalemler(yeni, {}, saat27('2027-02-01'), {}).filter((x) => x.kalan >= 0).map((x) => [x.id, x.son]), [['berat:2026-10', '2027-02-15'], ['gecici:2026-4', '2027-02-17'], ['kdv2:2027-01', '2027-02-25'], ['muhsgk:2027-01', '2027-02-26'], ['kdv1:2027-01', '2027-03-01']], 'Ocak 2027 dönemi: 28 Şubat Pazar olduğu için KDV-1 1 Mart Pazartesi');
+  // Durum: 1 Mart 2027'de (kaymış son gün) verilen KDV-1 gecikmiş sayılmaz
+  const mart = saat27('2027-03-01'); const kdv = K.kalemler(M27, {}, mart, {}).find((x) => x.id === 'kdv1:2027-01'); assert.deepEqual([kdv.son, kdv.kalan, kdv.gecikti, kdv.acil], ['2027-03-01', 0, false, true]); const d = K.durumKoy({}, 'm27', 'kdv1:2027-01', 'verildi', mart); assert.equal(K.kalemler(M27, d, mart, {}).find((x) => x.id === 'kdv1:2027-01').bitti, true);
+  // Kayıtlı süre uzatımı 2027'de de kaymış günün önüne geçer
+  const uz = K.kalemler(M27, {}, saat27('2027-05-18'), { 'gecici:2027-1': { tarih: '2027-05-24', not: 'Sirküler', ts: 1 } }).find((x) => x.id === 'gecici:2027-1'); assert.equal(uz.son, '2027-05-24');
+});
+
+test('2027 nakit akışı: vergi çıkışları 2027 son günlerine düşer (25 Nisan Pazar → 26, bayramdaki geçici vergi 20 Mayıs, 26 Haziran Cumartesi → 28); haftalar kuruşu kuruşuna yürür', () => {
+  const an27 = saat27('2027-04-26'); const takvim = T.tumu(an27, { mukellef: 'kurum', berat: 'ay' }, {}).filter((k) => k.tur !== 'berat'); const r = N.projeksiyon({ acilis: '2.000.000', vergi: { kdv1: '180.000', kdv2: 20000, muhsgk: 95000, gecici: 150000, yillik: 400000 } }, { an: an27, takvim });
+  assert.deepEqual([r.ozet.bugun, r.ozet.ufuk, r.ozet.vergi, r.ozet.son], ['2027-04-26', '2027-07-25', 1435000, 565000]);
+  assert.deepEqual(r.hareketler.filter((x) => x.tur === 'vergi').map((x) => [x.tarih, x.ad, x.tutar]), [['2027-04-26', 'KDV-2 · Mart 2027', 20000], ['2027-04-26', 'MUHSGK · Mart 2027', 95000], ['2027-04-28', 'KDV-1 · Mart 2027', 180000], ['2027-04-30', 'Kurumlar vergisi · 2026 yılı', 400000], ['2027-05-20', 'Geçici vergi · 2027 1. dönem', 150000], ['2027-05-25', 'KDV-2 · Nisan 2027', 20000], ['2027-05-26', 'MUHSGK · Nisan 2027', 95000], ['2027-05-28', 'KDV-1 · Nisan 2027', 180000], ['2027-06-25', 'KDV-2 · Mayıs 2027', 20000], ['2027-06-28', 'KDV-1 · Mayıs 2027', 180000], ['2027-06-28', 'MUHSGK · Mayıs 2027', 95000]]);
+  assert.deepEqual(r.vergiAy.map((x) => [x.ay, x.toplam]), [['2027-04', 695000], ['2027-05', 445000], ['2027-06', 295000]]); assert.deepEqual(r.haftalar.map((w) => w.vergi), [695000, 0, 0, 150000, 295000, 0, 0, 0, 20000, 275000, 0, 0, 0], 'bayram haftasında (17–23 Mayıs) yalnız 20 Mayıs\'a kayan geçici vergi');
+  let bakiye = kr(r.ozet.acilis); r.haftalar.forEach((w) => { assert.equal(kr(w.acilis), bakiye); bakiye += kr(w.giris) - kr(w.cikis) - kr(w.vergi); assert.equal(kr(w.kapanis), bakiye); });
+  // 26 Temmuz'a kayan KDV-2 (25 Temmuz Pazar) 13 haftalık ufkun (25 Temmuz) dışındadır: bu projeksiyona girmez
+  assert.ok(!r.hareketler.some((x) => x.ad === 'KDV-2 · Haziran 2027')); assert.equal(takvim.find((k) => k.id === 'kdv2:2027-06').son, '2027-07-26');
+});
 test('Kırmızı çizgiler: yeni dosyalarda innerHTML / eval / ağ ve model çağrısı yok; sayfada bir kez ve doğru sırada; PWA kabuğu ve test zinciri doğru', () => {
   for (const f of ['mukellef', 'nakit']) { const k = src(`renderer/${f}.js`); assert.doesNotMatch(k, /innerHTML|outerHTML|insertAdjacentHTML|document\.write|\beval\(|new Function|setAttribute\('on|\bfetch\(|XMLHttpRequest|WebSocket/, f); assert.doesNotMatch(k, /geminiRequest|geminiGenerate|triggerNow|generateAnswer|buildRecentContext|restartSockets|ipcFetch|gmKey/, `${f} yereldir`); }
   const s = src('index.html'); const sira = (ad) => s.indexOf(`<script src="renderer/${ad}.js">`); for (const f of ['mukellef', 'nakit']) assert.equal(s.split(`src="renderer/${f}.js"`).length, 2, f);

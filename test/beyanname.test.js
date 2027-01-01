@@ -145,8 +145,13 @@ test('zararda vergi yok; istisna zararı artırır, indirim artırmaz; fişler d
 test('şahıs: ücret dışı tarife dilimleri ve 193 kapanışı; 691/370 yok', () => {
   [[190000, 28500], [400000, 70500], [1000000, 232500], [5300000, 1737500], [6300000, 2137500]].forEach(([a, x]) => yakin(M.tarifeDiger(a), x)); const b = BUL(M.hazirla(kar(1000000, [['193', 'Peşin', 100000]]), { ay: 12, tur: 'sahis' }, KAZ('gelir', { gecici3: '100.000' })), 'gelir'); yakin(b.sonuc.v, 132500); assert.strictEqual(b.sure.son, '2027-03-31'); assert.deepStrictEqual(b.fisler[0].satirlar.map((x) => x.kod), ['131', '193']);
 });
-test('inşaat: GVK 42 uyarısı; 2027: kesinleşmemiş oran uyarısı ve gelir tarifesi kilidi', () => {
-  assert.ok(BUL(M.hazirla(kar(1000, [['170', 'Yıllara Yaygın', 100], ['350', 'Hakediş', -100]]), { ay: 12 }, KAZ('kurumlar')), 'kurumlar').uyarilar.some((x) => /GVK 42/.test(x))); const r = M.hazirla(kar(1000000), { ay: 12, yil: 2027, tur: 'sahis' }, KAZ('gelir')); assert.ok(r.gelecekYil && r.beyan.every((b) => b.uyarilar.some((x) => /kesinleşmedi/.test(x)))); assert.ok(BUL(r, 'gelir').kilit.some((x) => /2027/.test(x)));
+test('inşaat: GVK 42 uyarısı; 2027: gelir vergisi 2027 tarifesiyle hesaplanır, uyarı yalnız tutarı işlenmeyen hadde kalır', () => {
+  assert.ok(BUL(M.hazirla(kar(1000, [['170', 'Yıllara Yaygın', 100], ['350', 'Hakediş', -100]]), { ay: 12 }, KAZ('kurumlar')), 'kurumlar').uyarilar.some((x) => /GVK 42/.test(x)));
+  // 2027 ücret dışı tarife (337 S.No. GVK GT): 240.000 × %15 + 260.000 × %20 + 500.000 × %27 = 223.000 TL (2026 tarifesiyle 232.500 TL)
+  const r = M.hazirla(kar(1000000), { ay: 12, yil: 2027, tur: 'sahis' }, KAZ('gelir')); const g = BUL(r, 'gelir'); assert.deepStrictEqual(g.kilit, []); yakin(v(g, 'vergi'), 223000); yakin(g.sonuc.v, 223000); assert.ok(!g.uyarilar.some((x) => /işlenmedi|kesinleşmedi/.test(x)), 'binek ve demirbaş hadleri de işlendi');
+  yakin(v(BUL(M.hazirla(kar(1000000), { ay: 12, yil: 2026, tur: 'sahis' }, KAZ('gelir')), 'gelir'), 'vergi'), 232500); [[240000, 36000], [500000, 88000], [1270000, 295900], [6700000, 2196400]].forEach(([m, x]) => yakin(M.tarifeDiger(m, MUH.hadDegeri('gv.tarife', '2027-12-31')), x));
+  // Tutarı işlenmeyen 2027 hadleri kartı açık kalır; uyarı yalnız ilgili beyannamededir (KDV-1: iade alt sınırı)
+  assert.ok(r.gelecekYil && r.hadler.bekliyor.length === 7); assert.ok(BUL(r, 'kdv1').uyarilar.some((x) => /^2027 için uygulamaya henüz işlenmedi: İndirimli oranda KDV iadesi alt sınırı\./.test(x))); assert.ok(r.beyan.filter((b) => b.id !== 'kdv1').every((b) => !b.uyarilar.some((x) => /işlenmedi|kesinleşmedi/.test(x))));
   yakin(v(BUL(M.hazirla(kar(1000000), { ay: 12, yil: 2027 }, KAZ('kurumlar', { uretimK: '1.000.000' })), 'kurumlar'), 'nor'), 125000);
 });
 

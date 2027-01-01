@@ -102,9 +102,9 @@ function htmlOku(sayfa, html) {
   return kokOge;
 }
 
-// seed: açılıştaki ayarlar · mobil: telefon sürümü (window.electronAPI yok) · invoke: köprü yanıtları (kanal → işlev)
-function sayfaAc({ seed = {}, mobil = false, invoke = {} } = {}) {
-  const sayfa = { belgeOlay: {}, dosyaIstegi: [], zamanlar: new Map() }; const sockets = []; const events = []; const cagri = []; const dinleyen = {}; const db = structuredClone({ dgKey: 'demo', ...seed }); let now = Date.UTC(2026, 11, 27, 9); let no = 0;
+// seed: açılıştaki ayarlar · mobil: telefon sürümü (window.electronAPI yok) · invoke: köprü yanıtları (kanal → işlev) · an: sahte saatin başlangıcı (ms; varsayılan 27.12.2026 09:00 UTC)
+function sayfaAc({ seed = {}, mobil = false, invoke = {}, an = Date.UTC(2026, 11, 27, 9) } = {}) {
+  const sayfa = { belgeOlay: {}, dosyaIstegi: [], zamanlar: new Map() }; const sockets = []; const events = []; const cagri = []; const dinleyen = {}; const db = structuredClone({ dgKey: 'demo', ...seed }); let now = an; let no = 0;
   sayfa.zaman = (f, ms) => { sayfa.zamanlar.set(++no, { f, at: now + (Number(ms) || 0) }); return no; };
   const ilerlet = (ms) => { const son = now + ms; for (;;) { const x = [...sayfa.zamanlar].sort((a, b) => a[1].at - b[1].at || a[0] - b[0])[0]; if (!x || x[1].at > son) break; sayfa.zamanlar.delete(x[0]); now = Math.max(now, x[1].at); x[1].f(); } now = son; };
   const html = src('index.html'); const govde = html.slice(html.indexOf('<body'), html.indexOf('</body>')); const belge = new Oge(sayfa, 'html'); sayfa.belge = belge; belge.appendChild(htmlOku(sayfa, govde.slice(govde.indexOf('>') + 1).replace(/<script src[^>]*><\/script>/g, '')));

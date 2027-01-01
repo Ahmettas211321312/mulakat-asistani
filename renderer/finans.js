@@ -3,7 +3,8 @@
  * Saf işlevler: girdi → özet + tablo + grafik. Her tablo hücresi { v: değer, f: Excel formülü } taşıyabilir;
  * indirilen .xlsx dosyasında sabit sayı yerine bu formüller yazılır ve Excel yeniden hesaplar.
  * Yıla bağlı tutarlar tek kaynaktan gelir: tr_muhasebe_2026.js → HADLER (tarihli ve kesinleşme durumlu). yilOran(yıl) o yılın KESİNLEŞMİŞ
- * tutarlarını verir; Resmî Gazete'de yayımlanmayan tutar null'dır ve ona bağlı şablon hesap yapmaz (önceki yıl ya da tahmin kullanılmaz).
+ * tutarlarını verir; tabloya işlenmemiş tutar null'dır ve ona bağlı şablon hesap yapmaz (önceki yıl ya da tahmin kullanılmaz).
+ * ORAN 2026 görünümüdür (geriye dönük hesap ve testler); ekranların açılış yılı aktifYil(bugün) ile seçilir.
  * ============================================================ */
 (function (root, factory) {
   const api = factory(typeof module === 'object' && module.exports ? require('./tr_muhasebe_2026.js') : root.TR_MUHASEBE_2026);
@@ -28,6 +29,8 @@
       sgkTavan: d('sgk.tavan'), binekVergisiz: d('binek.amortisman'), binekVergili: d('binek.amortismanVergili') // GVK md. 40/7
     };
   }
+  // Ekranların açılış yılı: bugünün yılı, ücret tarifesi o yıl için işlendiyse; değilse tarifesi bilinen son yıl (en eski: 2026)
+  function aktifYil(bugun) { const y = Number(String(bugun || '').slice(0, 4)); if (!(y >= 2026)) return 2026; for (let x = y; x >= 2026; x--) if (MUH.hadDegeri('gv.tarifeUcret', `${x}-01-01`)) return x; return 2026; }
   const ORAN = {
     ...yilOran(2026),
     sgkIsci: 0.14, issizlikIsci: 0.01, sgkIsveren: 0.2175, issizlikIsveren: 0.02,             // 7566 s.K. sonrası
@@ -79,8 +82,8 @@
   }
   // Aynı tarifenin Excel karşılığı (x: hücre ya da ifade)
   const gvF = (x, T = ORAN.gvUcret) => T.map(([alt, oran], i) => (i ? `MAX(0,${x}-${alt})*${r2(oran - T[i - 1][1])}` : `(${x})*${oran}`)).join('+');
-  // Yılın tutarı neden yok: Resmî Gazete'de bekliyor ya da tabloda hiç yok
-  const hadYok = (anahtar, yil) => { const h = MUH.hadBul(anahtar, `${yil}-01-01`); return h ? `Resmî Gazete'de henüz kesinleşmedi (beklenen: ${h.kaynak})` : 'uygulamada yok (tablo 1.1.2026\'dan başlar)'; };
+  // Yılın tutarı neden yok: tabloya işlenmedi ya da tabloda o yıl hiç yok
+  const hadYok = (anahtar, yil) => { const h = MUH.hadBul(anahtar, `${yil}-01-01`); return h ? `uygulamaya henüz işlenmedi (dayanak: ${h.kaynak})` : Number(yil) < 2026 ? 'uygulamada yok (tablo 1.1.2026\'dan başlar)' : `uygulamada yok (tablo ${yil} yılını henüz içermiyor)`; };
   const paraTL = (x) => `${x.toLocaleString('tr-TR', { minimumFractionDigits: 2, maximumFractionDigits: 2 })} TL`;
 
   /* ---------- Ortak kurucular ---------- */
@@ -442,5 +445,5 @@
     return { id, ad: s.ad, ...r };
   }
 
-  return { ORAN, yilOran, SABLONLAR, calistir, sayi, hataHucre, r2, tarih, iso, ayEkle, gunFark, gelirVergisi, nbd, ivo };
+  return { ORAN, yilOran, aktifYil, SABLONLAR, calistir, sayi, hataHucre, r2, tarih, iso, ayEkle, gunFark, gelirVergisi, nbd, ivo };
 }));

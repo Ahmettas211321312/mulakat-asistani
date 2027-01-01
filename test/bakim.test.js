@@ -255,8 +255,13 @@ test('Mobil depolama doluluğu yalnız başarısız alan tekrar yazılınca kalk
 });
 
 test('Mevzuat süresi Türkiye saatiyle gün sonunda biter, eşleşmeyen düzeltme uzatamaz', () => {
+  // 2027 tutarları işlendi: 2026 sonunda biten süreli kural kalmadı. İlk bitiş 31.01.2027 (İBKB), diğer altı kural 31.12.2027
   assert.equal(muh.checkFreshness(new Date('2026-12-31T23:59:59.999+03:00')).expired.length, 0);
-  assert.equal(muh.checkFreshness(new Date('2027-01-01T00:00:00+03:00')).expired.length, 2);
+  assert.equal(muh.checkFreshness(new Date('2027-01-01T00:00:00+03:00')).expired.length, 0);
+  assert.equal(muh.checkFreshness(new Date('2027-01-31T23:59:59.999+03:00')).expired.length, 0);
+  assert.equal(muh.checkFreshness(new Date('2027-02-01T00:00:00+03:00')).expired.length, 1);
+  assert.equal(muh.checkFreshness(new Date('2027-12-31T23:59:59.999+03:00')).expired.length, 1);
+  assert.equal(muh.checkFreshness(new Date('2028-01-01T00:00:00+03:00')).expired.length, 7);
   try {
     muh.setCorrections([{ block: 'dis_ticaret', eski: 'OLMAYAN 31.01.2027', yeni: '31.01.2028' }]);
     assert.ok(muh.checkFreshness(new Date('2027-02-01T00:00:00+03:00')).expired.some(x => x.block === 'dis_ticaret'));
@@ -462,14 +467,21 @@ test('Uyarlama: süresi dolan kuralda hesap kodu şeridi kalır, başına uyarı
   const serit = () => h.run("(() => { const j = { q: 'Binek otomobil gider kısıtlaması nedir?', isEn: false, cfg: getModeConfig('Binek otomobil gider kısıtlaması nedir?') }; buildAnswerBody(j); return j.strip; })()");
   const once = serit();
   assert.match(once, /^GVK 40\/5.*KKEG/);
-  h.advance(140 * 86400000); // 24.11.2026
+  h.advance(174 * 86400000); // 28.12.2026: İBKB kuralı (31.01.2027) 45 gün içinde
   await h.run('refreshHealth()');
-  assert.match(h.element('regulationDates').textContent, /^⏳ 31\.12\.2026 · \d+ gün kaldı · /);
-  h.advance(60 * 86400000); // 23.01.2027
+  assert.match(h.element('regulationDates').textContent, /^⏳ 31\.01\.2027 · \d+ gün kaldı · /);
+  h.advance(26 * 86400000); // 23.01.2027: 2027 tutarları işlendiği için binek kuralının süresi dolmadı (31.12.2027)
+  assert.equal(serit(), once);
+  h.advance(317 * 86400000); // 06.12.2027
+  await h.run('refreshHealth()');
+  assert.match(h.element('regulationDates').textContent, /^⛔ 31\.01\.2027 · süresi doldu · [\s\S]*⏳ 31\.12\.2027 · \d+ gün kaldı · Binek araç 2027/);
+  assert.match(h.element('connectionHealth').textContent, /1 kuralın süresi doldu · 6 kuralın süresi yaklaşıyor/);
+  assert.equal(serit(), once);
+  h.advance(48 * 86400000); // 23.01.2028: 2028 tutarları işlenmediyse binek şeridi uyarıyla gelir
   assert.equal(serit(), `⏰ Süresi dolan kural var, tarih ve tutarı teyit et · ${once}`);
   await h.run('refreshHealth()');
-  assert.match(h.element('regulationDates').textContent, /^⛔ 31\.12\.2026 · süresi doldu · [\s\S]*⏳ 31\.01\.2027 · \d+ gün kaldı · /);
-  assert.match(h.element('connectionHealth').textContent, /2 kuralın süresi doldu · 1 kuralın süresi yaklaşıyor/);
+  assert.match(h.element('regulationDates').textContent, /^⛔ 31\.01\.2027 · süresi doldu · [\s\S]*⛔ 31\.12\.2027 · süresi doldu · Binek araç 2027/);
+  assert.match(h.element('connectionHealth').textContent, /7 kuralın süresi doldu/);
 });
 
 test('Uyarlama: ilk mizandan önce katalogdan seçilen beyannameler durur; kırmızı çizgiler ve sürüm yerinde', () => {
