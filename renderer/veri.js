@@ -83,6 +83,8 @@
   const defter = {
     vergiUzatma: x => harita(x, 500, y => (object(y) && gun(y.tarih) ? { tarih: y.tarih, not: met(y.not, 240), link: met(y.link, 500), ts: say(y.ts, 1e14) || 0 } : null)),
     kapanisListesi: x => { const y = object(x) ? x : {}; return { donem: harita(y.donem, 400, d => harita(d, 300, t => say(t, 1e14))), ozel: (Array.isArray(y.ozel) ? y.ozel : []).filter(o => object(o) && kimlikli(o) && ['ay', 'uc', 'yil'].includes(o.tur) && met(o.ad, 120)).slice(0, 200).map(o => ({ id: o.id, tur: o.tur, ad: met(o.ad, 120) })) }; },
+    // Otomatik tikin izi (renderer/kapanis_denetim.js): 1 otomatik tiklendi, 2 elle kaldırıldı. Yalnız bu cihazda durur; yedeğe ve eşitlemeye girmez
+    kapanisOto: x => harita(x, 400, d => harita(d, 60, t => (t === 1 || t === 2 ? t : null))),
     basvurular: x => (Array.isArray(x) ? x : []).filter(o => object(o) && kimlikli(o) && validKey(met(o.sirket, 80))).slice(0, 300).map(o => ({ id: o.id, sirket: met(o.sirket, 80), pozisyon: met(o.pozisyon, 100), asama: sec(o.asama, BASVURU_ASAMA, 'basvuru'), tarih: gun(o.tarih), beklenti: met(o.beklenti, 60), teklif: met(o.teklif, 60), ilan: met(o.ilan, 12000), sorular: met(o.sorular, 6000), notlar: met(o.notlar, 6000), ts: say(o.ts, 1e14) || 0 })),
     // Silme izleri (renderer/silme.js): yalnız "<tür>:<kimlik>" anahtarı ve zaman; en yeni 3.000 iz
     silinenler: x => Object.fromEntries(Object.entries(object(x) ? x : {}).filter(([k, y]) => /^(?:b|u|k|d|mf|md|p|t|m|n|c):[^\u0000-\u001f]{1,170}$/.test(k) && object(y) && say(y.ts, 1e14) > 0).sort((a, b) => b[1].ts - a[1].ts).slice(0, 3000).map(([k, y]) => [k, y.geri === true ? { ts: y.ts, geri: true } : { ts: y.ts }])),

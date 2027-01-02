@@ -445,6 +445,10 @@
     button.ms-durum { min-height: 22px; border: 0; cursor: pointer; } .ms-durum.mk-hazir { color: var(--uyari); background: var(--uyari-zemin); } .ms-durum.mk-verildi { color: var(--onay); background: var(--onay-zemin); } .ms-durum.mk-odendi { color: var(--vurgu-acik); background: var(--vurgu-zemin); }
     .tk-ust { display: flex; justify-content: space-between; align-items: baseline; gap: 10px; } .tk-kalan { flex: 0 0 auto; font-variant-numeric: tabular-nums; } .tk-acil .tk-kalan { color: var(--hata); } .tk-tarih { font-variant-numeric: tabular-nums; }
     .kl-donem { justify-content: space-between; } .kl-tam { color: var(--onay); } .kl-liste { display: flex; flex-direction: column; } .kl-madde { padding: 5px 0; border-bottom: 1px solid var(--cizgi); } .kl-madde .chk { white-space: normal; } .kl-bitti { color: var(--yazi-3); text-decoration: line-through; }
+    .kl-denet { display: flex; flex-direction: column; align-items: flex-start; gap: 6px; margin: 4px 0 2px; } .kl-durum { width: 100%; }
+    .kl-git { min-height: 0; padding: 0; font: inherit; color: inherit; text-align: left; white-space: normal; background: none; border: 0; text-decoration: underline; text-decoration-color: var(--vurgu-cizgi); text-underline-offset: 3px; } .kl-git:hover { background: none; color: var(--vurgu-acik); } .kl-git::after { content: '\00a0›'; color: var(--vurgu-acik); } .kl-git.kl-bitti { color: var(--yazi-3); text-decoration-line: underline line-through; }
+    .kl-rozet { flex: none; padding: 1px 8px; font-size: 11px; font-weight: 600; color: var(--yazi-3); border: 1px solid var(--cizgi-2); border-radius: 999px; } .kl-rozet.tamam { color: var(--onay); background: var(--onay-zemin); border-color: var(--onay-cizgi); } .kl-rozet.fark { color: var(--uyari); background: var(--uyari-zemin); border-color: var(--uyari-cizgi); }
+    .kl-not { margin: 2px 0 0 20px; font-size: 12px; line-height: 1.45; color: var(--yazi-2); user-select: text; } .kl-not.ek { font-size: 11px; color: var(--yazi-3); } .kl-ek { display: flex; flex-direction: column; gap: 7px; margin: 6px 0 4px 20px; min-width: 0; } .kl-ek .birak { padding: 8px 10px; }
     .hh-sonuc { font-size: 15px; font-weight: 600; font-variant-numeric: tabular-nums; } .erp-satir { margin-top: 7px; padding-top: 7px; border-top: 1px solid var(--cizgi); } .erp-satir select { flex: 0 1 auto; min-width: 0; }
     .bf-aciklama, .bv-not { min-width: 0; overflow-wrap: anywhere; } .bv-not { color: var(--yazi-2); } .bf-kod { width: 108px; } .bf-kural { display: grid; grid-template-columns: minmax(0, 2fr) minmax(0, 1fr) minmax(0, 1fr) auto; gap: 4px; padding: 6px 0; border-bottom: 1px solid var(--cizgi); } .bf-kelime { grid-column: 1 / -1; }
     .sn-bolum { display: grid; grid-template-columns: repeat(auto-fit, minmax(190px, 1fr)); gap: 5px 12px; } #senkronKutu .chk { white-space: normal; } #senkronKutu .row { flex-wrap: wrap; }
@@ -1096,6 +1100,9 @@
   <template class="tembel" data-grup="beyan masraf"><script src="renderer/cari_mutabakat.js"></script></template>
   <template class="tembel" data-grup="beyan"><script src="renderer/mizan_fark.js"></script></template>
   <template class="tembel" data-grup="beyan"><script src="renderer/mali_tablo.js"></script></template>
+  <template class="tembel" data-grup="beyan"><script src="renderer/amortisman.js"></script></template>
+  <template class="tembel" data-grup="beyan"><script src="renderer/berat.js"></script></template>
+  <template class="tembel" data-grup="beyan"><script src="renderer/kapanis_denetim.js"></script></template>
   <script src="renderer/hizli_hesap.js"></script>
   <template class="tembel" data-grup="masraf"><script src="renderer/ubl_toplu.js"></script></template>
   <template class="tembel" data-grup="masraf"><script src="renderer/banka_fis.js"></script></template>

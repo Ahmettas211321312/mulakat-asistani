@@ -4,10 +4,11 @@
  *  • Liste index.html'dedir: <template class="tembel" data-grup="beyan"><script src="renderer/x.js"></script></template>. Şablonun içindeki
  *    betik tarayıcıda çalışmaz ve indirilmez; dosya, grubu ilk kez gerektiğinde burada gerçek bir <script> olarak eklenir (CSP: script-src 'self').
  *    Sıra index.html'deki sıradır. Testler ve telefon derlemesi (scripts/build-pwa.js) aynı etiketleri okur: dosya listesi tek yerdedir.
- *  • Gruplar: beyan (Beyanname/Mizan motoru, KDV-2, kapanış, VUK-TFRS, dönem sonu, Ekstre Mutabakatı, Mizan Farkı, Mali Tablolar) ve
+ *  • Gruplar: beyan (Beyanname/Mizan motoru, KDV-2, kapanış, VUK-TFRS, dönem sonu, Ekstre Mutabakatı, Mizan Farkı, Mali Tablolar,
+ *    amortisman, berat ve Kapanış Listesi denetimi) ve
  *    masraf (masraf motoru ve ekranı, toplu e-Fatura XML, Banka Fişleme). Ortak dosya (cari_mutabakat.js) bir kez yüklenir.
  *  • Tetikleyiciler: sekme düğmesine ilk basış (burada yakalanır, yükleme bitince basış yinelenir), sesli komut (renderer/sesli_komut.js,
- *    pwa/mobil.js). Canlı görüşme hattı bu modüllerin hiçbirini kullanmaz; yükleme yalnız kullanıcı o bölümü açınca olur.
+ *    pwa/mobil.js), Mevzuat → Kapanış Listesi'nin aylık görünümü (renderer/kapanis_liste.js; liste hemen çizilir, grup arkadan gelir). Canlı görüşme hattı bu modüllerin hiçbirini kullanmaz; yükleme yalnız kullanıcı o bölümü açınca olur.
  *  • Telefon sürümünde dosyalar service worker kabuğundadır: çevrimdışıyken de yüklenir.
  * ============================================================ */
 (function (root) {

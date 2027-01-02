@@ -35,10 +35,11 @@ if (typeof document !== 'undefined' && typeof store !== 'undefined' && window.ST
 
   /* ---------- Dosya ---------- */
   // .xlsx/.csv → satırlar. En çok başlığı tanınan sayfa alınır; kodlama (UTF-8, UTF-16, Windows-1254) denetim.js'te çözülür
-  async function dosyaSatirlari(f) {
+  // bul(satirlar) → { p: eşleşen sütun sayısı } ya da null; verilmezse muhasebe başlıkları aranır
+  async function dosyaSatirlari(f, bul = DEN.basliklar, gerekli = 'Tarih, Belge No, Borç, Alacak, Tutar, Bakiye...') {
     if (f.size > 15 * 1024 * 1024) throw new Error('Dosya 15 MB sınırını aşıyor.'); const u = new Uint8Array(await f.arrayBuffer()); if (/\.(csv|txt|tsv)$/i.test(f.name)) return DEN.csvOku(DEN.metinCoz(u));
-    const l = (await bridge.invoke('xlsx-read', u)).map((s) => ({ s, b: DEN.basliklar(s.satirlar) })).filter((x) => x.b).sort((p, q) => q.b.p - p.b.p || q.s.satirlar.length - p.s.satirlar.length)[0];
-    if (!l) throw new Error('Hiçbir sayfada tanınan başlık yok (Tarih, Belge No, Borç, Alacak, Tutar, Bakiye...).'); if (l.s.kesik) throw new Error('Sayfa 60.000 satırı aşıyor; dosyayı böl ya da .csv ver.'); return l.s.satirlar;
+    const l = (await bridge.invoke('xlsx-read', u)).map((s) => ({ s, b: bul(s.satirlar) })).filter((x) => x.b).sort((p, q) => q.b.p - p.b.p || q.s.satirlar.length - p.s.satirlar.length)[0];
+    if (!l) throw new Error(`Hiçbir sayfada tanınan başlık yok (${gerekli}).`); if (l.s.kesik) throw new Error('Sayfa 60.000 satırı aşıyor; dosyayı böl ya da .csv ver.'); return l.s.satirlar;
   }
   // Düğme + gizli dosya seçici + sürükle-bırak. dosyalar: File[]
   // kimlik verilirse giriş `kimlik`, düğme `kimlikBtn` adını alır: "… yükle" sesli komutu düğmeyi bu adla bulur (ana süreçteki sabit liste: index.js SESLI_DOSYA)

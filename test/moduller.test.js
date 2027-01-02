@@ -4,7 +4,7 @@ const { test } = require('node:test'); const assert = require('node:assert/stric
 const R = (f) => require(`../renderer/${f}.js`); const O = R('fis_ortak'); const E = R('erp_aktar'); const T = R('vergi_takvimi'); const K = R('kapanis_liste'); const C = R('cari_mutabakat'); const H = R('hizli_hesap'); const U = R('ubl_toplu'); const B = R('banka_fis'); const N = R('senkron');
 const D = R('denetim'); const X = R('ubl'); const F = R('fatura'); const XY = R('xlsx_yaz'); const Y = R('yedek'); const V = R('veri'); const HES = R('hesap'); const { main } = require('./canli_ortam');
 const kok = path.join(__dirname, '..'); const src = (f) => fs.readFileSync(path.join(kok, f), 'utf8'); const an = (s) => Date.parse(`${s}T09:00:00+03:00`); const kur = (l, k) => l.reduce((t, x) => t + O.kr(x[k]), 0);
-const YENI = ['fis_ortak', 'erp_aktar', 'modul_arayuz', 'vergi_takvimi', 'kapanis_liste', 'cari_mutabakat', 'hizli_hesap', 'ubl_toplu', 'banka_fis', 'senkron'];
+const YENI = ['fis_ortak', 'erp_aktar', 'modul_arayuz', 'vergi_takvimi', 'kapanis_liste', 'cari_mutabakat', 'hizli_hesap', 'ubl_toplu', 'banka_fis', 'senkron', 'amortisman', 'berat', 'kapanis_denetim'];
 
 test('Kırmızı çizgiler: yeni dosyalarda innerHTML, eval, satır içi olay ve doğrudan ağ yok; hepsi sayfada bir kez yüklenir', () => {
   const s = src('index.html'); for (const f of YENI) { const k = src(`renderer/${f}.js`); assert.doesNotMatch(k, /innerHTML|outerHTML|insertAdjacentHTML|document\.write|\beval\(|new Function|setAttribute\('on|\bfetch\(|XMLHttpRequest|WebSocket/, f); assert.equal(s.split(`src="renderer/${f}.js"`).length, 2, f); }

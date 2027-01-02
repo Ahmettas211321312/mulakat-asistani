@@ -53,7 +53,8 @@
   // İmza, gömülü görsel ve ek dosyalar belleğe alınmaz (biçimleri yine denetlenir)
   const ATLA = new Set(['UBLExtensions', 'Signature', 'EmbeddedDocumentBinaryObject', 'DigitalSignatureAttachment']);
 
-  function xmlOku(t) {
+  // atlanan: içeriği saklanmayan elemanlar. berat.js imza düğümlerini de okumak için boş küme verir
+  function xmlOku(t, atlanan = ATLA) {
     if (/<!(?:DOCTYPE|ENTITY)/i.test(t)) throw hata('Güvenlik: DOCTYPE / ENTITY içeren XML okunmaz (dış varlık saldırısı riski).');
     if (t.includes('\u0000')) throw hata('XML bozuk: geçersiz karakter var.');
     const n = t.length; let i = t.charCodeAt(0) === 0xFEFF ? 1 : 0; let kok = null; const yigin = []; let sayi = 0; let atla = 0; // atla: içi saklanmayan elemanın derinliği
@@ -83,7 +84,7 @@
         }
         const k = q.indexOf(':'); const onek = k < 0 ? '' : q.slice(0, k); const uri = ns[onek] === undefined ? '' : ns[onek]; if (onek && !uri) throw bozuk(`"${temiz(onek, 30)}" öneki tanımlı değil.`, a);
         const y = { q, ad: k < 0 ? q : q.slice(k + 1), uri, ns, oz, c: [], m: '' };
-        if (!atla) { if (!ust) kok = y; else if (!(ust.fatura && !uri.startsWith(UBLNS))) ust.c.push(y); y.fatura = !!(ust && ust.fatura) || (y.ad === 'Invoice' && uri === FATURANS); if (ATLA.has(y.ad) || (ust && ust.fatura && !uri.startsWith(UBLNS))) atla = yigin.length + 1; }
+        if (!atla) { if (!ust) kok = y; else if (!(ust.fatura && !uri.startsWith(UBLNS))) ust.c.push(y); y.fatura = !!(ust && ust.fatura) || (y.ad === 'Invoice' && uri === FATURANS); if (atlanan.has(y.ad) || (ust && ust.fatura && !uri.startsWith(UBLNS))) atla = yigin.length + 1; }
         if (!kapali) yigin.push(y); else if (atla && yigin.length < atla) atla = 0; i = p;
       }
     }

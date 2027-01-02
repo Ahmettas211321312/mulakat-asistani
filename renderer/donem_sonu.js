@@ -45,7 +45,7 @@
 
   /* ============================ Dönem sonu kapanış ============================ */
   const kp = bolum('Dönem sonu kapanış yardımcısı (180/280, 380/480, 381/481, 181/281)', 'Dönem sonu, yukarıdaki Dönem ve Yıl seçimidir. Mizandaki hesaplar kendiliğinden listelenir; sen sözleşmenin tarihlerini ve toplam tutarını (KDV hariç) yazarsın. Fiş, defterdeki bakiyeyi olması gereken bakiyeye getirir.', kapanisCiz);
-  let kalemler = []; let kpSira = 0; const kpDurum = el('div', 'hint'); const kpListe = el('div'); kpListe.style.display = 'flex'; kpListe.style.flexDirection = 'column'; kpListe.style.gap = '7px'; const kpAlt = el('div', 'row st-dugme'); const kpTur = secenekler(el('select'), Object.entries(KP.TUR).map(([k, x]) => [k, `${x.kisa}/${x.uzun} ${x.ad}`]), 'gider');
+  const kpDinleyen = []; let kalemler = []; let kpSira = 0; const kpDurum = el('div', 'hint'); const kpListe = el('div'); kpListe.style.display = 'flex'; kpListe.style.flexDirection = 'column'; kpListe.style.gap = '7px'; const kpAlt = el('div', 'row st-dugme'); const kpTur = secenekler(el('select'), Object.entries(KP.TUR).map(([k, x]) => [k, `${x.kisa}/${x.uzun} ${x.ad}`]), 'gider');
   ekle(kpAlt, kpTur, dugme('Kalem Ekle', '', () => { kalemler.push({ id: ++kpSira, kaynak: 'elle', kod: '', oneri: {}, v: { tur: kpTur.value } }); kp.kirli = true; kp.yap(); }), xlsx('Kapanış Fişleri', () => { const l = KP.sayfalar(kapanisHesap(), XY); if (!l.length) throw new Error('Önce en az bir kalemin tarihlerini ve tutarını yaz.'); return { ad: `Kapanış Fişleri ${gun(donemSonu())}`, sayfalar: l }; })); ekle(kp.ic, kpDurum, kpListe, erp(() => kapanisHesap().flatMap((x) => (x.tamam ? x.fisler : [])), 'Kapanış'), kpAlt);
   const kapanisHesap = () => { const son = donemSonu(); return kalemler.map((k) => KP.hesapla(k.v, son)); };
   // Defterden gelen kalem hesap koduyla eşlenir: dönem değişince bakiye yenilenir, yazılmış tarih ve tutar kalır
@@ -59,7 +59,7 @@
     };
     c.append(form(al, k.v, ciz), so); ciz(); return c;
   }
-  function durumYaz() { const v = A.veri(); if (v && v.tur === 'mizan' && A.p().kapsam === 'donem' && kalemler.some((k) => k.kaynak === 'defter')) { kpDurum.textContent = '⚠ Mizan yalnız bu ayı kapsıyor: 180/280 ve 380/480 bakiyesi önceki aylardan devri içermez. Mizan kapsamını "Ocak\'tan dönem sonuna" yapıp o mizanı yükle.'; return; } const l = kapanisHesap(); const n = l.filter((x) => x.tamam).length; kpDurum.textContent = kalemler.length ? `Dönem sonu ${gun(donemSonu())} · ${n} / ${kalemler.length} kalem hazır · ${l.reduce((t, x) => t + x.fisler.length, 0)} fiş` : `Dönem sonu ${gun(donemSonu())}. Mizanda 180/280, 380/480, 381/481, 181/281 bakiyesi yoksa kalemi elle ekle.`; }
+  function durumYaz() { kpDinleyen.forEach((f) => f()); const v = A.veri(); if (v && v.tur === 'mizan' && A.p().kapsam === 'donem' && kalemler.some((k) => k.kaynak === 'defter')) { kpDurum.textContent = '⚠ Mizan yalnız bu ayı kapsıyor: 180/280 ve 380/480 bakiyesi önceki aylardan devri içermez. Mizan kapsamını "Ocak\'tan dönem sonuna" yapıp o mizanı yükle.'; return; } const l = kapanisHesap(); const n = l.filter((x) => x.tamam).length; kpDurum.textContent = kalemler.length ? `Dönem sonu ${gun(donemSonu())} · ${n} / ${kalemler.length} kalem hazır · ${l.reduce((t, x) => t + x.fisler.length, 0)} fiş` : `Dönem sonu ${gun(donemSonu())}. Mizanda 180/280, 380/480, 381/481, 181/281 bakiyesi yoksa kalemi elle ekle.`; }
   function kapanisCiz() { defterden(); kpListe.textContent = ''; kalemler.forEach((k) => kpListe.appendChild(kalemKart(k))); durumYaz(); }
 
   /* ============================ VUK–TFRS farkı ============================ */
@@ -91,5 +91,10 @@
   // Başka bir dosya öncekinin yerine geçince (başka firma olabilir) elle yazılanlar taşınmaz
   A.dinle((olay) => { if (olay === 'degisti' || olay === 'temizle') { odeme.value = ''; kalemler = []; satirlar = []; ayar = {}; } hepsi(); });
   // Çalışma kâğıdına eklenecek sayfalar
-  window.DONEM_SONU = { sayfalar() { if (kp.kirli) defterden(); return [...K2.sayfalar(kdvHesap(), XY), ...KP.sayfalar(kapanisHesap(), XY)]; } };
+  window.DONEM_SONU = { sayfalar() { if (kp.kirli) defterden(); return [...K2.sayfalar(kdvHesap(), XY), ...KP.sayfalar(kapanisHesap(), XY)]; },
+    // Kapanış Listesi (kapanis_denetim.js): kalemlerin durumu. hazir: hesaplanan · eksik: tarihi ya da tutarı yarım · hatali: defterle tutmayan · fis: bu dönem gereken kayıt (ertesi ayın ters kaydı sayılmaz)
+    kapanis() {
+      if (kp.kirli) defterden(); const l = kapanisHesap(); const dolu = (k) => ['toplam', 'bas', 'bit'].some((x) => !bos(k.v[x])); const f = l.flatMap((x) => (x.tamam ? x.fisler.filter((y) => !y.ters) : [])); const h = l.map((x) => !x.tamam && x.hatalar.some((m) => /^Defterde/.test(m)));
+      return { kalem: l.length, hazir: l.filter((x) => x.tamam).length, eksik: l.filter((x, i) => !x.tamam && !h[i] && dolu(kalemler[i])).length, hatali: h.filter(Boolean).length, fis: f.length, tutar: Math.round(f.reduce((t, x) => t + x.satirlar.reduce((n, y) => n + (y.borc || 0), 0), 0) * 100) / 100 };
+    }, ac() { kp.d.open = true; kp.d.scrollIntoView({ block: 'start' }); return true; }, dinle: (f) => kpDinleyen.push(f) };
 })();
