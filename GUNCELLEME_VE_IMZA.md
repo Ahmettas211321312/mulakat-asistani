@@ -90,7 +90,7 @@ menüsünde kullanılır. Değiştirmek istersen aynı adla yeni bir .ico koyman
 
 ## 5) Yedekleme ve İmzasız Güncelleme Notu
 
-* **Yedekleme / Taşıma:** Kalıcı veriler `%APPDATA%\CopilotPRO-Data\database.json` içinde, API anahtarlarını çözen Windows DPAPI anahtarı ise `%APPDATA%\mulakat-asistani\Local State` içindedir ve Windows kullanıcı hesabına bağlıdır. Başka bir bilgisayara geçerken yalnızca `CopilotPRO-Data` kopyalanırsa API anahtarlarının Ayarlar'dan bir kez yeniden girilmesi gerekir.
+* **Yedekleme / Taşıma:** Kalıcı veriler `%APPDATA%\CopilotPRO-Data\database.json` içinde, API anahtarlarını çözen Windows DPAPI anahtarı ise `%APPDATA%\mulakat-asistani\Local State` içindedir ve Windows kullanıcı hesabına bağlıdır. Başka bir bilgisayara geçerken yalnızca `CopilotPRO-Data` kopyalanırsa API anahtarlarının Ayarlar'dan bir kez yeniden girilmesi gerekir. Onayladığın vergi, SGK ve VUK tutarları `%APPDATA%\mulakat-asistani\mevzuat-override.json` dosyasındadır: onu da yeni bilgisayarda aynı yere kopyala ya da orada Güncellemeleri Denetle'yi yeniden çalıştır.
 * **Kayıt kontrolü:** Ayarlar'da Kaydet'e basınca dosyanın diske yazılıp yazılmadığı kontrol edilir. Yazılamazsa uygulama uyarır; değişiklik o oturumda geçerli kalır ve kayıt yeniden denenir. Telefon sürümünde API anahtarları diske hiç yazılmaz, sayfa yenilenince yeniden girilir.
 * **İmzasız Otomatik Güncelleme:** Kod imzalama sertifikası (`CSC_LINK`) olmadan GitHub üzerinden otomatik güncelleme açılırsa Windows SmartScreen sessiz kurulumu engelleyebilir; sertifika yoksa yeni sürümü kurulum `.exe` dosyasıyla güncellemek daha güvenlidir.
 

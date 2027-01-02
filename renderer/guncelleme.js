@@ -20,16 +20,16 @@ if (typeof document !== 'undefined' && typeof bridge !== 'undefined' && !bridge.
   let yazildi = false; let dosya = ONAYLI.var; let onayListesi = null; // yazildi: dosya değişti ama sayfa henüz yenilenmedi
 
   /* ---------- Sayfa yenilenince silinecek iş var mı? ---------- */
-  // STAR ve ilan kutusu yalnız "Kaydet ve Kapat" ile kaydedilir. Otomatik senkron depoyu kutudan habersiz değiştirir: yüklendiği değerde duran kutu, kaydedilmemiş yazı sayılmaz
+  // STAR kutusu yalnız "Kaydet ve Kapat" ile kaydedilir; ilan kutusu da şirket adı kutusu açık şirketle aynı değilken kendiliğinden kaydedilmez. Otomatik senkron depoyu kutudan habersiz değiştirir: yüklendiği değerde duran kutu, kaydedilmemiş yazı sayılmaz
   const duz = (v) => String(v || '').replace(/\r\n?/g, '\n').trim(); const ALAN = ['starStories', 'jdText']; const yuklenen = Object.fromEntries(ALAN.map((id) => [id, duz($(id).value)]));
   $('saveSettings').addEventListener('click', () => ALAN.forEach((id) => { if (duz($(id).value) === duz(store.get(id, ''))) yuklenen[id] = duz($(id).value); }));
   const kayitsiz = () => ALAN.some((id) => ![store.get(id, ''), yuklenen[id], ...(id === 'jdText' ? [getProfilesObj()[activeCompanyKey]] : [])].map(duz).includes(duz($(id).value))) || ($('companyName').value.trim() || 'Genel') !== activeCompanyKey;
-  // Panellerdeki işin bir bölümü yalnız bellektedir (yüklü mizan ya da ekstre, Stüdyo sonucu, yarım form). Oturumda bir panel kullanıldıysa sayfa sormadan yenilenmez
-  const PANELLER = '#beyanPanel, #studyoPanel, #masrafPanel, #mevzuatPanel, #provaPanel'; let kullanildi = false;
-  ['click', 'input', 'change', 'drop', 'paste'].forEach((o) => document.addEventListener(o, (e) => { if (e.target && e.target.closest && e.target.closest(PANELLER)) kullanildi = true; }, true));
-  // Panele dokunmadan başlayan iş: süren "Mevzuatı Kontrol Et" ve önerileri, kısayol ya da sesle okutulan belge, kırpılan görsel, süren STAR taslağı ve siteden çekme, cevap kartında yarım düzeltme,
-  // yalnız ekranda duran rapor kartı (özet, 2. Tur, Sorularım, teşekkür e-postası: soru-cevap kartları gibi geçmişe yazılmaz)
-  const acikIs = () => kullanildi || mzRunning || mzSuggestions.length > 0 || ['faturaBtn', 'starDraftBtn', 'fetchJdBtn', 'fetchCompanyBtn'].some((id) => $(id).disabled) || !!answerBox.querySelector('.edit-box, .qa-card.screen') || ['studyoSonuc', 'studyoOnizleme'].some((id) => $(id).childNodes.length > 0);
+  // Panellerdeki işin bir bölümü yalnız bellektedir (yüklü mizan ya da ekstre, Stüdyo sonucu, yarım form). Oturumda bir panel kullanıldıysa sayfa sormadan yenilenmez; panelin ✕ düğmesi kullanım sayılmaz
+  const PANELLER = '#beyanPanel, #studyoPanel, #masrafPanel, #mevzuatPanel, #provaPanel'; const KAPAT = '#beyanKapat, #studyoKapat, #masrafKapat, #mevzuatKapat'; let kullanildi = false;
+  ['click', 'input', 'change', 'drop', 'paste'].forEach((o) => document.addEventListener(o, (e) => { const h = e.target; if (h && h.closest && h.closest(PANELLER) && !h.closest(KAPAT)) kullanildi = true; }, true));
+  // Panele dokunmadan başlayan iş: süren "Mevzuatı Kontrol Et" ve önerileri, kısayol ya da sesle okutulan belge, kırpılan görsel, süren STAR taslağı, siteden çekme ve sektör profili, akan cevap, cevap kartında yarım düzeltme,
+  // şirket adı yokken yazılan şirket bilgisi (kaydedilecek yeri yoktur: "Kaydet ve Kapat" da kurtarmaz, bu yüzden onayı engellemez), yalnız ekranda duran rapor kartı (özet, 2. Tur, Sorularım, teşekkür e-postası: soru-cevap kartları gibi geçmişe yazılmaz)
+  const acikIs = () => kullanildi || mzRunning || mzSuggestions.length > 0 || liveRequestPending() || Object.keys(sectorBusy).length > 0 || (!profileTargetName() && !!$('companyInfoText').value.trim()) || ['faturaBtn', 'starDraftBtn', 'fetchJdBtn', 'fetchCompanyBtn'].some((id) => $(id).disabled) || !!answerBox.querySelector('.edit-box, .qa-card.screen') || ['studyoSonuc', 'studyoOnizleme'].some((id) => $(id).childNodes.length > 0);
 
   /* ---------- Geçerli tablo: uygulamayla gelen tutarlar ya da üzerine onaylananlar ---------- */
   function tabloCiz() {
@@ -52,7 +52,7 @@ if (typeof document !== 'undefined' && typeof bridge !== 'undefined' && !bridge.
     kutu.textContent = ''; secim = []; const bitti = !!sonuc && sonuc.durum === 'tamam'; guncelleRozeti(!!ONAYLI.hata || yazildi || (bitti ? sonuc.oneriler.length > 0 : ONAYLI.atlanan.some(yeniOnay)));
     if (yazildi) {
       const r = el('div', 'row'); const y = el('button', 'primary esnek', 'Şimdi Yenile'); y.type = 'button'; y.addEventListener('click', () => isBildir(y, engel() ? false : yenile('Mevzuat değişikliği yazılı.', false))); r.append(y);
-      kutu.append(el('div', 'mv-uyari', 'Mevzuat değişikliği yazıldı; hesaplar uygulama yenilenince yeni değeri kullanır. Yenileme, kaydedilmemiş işi siler (yüklü mizan ya da ekstre, Stüdyo sonucu, yarım form, ekrandaki rapor, açık cevap düzeltmesi, bekleyen "Mevzuatı Kontrol Et" önerileri): önce onu bitir.'), r);
+      kutu.append(el('div', 'mv-uyari', 'Mevzuat değişikliği yazıldı; hesaplar uygulama yenilenince yeni değeri kullanır. Yenileme, kaydedilmemiş işi siler (yüklü mizan ya da ekstre, Stüdyo sonucu, yarım form, ekrandaki rapor, süren cevap ya da sektör profili, şirket adı olmadan yazılan şirket bilgisi, açık cevap düzeltmesi, bekleyen "Mevzuatı Kontrol Et" önerileri): önce onu bitir.'), r);
     }
     if (!sonuc) return;
     if (!bitti) { kutu.append(el('div', sonuc.durum === 'hata' ? 'mv-hata' : 'hint', sonuc.durum === 'hata' ? `Mevzuat denetlenemedi: ${sonuc.mesaj}` : sonuc.mesaj)); return; }
@@ -77,7 +77,7 @@ if (typeof document !== 'undefined' && typeof bridge !== 'undefined' && !bridge.
   // Had tablosu sayfa açılırken kurulur: değişiklik ancak yeniden yüklemeyle geçerli olur. Bekleyen kayıtlar önce diske yazılır. sor: açık iş varsa yenileme kullanıcıya bırakılır
   async function yenile(mesaj, sor = true) {
     flushAllPendingSaves(); const d = await bridge.invoke('db-flush').catch(() => null); const olmaz = !d || d.readOnly || d.writeFailed || d.pending || mesgul();
-    if (olmaz || (sor && acikIs())) { yazildi = true; sonuc = null; ciz(); return showToast(`${mesaj} ${olmaz ? 'Uygulamayı yeniden açınca geçerli olur.' : 'Açık işin silinmesin diye uygulama yenilenmedi: Ayarlar → Güncellemeler’de "Şimdi Yenile"ye bas.'}`, 'info'); }
+    if (olmaz || (sor && acikIs())) { yazildi = true; sonuc = null; ciz(); return showToast(`${mesaj} ${olmaz ? 'Uygulamayı yeniden açınca geçerli olur.' : 'Açık işin olabileceği için uygulama yenilenmedi: işin bitince Ayarlar → Güncellemeler’de "Şimdi Yenile"ye bas.'}`, 'info'); }
     showToast(`${mesaj} Uygulama yeniden yükleniyor...`, 'ok'); bridge.send('reload-app'); return true;
   }
   async function yaz(kanal, istek, dugmeler, mesaj) {

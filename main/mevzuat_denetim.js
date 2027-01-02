@@ -122,10 +122,12 @@ function degerYaz(anahtar, h, v) {
   try { return O.degerMetni(anahtar, h, v); } catch { return String(JSON.stringify(v)).slice(0, 80); }
 }
 const SURESIZ = 'süresiz'; // gün metinleriyle karşılaştırılır: her günden sonradır
+const EN_COK_KAYIT = 40; // yanıtta aynı kalem için. Daha çoğu yoldan çıkmış bir yanıttır
 const BITIS_YOK = /^(?:|-|null|yok|süresiz|belirsiz)$/i; // "bitiş günü yok" demenin yolları
 const notlar = (...l) => l.filter(Boolean).join(' ');
 const enGec = (a, b) => (a > b ? a : b);
 const gunun = (l, g) => l.find((k) => k.baslangic <= g && (!k.bitis || k.bitis >= g)) || null;
+const yeniKarar = (k) => !!k && !!k.onayli && k.ilk === k.baslangic && !k.parca; // kendi gününde başlayan onay; bölünmüş bir onayın kalan günleri yeni karar değildir
 // Her yıl yeniden belirlenen tutar: uygulamadaki son kaydı, başladığı yılın son günü biter
 function yillik(anahtar) {
   const s = YERLESIK[anahtar].kayit.at(-1);
@@ -146,36 +148,58 @@ function bolumler(kayit) {
 }
 // Günün değeri (değeri yoksa boşluk) hangi güne kadar değişmeden sürüyor?
 const kesintisiz = (kayit, gun) => bolumler(kayit).find((x) => x.bas <= gun && x.son >= gun).son;
-// Değer aynıysa değişen yalnız süredir: günün değeri tabloda hangi güne kadar sürüyor? null: yerine daha yeni bir onay geçmiş
-function degerSonu(h, gun, deger) {
+// Değer aynıysa değişen yalnız süredir: günün değeri tabloda hangi güne kadar sürüyor? sonu: kaynağın yazdığı son gün
+// null: kaynak eski kararı yineliyor, kalan günlerinin yerine daha yeni bir onay geçmiş. Kararın kendi son gününden sonrasını yazan kaynak onu yinelemiyor, uzatıyordur; yeni onaydan da önce bitiren ise kısaltıyordur
+function degerSonu(h, anahtar, gun, deger, sonu) {
   let son = null;
+  let asil = ''; // kararın kendi son günü: sonraki onay onu daha erken kesmiş olabilir
   let yerineGecen = false;
   let ertesi = '';
   for (const k of h.kayit.filter((x) => !x.bitis || x.bitis >= gun)) {
     if (ertesi && k.baslangic !== ertesi) break; // arada değeri olmayan günler var
-    if (O.esit(k.deger, deger)) { son = k.bitis; yerineGecen = false; if (!son) return SURESIZ; } else if (k.onayli && k.ilk === k.baslangic && !k.parca) yerineGecen = true; else break; // araya giren süreli onay bitince değer geri gelebilir
+    const baska = !O.esit(k.deger, deger);
+    if (baska && !yeniKarar(k)) break;
+    yerineGecen = baska; // araya giren süreli onay bitince değer geri gelebilir
+    if (!baska) {
+      son = k.bitis;
+      if (!son) return SURESIZ;
+      asil = (k.onayli ? k.asil : gunun(YERLESIK[anahtar].kayit, k.baslangic).bitis) || SURESIZ;
+    }
     ertesi = k.bitis ? O.gunEkle(k.bitis, 1) : '';
   }
-  return yerineGecen ? null : son;
+  return yerineGecen && sonu > son && sonu <= asil ? null : son;
 }
 // Yanıtın kendi takvimi: bir günün değeri en geç başlayan kayıttır, onun süresi bitince öncekine dönülür. Her yıl belirlenen tutar, bitişi yazılmamışsa yıl sonunda biter; 2027'den önceki tutara, yenisi bitince de dönülmez.
-// Başlangıcı yazılmamış kayıt bugün başlamış sayılır: yalnız son günü bilinir. ayni: yanıttaki aynı kalemin kayıtları
-// → donem: kaydın 2027'den başlayarak geçerli olduğu dönemler, sırayla (boşsa eski bir değerdir) | suren: bugünü içeren dönem | bilinen: geçerli olduğu bilinen, bugüne kadarki son gün | kapatan: son dönemin ertesi günü başlayan kayıt
-function takvim(x, anahtar, ayni, gun) {
+// Başlangıcı yazılmamış kayıt bugün başlamış sayılır: yalnız son günü bilinir. ayni: yanıttaki aynı kalemin kayıtları → kaydın 2027'den başlayarak geçerli olduğu dönemler, sırayla (boşsa eski bir değerdir)
+function donemleri(x, anahtar, ayni, gun) {
   const yil = yillik(anahtar);
   const bas = O.gunMu(x.baslangic) ? x.baslangic : '';
   const son = O.gunMu(x.bitis) ? x.bitis : yil && bas ? `${enGec(bas, O.ILK_GUN).slice(0, 4)}-12-31` : null;
-  const donem = ayni.filter((y) => y.baslangic > (bas || SURESIZ))
+  return ayni.filter((y) => y.baslangic > (bas || SURESIZ))
     .reduce((l, y) => l.flatMap((p) => O.disinda(p, y.baslangic, O.gunMu(y.bitis) && !(yil && bas < O.ILK_GUN) ? y.bitis : null)), [{ baslangic: bas || gun, bitis: son }])
     .filter((p) => !p.bitis || p.bitis >= O.ILK_GUN).map((p) => ({ baslangic: enGec(p.baslangic, O.ILK_GUN), bitis: p.bitis }));
+}
+// → donem | suren: bugünü içeren dönem | bilinen: geçerli olduğu bilinen, bugüne kadarki son gün
+function takvim(x, anahtar, ayni, gun) {
+  const donem = donemleri(x, anahtar, ayni, gun);
   const gecen = donem.filter((p) => p.baslangic <= gun).at(-1);
   const suren = gecen && (!gecen.bitis || gecen.bitis >= gun) ? gecen : null;
-  const kapanis = donem.length ? donem.at(-1).bitis : null;
-  return { donem, suren, bilinen: !gecen ? '' : suren ? gun : gecen.bitis, kapatan: kapanis ? ayni.find((y) => y.baslangic === O.gunEkle(kapanis, 1)) : undefined };
+  return { donem, suren, bilinen: !gecen ? '' : suren ? gun : gecen.bitis };
 }
-// Kaynaktaki değer, başladığı gün tablodakiyle aynı (ya da bugünün değeri tabloda yok). Geriye iki fark kalabilir: kaynağa göre geçerli olduğu günlerde uygulamada başka bir değerin olması ve süre.
+// Değer uygulamada, kaynağın ona yazdığı günlerin dışında da (bas–son) geçerli; bu olağan mı? Yanıt sınırdaki günü (sinir: bitişin ertesi ya da başlangıcın öncesi) bir kayda vermiş olmalı. Aynı değerin öbür kaydıysa fark ona aittir;
+// başka bir değerse, uygulamanın ona uymadığı her gün ekranda olmalı: onaya sunulan bir satırda ya da o değerin kendi bulgusunda. yanit: kayıtların { deger, donem, satir, bulgu }'su
+function olagan(deger, sinir, bas, son, tablo, yanit) {
+  const komsu = yanit.filter((z) => z.donem.some((p) => p.baslangic <= sinir && (p.bitis || SURESIZ) >= sinir));
+  if (!komsu.length || komsu.some((z) => O.esit(z.deger, deger))) return komsu.length > 0;
+  const fark = yanit.filter((z) => !z.bulgu && !O.esit(z.deger, deger)).flatMap((z) => z.donem)
+    .flatMap((p) => tablo.filter((b) => O.esit(b.deger, deger)).map((b) => ({ baslangic: [bas, p.baslangic, b.bas].sort().at(-1), bitis: [son, p.bitis || SURESIZ, b.son].sort()[0] })))
+    .filter((p) => p.baslangic <= p.bitis);
+  return !yanit.flatMap((z) => z.satir).reduce((l, o) => l.flatMap((p) => O.disinda(p, o.baslangic, o.bitis)), fark).length;
+}
+// Kaynaktaki değer, başladığı gün tablodakiyle aynı (ya da bugünün değeri tabloda yok). Geriye iki fark kalabilir: kaynağa göre geçerli olduğu günlerde uygulamada başka bir değerin olması ve süre (başlangıç: erkenBaslangic).
+// yanit: bütün kayıtların { deger, donem, satir, bulgu }'sunu veren işlev; null ise süre kısalmasına bakılmaz
 // → null: fark yok | { neden }: yalnız bildirilir | { baslangic, bitis, not }: onaya sunulur
-function ayniDeger(x, anahtar, h, baslangic, gun, { donem, suren, kapatan }) {
+function ayniDeger(x, anahtar, h, baslangic, gun, { donem, suren }, yanit) {
   const bas = baslangic || gun;
   const bitis = O.gunMu(x.bitis) ? x.bitis : '';
   // Bugün süren değerde yalnız bugüne bakılır: kaynak, geçmişteki geçici değişikliği yazmamış olabilir. Hükmü bitmiş değerin dönemini yanıt kendisi kapatmıştır: bütün günlerine bakılır, en sondaki fark önerilir
@@ -191,25 +215,53 @@ function ayniDeger(x, anahtar, h, baslangic, gun, { donem, suren, kapatan }) {
     if (f.deger !== null && !k.onayli && gunun(YERLESIK[anahtar].kayit, son).baslangic > bas) return { neden: not }; // uygulamanın kendi tablosunda daha yeni bir kayıt var; süreli onay bitince geri gelen eski değer öyle değildir
     return { baslangic: enGec(f.bas, p.baslangic), bitis: (suren ? bitis : son) || null, not };
   }
-  if (!bitis) { // süresi yazılmamış: geriye yalnız onayın kaynaktakinden erken başlatılmış olması kalır
-    const e = gunun(h.kayit, bas);
-    const erken = O.gunMu(x.baslangic) && e.baslangic < x.baslangic && !O.esit(O.kesinDeger(YERLESIK, anahtar, O.gunEkle(x.baslangic, -1)), x.deger); // önceki gün yerleşik değer de aynıysa erken uygulanan bir şey yoktur
-    return erken ? { neden: `Değer aynı ama kaynakta yürürlük günü ${O.gunTr(x.baslangic)}; uygulamada ${O.gunTr(e.baslangic)} gününden beri geçerli. Kaynağı kontrol et.` } : null;
-  }
-  const son = degerSonu(h, bas, x.deger);
+  if (!bitis) return null; // süresi yazılmamış
   const sonu = donem.at(-1).bitis; // yanıttaki daha geç bir kayıt, yazılan bitişten önce yerine geçmiş olabilir
+  const son = degerSonu(h, anahtar, bas, x.deger, sonu);
   if (!son || sonu === son) return null;
-  if (son === SURESIZ || sonu < son) return kapatan ? null : { neden: `Değer aynı ama bitiş günü ${O.gunTr(bitis)} yazılmış; uygulamada ${O.gunTr(son) || son}. Süre kısaltması buradan uygulanamaz, kaynağı kontrol et.` };
-  return { baslangic: O.gunEkle(son, 1), bitis: sonu, not: `Değer aynı, süresi uzatılıyor (önceki bitiş ${O.gunTr(son)}). Yeni bitiş gününü kaynakta kontrol et.` };
+  const ertesi = O.gunEkle(sonu, 1);
+  if (son === SURESIZ || sonu < son) return !yanit || olagan(x.deger, ertesi, ertesi, SURESIZ, tablo, yanit()) ? null : { neden: `Değer aynı ama ${sonu === bitis ? `bitiş günü ${O.gunTr(sonu)} yazılmış` : `yanıta göre ${O.gunTr(sonu)} günü bitiyor`}; uygulamada ${O.gunTr(son) || son}. Süre kısaltması buradan uygulanamaz, kaynağı kontrol et.` };
+  const k = gunun(h.kayit, O.gunEkle(son, 1));
+  return { baslangic: O.gunEkle(son, 1), bitis: sonu, not: `Değer aynı, süresi uzatılıyor (önceki bitiş ${O.gunTr(son)}). ${yeniKarar(k) ? `Ertesi gün için daha önce ${degerYaz(anahtar, h, k.deger)} onaylamıştın. Hangisinin doğru olduğunu kaynakta gör.` : 'Yeni bitiş gününü kaynakta kontrol et.'}` };
+}
+// Aynı değer uygulamada kaynaktakinden erken mi başlıyor? → söylenecek söz ya da ''. Önceki gün yerleşik değer de aynıysa erken uygulanan bir şey yoktur
+function erkenBaslangic(x, anahtar, h, yanit) {
+  if (!O.gunMu(x.baslangic)) return '';
+  const tablo = bolumler(h.kayit);
+  const b = tablo.find((s) => s.bas <= x.baslangic && s.son >= x.baslangic);
+  const onceki = O.gunEkle(x.baslangic, -1);
+  if (!O.esit(b.deger, x.deger) || b.bas > onceki || O.esit(O.kesinDeger(YERLESIK, anahtar, onceki), x.deger) || olagan(x.deger, onceki, b.bas, onceki, tablo, yanit())) return '';
+  return `Kaynakta yürürlük günü ${O.gunTr(x.baslangic)}; uygulamada bu değer ${O.gunTr(b.bas)} günü başlıyor. Kaynağı kontrol et.`;
 }
 const suresiz = (x) => (O.gunMu(x.bitis) && x.bitis >= O.EN_COK.bitis ? { ...x, bitis: null } : x); // 31.12.9999 gibi bir gün "süresiz" demektir
-// → { oneri } | { red } | null (listede olmayan kalem ya da değişiklik yok). hepsi: modelin bütün yanıtı
-function incele(ham, T, gun, hepsi = []) {
+// Satırdan, yanıtın başka değer yazdığı günler (cikan) düşer; gerekirse satır bölünür. Kalan parça, değerin yanıttaki kendi günlerinden (kendi) birinde başlar; bir şey düştüyse öyle bir günde biter
+function ayikla(satir, cikan, kendi) {
+  return cikan.reduce((l, p) => l.flatMap((q) => O.disinda(q, p.baslangic, p.bitis)), [satir]).flatMap((q) => {
+    const l = kendi.filter((p) => p.baslangic <= (q.bitis || SURESIZ) && (p.bitis || SURESIZ) >= q.baslangic);
+    if (!l.length) return [];
+    const son = cikan.length ? l.map((p) => p.bitis || SURESIZ).sort().at(-1) : SURESIZ;
+    return [{ baslangic: enGec(q.baslangic, l.map((p) => p.baslangic).sort()[0]), bitis: son < (q.bitis || SURESIZ) ? son : q.bitis }];
+  });
+}
+// Yanıtta aynı kalemin kayıtları (başlangıç sırasıyla) ve dönemleri. Denetim boyunca kalem başına bir kez hesaplanır: çok kayıtlı bir yanıt ana süreci bekletmesin. yanit: kayıtların incelemesi (ayniDeger isterse)
+function kardesler(anahtar, hepsi, gun) {
+  const ayni = hepsi.filter((z) => temizMetin(z.anahtar, 60) === anahtar && O.gunMu(z.baslangic) && O.sayisal(z.deger) && !(O.gunMu(z.bitis) && z.bitis < z.baslangic)).map(suresiz).sort((a, b) => (a.baslangic < b.baslangic ? -1 : a.baslangic > b.baslangic ? 1 : 0));
+  return { ayni, donem: new Map(ayni.map((z) => [z, donemleri(z, anahtar, ayni, gun)])), yanit: null };
+}
+// → { oneri, ek } | { red, ek } | null (listede olmayan kalem ya da değişiklik yok). hepsi: modelin bütün yanıtı; ek: kaydın öbür satırları (araya giren değer satırı böldüyse)
+// bellek: kalem → kardesler(), aynı yanıtın bütün kayıtları için ortak; icten: başka bir kayıt incelenirken soruluyor
+function incele(ham, T, gun, hepsi = [], bellek = new Map(), icten = false) {
   const x = suresiz(ham);
   const anahtar = temizMetin(x.anahtar, 60);
   const h = sahip(T, anahtar) ? T[anahtar] : null;
   if (!h) return null;
-  const ayni = hepsi.filter((z) => temizMetin(z.anahtar, 60) === anahtar && O.gunMu(z.baslangic) && O.sayisal(z.deger) && !(O.gunMu(z.bitis) && z.bitis < z.baslangic)).map(suresiz).sort((a, b) => (a.baslangic < b.baslangic ? -1 : a.baslangic > b.baslangic ? 1 : 0));
+  if (!bellek.has(anahtar)) bellek.set(anahtar, kardesler(anahtar, hepsi, gun));
+  const kume = bellek.get(anahtar);
+  const { ayni } = kume;
+  const donemler = (l) => l.flatMap((z) => kume.donem.get(z));
+  const url = M.resmiBaglanti(x.url, M.RESMI_HAD);
+  const red = (neden) => ({ red: { ad: h.ad, yeni: degerYaz(anahtar, h, x.deger).slice(0, 200), neden, url } });
+  if (ayni.length > EN_COK_KAYIT) return red(`Yanıtta bu kalem için ${ayni.length} ayrı kayıt var; bu yanıta güvenilmez. Değeri kaynakta kontrol et.`);
   const y = takvim(x, anahtar, ayni, gun);
   if (!y.donem.length) return null; // 2027'den önce bitmiş ya da yenisi aynı yanıtta yazılmış eski değer
   const gunlu = O.gunMu(x.baslangic);
@@ -218,51 +270,65 @@ function incele(ham, T, gun, hepsi = []) {
   let baslangic = gunlu ? y.donem[0].baslangic : ''; // daha önce başlamış değer 1.1.2027'den yazılır: 2026 kayıtları değişmez
   let bitis = O.gunMu(x.bitis) ? x.bitis : null;
   let not = eskiYil ? `Kaynakta yürürlük günü ${O.gunTr(x.baslangic)}: eski bir yılın değeri olabilir. 2027'de de geçerli olduğunu kaynakta gör.` : '';
-  let bilgi = '';
   const eski = O.kesinDeger(T, anahtar, baslangic || gun);
-  const url = M.resmiBaglanti(x.url, M.RESMI_HAD);
-  const red = (neden) => ({ red: { ad: h.ad, yeni: degerYaz(anahtar, h, x.deger).slice(0, 200), neden, url } });
   const bitisOkunmaz = !O.gunMu(x.bitis) && !BITIS_YOK.test(temizMetin(String(x.bitis ?? ''), 40));
   if (bosta || O.esit(eski, x.deger === undefined ? null : x.deger)) {
     if (!bosta && eski === null) return null;
     if (bitisOkunmaz) return red('Bitiş günü okunamadı.');
-    const f = ayniDeger(x, anahtar, h, baslangic, gun, y);
-    if (!f) return null;
-    if (f.neden) return red(f.neden);
+    const yanit = () => (kume.yanit ||= ayni.map((z) => {
+      const s = incele(z, T, gun, hepsi, bellek, true);
+      const l = s ? [s, ...(s.ek || [])] : [];
+      return { deger: z.deger, donem: kume.donem.get(z), satir: l.flatMap((q) => q.oneri || []), bulgu: l.some((q) => q.red) };
+    }));
+    const f = ayniDeger(x, anahtar, h, baslangic, gun, y, icten ? null : yanit);
+    const erken = icten ? '' : erkenBaslangic(x, anahtar, h, yanit);
+    if (!f && !erken) return null;
+    if (!f || f.neden) return red(notlar(f && f.neden, erken));
     ({ baslangic, bitis, not } = f);
+    not = notlar(not, erken);
   }
   const neden = O.kilit(anahtar, h);
   if (neden) return red(`Uygulama güncellemesi gerekir: ${neden}.`);
   if (!baslangic) return red('Yürürlük günü yazılmamış.');
   if (bitisOkunmaz) return red('Bitiş günü okunamadı.');
-  const acik = !bitis;
+  const yazilan = bitis;
   bitis = O.bitisOner(YERLESIK[anahtar], baslangic, bitis, y.bilinen);
-  // Yanıtta uygulamadaki değer de yazılıysa (süreli oranın eski hâline dönüşü gibi) o kayıt fark değildir, satır olmaz. Bu değeri orada bitirdiği burada gözetilir
-  const donen = () => ayni.find((z) => z.baslangic >= baslangic && (!bitis || z.baslangic <= bitis) && !O.esit(z.deger, x.deger) && O.esit(O.kesinDeger(T, anahtar, z.baslangic), z.deger));
-  if (acik && y.kapatan && (!bitis || y.kapatan.baslangic <= bitis) && donen()) {
-    bitis = O.gunEkle(y.kapatan.baslangic, -1);
-    bilgi = `Bitiş günü, yanıtta ${O.gunTr(y.kapatan.baslangic)} günü başlayan ${degerYaz(anahtar, h, y.kapatan.deger)} değerine göre yazıldı.`;
-  }
-  const z = donen();
-  if (z) not = notlar(not, `Aynı yanıtta ${O.gunTr(z.baslangic)} günü için uygulamadaki değer (${degerYaz(anahtar, h, z.deger)}) de yazıyor. Hangisinin doğru olduğunu kaynakta gör.`);
   if (bitis && bitis < baslangic) return red('Bitiş günü, yürürlük gününden önce.');
-  if (baslangic > O.gunEkle(gun, O.EN_COK.ileri)) return red(`Yürürlük günü (${O.gunTr(baslangic)}) çok ileri.`);
-  if (!url || url.length > 600 || new URL(url).pathname.length < 2) return red('Resmî sitede bir belge adresi gösterilmedi.');
-  let d = O.degerDenetle(anahtar, h, x.deger, baslangic);
-  if (d.hata) { // önceki onay yanlışsa doğru değer onun yanında mantıksız görünür: bir de yerleşik değere göre bakılır
-    const z = O.degerDenetle(anahtar, YERLESIK[anahtar], x.deger, baslangic);
-    if (z.hata) return red(d.hata);
-    d = { ...z, uyari: notlar(`Daha önce onaylanan değerden (${degerYaz(anahtar, h, O.ornek(h, baslangic))}) çok farklı; o onay yanlış olabilir.`, z.uyari) };
-  }
+  let kusku = '';
   if (!not) { // model geçen yılın tutarını bu yılın günüyle ya da yeni tutarı yayımlandığı günle yazabilir; uygulamadaki kesin tutarla çelişen değer de kaynağı görülmeden seçilmez
     const yil = Number(baslangic.slice(0, 4));
     const islenmis = YERLESIK[anahtar].kayit.find((k) => k.durum === 'kesin' && k.baslangic === baslangic);
     const onceki = h.kayit.filter((k) => k.durum === 'kesin' && k.yil < yil).at(-1);
-    if (yillik(anahtar) && baslangic.slice(5, 7) > '10') not = `Her yıl belirlenen bir tutar için yürürlük günü ${O.gunTr(baslangic)} yazılmış: bu, yayım günü olabilir. Yürürlük gününü kaynakta gör.`;
-    else if (yillik(anahtar) && onceki && O.esit(onceki.deger, d.deger)) not = `${onceki.yil === yil - 1 ? 'Geçen yılın' : `${onceki.yil} yılının`} tutarıyla aynı. ${yil} için yayımlandığını kaynakta gör.`;
-    else if (islenmis && !O.esit(islenmis.deger, d.deger)) not = `Uygulamaya aynı gün için işlenmiş resmî değerden (${degerYaz(anahtar, h, islenmis.deger)}) farklı. Hangisinin doğru olduğunu kaynakta gör.`;
+    if (yillik(anahtar) && baslangic.slice(5, 7) > '10') kusku = `Her yıl belirlenen bir tutar için yürürlük günü ${O.gunTr(baslangic)} yazılmış: bu, yayım günü olabilir. Yürürlük gününü kaynakta gör.`;
+    else if (yillik(anahtar) && onceki && O.esit(onceki.deger, x.deger)) kusku = `${onceki.yil === yil - 1 ? 'Geçen yılın' : `${onceki.yil} yılının`} tutarıyla aynı. ${yil} için yayımlandığını kaynakta gör.`;
+    else if (islenmis && !O.esit(islenmis.deger, x.deger)) kusku = `Uygulamaya aynı gün için işlenmiş resmî değerden (${degerYaz(anahtar, h, islenmis.deger)}) farklı. Hangisinin doğru olduğunu kaynakta gör.`;
   }
-  return { oneri: { anahtar, deger: d.deger, baslangic, bitis, kaynak: temizMetin(x.kaynak, 260) || new URL(url).hostname, url, uyari: notlar(not, d.uyari), bilgi, hesap: '' } };
+  // Yanıtta uygulamadaki değer de yazılıysa (süreli oranın eski hâline dönüşü gibi) o kayıt fark değildir, kendi satırı olmaz: günleri bu satırdan çıkar, doğru duran gün değişmez.
+  // Yazılı bitişi aşan kayıt ise yanıtın kendi çelişkisidir; satır yazıldığı gibi kalır, çelişki söylenir
+  const uygulamadaki = (z) => !O.esit(z.deger, x.deger) && O.esit(O.kesinDeger(T, anahtar, z.baslangic), z.deger);
+  const cikan = donemler(ayni.filter((z) => z.baslangic > baslangic && z.baslangic <= (bitis || SURESIZ) && uygulamadaki(z) && (!yazilan || (z.bitis && z.bitis <= yazilan))));
+  const kendi = [...y.donem, ...donemler(ayni.filter((z) => O.esit(z.deger, x.deger)))]; // aynı değer yanıtta iki kayıtla da yazılmış olabilir
+  const satirlar = ayikla({ baslangic, bitis }, cikan, kendi).filter((q) => bolumler(h.kayit).some((b) => b.bas <= (q.bitis || SURESIZ) && b.son >= q.baslangic && !O.esit(b.deger, x.deger))); // her günü zaten bu değerdeyse satır gerekmez
+  const sonuc = satirlar.map(({ baslangic: ilk, bitis: son }) => {
+    if (ilk > O.gunEkle(gun, O.EN_COK.ileri)) return red(`Yürürlük günü (${O.gunTr(ilk)}) çok ileri.`);
+    if (!url || url.length > 600 || new URL(url).pathname.length < 2) return red('Resmî sitede bir belge adresi gösterilmedi.');
+    let d = O.degerDenetle(anahtar, h, x.deger, ilk);
+    if (d.hata) { // önceki onay yanlışsa doğru değer onun yanında mantıksız görünür: bir de yerleşik değere göre bakılır
+      const s = O.degerDenetle(anahtar, YERLESIK[anahtar], x.deger, ilk);
+      if (s.hata) return red(d.hata);
+      d = { ...s, uyari: notlar(`Daha önce onaylanan değerden (${degerYaz(anahtar, h, O.ornek(h, ilk))}) çok farklı; o onay yanlış olabilir.`, s.uyari) };
+    }
+    const z = ayni.find((k) => k.baslangic >= ilk && k.baslangic <= (son || SURESIZ) && uygulamadaki(k));
+    const celiski = z ? `Aynı yanıtta ${O.gunTr(z.baslangic)} günü için uygulamadaki değer (${degerYaz(anahtar, h, z.deger)}) de yazıyor. Hangisinin doğru olduğunu kaynakta gör.` : '';
+    const onceki = O.gunEkle(ilk, -1);
+    const ertesi = son && O.gunEkle(son, 1);
+    const once = ilk !== baslangic && ayni.find((k) => kume.donem.get(k).some((p) => p.bitis === onceki));
+    const sonra = son !== bitis && ayni.find((k) => k.baslangic === ertesi);
+    const bilgi = notlar(once && `Başlangıç günü, yanıtta ${O.gunTr(onceki)} günü biten ${degerYaz(anahtar, h, once.deger)} değerine göre yazıldı.`, sonra && `Bitiş günü, yanıtta ${O.gunTr(sonra.baslangic)} günü başlayan ${degerYaz(anahtar, h, sonra.deger)} değerine göre yazıldı.`);
+    return { oneri: { anahtar, deger: d.deger, baslangic: ilk, bitis: son, kaynak: temizMetin(x.kaynak, 260) || new URL(url).hostname, url, uyari: notlar(not, celiski || kusku, d.uyari), bilgi, hesap: '' } };
+  });
+  const l = sonuc.filter((r, i) => !r.red || sonuc.findIndex((q) => q.red) === i); // aynı kaydın engeli bir kez söylenir
+  return l.length ? { ...l[0], ek: l.slice(1) } : null;
 }
 // Aynı kalem ve güne iki farklı değer geldiyse ikisi de düşer; yalnız bitiş günleri farklıysa ilki uyarıyla kalır
 function tekille(oneriler, T, redler) {
@@ -422,23 +488,35 @@ function olustur(d) {
     if (bolumler.every((b) => b.hata)) throw new Error(bolumler[0].hata);
     const redler = [];
     let oneriler = [];
-    ham.forEach((x) => { const s = incele(x, T, gun, ham); if (s && s.red) redler.push(s.red); else if (s) oneriler.push(s.oneri); });
+    const bellek = new Map();
+    ham.flatMap((x) => { const s = incele(x, T, gun, ham, bellek); return s ? [s, ...(s.ek || [])] : []; }).forEach(({ red, oneri }) => {
+      if (oneri) oneriler.push(oneri);
+      else if (!redler.some((r) => r.ad === red.ad && r.yeni === red.yeni && r.neden === red.neden)) redler.push(red); // model aynı kaydı iki kez yazmış olabilir
+    });
     oneriler = tekille(oneriler, T, redler);
     if (oneriler.length) { d.bildir('Yeni değerler resmî sayfalarda aranıyor...'); oneriler = await kanitla(oneriler, T, redler, sinyal); }
     if (sinyal.aborted) throw new Error('Durduruldu.');
     const kabul = [];
-    gruplandir(oneriler, T).forEach((hepsi, i) => {
+    // Yanıtta, satırın günleri içinde başlayan ve işaretli gelmeyen başka bir değer: satır tek başına onaylanırsa o günden sonra kaynağa uymaz. Hesaplanan kalemin aynı günlü karşılığı gruplandir'da karşılaştırılmıştır
+    const bekleyen = (x) => {
+      const z = ham.map((y) => ({ anahtar: temizMetin(y.anahtar, 60), deger: y.deger ?? null, gunlu: O.gunMu(y.baslangic), bas: O.gunMu(y.baslangic) ? y.baslangic : gun }))
+        .filter((y) => y.anahtar === x.anahtar && y.deger !== null && !O.esit(y.deger, x.deger) && !O.esit(y.deger, O.kesinDeger(T, x.anahtar, y.bas)) && (y.bas > x.baslangic || (y.bas === x.baslangic && !x.hesap)) && y.bas <= (x.bitis || SURESIZ))
+        .filter((y) => !kabul.some((o) => o.secili && o.anahtar === x.anahtar && o.baslangic === y.bas)).sort((a, b) => (a.bas < b.bas ? -1 : a.bas > b.bas ? 1 : 0))[0];
+      return !z ? '' : `Aynı yanıtta ${z.gunlu ? `${O.gunTr(z.bas)} günü başlayan` : 'yürürlük günü yazılmamış'} ${degerYaz(x.anahtar, T[x.anahtar], z.deger).slice(0, 200)} de var${z.gunlu && z.bas > x.baslangic ? '; o uygulanmazsa bu değer o günden sonra da geçerli kalır. İkisini de' : '. Hangisinin geçerli olduğunu'} kaynakta gör.`;
+    };
+    // Geç başlayan önce: işaretli gelip gelmediği, ondan önce başlayan satırı da belirler
+    gruplandir(oneriler, T).map((hepsi, i) => ({ hepsi, i })).sort((a, b) => (a.hepsi[0].baslangic < b.hepsi[0].baslangic ? 1 : a.hepsi[0].baslangic > b.hepsi[0].baslangic ? -1 : 0)).forEach(({ hepsi, i }) => {
       const b = O.birlestir(YERLESIK, ekle(k, hepsi, gun));
       if (b.hata) { hepsi.filter((x) => !x.hesap).forEach((x) => redler.push({ ad: T[x.anahtar].ad, yeni: degerYaz(x.anahtar, T[x.anahtar], x.deger), neden: b.hata, url: x.url })); return; }
       // İlk günün değeri zaten aynıysa tabloda hangi güne kadar sürdüğü (yalnız daha önce tek başına onaylanmış SGK tavanında olur). Satırdan kısaysa değişen süredir, o da gösterilir
       const sure = (x) => (O.esit(O.kesinDeger(T, x.anahtar, x.baslangic), x.deger) ? kesintisiz(T[x.anahtar].kayit, x.baslangic) : '');
       const g = hepsi.filter((x) => sure(x) < (x.bitis || SURESIZ));
-      g.forEach((x) => { x.uyari = notlar(x.uyari, kesilme(x, b.hadler)); x.bilgi = notlar(x.bilgi, sure(x) && `Değer aynı, süresi uzatılıyor (önceki bitiş ${O.gunTr(sure(x))}).`, sonrasi(x, b.hadler)); });
+      g.forEach((x) => { x.uyari = notlar(x.uyari, kesilme(x, b.hadler), bekleyen(x)); x.bilgi = notlar(x.bilgi, sure(x) && `Değer aynı, süresi uzatılıyor (önceki bitiş ${O.gunTr(sure(x))}).`, sonrasi(x, b.hadler)); });
       for (const alan of ['uyari', 'bilgi']) if (g.some((x) => x[alan] !== g[0][alan])) g.filter((x) => x[alan]).forEach((x) => { x[alan] = `${T[x.anahtar].ad}: ${x[alan]}`; }); // kalemden kaleme değişen söz, kalemin adıyla yazılır
       const secili = g.every((x) => x.dogrulandi && !x.uyari);
-      g.forEach((x) => kabul.push({ ...x, grup: `g${i}`, secili }));
+      g.forEach((x) => kabul.push({ ...x, sira: i, grup: `g${i}`, secili }));
     });
-    liste = { no: liste.no + 1, oneriler: kabul.map((x, i) => ({ ...x, id: `o${i + 1}` })) };
+    liste = { no: liste.no + 1, oneriler: kabul.sort((a, b) => a.sira - b.sira).map((x, i) => ({ ...x, id: `o${i + 1}` })) };
     return {
       durum: 'tamam', liste: liste.no, oneriler: liste.oneriler.map((x) => satir(x, T)), uygulanmayan: redler.slice(0, 30), bolumler, kalem: BOLUM.reduce((n, b, i) => n + (bolumler[i].hata ? 0 : kalemler(T, b.id).length), 0),
       kaynaklar: [...kaynaklar].map(([uri, ad]) => ({ uri, ad })).slice(0, 12)

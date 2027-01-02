@@ -158,8 +158,8 @@
   // Sınır yalnız yerleşik listeden alınır: önceki bir onayın bitişinde geri gelen eski değer, ileri tarihli bir karar değildir
   function yerlestir(kayit, r, yerlesik) {
     const bitis = sinirla(yerlesik, r.baslangic, r.bitis); const l = kayit.flatMap((x) => disinda(x, r.baslangic, bitis));
-    // ilk: onayın asıl başlangıcı. Araya giren süreli bir onay bitince geri gelen parçanın baslangic'ı daha geçtir
-    l.push({ deger: r.deger, yil: Number(r.baslangic.slice(0, 4)), baslangic: r.baslangic, bitis, durum: 'kesin', kaynak: `${r.kaynak} · onaylı güncelleme`, onayli: true, ilk: r.baslangic, parca: r.parca === true }); return l.sort((a, b) => (a.baslangic < b.baslangic ? -1 : 1));
+    // ilk, asil: onayın kendi ilk ve son günü. Araya giren süreli bir onay bitince geri gelen parçanın baslangic'ı daha geç, sonraki bir onayın kestiği parçanın bitis'i daha erkendir
+    l.push({ deger: r.deger, yil: Number(r.baslangic.slice(0, 4)), baslangic: r.baslangic, bitis, durum: 'kesin', kaynak: `${r.kaynak} · onaylı güncelleme`, onayli: true, ilk: r.baslangic, asil: bitis, parca: r.parca === true }); return l.sort((a, b) => (a.baslangic < b.baslangic ? -1 : 1));
   }
   // Bitiş günü verilmemişse yerleşik tablodaki günün kaydıyla birlikte biter. Kayıt yoksa yıllık tutar yıl sonunda biter: sonraki yıla taşınmaz. h: yerleşik kalem
   // bilinen: değerin geçerli olduğu bilinen daha geç bir gün (kaynağa göre hâlâ sürüyorsa bugün). Kayda o gün bakılır: aradaki kaydın sonu bu değeri bitirmemiştir
