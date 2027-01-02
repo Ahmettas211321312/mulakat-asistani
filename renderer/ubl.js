@@ -252,9 +252,9 @@
   function firmaBul(l) {
     const b = l.filter((u) => u.satici.vkn || u.alici.vkn); if (b.length < 2) return ''; const ortak = [...new Set([b[0].satici.vkn, b[0].alici.vkn])].filter((v) => v && b.every((u) => u.satici.vkn === v || u.alici.vkn === v)); return ortak.length === 1 ? ortak[0] : '';
   }
-  function yonBul(u, firma, secim = '') {
-    if (firma) { if (u.satici.vkn === firma) return { yon: 'satis', neden: 'firma satıcı' }; if (u.alici.vkn === firma) return { yon: 'alis', neden: 'firma alıcı' }; return { yon: '', neden: 'Belgede firmanın VKN/TCKN\'si yok: başka firmanın faturası olabilir.', yabanci: true }; }
-    return secim === 'alis' || secim === 'satis' ? { yon: secim, neden: 'seçildi' } : { yon: '', neden: 'Alış mı satış mı belli değil: firmanın VKN\'sini yaz ya da yönü seç.' };
+  function yonBul(u, firma) {
+    if (!firma) return { yon: '', neden: 'Alış mı satış mı belli değil: belgenin kayıt türünü seç.' }; if (u.satici.vkn === firma) return { yon: 'satis', neden: 'firma satıcı' }; if (u.alici.vkn === firma) return { yon: 'alis', neden: 'firma alıcı' };
+    return { yon: '', neden: 'Belgede firmanın VKN/TCKN\'si yok: başka firmanın faturası olabilir.', yabanci: true };
   }
   // Alışta hangi hesaba yazılacağı XML'de yoktur; yalnız satır adı açıkça gösteriyorsa ÖNERİLİR ("Tür varsayıldı" uyarısıyla), yoksa sorulur
   const KALIP = [['binek_gider', /akaryakit|motorin|benzin|kursunsuz|otogaz|adblue|\bhgs\b|\bogs\b|otopark|oto yikama|arac bakim/, 'araç gideri; ticari araçsa "Gider" seç'], ['binek_kira', /(?:arac|oto|otomobil|filo) kira|rent a car|operasyonel kira/, 'araç kirası'], ['pazarlama', /reklam|sponsor|tanitim|fuar|pazaryeri|komisyon|google ads|meta ads/, 'pazarlama hizmeti'], ['demirbas_alis', /bilgisayar|laptop|notebook|monitor|yazici|projeksiyon|\bklima\b|mobilya|\bkoltuk\b|\btablet\b|cep telefon|\bsunucu\b|televizyon/, 'demirbaş'], ['gider', /danismanlik|musavirlik|avukat|hukuk|denetim|elektrik|dogalgaz|su bedeli|atik su|telefon|\bgsm\b|internet|haberlesme|iletisim|temizlik|guvenlik|kirtasiye|kargo|noter|sigorta|aidat|bakim|onarim|yemek|servis tasima|personel tasima|egitim|abonelik/, 'genel gider']];
@@ -286,7 +286,7 @@
       // Aynı ETTN ya da aynı satıcı VKN + fatura no daha önce yüklendiyse o kaydı döner
       bak(u) { const x = anahtarlar(u).find(([, k]) => m.has(k)); return x ? { neden: x[0], kayit: m.get(x[1]) } : null; },
       ekle(u, kayit) { if (this.bak(u)) throw hata('Mükerrer belge: ikinci kez kaydedilmez.'); anahtarlar(u).forEach(([, k]) => m.set(k, kayit)); },
-      sil(kayit) { [...m].forEach(([k, x]) => { if (x === kayit) m.delete(k); }); }, temizle() { m.clear(); }, get boy() { return m.size; }
+      sil(kayit) { [...m].forEach(([k, x]) => { if (x === kayit) m.delete(k); }); }, get boy() { return m.size; }
     };
   }
 

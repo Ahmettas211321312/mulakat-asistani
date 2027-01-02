@@ -37,7 +37,7 @@
   /* ---------- Hangi kalem değiştirilebilir ---------- */
   const KILITLI = Object.freeze({
     'kdv.oranlar': 'hesap kodları (191.20, 391.20) ve fiş şablonları bu orana bağlı', 'kdv.sorumlu': 'fiş şablonları bu orana bağlı', 'binek.kkeg': 'fiş açıklamaları %30 oranına göre yazılı',
-    'sgk.imalatPuan': 'bordro ve teklif şablonlarının teşvik seçenekleri bu puana göre yazılı', 'sgk.genelPuan': 'bordro ve teklif şablonlarının teşvik seçenekleri bu puana göre yazılı'
+    'sgk.imalatPuan': 'bordro hesabının teşvik seçenekleri bu puana göre yazılı', 'sgk.genelPuan': 'bordro hesabının teşvik seçenekleri bu puana göre yazılı'
   });
   const SIFIR = new Set(['vuk.earsiv', 'kv.ihracatPuan', 'stopaj.karPayi', 'konaklama', 'dhv', 'ibkb.satis']); // 0 burada anlamlıdır: sınır, indirim ya da vergi kalktı
   const sayisal = (x) => typeof x === 'number' || (Array.isArray(x) ? x.length > 0 && x.every(sayisal) : duz(x) && Object.values(x).every(sayisal));

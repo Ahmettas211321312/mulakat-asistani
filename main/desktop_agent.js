@@ -434,4 +434,4 @@ function ozet(plan) {
   return l.length <= 3 ? l : [l[0], l[1], l.slice(2).join(' → ')]; // hiçbir adım gizlenmez
 }
 
-module.exports = { EYLEMLER, MAX_ADIM, planCoz, sinifla, kapi, komutYasak, hedefKontrol, kutuDip, kutuPiksel, tusCoz, uygulamaCoz, kisayollariOku, baslatMenusu, pathtaBul, klasorCoz, urlKontrol, yerelKomut, hizliKomut, masaustuSozu, kisayolKomut, belgeKomutu: SES_KOMUT.belgeKomutu, programSitesi: (ad) => adBicimleri(ad).map((n) => SES_KOMUT.PROGRAM_SITESI[n]).find(Boolean) || '', onayMi, devamMi, iptalMi, PROFILLER, profilBul, istem, istekKur, planIste, yardimciBaslat, yardimciHata, yardimciYolu, yurut, ozet, BILINEN_SITE };
+module.exports = { EYLEMLER, MAX_ADIM, planCoz, sinifla, kapi, komutYasak, hedefKontrol, kutuDip, kutuPiksel, tusCoz, uygulamaCoz, kisayollariOku, baslatMenusu, pathtaBul, klasorCoz, urlKontrol, yerelKomut, hizliKomut, masaustuSozu, kisayolKomut, programSitesi: (ad) => adBicimleri(ad).map((n) => SES_KOMUT.PROGRAM_SITESI[n]).find(Boolean) || '', onayMi, devamMi, iptalMi, PROFILLER, profilBul, istem, istekKur, planIste, yardimciBaslat, yardimciHata, yardimciYolu, yurut, ozet, BILINEN_SITE };

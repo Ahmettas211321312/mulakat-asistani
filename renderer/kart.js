@@ -1,10 +1,9 @@
 /* ============================================================
  * Copilot PRO — Terim ve soru kartları, aralıklı tekrar (Prova → Kartlar; sesle: "terim kartlarını aç", "arka yüzü göster", "bildim")
  * TAMAMEN YEREL: ağ ve yapay zekâ yok. Kartlar cihazda üretilir, ilerleme cihazda tutulur.
- *  • Dört deste:
+ *  • Üç deste:
  *      terim  Türkçe ↔ İngilizce muhasebe, vergi, denetim ve finans terimleri (aşağıdaki SOZLUK). Mülakatta terimi İngilizce söyleyebilmek için;
  *             okunuş, adayın kendi telaffuz kartından gelir (konusma.js OKUNUS): burada ikinci bir okunuş listesi tutulmaz
- *      soru   Başvuru panosuna yazılan "sorulan sorular": gerçek görüşmelerde sorulmuş sorular. Metin başvuru kaydında durur; burada yalnız ilerleme tutulur
  *      kendi  Kullanıcının eklediği kartlar (ön yüz / arka yüz)
  *      zayif  Prova'nın zayıf nokta haritasından KENDİLİĞİNDEN kurulur: durumu "zayıf" ya da "gelişiyor" olan konuların prova soruları. Arka yüz,
  *             Prova'daki "Referansı Göster" ile AYNI metindir (ozellikler.js provaReference: tek kaynak); burada referans yazılmaz ve saklanmaz.
@@ -12,15 +11,15 @@
  *  • Aralıklı tekrar (Leitner, 5 kutu): bilinen kart bir üst kutuya çıkar ve 1, 2, 4, 8, 16 gün sonra yeniden sorulur; "emin değilim" kutuyu
  *    değiştirmez, "bilemedim" kartı 1. kutuya indirir; ikisi de ertesi gün yeniden sorulur. Kendi kendini değerlendirme: puanı kullanıcı verir
  *  • Sözlük yalnız terim karşılığıdır: oran, had ve süre içermez (bunların tek kaynağı tr_muhasebe_2026.js'tir)
- * Kayıt: store 'kartlar' → [{ id, on, arka, ts }] · 'kartIlerleme' → { "<t|s|k|z>:<kimlik>": { k: kutu 1–5, son: sıradaki gün, n: tekrar sayısı, ts, ilk: ilk sorulduğu gün } }
+ * Kayıt: store 'kartlar' → [{ id, on, arka, ts }] · 'kartIlerleme' → { "<t|k|z>:<kimlik>": { k: kutu 1–5, son: sıradaki gün, n: tekrar sayısı, ts, ilk: ilk sorulduğu gün } }
  *        'kartAyar' → { deste, yon, kategori } (yalnız bu cihazın görünüm tercihi)
  * ============================================================ */
 (function (root, factory) {
   const d = typeof module === 'object' && module.exports; const api = factory(d ? require('./konusma.js') : root.KONUSMA, d ? require('./vergi_takvimi.js') : root.TAKVIM, d ? require('./fis_ortak.js') : root.FISORTAK); if (d) module.exports = api; else root.KART = api;
 }(typeof self !== 'undefined' ? self : this, function (KON, T, O) {
   'use strict';
-  const KUTU = 5; const ARALIK = Object.freeze([0, 1, 2, 4, 8, 16]); const EN_COK = 300; const EN_COK_ILERLEME = 2000; const ANAHTAR = /^(?:t|s|k|z):[\w-]{1,40}$/; const YASAK = /^(?:__proto__|prototype|constructor)$/i;
-  const DESTE = Object.freeze({ terim: 'Terimler (TR ↔ EN)', soru: 'Görüşmelerde sorulan sorular', kendi: 'Kendi kartlarım', zayif: 'Zayıf konular (prova)' });
+  const KUTU = 5; const ARALIK = Object.freeze([0, 1, 2, 4, 8, 16]); const EN_COK = 300; const EN_COK_ILERLEME = 2000; const ANAHTAR = /^(?:t|s|k|z):[\w-]{1,40}$/; /* s: kaldırılan "sorulan sorular" destesinin eski ilerlemesi; kayıt silinmesin diye tanınır */ const YASAK = /^(?:__proto__|prototype|constructor)$/i;
+  const DESTE = Object.freeze({ terim: 'Terimler (TR ↔ EN)', kendi: 'Kendi kartlarım', zayif: 'Zayıf konular (prova)' });
   const YON = Object.freeze({ 'tr-en': 'Türkçe → İngilizce', 'en-tr': 'İngilizce → Türkçe' });
   const KATEGORI = Object.freeze({ muhasebe: 'Muhasebe', tablo: 'Finansal tablolar', vergi: 'Vergi', denetim: 'Denetim', finans: 'Finans ve hazine', bordro: 'Bordro' });
   const SONUC = Object.freeze({ bildim: 'Bildim', zor: 'Emin Değilim', bilemedim: 'Bilemedim' });
@@ -89,15 +88,6 @@
 
   /* ---------- Desteler → kartlar: { anahtar, deste, on, arka, kategori?, tr?, en?, kaynak? } ---------- */
   const terimler = (kategori = '') => SOZLUK.filter((x) => !kategori || x[1] === kategori).map(([id, kat, tr, en]) => ({ anahtar: `t:${id}`, deste: 'terim', kategori: kat, tr, en }));
-  // Başvuru panosundaki "sorulan sorular": her satır bir sorudur. Baştaki madde imi ve numara atılır; aynı soru (yazım farkı gözetilmeden) bir kez alınır
-  function sorular(basvurular) {
-    const gorulen = new Set(); const l = [];
-    dizi(basvurular).forEach((b) => String(b.sorular || '').split(/\r?\n/).forEach((s) => {
-      const q = tekSatir(s.replace(/^\s*(?:[-–—•*·]+|\(?\d{1,2}[.)])\s*/, ''), 300); const k = sade(q); if (q.length < 8 || k.length < 6 || gorulen.has(k)) return; gorulen.add(k);
-      l.push({ anahtar: `s:${ozet(k)}`, deste: 'soru', on: q, arka: 'Cevabını sesli söyle, sonra kendini değerlendir. Deneyim sorusuysa: Durum → Görev → Eylem → Sonuç (rakamla).', kaynak: [tekSatir(b.sirket, 80), tekSatir(b.pozisyon, 100), O.gunTr(b.tarih)].filter(Boolean).join(' · ') });
-    }));
-    return l.slice(0, 600);
-  }
   const kendi = (kartlar) => dizi(kartlar).filter((x) => /^[\w-]{1,40}$/.test(x.id || '') && met(x.on, 300) && met(x.arka, 600)).slice(0, EN_COK).map((x) => ({ anahtar: `k:${x.id}`, deste: 'kendi', on: met(x.on, 300), arka: met(x.arka, 600) }));
   /* Zayıf konular destesi. harita: prova_olcum.js harita() satırları [{ konu, durum, son }] · havuz: prova soruları [{ id, konu, q, must?, vaka? }]
    * referans(g) → arka yüz metni (Prova'daki referansla aynı işlev; boş dönerse kart olmaz) · durumAd: { zayif: 'zayıf', ... }
@@ -114,7 +104,7 @@
     return l.sort((a, b) => a.sira - b.sira).slice(0, ZAYIF_EN_COK).map(({ sira: _, ...x }) => x);
   }
   const zayif = (l) => dizi(l).filter((x) => x.deste === 'zayif' && ANAHTAR.test(x.anahtar || '') && x.on && x.arka);
-  const deste = (ad, depo, { kategori = '' } = {}) => { const d = depo && typeof depo === 'object' ? depo : {}; return ad === 'soru' ? sorular(d.basvurular) : ad === 'kendi' ? kendi(d.kartlar) : ad === 'zayif' ? zayif(d.zayif) : terimler(Object.hasOwn(KATEGORI, kategori) ? kategori : ''); };
+  const deste = (ad, depo, { kategori = '' } = {}) => { const d = depo && typeof depo === 'object' ? depo : {}; return ad === 'kendi' ? kendi(d.kartlar) : ad === 'zayif' ? zayif(d.zayif) : terimler(Object.hasOwn(KATEGORI, kategori) ? kategori : ''); };
   // Kartın iki yüzü ve sesli okunacak İngilizce metin. Terimde yön seçilir; öbür destelerde ön yüz sorudur
   function yuzler(kart, yon = 'tr-en') {
     if (kart.deste !== 'terim') return { on: kart.on, arka: kart.arka, kaynak: kart.kaynak || '', oku: kart.on, okunus: [] };
@@ -161,7 +151,7 @@
   }
   // Silinen kendi kartının ilerlemesi de gider
   const buda = (ilerleme, kartlar) => { const var_ = new Set(dizi(kartlar).map((x) => `k:${x.id}`)); return Object.fromEntries(Object.entries(ilerlemeTemiz(ilerleme)).filter(([k]) => !k.startsWith('k:') || var_.has(k))); };
-  return { KUTU, ARALIK, EN_COK, EN_COK_ILERLEME, DESTE, YON, KATEGORI, SONUC, SOZLUK, ZAYIF_DURUM, ZAYIF_EN_COK, ozet, kartTemiz, kartKaydet, terimler, sorular, kendi, zayifKartlar, deste, yuzler, kontrol, ilerlemeTemiz, ilerlemeKoy, puanla, sira, durum, sifirla, buda };
+  return { KUTU, ARALIK, EN_COK, EN_COK_ILERLEME, DESTE, YON, KATEGORI, SONUC, SOZLUK, ZAYIF_DURUM, ZAYIF_EN_COK, ozet, kartTemiz, kartKaydet, terimler, kendi, zayifKartlar, deste, yuzler, kontrol, ilerlemeTemiz, ilerlemeKoy, puanla, sira, durum, sifirla, buda };
 }));
 
 /* ============================================================ Arayüz ============================================================ */
@@ -182,7 +172,7 @@ if (typeof document !== 'undefined' && typeof store !== 'undefined' && window.MO
       return zayifBellek.liste;
     } catch (e) { console.warn('[Kartlar] zayıf konular kurulamadı:', e && e.message); return []; }
   }
-  const depo = (ad) => ({ basvurular: store.get('basvurular', null), kartlar: kendiKartlar(), zayif: ad === 'zayif' ? zayifListe() : [] }); const bugun = () => T.bugun(Date.now());
+  const depo = (ad) => ({ kartlar: kendiKartlar(), zayif: ad === 'zayif' ? zayifListe() : [] }); const bugun = () => T.bugun(Date.now());
   const kartlar = (a = ayar()) => K.deste(a.deste, depo(a.deste), { kategori: a.kategori });
   function sirala() { kuyruk = K.sira(kartlar(), ilerleme(), bugun(), { sirali: ayar().deste === 'zayif' }); acikKart = kuyruk[0] || null; gorunen = false; yazilan = ''; }
   // Sesli okuma: bilgisayarın / telefonun kendi sesi; ağ ve ücret yok. Dinleme sürerken okunmaz (mikrofon sesi geri alır)
@@ -240,7 +230,7 @@ if (typeof document !== 'undefined' && typeof store !== 'undefined' && window.MO
     k.append(f, r); return k;
   }
   function kartKutusu(a) {
-    const k = el('div', 'kt-kart'); if (!acikKart) { k.append(el('div', 'bos', kartlar(a).length ? 'Bugünlük bu destede sorulacak kart kalmadı. Yarın, vadesi gelen kartlar yeniden sorulur.' : a.deste === 'soru' ? 'Henüz soru yok. Prova → Başvurular’da bir başvurunun "Sorulan sorular" kutusuna her satıra bir soru yaz.' : a.deste === 'kendi' ? 'Henüz kendi kartın yok. "Kart Ekle" ile ilkini yaz.' : a.deste === 'zayif' ? `Prova’da zayıf ya da gelişmekte olan konu yok. Prova’da soru çözdükçe, son provalarının ortalaması ${window.PROVA_OLCUM ? window.PROVA_OLCUM.HAZIR : ''} puanın altında kalan konuların soruları burada kart olur.`.replace('  ', ' ') : 'Bu kategoride kart yok.')); return k; }
+    const k = el('div', 'kt-kart'); if (!acikKart) { k.append(el('div', 'bos', kartlar(a).length ? 'Bugünlük bu destede sorulacak kart kalmadı. Yarın, vadesi gelen kartlar yeniden sorulur.' : a.deste === 'kendi' ? 'Henüz kendi kartın yok. "Kart Ekle" ile ilkini yaz.' : a.deste === 'zayif' ? `Prova’da zayıf ya da gelişmekte olan konu yok. Prova’da soru çözdükçe, son provalarının ortalaması ${window.PROVA_OLCUM ? window.PROVA_OLCUM.HAZIR : ''} puanın altında kalan konuların soruları burada kart olur.`.replace('  ', ' ') : 'Bu kategoride kart yok.')); return k; }
     const y = K.yuzler(acikKart, a.yon); const e = ilerleme()[acikKart.anahtar]; const ust = el('div', 'kt-ust'); ust.append(el('span', 'hint', y.kaynak || K.DESTE[a.deste]), el('span', 'ms-durum', e ? `${e.k}. kutu` : 'Yeni')); k.append(ust, el('div', 'kt-on', y.on));
     if (!gorunen) {
       if (acikKart.deste === 'terim') { const f = el('div', 'st-form'); const g = M.girdi(f, 'Cevabını yaz (isteğe bağlı)', yazilan, { ipucu: a.yon === 'tr-en' ? 'İngilizcesi' : 'Türkçesi' }); g.addEventListener('input', () => { yazilan = g.value; }); g.addEventListener('keydown', (o) => { if (o.key === 'Enter') { o.preventDefault(); yazilan = g.value; goster(); } }); k.append(f); }
@@ -253,8 +243,8 @@ if (typeof document !== 'undefined' && typeof store !== 'undefined' && window.MO
   function ciz() {
     if (!kok) return; kok.textContent = ''; const a = ayar(); const l = kartlar(a); const d = K.durum(l, ilerleme(), bugun());
     kok.append(el('div', 'hint', 'Aralıklı tekrar: bildiğin kart 1, 2, 4, 8 ve 16 gün sonra yeniden sorulur; bilemediğin yarın gelir. Puanı sen verirsin. Kartlar ve ilerleme bu cihazda tutulur; internet ve yapay zekâ kullanılmaz.'));
-    const f = el('div', 'st-form'); const sorulanSayi = K.sorular(depo().basvurular).length; const kendiSayi = K.kendi(kendiKartlar()).length; const zayifSayi = zayifListe().length;
-    const ds = M.sec(f, 'Deste', [['terim', `${K.DESTE.terim} (${K.SOZLUK.length})`], ['soru', `${K.DESTE.soru} (${sorulanSayi})`], ['kendi', `${K.DESTE.kendi} (${kendiSayi})`], ['zayif', `${K.DESTE.zayif} (${zayifSayi})`]], a.deste, (v) => { ayarYaz({ deste: v }); form = false; duzenlenen = ''; sirala(); M.tazele(kok, ciz); }); ds.id = 'kartDesteSec';
+    const f = el('div', 'st-form'); const kendiSayi = K.kendi(kendiKartlar()).length; const zayifSayi = zayifListe().length;
+    const ds = M.sec(f, 'Deste', [['terim', `${K.DESTE.terim} (${K.SOZLUK.length})`], ['kendi', `${K.DESTE.kendi} (${kendiSayi})`], ['zayif', `${K.DESTE.zayif} (${zayifSayi})`]], a.deste, (v) => { ayarYaz({ deste: v }); form = false; duzenlenen = ''; sirala(); M.tazele(kok, ciz); }); ds.id = 'kartDesteSec';
     if (a.deste === 'terim') { M.sec(f, 'Yön', Object.entries(K.YON), a.yon, (v) => { ayarYaz({ yon: v }); gorunen = false; M.tazele(kok, ciz); }); M.sec(f, 'Kategori', [['', 'Tümü'], ...Object.entries(K.KATEGORI)], a.kategori, (v) => { ayarYaz({ kategori: v }); sirala(); M.tazele(kok, ciz); }); }
     if (a.deste === 'zayif') kok.append(el('div', 'hint', 'Bu deste Prova’daki zayıf nokta haritasından kendiliğinden kurulur ve provalarınla birlikte değişir. Arka yüz, Prova’daki "Referansı Göster" metnidir; konu "hazır" olunca soruları desteden çıkar.'));
     kok.append(f, M.ozet([['Bugün sorulacak', String(kuyruk.length), kuyruk.length ? 'ms-net' : 'ms-iyi'], ['Vadesi gelen', String(d.vadesi), d.vadesi ? 'ms-uyar' : ''], ['Yeni', String(d.yeni)], ['Öğrenilen (4–5. kutu)', String(d.ogrenilen), d.ogrenilen ? 'ms-iyi' : ''], ['Bugün çalışılan', String(d.calisilan)]]));

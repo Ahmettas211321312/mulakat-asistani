@@ -93,7 +93,7 @@ test('190–191–391 tutarlılığı; temiz mizanda hata yok', () => { assert.o
 title('Sektör ve beyanname listesi');
 test('12 sektörün hepsi destekli; ilgili beyannameler otomatik', () => {
   const m = miz(MART); assert.strictEqual(SEK.SEKTORLER.length, 12); SEK.SEKTORLER.forEach((s) => { assert.ok(M.SEKTOR_EK[s.id], s.id); assert.ok(M.hazirla(m, { sektor: s.id, ay: 12 }, {}).beyan.length >= 5); });
-  const l = (sektor, ay) => M.aktifler(m, { sektor, ay }); assert.deepStrictEqual(l('ticaret', 2), ['kdv1', 'kdv2', 'muhsgk']); assert.ok(l('ticaret', 3).includes('gecici') && l('ticaret', 3).includes('gekap')); assert.ok(l('turizm', 1).includes('konaklama') && l('turizm', 1).includes('turizm')); assert.ok(!l('enerji', 1).includes('otv') && l('enerji', 1).includes('notlar')); assert.ok(M.aktifler(miz([['600.01', 'Motorin Satışları', -5], ['102', 'B', 5]]), { sektor: 'enerji', ay: 1 }).includes('otv')); assert.ok(l('finans', 1).includes('bsmv')); assert.ok(l('ticaret', 12).includes('yillik'));
+  const l = (sektor, ay) => M.aktifler(m, { sektor, ay }); assert.deepStrictEqual(l('ticaret', 2), ['kdv1', 'kdv2', 'muhsgk']); assert.ok(l('ticaret', 3).includes('gecici') && l('ticaret', 3).includes('gekap')); assert.ok(l('ticaret', 12).includes('yillik')); SEK.SEKTORLER.forEach((x) => l(x.id, 12).forEach((id) => assert.ok(M.MOTOR[id], `${x.id}: ${id}`)));
 });
 test('sektör hesap yapısından bulunur; 360 alt hesabı beyannameyi açar', () => { assert.strictEqual(M.sektorBul(miz([['170', 'Yıllara Yaygın', 5]])), 'insaat'); assert.strictEqual(M.sektorBul(miz([['360.05', 'Konaklama Vergisi', -5], ['102', 'B', 5]])), 'turizm'); assert.ok(M.aktifler(miz([['360.05', 'GEKAP', -5]]), { sektor: 'yazilim', ay: 2 }).includes('gekap')); });
 
@@ -156,11 +156,10 @@ test('inşaat: GVK 42 uyarısı; 2027: gelir vergisi 2027 tarifesiyle hesaplanı
 });
 
 title('Sektörel beyannameler');
-test('damga, konaklama, turizm payı, BSMV, GEKAP, ÖTV: girdi yoksa kilit, varsa hesap', () => {
-  const m = miz([['102', 'B', 5000], ['360.01', 'Konaklama Vergisi', -2000]]); const q = (id, g) => BUL(M.hazirla(m, { ay: 3 }, Object.fromEntries(Object.entries(g).map(([k, x]) => [`${id}.${k}`, x])), [id]), id); ['damga', 'konaklama', 'turizm', 'bsmv', 'gekap', 'otv'].forEach((id) => { const b = q(id, {}); assert.ok(b.kilitli && b.sonuc === null && !b.fisler.length, id); });
-  yakin(q('damga', { sozlesme: '1.000.000', kira: '100.000', enBuyuk: 'hayir' }).sonuc.v, 9669); assert.ok(q('damga', { sozlesme: '1', kira: '0', enBuyuk: 'evet' }).kilitli); const k = q('konaklama', { matrah: '200.000' }); yakin(k.sonuc.v, 2000); assert.strictEqual(k.capraz[0].durum, 'tamam');
-  yakin(q('turizm', { matrah: '1.000.000', tesis: 'konaklama', tesvik: 'hayir' }).sonuc.v, 7500); yakin(q('turizm', { matrah: '1.000.000', tesis: 'acente', tesvik: 'hayir' }).sonuc.v, 750); yakin(q('bsmv', { matrah: '10.000' }).sonuc.v, 500);
-  const g = q('gekap', { kalem: 'Plastik; 1.250; 2,5\nKâğıt; 100; 1,125' }); yakin(g.sonuc.v, 3237.5); assert.strictEqual(g.sure.son, '2026-04-30'); assert.ok(q('gekap', { kalem: 'Plastik 1250' }).kilitli); yakin(q('otv', { kalem: 'Araç; 500.000; 0,8' }).sonuc.v, 400000);
+test('damga ve GEKAP: girdi yoksa kilit, varsa hesap', () => {
+  const m = miz([['102', 'B', 5000]]); const q = (id, g) => BUL(M.hazirla(m, { ay: 3 }, Object.fromEntries(Object.entries(g).map(([k, x]) => [`${id}.${k}`, x])), [id]), id); ['damga', 'gekap'].forEach((id) => { const b = q(id, {}); assert.ok(b.kilitli && b.sonuc === null && !b.fisler.length, id); });
+  yakin(q('damga', { sozlesme: '1.000.000', kira: '100.000', enBuyuk: 'hayir' }).sonuc.v, 9669); assert.ok(q('damga', { sozlesme: '1', kira: '0', enBuyuk: 'evet' }).kilitli);
+  const g = q('gekap', { kalem: 'Plastik; 1.250; 2,5\nKâğıt; 100; 1,125' }); yakin(g.sonuc.v, 3237.5); assert.strictEqual(g.sure.son, '2026-04-30'); assert.ok(q('gekap', { kalem: 'Plastik 1250' }).kilitli);
 });
 
 title('Fiş kilidi ve çalışma kâğıdı');
@@ -209,14 +208,6 @@ test('damga ödemesi: 360 / 102, kaydırılmış son gün; sürekli ve münferit
 test('damga 0, eksik ya da kilitliyse ödeme fişi yok', () => { [dv({ sozlesme: '0', kira: '0', enBuyuk: 'hayir' }), dv({ sozlesme: '1.000', enBuyuk: 'hayir' }), dv({ sozlesme: '1.000', kira: '0', enBuyuk: 'evet' }), dv({ tarih: '03.04.2026', tur: 'kira', tutar: '0' }, 4, 'damgaM')].forEach((b) => assert.strictEqual(b.fisler.length, 0)); });
 test('yeni fişler çalışma kâğıdının Fişler sayfasında, tarih ve notuyla; toplam denk', async () => {
   const r = M.hazirla(miz(SMV), { ay: 3, sektor: 'yazilim' }, { ...MUHG, 'muhsgk.smk': '10.000', 'damga.sozlesme': '1.000.000', 'damga.kira': '0', 'damga.enBuyuk': 'hayir' }, ['damga']); const s = (await XY.oku(ExcelJS, await XY.yaz(ExcelJS, M.excelBelge(r, XY)))).find((x) => x.ad === 'Fişler').satirlar; const al = (ad) => s.filter((x) => String(x[0]).endsWith(ad)); assert.deepStrictEqual(al(SMF).map((x) => [x[1], x[3], x[4]]), [['770', 10000, null], ['360', null, 2000], ['320', null, 8000]]); assert.ok(/^2026-03-31 · KDV hariçtir/.test(al(SMF)[0][5])); assert.deepStrictEqual(al(DOF).map((x) => [x[1], x[3], x[4], x[5]]), [['360', 9480, null, '2026-04-27'], ['102', null, 9480, '2026-04-27']]); assert.ok(s.some((x) => x.includes('DENK'))); const ui = src('renderer/beyanname.js'); assert.ok(ui.includes('TB.fis(f, true), ...f.satirlar.filter((x) => x.not)') && ui.includes("t.className = 'fis'") && src('index.html').includes('table.fis { break-inside: avoid; }'), 'önizlemede not kesilmez, PDF fişi bölünmez');
-});
-
-test('enerji: RES/GES\'te ÖTV önerilmez, sektör notları gelir; Elektrik ve Havagazı Tüketim Vergisi %1 / %5, izleyen ayın 20\'si, fiş denk', () => {
-  const m = miz([['102', 'B', 1000000], ['360.09', 'Elektrik Tüketim Vergisi', -5000], ['600', 'Elektrik Satışı', -995000]]);
-  assert.ok(M.aktifler(m, { sektor: 'enerji', ay: 3 }).includes('etv')); const r = M.hazirla(m, { ay: 3, yil: 2026, sektor: 'enerji' }, { 'etv.matrah': '100.000', 'etv.tur': 'diger' }, ['etv', 'notlar']); const b = BUL(r, 'etv');
-  assert.ok(!b.kilitli, b.kilit.join()); yakin(b.sonuc.v, 5000); assert.ok(/20/.test(JSON.stringify(b.sonGun || b.tarih || b)), 'son gün'); b.fisler.forEach((f) => yakin(f.satirlar.reduce((t, x) => t + x.borc - x.alacak, 0), 0));
-  yakin(BUL(M.hazirla(m, { ay: 3, sektor: 'enerji' }, { 'etv.matrah': '100.000', 'etv.tur': 'sanayi' }, ['etv']), 'etv').sonuc.v, 1000); assert.ok(BUL(M.hazirla(m, { ay: 3, sektor: 'enerji' }, { 'etv.matrah': '100.000' }, ['etv']), 'etv').kilitli, 'tür seçilmeden tutar yok');
-  const n = JSON.stringify(BUL(r, 'notlar')); assert.ok(/hidrolik/.test(n) && /TEİAŞ/.test(n)); assert.ok(!/hidrolik/.test(JSON.stringify(BUL(M.hazirla(m, { ay: 3, sektor: 'uretim' }, {}, ['notlar']), 'notlar'))));
 });
 
 (async () => {

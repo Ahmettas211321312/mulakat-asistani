@@ -28,8 +28,8 @@ const BOLUM = [
   { id: 'vergi', ad: 'Vergi oranları ve tarifeler', al: () => true }
 ];
 const bolumOf = (anahtar) => BOLUM.find((b) => b.al(anahtar)).id;
-// Bu kalemleri bordro, teklif, tazminat ve amortisman şablonları yılın 1 Ocak değeriyle okur (renderer/finans.js yilOran)
-const YIL_BASI = new Set(['ucret.brut', 'ucret.net', 'sgk.tavan', 'gv.tarifeUcret', 'damga.ucret', 'binek.amortisman', 'binek.amortismanVergili']);
+// Bu kalemleri bordro ve tazminat hesapları yılın 1 Ocak değeriyle okur (renderer/finans.js yilOran)
+const YIL_BASI = new Set(['ucret.brut', 'ucret.net', 'sgk.tavan', 'gv.tarifeUcret', 'damga.ucret']);
 
 const duz = (x) => !!x && typeof x === 'object' && !Array.isArray(x);
 const sahip = (o, k) => Object.prototype.hasOwnProperty.call(o, k);
@@ -455,7 +455,7 @@ function olustur(d) {
     return {
       id: o.id, grup: o.grup, grupAd: o.grupAd || h.ad, ad: h.ad, eski: degerYaz(o.anahtar, h, O.kesinDeger(T, o.anahtar, o.baslangic)), yeni: degerYaz(o.anahtar, h, o.deger), gecerlilik: gecerlilik(o.baslangic, o.bitis),
       kaynak: o.kaynak, url: o.url, dogrulandi: o.dogrulandi, kanit: o.hesap ? '' : o.kanit, hesap: o.hesap, uyari: o.uyari, bilgi: o.bilgi, secili: o.secili,
-      not: YIL_BASI.has(o.anahtar) && !o.baslangic.endsWith('-01-01') ? 'Yıl içinde başlıyor: bordro, teklif, tazminat ve amortisman şablonları 1 Ocak değerini kullanır, bu değişiklik onlara yansımaz.' : ''
+      not: YIL_BASI.has(o.anahtar) && !o.baslangic.endsWith('-01-01') ? 'Yıl içinde başlıyor: bordro ve tazminat hesapları 1 Ocak değerini kullanır, bu değişiklik onlara yansımaz.' : ''
     };
   }
 

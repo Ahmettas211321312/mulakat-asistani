@@ -4,7 +4,7 @@
  * Canlı mülakat hattından ayrıdır: kendi penceresi, kendi ses soketi, kendi Gemini isteği vardır.
  * Durumlar: kapali → dinliyor → dusunuyor → (onizleme → yurutuyor) → bitti.  Esc her durumda kapali'ya döner.
  * d: { electron:{BrowserWindow,ipcMain,screen,desktopCapturer,globalShortcut,shell,app,clipboard}, kok, istek(url,init), ayar(), korumali(), dilKurali(), spawnFn?,
- *      belge?(istek): "ekrandaki faturayı işle" komutunu ana pencereye devreder, uygulama?(soz, { no }): Copilot PRO'nun kendi komutunu ana pencereye devreder,
+ *      uygulama?(soz, { no }): Copilot PRO'nun kendi komutunu ana pencereye devreder,
  *      anaPencere?(gizle), serit?(): açık Göz Teması şeridinin yeri,
  *      degisti?(durum, { kisayol }): "Hey Copilot" nöbeti rehber çalışırken susar }
  * Kapsam: çubuğa söylenen ve yazılan her söz varsayılan olarak Copilot PRO'nundur ve ana pencereye gider. Bilgisayara dokunan her yol (yardımcı süreç, ekran
@@ -32,7 +32,7 @@ function olustur(d) {
   const canli = () => !!w && !w.isDestroyed();
   const yolla = (o) => { if (canli()) w.webContents.send('rehber-durum', o); };
   const durumAl = (yeni) => { if (yeni === 'kapali' || yeni === 'dinliyor' || yeni === 'bitti') yetki = false; if (yeni === durum) return; durum = yeni; if (d.degisti) d.degisti(yeni, { kisayol: !uyandirildi }); };
-  const sonucVer = (r) => { const f = sonucCoz; sonucCoz = null; if (f) f(r); }; // windows() çağrısının sözü: { ok, mesaj, devir } · devir: iş başka bir akışa verildi, henüz bitmedi
+  const sonucVer = (r) => { const f = sonucCoz; sonucCoz = null; if (f) f(r); }; // windows() çağrısının sözü: { ok, mesaj }
   const gec = (yeni, ek = {}, yapilmadi = false) => { durumAl(yeni); if (yeni === 'bitti') sonucVer(ek.hata || yapilmadi ? { ok: false, mesaj: ek.hata || ek.mesaj } : { ok: true, mesaj: ek.mesaj || '' }); yolla({ durum: yeni, ...ek }); };
   const benim = (e) => canli() && e.sender === w.webContents;
   const tikGec = (gecsin) => { if (canli()) w.setIgnoreMouseEvents(gecsin, { forward: true }); };
@@ -186,9 +186,7 @@ function olustur(d) {
   // Ön eksiz söz Copilot PRO'nundur: ana pencerede çalışır; anlaşılmasa da bilgisayara, ekran görüntüsüne ve modele düşmez.
   // Ana süreç burada yalnız çubuğun açık kalıp kalmayacağına karar verir: iş belliyse kapanır; seçim, devam ya da düzeltme gerekiyorsa dinlemeyi sürdürür
   function uygulamaya(s) {
-    const ek = { no: acilis }; const belge = typeof d.belge === 'function' ? A.belgeKomutu(s) : null;
-    // Görüntüyü ana pencere alır; katman görüntüye girmesin diye önce kapanır. "... ve Excel'e yaz" başka programa dokunur: ön eksiz yapılmaz, yalnız istendiği bildirilir
-    if (belge) { kapat(); d.belge({ ...belge, komut: s, ...(belge.doldur ? { doldur: false, doldurIstendi: true } : {}) }); return; }
+    const ek = { no: acilis };
     if (!uyandirildi && A.iptalMi(s)) { kapat(); return; } // kısayolla açılan çubukta "kapat" ve "iptal" çubuğundur
     if (typeof d.uygulama !== 'function') { gec('bitti', { hata: YETKISIZ, cizim: [] }); return; }
     const r = UYG.anla(s, { ortam: 'masaustu' });
@@ -220,8 +218,6 @@ function olustur(d) {
     const no = nesil; const gecerli = () => no === nesil && canli();
     try {
       const y = A.komutYasak(s); if (y) throw new Error(y);
-      const belge = typeof d.belge === 'function' ? A.belgeKomutu(s) : null;
-      if (belge) { sonucVer({ ok: true, mesaj: '', devir: true }); kapat(); d.belge({ ...belge, komut: s }); return; }
       let plan = yerelPlan(s);
       // Ön ek yalnız kendi parçasını yetkilendirir: "Windows, Excel'i aç ve Word'ü aç" sözünde ikinci parça ayrıca "Windows" ister
       const p = UYG.windowsDevami(soz, (x) => !!yerelPlan(x)); if (p && (!plan || (yerelPlan(p.ilk) && yerelPlan(p.devam)))) throw new Error(`"${p.devam.slice(0, 60)}" için de başına "Windows" de. Hiçbir adım çalıştırılmadı.`);

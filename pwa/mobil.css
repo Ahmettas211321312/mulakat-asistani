@@ -92,7 +92,7 @@ html.pwa, html.pwa body { height: 100vh; height: 100dvh; background: #121216; ov
   .pwa .fis-tablo .st-tablo td { padding: 4px; min-width: 0; }
   .pwa .st-form select { width: 100%; }
   /* Masraf: iki büyük yükleme düğmesi, iki satırlı kalem (ad + kategori, oran + tutar + sil), okunur etiketler */
-  .pwa #masrafYukleBtn, .pwa #masrafKameraBtn { flex: 1 1 46%; min-height: 48px; font-size: 15px; font-weight: 600; } .pwa #faturaBtn { min-height: 48px; font-size: 15px; }
+  .pwa #masrafYukleBtn, .pwa #masrafKameraBtn { flex: 1 1 46%; min-height: 48px; font-size: 15px; font-weight: 600; }
   .pwa #masrafKameraBtn { color: var(--vurgu-acik); background: var(--vurgu-zemin); border-color: var(--vurgu-cizgi); } .pwa #masrafYukleBtn { color: var(--yazi); background: var(--y2); border-color: var(--cizgi-2); }
   .pwa .ms-aktar button { min-width: 0; padding: 8px 4px; font-size: 12.5px; } .pwa .ms-ust button { margin: -6px -6px 0 0; }
   .pwa .ms-yevmiye :is(th, td) { padding-inline: 4px; } .pwa .ms-yevmiye :is(th, td):not(:nth-child(2)) { width: 56px; min-width: 56px; } .pwa .st-tablo td.alacakli { padding-left: 14px; }

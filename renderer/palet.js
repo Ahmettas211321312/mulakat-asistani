@@ -38,7 +38,7 @@
   /* → en çok SATIR satır. Boş sorguda önce son kullanılanlar, sonra her komutun ilk örneği (defter sırasıyla).
    * Aynı söz iki kez listelenmez; eşit puanda defter sırası korunur.
    * Bir komutun kendi örneği sorguyu karşılıyorsa, aynı komutun yalnız uzun adı sayesinde eşleşen öbür örneği listelenmez:
-   * "nakit" yazınca "Nakit akışını göster" gelir; adında bütün alt sekmeler sayıldığı için "Hesaplayıcıyı aç" gelmez */
+   * "ajanda" yazınca "Ajandayı aç" gelir; adında bütün alt sekmeler sayıldığı için "Hesaplayıcıyı aç" gelmez */
   function ara(l, sorgu, katla, son = []) {
     const sozcukler = katla(String(sorgu || '').slice(0, SOZ_EN_COK)).split(/[^a-z0-9]+/).filter(Boolean); const gorulen = new Set(); const o = [];
     const ekle = (x, ek) => { if (gorulen.has(x.soz) || o.length >= SATIR) return; gorulen.add(x.soz); o.push(ek ? { ...x, ...ek } : x); };

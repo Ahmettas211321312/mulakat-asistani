@@ -480,7 +480,6 @@ test('Yerel komut sözlüğü yalnız Türkçe komutları çözer', () => {
   const ad = ['', 'YouTube', 'Excel', 'Google', 'the window', 'new tab', 'this page', 'the volume', 'music'];
   for (const f of fiil) for (const a of ad) for (const s of [`${f} ${a}`.trim(), `${a} ${f}`.trim()]) assert.equal(K.coz(s), null, s);
   for (const s of ['search KDV on YouTube', 'volume up', 'scroll down', 'go back', 'next song']) assert.equal(K.coz(s), null, s);
-  for (const s of ['process the invoice', 'save the invoice']) assert.equal(K.belgeKomutu(s), null, s);
 });
 
 /* ================= 5) Paketleme ve kırmızı çizgiler ================= */

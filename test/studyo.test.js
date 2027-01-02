@@ -102,26 +102,7 @@ test('denge denetimi fiş bazındadır: birbirini götüren iki bozuk fiş yakal
 });
 
 title('Finans şablonları (bağımsız yoldan doğrulama)');
-test('kredi: taksitlerin vergili faizle bugünkü değeri anaparaya eşit; son bakiye 0', () => {
-  const r = FIN.calistir('kredi', { anapara: '1.000.000', faiz: '3,5', vade: '12', kkdf: '0', bsmv: '5' }); const t = r.tablolar[1].satirlar;
-  yakin(t.reduce((a, x) => a + x[1].v / Math.pow(1.03675, x[0]), 0), 1000000, 0.1); assert.strictEqual(t[11][5].v, 0); yakin(t.reduce((a, x) => a + x[4].v, 0), 1000000);
-  assert.strictEqual(oz(FIN.calistir('kredi', { faiz: '0', bsmv: '0' }), 'Toplam faiz'), 0);
-});
-test('amortisman: toplam her yöntemde bedele eşit; azalan 2 kat/%50; binek kıst ve tavan', () => {
-  const t = (p) => FIN.calistir('amortisman', p).tablolar[1].satirlar.map((x) => x[2].v);
-  assert.deepStrictEqual(t({ bedel: '100.000', omur: '5' }), [20000, 20000, 20000, 20000, 20000]);
-  assert.deepStrictEqual(t({ bedel: '100.000', omur: '5', yontem: 'azalan' }), [40000, 24000, 14400, 8640, 12960]);
-  assert.deepStrictEqual(t({ bedel: '1.200.000', omur: '5', binek: 'vergisiz', ay: '10' }), [60000, 240000, 240000, 240000, 420000]);
-  const r = FIN.calistir('amortisman', { bedel: '2.760.000', omur: '5', binek: 'vergisiz', ay: '1' }); yakin(oz(r, 'Toplam gider kabul'), 1380000); yakin(oz(r, 'Toplam KKEG'), 1380000);
-});
-test('NBD/İVO: İVO\'da NBD sıfır; işaret değişmezse hesaplamaz', () => {
-  yakin(FIN.nbd(0.1, [-1000, 500, 400, 300, 100]), 78.8198, 0.001); const a = [-1000000, 450000, 600000, 750000]; yakin(FIN.nbd(FIN.ivo(a), a), 0, 0.01);
-  assert.strictEqual(FIN.ivo([1, 2]), null); assert.throws(() => FIN.calistir('yatirim', { akislar: '100' }), /Nakit akış/);
-});
-test('başabaş, kur, reeskont, DuPont', () => {
-  assert.strictEqual(oz(FIN.calistir('basabas'), 'Başabaş adedi (yukarı yuvarlanmış)'), 5000); assert.throws(() => FIN.calistir('basabas', { degisken: '300' }), /katkı payı negatif/);
-  assert.deepStrictEqual(FIN.calistir('kur').fis.map((x) => [x.kod, x.borc, x.alacak]), [['120', 25000, 0], ['646', 0, 25000]]); assert.deepStrictEqual(FIN.calistir('kur', { yon: 'borc' }).fis.map((x) => x.kod), ['656', '320']);
-  yakin(oz(FIN.calistir('reeskont', { nominal: '100.000', faiz: '36', gun: '100' }), 'Reeskont tutarı'), 9090.91); assert.throws(() => FIN.calistir('reeskont'), /faiz/);
+test('DuPont: özkaynak kârlılığı üç oranın çarpımıdır', () => {
   const d = FIN.calistir('oranlar'); yakin(oz(d, 'ROE'), oz(d, 'Net kâr marjı') * oz(d, 'Aktif devir hızı') * oz(d, 'Özkaynak çarpanı'), 1e-9);
 });
 test('bordro: 2026 asgari ücret neti 28.075,50; istisna Temmuz 4.537,75 ve Ağustos 5.615,10; SGK tavanı', () => {
@@ -135,10 +116,6 @@ test('kıdem: tavan döneme göre, son gün dahil tam yıl, ihbar haftaları', (
   [['2026-03-01', 2], ['2026-01-01', 4], ['2024-07-01', 6], ['2023-07-01', 6], ['2023-06-30', 8]].forEach(([g, h]) => assert.strictEqual(oz(k(g, '2026-06-30'), 'İhbar süresi'), `${h} hafta`, g));
   assert.throws(() => k('2020-01-01', '2027-03-01'), /tavanı elle/);
 });
-test('TFRS 16: yükümlülük sıfıra iner; ay başı ödemede ilk taksit iskonto edilmez', () => {
-  ['sonu', 'basi'].forEach((zaman) => { const r = FIN.calistir('tfrs16', { zaman }); const t = r.tablolar[1].satirlar; assert.strictEqual(t[35][4].v, 0); yakin(t[35][6].v, 0, 0.01); yakin(oz(r, 'Toplam faiz gideri') + oz(r, 'Kira yükümlülüğü'), 1800000, 0.05); });
-  yakin(oz(FIN.calistir('tfrs16', { zaman: 'basi', ay: '1' }), 'Kira yükümlülüğü'), 50000);
-});
 test('Türkçe sayı okuma', () => { [['1.234,56', 1234.56], ['1.234', 1234], ['3.5', 3.5], ['0.035', 0.035], ['%4', 4], ['(120)', -120], ['-1.000.000', -1000000], ['1,234.56', 1234.56], ['12 TL', 12]].forEach(([a, b]) => assert.strictEqual(FIN.sayi(a), b, a)); assert.ok(Number.isNaN(FIN.sayi('abc'))); });
 
 title('Gerçek .xlsx');
@@ -150,10 +127,10 @@ test('yevmiye: SUM, SUMIFS, XLOOKUP, IF denge hücresi; donmuş başlık, TL bi�
   const o = wb.getWorksheet('Hesap Özeti'); assert.match(o.getCell('B2').value.formula, /^IFERROR\(_xlfn\.XLOOKUP\(/); assert.match(o.getCell('C2').value.formula, /^SUMIFS\(/);
 });
 test('dengesiz fişte hücre FARK VAR', async () => { const wb = await ac({ sayfalar: XY.yevmiyeSayfalari([{ kod: '100', ad: 'Kasa', borc: 10, alacak: 0 }, { kod: '600', ad: 'Satış', borc: 0, alacak: 9 }]) }); const w = wb.getWorksheet('Yevmiye'); assert.strictEqual(w.getCell(`E${w.rowCount}`).value.result, 'FARK VAR'); });
-test('her şablon gerçek formüllerle yazılır (PMT, IRR, NPV, PV, DATEDIF, IF)', async () => {
+test('her şablon gerçek formüllerle yazılır (DATEDIF, EDATE, IF, SUM, MIN, MAX)', async () => {
   const hepsi = [];
-  for (const s of FIN.SABLONLAR) { const wb = await ac({ sayfalar: FIN.calistir(s.id, s.id === 'reeskont' ? { faiz: '40' } : {}).tablolar }); let n = 0; wb.eachSheet((w) => w.eachRow((r) => r.eachCell((h) => { if (h.value && h.value.formula) { n++; hepsi.push(h.value.formula); assert.notStrictEqual(h.result, undefined, `${s.id} ${h.address}`); } }))); assert.ok(n > 0, s.id); }
-  const t = hepsi.join('\n'); ['PMT(', 'IRR(', 'NPV(', 'PV(', 'DATEDIF(', 'IF(', 'SUM(', 'MIN('].forEach((f) => assert.ok(t.includes(f), f));
+  for (const s of FIN.SABLONLAR) { const wb = await ac({ sayfalar: FIN.calistir(s.id, {}).tablolar }); let n = 0; wb.eachSheet((w) => w.eachRow((r) => r.eachCell((h) => { if (h.value && h.value.formula) { n++; hepsi.push(h.value.formula); assert.notStrictEqual(h.result, undefined, `${s.id} ${h.address}`); } }))); assert.ok(n > 0, s.id); }
+  const t = hepsi.join('\n'); ['DATEDIF(', 'EDATE(', 'IF(', 'SUM(', 'MIN(', 'MAX('].forEach((f) => assert.ok(t.includes(f), f));
 });
 test('Matplotlib PNG ayrı sayfaya gömülür; OOXML grafik yazılmaz; PNG olmayan atlanır', async () => {
   const buf = await XY.yaz(ExcelJS, { sayfalar: [{ ad: 'T', sutunlar: [{ ad: 'A' }], satirlar: [['x']] }], gorseller: [PNG, 'PGh0bWw+'] }); const wb = new ExcelJS.Workbook(); await wb.xlsx.load(buf);

@@ -1,8 +1,8 @@
 'use strict';
-// Çoklu mükellef panosu (renderer/mukellef.js) ve 13 haftalık nakit akışı / vergi projeksiyonu (renderer/nakit.js): hesap, şema, yedek, senkron ve ekran
+// Çoklu mükellef panosu (renderer/mukellef.js): hesap, şema, yedek, senkron ve ekran
 const { test } = require('node:test'); const assert = require('node:assert/strict'); const fs = require('node:fs'); const path = require('node:path'); const ExcelJS = require('exceljs');
-const K = require('../renderer/mukellef.js'); const N = require('../renderer/nakit.js'); const T = require('../renderer/vergi_takvimi.js'); const V = require('../renderer/veri.js'); const Y = require('../renderer/yedek.js'); const L = require('../renderer/silme.js'); const S = require('../renderer/senkron.js'); const XY = require('../renderer/xlsx_yaz.js');
-const { sayfaAc, src } = require('./sahte_sayfa'); const kok = path.join(__dirname, '..'); const an = Date.parse('2026-12-29T09:00:00+03:00'); const kr = (x) => Math.round(x * 100);
+const K = require('../renderer/mukellef.js'); const T = require('../renderer/vergi_takvimi.js'); const V = require('../renderer/veri.js'); const Y = require('../renderer/yedek.js'); const L = require('../renderer/silme.js'); const S = require('../renderer/senkron.js'); const XY = require('../renderer/xlsx_yaz.js');
+const { sayfaAc, src } = require('./sahte_sayfa'); const kok = path.join(__dirname, '..'); const an = Date.parse('2026-12-29T09:00:00+03:00');
 const alan = (k, ad) => k.querySelectorAll('label').find((l) => l.textContent.startsWith(ad)).querySelector('input, select, textarea'); const yaz = (e, v) => { e.value = v; e.ates('change'); };
 const KAYA = { id: 'm1', ad: 'Kaya Tekstil A.Ş.', tur: 'kurum', berat: 'ay', bas: '2026-11-01' }; const DEMIR = { id: 'm2', ad: 'Demir Büfe', tur: 'sahis', berat: 'yok', yuk: ['kdv1', 'muhsgk'], bas: '2026-11-01' };
 
@@ -44,55 +44,8 @@ test('Pano: gecikmişi olan, sonra acili olan, sonra son günü en yakın mükel
   const w = new ExcelJS.Workbook(); await w.xlsx.load(await XY.yaz(ExcelJS, b)); assert.equal(w.worksheets[1].getRow(2).getCell(1).value, 'Kaya Tekstil A.Ş.');
 });
 
-/* ================= 2) Nakit akışı ve vergi projeksiyonu ================= */
-const PLAN = (() => { let p = { acilis: '250.000', vergi: { kdv1: '180.000', muhsgk: 95000 } }; p = N.kalemKaydet(p, { id: 'a', ad: 'Maaşlar', yon: 'cikis', tutar: '420.000', tarih: '2026-12-31', tekrar: 'ay' }, 1); p = N.kalemKaydet(p, { id: 'b', ad: 'Kira', yon: 'cikis', tutar: 60000, tarih: '2027-01-05', tekrar: 'ay' }, 1); p = N.kalemKaydet(p, { id: 'c', ad: 'ABC tahsilat', yon: 'giris', tutar: 900000, tarih: '2027-01-15' }, 1); return N.kalemKaydet(p, { id: 'd', ad: 'Haftalık satış', yon: 'giris', tutar: 120000, tarih: '2026-12-30', tekrar: 'hafta' }, 1); })();
-const TAKVIM = T.tumu(an, { mukellef: 'kurum', berat: 'ay' }, {}).filter((k) => k.tur !== 'berat');
-
-test('Nakit kalemi: ad, tutar ve tarih zorunlu; tekrar günleri (haftalık, aylık, ay sonu kısaltması, bitiş) doğru açılır', () => {
-  assert.throws(() => N.kalemTemiz({ ad: '', tutar: 5, tarih: '2027-01-01' }), /adını/); assert.throws(() => N.kalemTemiz({ ad: 'K', tutar: 0, tarih: '2027-01-01' }), /sıfırdan büyük/); assert.throws(() => N.kalemTemiz({ ad: 'K', tutar: 5, tarih: '2027-02-30' }), /tarihi seç/); assert.throws(() => N.kalemTemiz({ ad: 'K', tutar: 5, tarih: '2027-02-01', tekrar: 'ay', bitis: '2027-01-01' }), /bitiş tarihi/);
-  assert.deepEqual(N.gunler({ tarih: '2026-12-31', tekrar: 'ay', bitis: '' }, '2026-12-29', '2027-03-28'), ['2026-12-31', '2027-01-31', '2027-02-28'], '31’i olmayan ayda ay sonu'); assert.deepEqual(N.gunler({ tarih: '2026-12-30', tekrar: 'hafta', bitis: '2027-01-13' }, '2026-12-29', '2027-03-28'), ['2026-12-30', '2027-01-06', '2027-01-13']);
-  assert.deepEqual(N.gunler({ tarih: '2026-12-01', tekrar: 'yok', bitis: '' }, '2026-12-29', '2027-03-28'), [], 'bugünden önceki tek seferlik hareket açılış bakiyesindedir'); assert.deepEqual(N.gunler({ tarih: '2026-10-05', tekrar: 'ay', bitis: '' }, '2026-12-29', '2027-02-10'), ['2027-01-05', '2027-02-05']);
-  assert.equal(N.pazartesi('2026-12-29'), '2026-12-28'); assert.equal(N.pazartesi('2027-01-03'), '2026-12-28'); assert.equal(N.ayEkle('2027-01-31', 1), '2027-02-28');
-  const p = N.planTemiz({ acilis: '-5.000,50', kalemler: [{ id: 'x', ad: 'K', tutar: '10', tarih: '2027-01-01' }, { id: 'y', ad: '', tutar: 1, tarih: 'kötü' }], vergi: { kdv1: '100', uydurma: 5, kdv2: 0 }, gecikme: '15', kesinti: 250 }); assert.deepEqual([p.acilis, p.kalemler.length, p.vergi, p.gecikme, p.kesinti], [-5000.5, 1, { kdv1: 100 }, 15, 100]);
-  let cok = {}; for (let i = 0; i < N.EN_COK; i++) cok = N.kalemKaydet(cok, { id: `k${i}`, ad: 'K', tutar: 1, tarih: '2027-01-01' }, 1); assert.throws(() => N.kalemKaydet(cok, { id: 'yeni', ad: 'K', tutar: 1, tarih: '2027-01-01' }, 1), /en çok 300/); assert.equal(N.kalemSil(cok, 'k0', 2).kalemler.length, 299);
-});
-
-test('Projeksiyon: 13 hafta kuruşu kuruşuna yürür; vergiler takvimin son gününe düşer; en düşük bakiye gün gün bulunur ve açık uyarılır', () => {
-  const r = N.projeksiyon(PLAN, { an, takvim: TAKVIM }); assert.equal(r.haftalar.length, 13); assert.deepEqual([r.ozet.bugun, r.ozet.ufuk, r.haftalar[0].bas, r.haftalar[0].bit, r.haftalar[12].bit], ['2026-12-29', '2027-03-28', '2026-12-29', '2027-01-03', '2027-03-28']);
-  let bakiye = kr(r.ozet.acilis); r.haftalar.forEach((w) => { assert.equal(kr(w.acilis), bakiye, `${w.no}. hafta açılışı önceki kapanıştır`); bakiye += kr(w.giris) - kr(w.cikis) - kr(w.vergi); assert.equal(kr(w.kapanis), bakiye); }); assert.equal(r.ozet.son, r.haftalar[12].kapanis);
-  assert.deepEqual(r.haftalar.slice(0, 5).map((w) => [w.giris, w.cikis, w.vergi, w.kapanis]), [[120000, 420000, 0, -50000], [120000, 60000, 0, 10000], [1020000, 0, 0, 1030000], [120000, 0, 0, 1150000], [120000, 420000, 275000, 575000]]);
-  const vergi = r.hareketler.filter((x) => x.tur === 'vergi'); vergi.forEach((x) => { const t = TAKVIM.find((k) => `${k.ad} · ${k.donem}` === x.ad); assert.ok(t && t.son === x.tarih, x.ad); }); assert.deepEqual(r.vergiAy.map((x) => [x.ay, x.toplam]), [['2027-01', 275000], ['2027-02', 95000], ['2027-03', 275000]]); assert.equal(r.ozet.vergi, 645000);
-  // Hafta sonu +10.000 ile kapanıyor ama Salı günü kira çıkınca kasa −110.000: gün gün aranır
-  assert.deepEqual(r.ozet.dip, { tarih: '2027-01-05', tutar: -110000, hafta: 2 }); assert.deepEqual(r.ozet.ilk, { tarih: '2026-12-31', tutar: -50000, hafta: 1 }, 'ilk açık maaş günüdür'); assert.equal(r.ozet.acikHafta, 1);
-  const acik = r.uyari.find((u) => u.tur === 'acik'); assert.match(acik.mesaj, /ilk kez 31\.12\.2026 tarihinde eksiye düşüyor \(1\. hafta, 50\.000,00 TL açık\); en derin nokta 05\.01\.2027: 110\.000,00 TL \(2\. hafta\)/); assert.match(acik.mesaj, /Maaşlar 420\.000,00 TL/);
-  const tek = N.projeksiyon({ acilis: 100, kalemler: [{ id: 'x', ad: 'Kira', yon: 'cikis', tutar: 500, tarih: '2027-01-05' }] }, { an }); assert.deepEqual([tek.ozet.ilk.tarih, tek.ozet.dip.tarih], ['2027-01-05', '2027-01-05']); assert.match(tek.uyari[0].mesaj, /^Kasa 05\.01\.2027 tarihinde 400,00 TL açık veriyor \(2\. hafta\)\./);
-  assert.equal(N.projeksiyon({ acilis: -5 }, { an }).ozet.ilk.tarih, '2026-12-29', 'açılış eksideyse ilk açık bugündür');
-  // Aynı gün ödeme tahsilattan önce çıkarsa eksi, gün sonu artı: bu açık değil "gün içi sıkışma"dır; rakamlar gün sonu bakiyesidir
-  const gi = N.projeksiyon({ acilis: 250000, kalemler: [{ id: 'k', ad: 'Kira', yon: 'cikis', tutar: 60000, tarih: '2026-12-29' }, { id: 'm', ad: 'Maaşlar', yon: 'cikis', tutar: 320000, tarih: '2026-12-30' }, { id: 't', ad: 'ABC tahsilat', yon: 'giris', tutar: 180000, tarih: '2026-12-30' }] }, { an });
-  assert.deepEqual([gi.ozet.ilk, gi.ozet.dip, gi.ozet.gunIci, gi.ozet.acikHafta], [null, { tarih: '2026-12-30', tutar: 50000, hafta: 1 }, { tarih: '2026-12-30', tutar: -130000, gunSonu: 50000, hafta: 1 }, 0]); assert.equal(gi.uyari.filter((u) => u.tur === 'acik').length, 0);
-  assert.match(gi.uyari.find((u) => u.tur === 'gunici').mesaj, /^Gün içi sıkışma: 30\.12\.2026 günü ödemeler tahsilattan önce çıkarsa kasa 130\.000,00 TL eksiye düşer; gün sonu bakiyesi 50\.000,00 TL\./); assert.equal(r.ozet.gunIci, null, 'gün sonu açığından sonraki sıkışma ayrıca yazılmaz');
-  const once = N.projeksiyon({ acilis: 100, kalemler: [{ id: 'a', ad: 'Ödeme', yon: 'cikis', tutar: 150, tarih: '2026-12-30' }, { id: 'b', ad: 'Tahsilat', yon: 'giris', tutar: 150, tarih: '2026-12-30' }, { id: 'c', ad: 'Kira', yon: 'cikis', tutar: 500, tarih: '2027-01-05' }] }, { an }); assert.deepEqual([once.ozet.gunIci.tarih, once.ozet.ilk.tarih, once.uyari.map((u) => u.tur)], ['2026-12-30', '2027-01-05', ['acik', 'gunici']], 'açıktan önceki sıkışma da yazılır');
-  assert.match(r.uyari.find((u) => u.tur === 'vergi').mesaj, /645\.000,00 TL vergi ödemesi var: toplam çıkışın %31/); assert.match(r.uyari.find((u) => u.tur === 'eksik').mesaj, /girmeyen vergiler: KDV-2, Geçici vergi/, 'tahmini yazılmayan vergi için tutar uydurulmaz');
-  const bos = N.projeksiyon({}, { an, takvim: TAKVIM }); assert.deepEqual([bos.ozet.son, bos.ozet.dip.tutar, bos.ozet.ilk, bos.hareketler.length, bos.uyari.filter((u) => u.tur === 'acik').length], [0, 0, null, 0, 0]);
-  // Mükellef panosunda "Ödendi" olan vergi düşülür
-  const odenen = N.projeksiyon(PLAN, { an, takvim: TAKVIM, odendi: (k) => k.id === 'kdv1:2026-12' }); assert.equal(odenen.ozet.vergi, 645000 - 180000);
-});
-
-test('Senaryo: tahsilat gecikir ve eksik gelirse yalnız girişler kayar ve azalır; ufkun dışına taşan tahsilat ayrıca yazılır', () => {
-  const taban = N.projeksiyon(PLAN, { an, takvim: TAKVIM }); const s = N.projeksiyon({ ...PLAN, gecikme: 20, kesinti: 10 }, { an, takvim: TAKVIM });
-  assert.equal(s.ozet.cikis, taban.ozet.cikis); assert.equal(s.ozet.vergi, taban.ozet.vergi); assert.ok(s.ozet.giris < taban.ozet.giris); assert.equal(s.hareketler.find((x) => x.ad === 'ABC tahsilat').tarih, '2027-02-04'); assert.equal(s.hareketler.find((x) => x.ad === 'ABC tahsilat').tutar, 810000);
-  assert.equal(kr(s.ozet.giris) + kr(s.ozet.kayan), Math.round(kr(taban.ozet.giris) * 0.9), 'kayan + gelen = %90'); assert.ok(s.ozet.dip.tutar < taban.ozet.dip.tutar && s.ozet.acikHafta > taban.ozet.acikHafta); assert.match(s.uyari.find((u) => u.tur === 'kayan').mesaj, /ufkun dışına kayıyor/);
-  assert.equal(N.projeksiyon({ ...PLAN, kesinti: 100 }, { an, takvim: TAKVIM }).ozet.giris, 0);
-});
-
-test('Excel: haftalık sayfa formüllüdür (açılış = önceki kapanış, kapanış = açılış + giriş − çıkış − vergi); hareket ve vergi sayfaları eksiksizdir', async () => {
-  const r = N.projeksiyon(PLAN, { an, takvim: TAKVIM }); const b = N.excelBelge(r, 'Kaya'); assert.deepEqual(b.sayfalar.map((s) => s.ad), ['Haftalık Nakit', 'Hareketler', 'Vergi Projeksiyonu']); assert.deepEqual(b.sayfalar[0].satirlar[1][1], { v: -50000, f: 'F2' }); assert.deepEqual(b.sayfalar[0].satirlar[1][5], { v: 10000, f: 'B3+C3-D3-E3' });
-  const w = new ExcelJS.Workbook(); await w.xlsx.load(await XY.yaz(ExcelJS, b)); const s = w.worksheets[0]; assert.equal(s.getRow(3).getCell(6).value.formula, 'B3+C3-D3-E3'); assert.equal(s.getRow(3).getCell(2).value.formula, 'F2'); assert.equal(s.getRow(2).getCell(2).value, 250000); assert.equal(w.worksheets[1].rowCount, r.hareketler.length + 1);
-  assert.equal(N.grafik(r).seriler[0].degerler.length, 13); assert.match(N.haftaAdi(r.haftalar[0]), /^1\. hafta \(29\.12–03\.01\)$/);
-});
-
-/* ================= 3) Şema, yedek, senkron ================= */
-test('Depo şeması, yedek ve senkron: yeni kayıtlar temizlenir, biçim 5 ile taşınır, en yeni kazanır; silinen mükellef ve nakit kalemi öbür cihazdan geri gelmez', () => {
+/* ================= 2) Şema, yedek, senkron ================= */
+test('Depo şeması, yedek ve senkron: kayıtlar temizlenir, biçim 5 ile taşınır, en yeni kazanır; silinen mükellef öbür cihazdan geri gelmez; eski nakit planı depoda ve yedekte korunur, senkron paketine girmez', () => {
   assert.deepEqual(V.clean('mukellefler', [{ id: 'm1', ad: 'Kaya', yuk: ['kdv1', 'kdv1', 'zz'], vkn: '123', bas: '2026-12-29', ts: 5, fazla: 1 }, { id: 'kötü id', ad: 'X' }, { id: 'm3', ad: 'constructor' }]), [{ id: 'm1', ad: 'Kaya', tur: 'kurum', berat: 'ay', yuk: ['kdv1'], vkn: '', bas: '2026-12-29', not: '', ts: 5 }]);
   assert.deepEqual(V.clean('mukellefDurum', { 'm1|kdv1:2026-11': { d: 'verildi', ts: 5, x: 1 }, 'm1|x': { d: 'yok' }, '__proto__|a:b': { d: 'hazir' }, kötü: { d: 'hazir' } }), { 'm1|kdv1:2026-11': { d: 'verildi', ts: 5 } });
   const np = V.clean('nakitPlan', { genel: { acilis: -5, kalemler: [{ id: 'a', ad: 'K', tutar: 5, tarih: '2027-01-05', tekrar: 'ay', fazla: 1 }, { id: 'b', ad: '', tutar: 5, tarih: 'x' }], vergi: { kdv1: 10, zz: 5 }, gecikme: 15, kesinti: 200 }, constructor: {} }); assert.deepEqual(Object.keys(np), ['genel']); assert.deepEqual([np.genel.acilis, np.genel.kalemler.length, np.genel.vergi, np.genel.gecikme, np.genel.kesinti], [-5, 1, { kdv1: 10 }, 15, 0]); assert.ok(!('fazla' in np.genel.kalemler[0]));
@@ -100,14 +53,14 @@ test('Depo şeması, yedek ve senkron: yeni kayıtlar temizlenir, biçim 5 ile t
   const yedek = Y.create(A); assert.equal(JSON.parse(yedek).bicim, 5); assert.match(Y.summary(Y.parse(yedek).veri), /2 mükellef · 1 nakit planı/); assert.equal(JSON.parse(Y.create({ mukellefDurum: A.mukellefDurum })).bicim, 1);
   const m = Y.mergeInto({ mukellefDurum: { 'm2|kdv1:2026-11': { d: 'odendi', ts: 20 } }, nakitPlan: { genel: { acilis: 99, kalemler: [{ id: 'k1', ad: 'Kira eski', yon: 'cikis', tutar: 1, tarih: '2027-01-05', ts: 0 }, { id: 'k3', ad: 'Kredi', yon: 'cikis', tutar: 2, tarih: '2027-01-31', ts: 1 }], ts: 50 } } }, Y.parse(yedek).veri);
   assert.deepEqual(m.mukellefDurum, { 'm2|kdv1:2026-11': { d: 'odendi', ts: 20 } }, 'durumda en yeni kalır'); assert.equal(m.nakitPlan.genel.acilis, 99, 'açılış en son değişen plandan'); assert.deepEqual(m.nakitPlan.genel.kalemler.map((x) => x.ad).sort(), ['Kira', 'Kredi', 'Maaş']);
-  // Silme izi: A'da m2 ve k2 silinir; B'de hâlâ dururlar; birleştirince geri gelmezler ve m2'nin durumu da düşer
+  // Silme izi: A'da m2 silinir; B'de hâlâ durur; birleştirince geri gelmez ve durumu da düşer
   let iz = L.izle(A, { mukellefler: [A.mukellefler[0]], nakitPlan: { genel: { ...A.nakitPlan.genel, kalemler: [A.nakitPlan.genel.kalemler[0]] } } }, 1000); assert.deepEqual(Object.keys(iz).sort(), ['m:m2', 'n:genel|k2']);
   const A2 = { ...A, mukellefler: [A.mukellefler[0]], mukellefDurum: {}, nakitPlan: { genel: { ...A.nakitPlan.genel, kalemler: [A.nakitPlan.genel.kalemler[0]] } }, silinenler: iz }; const paket = S.icerikOku(S.icerik(A2, Object.keys(S.KAPSAM), { now: new Date(2000) })); assert.deepEqual(paket.bolumler, ['pano']);
-  const y = S.yama(A, paket, 'birlestir', 3000); assert.deepEqual([y.mukellefler.map((x) => x.id), Object.keys(y.mukellefDurum), y.nakitPlan.genel.kalemler.map((x) => x.id)], [['m1'], [], ['k1']]); assert.deepEqual(S.KAPSAM.pano[1], ['mukellefler', 'mukellefDurum', 'nakitPlan']); assert.ok(S.KAPSAM.basvuru[1].includes('teklifler'));
+  const y = S.yama(A, paket, 'birlestir', 3000); assert.deepEqual([y.mukellefler.map((x) => x.id), Object.keys(y.mukellefDurum)], [['m1'], []]); assert.deepEqual(S.KAPSAM.pano[1], ['mukellefler', 'mukellefDurum']); assert.ok(!Object.values(S.KAPSAM).some(([, l]) => l.some((x) => ['basvurular', 'teklifler', 'nakitPlan'].includes(x))), 'kaldırılan bölümlerin kayıtları pakete girmez');
   assert.deepEqual(V.clean('silinenler', { 'm:m2': { ts: 5 }, 't:t1': { ts: 6 }, 'n:genel|k2': { ts: 7 }, 'z:x': { ts: 8 } }), { 'n:genel|k2': { ts: 7 }, 't:t1': { ts: 6 }, 'm:m2': { ts: 5 } });
 });
 
-/* ================= 4) Ekran ================= */
+/* ================= 3) Ekran ================= */
 test('Mükellef ekranı: eklenir, durum düğmesi ilerletir ve depoya yazılır, Excel iner; silinince durumları ve izi gider (bilgisayar ve telefon)', async () => {
   for (const mobil of [false, true]) {
     const h = sayfaAc({ mobil }); assert.ok(h.run("MODUL.ac('mevzuat','mukellef')")); const k = h.el('bolum_mukellef'); assert.ok(k.textContent.includes('Henüz mükellef yok')); h.dugme(k, 'Yeni Mükellef').click();
@@ -118,22 +71,6 @@ test('Mükellef ekranı: eklenir, durum düğmesi ilerletir ve depoya yazılır,
     k.querySelectorAll('.by-cip button').find((b) => b.textContent.startsWith('Gecikmiş')).click(); assert.ok(k.textContent.includes('Kaya Tekstil A.Ş.'));
     h.dugme(k, 'Yeni Mükellef').click(); yaz(alan(k, 'Ad / unvan'), 'kaya tekstil a.ş.'); h.dugme(k, 'Mükellefi Kaydet').click(); assert.match(h.toast(), /zaten var/); h.dugme(k, 'Kapat').click();
     h.dugme(k, 'Mükellefi Düzenle').click(); const sil = h.dugme(k, 'Mükellefi Sil'); sil.click(); sil.click(); assert.deepEqual(h.db.mukellefler, []); assert.deepEqual(h.db.mukellefDurum, {}); assert.ok(Object.keys(h.db.silinenler).some((x) => x.startsWith('m:')));
-  }
-});
-
-test('Nakit ekranı: kalem eklenir, haftalık tablo ve açık uyarısı görünür; vergi tahmini projeksiyona girer; plan mükellefe bağlanınca ödenen vergi düşer', async () => {
-  for (const mobil of [false, true]) {
-    const h = sayfaAc({ mobil, seed: { mukellefler: [{ ...KAYA, bas: '2026-12-01', ts: 1 }], mukellefDurum: {} } }); assert.ok(h.run("MODUL.ac('studyo','nakit')")); const k = h.el('bolum_nakit'); assert.ok(k.textContent.includes('Henüz nakit kalemi yok'));
-    yaz(alan(k, 'Açılış bakiyesi'), '100.000'); assert.equal(h.db.nakitPlan.genel.acilis, 100000); h.ilerlet(1); assert.equal(alan(k, 'Açılış bakiyesi').value, '100.000'); h.dugme(k, 'Yeni Nakit Kalemi').click(); yaz(alan(k, 'Kalem'), 'Maaşlar'); yaz(alan(k, 'Tutar'), '420.000'); yaz(alan(k, 'Tarih'), '2026-12-31'); yaz(alan(k, 'Tekrar'), 'ay'); h.dugme(k, 'Kalemi Kaydet').click();
-    assert.match(h.toast(), /Nakit kalemi kaydedildi/); assert.deepEqual(h.db.nakitPlan.genel.kalemler.map((x) => [x.ad, x.yon, x.tutar, x.tekrar]), [['Maaşlar', 'cikis', 420000, 'ay']]); assert.ok(k.textContent.includes('Nakit açığı:') && k.textContent.includes('ilk kez 31.12.2026 tarihinde eksiye düşüyor (2. hafta, 320.000,00 TL açık)') && k.textContent.includes('İlk açık (31.12.2026)'), k.textContent.slice(300, 900));
-    assert.equal(k.querySelectorAll('table')[0].querySelectorAll('tr').length, 14, 'başlık + 13 hafta'); assert.equal(k.querySelector('details').open, true, 'tahmin yokken bölüm açık başlar'); yaz(alan(k, 'KDV-1'), '50.000'); alan(k, 'MUHSGK').focus(); assert.equal(h.db.nakitPlan.genel.vergi.kdv1, 50000); h.ilerlet(1); assert.ok(k.textContent.includes('KDV-1 · Aralık 2026 (vergi)'));
-    assert.equal(k.querySelector('details').open, true, 'tahmin yazarken bölüm kapanmaz'); assert.equal(h.sayfa.document.activeElement, alan(k, 'MUHSGK'), 'odak sıradaki tahmin kutusunda');
-    h.dugme(k, 'Nakit Planı (.xlsx)').click(); await h.tik(); assert.equal(h.cagri.find((c) => c[0] === 'xlsx-write')[1].sayfalar[0].satirlar.length, 13);
-    // Mükellefe bağlı plan: aynı vergi tahmini; panoda "Ödendi" işaretlenen kalem projeksiyondan çıkar
-    yaz(alan(k, 'Plan'), 'm1'); h.ilerlet(1); yaz(alan(k, 'KDV-1'), '70.000'); h.ilerlet(1); assert.equal(h.db.nakitPlan.m1.vergi.kdv1, 70000); assert.equal(h.db.nakitPlan.genel.vergi.kdv1, 50000, 'planlar ayrıdır'); assert.ok(k.textContent.includes('KDV-1 · Aralık 2026 (vergi)'));
-    h.run(`store.set('mukellefDurum', { 'm1|kdv1:2026-12': { d: 'odendi', ts: 5 }, 'm1|kdv1:2026-11': { d: 'odendi', ts: 5 } })`); h.run("MODUL.ac('studyo','nakit')"); assert.ok(!k.textContent.includes('KDV-1 · Aralık 2026 (vergi)'), 'ödenen vergi düşer');
-    const ozet = h.run('NAKIT_OZET()'); assert.deepEqual([...ozet].map((x) => x.ad), ['Genel', 'Kaya Tekstil A.Ş.']); assert.ok(ozet[0].r.ozet.dip.tutar < 0);
-    yaz(alan(k, 'Plan'), 'genel'); h.ilerlet(1); h.dugme(k, 'Kalemi Düzenle').click(); const sil = h.dugme(k, 'Kalemi Sil'); sil.click(); sil.click(); assert.deepEqual(h.db.nakitPlan.genel.kalemler, []); assert.ok(Object.keys(h.db.silinenler).some((x) => x.startsWith('n:genel|')));
   }
 });
 
@@ -174,22 +111,13 @@ test('2027 panosu: bayram haftasında kaymış son gün gecikmiş sayılmaz; 202
   const uz = K.kalemler(M27, {}, saat27('2027-05-18'), { 'gecici:2027-1': { tarih: '2027-05-24', not: 'Sirküler', ts: 1 } }).find((x) => x.id === 'gecici:2027-1'); assert.equal(uz.son, '2027-05-24');
 });
 
-test('2027 nakit akışı: vergi çıkışları 2027 son günlerine düşer (25 Nisan Pazar → 26, bayramdaki geçici vergi 20 Mayıs, 26 Haziran Cumartesi → 28); haftalar kuruşu kuruşuna yürür', () => {
-  const an27 = saat27('2027-04-26'); const takvim = T.tumu(an27, { mukellef: 'kurum', berat: 'ay' }, {}).filter((k) => k.tur !== 'berat'); const r = N.projeksiyon({ acilis: '2.000.000', vergi: { kdv1: '180.000', kdv2: 20000, muhsgk: 95000, gecici: 150000, yillik: 400000 } }, { an: an27, takvim });
-  assert.deepEqual([r.ozet.bugun, r.ozet.ufuk, r.ozet.vergi, r.ozet.son], ['2027-04-26', '2027-07-25', 1435000, 565000]);
-  assert.deepEqual(r.hareketler.filter((x) => x.tur === 'vergi').map((x) => [x.tarih, x.ad, x.tutar]), [['2027-04-26', 'KDV-2 · Mart 2027', 20000], ['2027-04-26', 'MUHSGK · Mart 2027', 95000], ['2027-04-28', 'KDV-1 · Mart 2027', 180000], ['2027-04-30', 'Kurumlar vergisi · 2026 yılı', 400000], ['2027-05-20', 'Geçici vergi · 2027 1. dönem', 150000], ['2027-05-25', 'KDV-2 · Nisan 2027', 20000], ['2027-05-26', 'MUHSGK · Nisan 2027', 95000], ['2027-05-28', 'KDV-1 · Nisan 2027', 180000], ['2027-06-25', 'KDV-2 · Mayıs 2027', 20000], ['2027-06-28', 'KDV-1 · Mayıs 2027', 180000], ['2027-06-28', 'MUHSGK · Mayıs 2027', 95000]]);
-  assert.deepEqual(r.vergiAy.map((x) => [x.ay, x.toplam]), [['2027-04', 695000], ['2027-05', 445000], ['2027-06', 295000]]); assert.deepEqual(r.haftalar.map((w) => w.vergi), [695000, 0, 0, 150000, 295000, 0, 0, 0, 20000, 275000, 0, 0, 0], 'bayram haftasında (17–23 Mayıs) yalnız 20 Mayıs\'a kayan geçici vergi');
-  let bakiye = kr(r.ozet.acilis); r.haftalar.forEach((w) => { assert.equal(kr(w.acilis), bakiye); bakiye += kr(w.giris) - kr(w.cikis) - kr(w.vergi); assert.equal(kr(w.kapanis), bakiye); });
-  // 26 Temmuz'a kayan KDV-2 (25 Temmuz Pazar) 13 haftalık ufkun (25 Temmuz) dışındadır: bu projeksiyona girmez
-  assert.ok(!r.hareketler.some((x) => x.ad === 'KDV-2 · Haziran 2027')); assert.equal(takvim.find((k) => k.id === 'kdv2:2027-06').son, '2027-07-26');
-});
-test('Kırmızı çizgiler: yeni dosyalarda innerHTML / eval / ağ ve model çağrısı yok; sayfada bir kez ve doğru sırada; PWA kabuğu ve test zinciri doğru', () => {
-  for (const f of ['mukellef', 'nakit']) { const k = src(`renderer/${f}.js`); assert.doesNotMatch(k, /innerHTML|outerHTML|insertAdjacentHTML|document\.write|\beval\(|new Function|setAttribute\('on|\bfetch\(|XMLHttpRequest|WebSocket/, f); assert.doesNotMatch(k, /geminiRequest|geminiGenerate|triggerNow|generateAnswer|buildRecentContext|restartSockets|ipcFetch|gmKey/, `${f} yereldir`); }
-  const s = src('index.html'); const sira = (ad) => s.indexOf(`<script src="renderer/${ad}.js">`); for (const f of ['mukellef', 'nakit']) assert.equal(s.split(`src="renderer/${f}.js"`).length, 2, f);
-  assert.ok(sira('vergi_takvimi') < sira('mukellef') && sira('kapanis_liste') < sira('mukellef') && sira('mukellef') < sira('nakit') && sira('hizli_hesap') < sira('nakit') && sira('nakit') < sira('sesli_niyet'), 'Mevzuat: Takvim → Kapanış → Mükellefler · Stüdyo: Hesaplayıcı → Nakit Akışı');
+test('Kırmızı çizgiler: innerHTML / eval / ağ ve model çağrısı yok; sayfada bir kez ve doğru sırada; PWA kabuğu ve test zinciri doğru', () => {
+  const k = src('renderer/mukellef.js'); assert.doesNotMatch(k, /innerHTML|outerHTML|insertAdjacentHTML|document\.write|\beval\(|new Function|setAttribute\('on|\bfetch\(|XMLHttpRequest|WebSocket/); assert.doesNotMatch(k, /geminiRequest|geminiGenerate|triggerNow|generateAnswer|buildRecentContext|restartSockets|ipcFetch|gmKey/, 'mükellef panosu yereldir');
+  const s = src('index.html'); const sira = (ad) => s.indexOf(`<script src="renderer/${ad}.js">`); assert.equal(s.split('src="renderer/mukellef.js"').length, 2);
+  assert.ok(sira('vergi_takvimi') < sira('mukellef') && sira('kapanis_liste') < sira('mukellef') && sira('mukellef') < sira('sesli_niyet'), 'Mevzuat: Takvim → Kapanış → Mükellefler');
   assert.equal((s.slice(s.indexOf('class="mod-secici"'), s.indexOf('class="ust-araclar"')).match(/<button/g) || []).length, 6, 'üst sekme sayısı değişmedi');
   assert.match(src('renderer/vergi_takvimi.js'), /const tumu = \(an, o, uzatma\) => \{ const b = bugun\(an\); return donemler\(b, o \|\| \{\}\)\.map\(\(k\) => tamamla\(k, uzatma, b\)\); \};/, 'tarih tek kaynaktan');
-  assert.doesNotMatch(src('renderer/mukellef.js'), /new Date\(Date\.UTC|nextBusinessDay|getUTCDay/, 'mükellef panosu son gün hesaplamaz');
+  assert.doesNotMatch(k, /new Date\(Date\.UTC|nextBusinessDay|getUTCDay/, 'mükellef panosu son gün hesaplamaz');
   const p = JSON.parse(fs.readFileSync(path.join(kok, 'package.json'), 'utf8')); assert.match(p.scripts.posttest, /node test\/pano\.test\.js/); assert.match(p.scripts.posttest, /node test\/sesli_komut\.test\.js$/);
-  const derle = require('../scripts/build-pwa.js'); if (typeof derle.scriptList === 'function') { const l = derle.scriptList(s); for (const f of ['teklif', 'mukellef', 'nakit', 'asistan', 'telefon_belge']) assert.ok(l.includes(`renderer/${f}.js`), `PWA kabuğu: ${f}`); }
+  const derle = require('../scripts/build-pwa.js'); if (typeof derle.scriptList === 'function') { const l = derle.scriptList(s); for (const f of ['mukellef', 'telefon_belge']) assert.ok(l.includes(`renderer/${f}.js`), `PWA kabuğu: ${f}`); }
 });

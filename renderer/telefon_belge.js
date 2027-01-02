@@ -45,7 +45,7 @@
   async function hepsiniOku() { let n = 0; for (const x of durum.liste.slice()) { if (!(await masrafOku(x.id, true))) break; n++; } if (n) M.ana('masraf'); return n > 0; }
   async function studyodaAc(id) {
     if (calisan) return false; const x = durum.liste.find((y) => y.id === id); if (!x || !/^image\//.test(x.tur)) return showToast('Stüdyo yalnız görsel açar; PDF için "Masraf Fişi Olarak Oku"yu kullan.', 'info') && false;
-    try { const d = await belgeAl(id); if (window.STUDYO_ARAC) window.STUDYO_ARAC.ac(); const iyi = await dosyaKoy($('studyoGorsel'), d); if (iyi) { await sil(id); showToast('Görsel Stüdyo’ya alındı: "Çöz" ya da "Görseldeki Faturayı / Belgeyi Kaydet" ile işle.', 'ok'); } return !!iyi; } catch (e) { return showToast(`Belge açılamadı: ${M.hataMetni(e)}`, 'err'); }
+    try { const d = await belgeAl(id); if (window.STUDYO_ARAC) window.STUDYO_ARAC.ac(); const iyi = await dosyaKoy($('studyoGorsel'), d); if (iyi) { await sil(id); showToast('Görsel Stüdyo’ya alındı: "Çöz" ile işle.', 'ok'); } return !!iyi; } catch (e) { return showToast(`Belge açılamadı: ${M.hataMetni(e)}`, 'err'); }
   }
 
   function karekodCiz(adres) {

@@ -76,7 +76,7 @@
       ...bolum('Tutarı farklı kayıtlar:', kes(s.farklar, (x) => `- ${ilk(x.biz, 'belge') || ilk(x.karsi, 'belge') || ilk(x.biz, 'tarih')}: bizde ${yonlu(tpl(x.biz))}, sizde ${yonlu(tpl(x.karsi))}, fark ${para(Math.abs(tl(x.fark)))} TL${x.tur === 'kur' ? ' (kur farkı olabilir)' : ''}`)),
       '', 'İlgili belgelerin suretlerini iletmenizi ya da kayıtlarınızı kontrol ederek 7 gün içinde dönüş yapmanızı rica ederiz. Ayrıntılı fark listesi ektedir.', ...son].join('\n');
   }
-  return { oku, eslestir, mutabakat, sayfalar, eposta, belgeSade, yonlu };
+  return { oku, eslestir, mutabakat, sayfalar, eposta, yonlu };
 }));
 
 if (typeof document !== 'undefined' && typeof store !== 'undefined' && window.MODUL && document.getElementById('beyanPanel')) (() => {

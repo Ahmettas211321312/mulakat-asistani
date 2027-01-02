@@ -244,16 +244,7 @@ test('Ayarlar\'daki kendi kısayol adı sözlükten önce gelir', async () => {
 });
 test('kurulu olmayan WhatsApp/Spotify tarayıcı sürümüyle açılır', () => { assert.strictEqual(A.programSitesi("WhatsApp'ı"), 'https://web.whatsapp.com'); assert.strictEqual(A.programSitesi('Spotify'), 'https://open.spotify.com'); assert.strictEqual(A.programSitesi('Excel'), ''); });
 
-title('Belge komutu ve fişi ekranda doldurma');
-test('fatura komutları tanınır (taraf, Excel, doldur); soru, işaretleme ve yıkıcı söz tanınmaz', () => {
-  const b = (s) => { const r = A.belgeKomutu(s); return r && [r.yon, r.excel, r.doldur].join(); };
-  Object.entries({ 'şu faturanın muhasebe kaydını yap': ',false,false', 'ekrandaki faturanın muhasebe kaydını yap': ',false,false', 'şu faturayı işle': ',false,false', 'ekrandaki faturayı işle': ',false,false', "yevmiye fişini çıkar ve Excel'e aktar": ',true,false', 'Ekrandaki belgeyi kaydet': ',false,false', 'satış faturasını işle': 'satis,false,false', 'gelen faturayı kaydet': 'alis,false,false', "bu faturanın kaydını yap Excel'e yaz": ',false,true', 'serbest meslek makbuzunun kaydını çıkar': ',false,false', "bu faturayı Excel'e aktar": ',true,false', "faturayı Logo'ya işle": ',false,true', 'satıcı faturasını işle': 'alis,false,false', 'satıcı olarak bu faturayı işle': 'satis,false,false', 'müşteri faturasını işle': 'satis,false,false', 'ekrandaki faturayı kaydeder misin': ',false,false', 'faturanın yevmiyesini yaz': ',false,false' }).forEach(([s, x]) => assert.strictEqual(b(s), x, s));
-  ['fatura kaydı nasıl yapılır', 'faturayı işaretle', 'faturayı sil', 'bu belgeyi kaydet', 'kaydet', "Excel'i aç", 'fatura tarihini göster', 'faturayı öde', "mizanı Excel'e aktar", "fatura tarihini Excel'e yaz", 'faturayı aç', 'faturayı kaydetme', 'ekrandaki faturayı işleme'].forEach((s) => assert.strictEqual(A.belgeKomutu(s), null, s));
-});
-test('belge komutu ana pencereye devredilir: katman önce kapanır, buradan görüntü ya da istek gitmez', async () => {
-  const gelen = []; let acikMi = null; const o = oturum({ ek: { belge: (i) => { gelen.push(i); acikMi = o.r.durum(); } } }); await o.r.komut("yevmiye fişini çıkar ve Excel'e aktar");
-  assert.deepStrictEqual(gelen, [{ yon: '', doldur: false, excel: true, komut: "yevmiye fişini çıkar ve Excel'e aktar" }]); assert.strictEqual(acikMi, 'kapali'); assert.ok(o.w.oldu); assert.strictEqual(o.istek.length, 0);
-});
+title('Fişi ekranda doldurma');
 const olunca = async (kosul, ms = 6000) => { for (const son = Date.now() + ms; !kosul() && Date.now() < son;) await bekle(20); assert.ok(kosul(), 'beklenen durum oluşmadı'); }; // sabit süre yerine durum beklenir (yavaş bilgisayar)
 const FISX = { tarih: '2026-12-18', borc: 1200.5, satirlar: [{ fis: '1', kod: '153', ad: 'Ticari Mallar', borc: 1000.42, alacak: 0, not: '' }, { fis: '1', kod: '191', ad: 'İndirilecek KDV', borc: 200.08, alacak: 0, not: '' }, { fis: '1', kod: '320', ad: 'Satıcılar', borc: 0, alacak: 1200.5, not: '' }] };
 const YER = { tur: 'tablo', baslik: true, sutunlar: ['kod', 'ad', 'borc', 'alacak'], baslangic: [200, 30, 220, 100], satirlar: [{ no: 1, kod: [200, 30, 220, 100], borc: [200, 400, 220, 480] }] };

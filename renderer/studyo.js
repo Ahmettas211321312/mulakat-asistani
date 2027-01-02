@@ -135,7 +135,7 @@ Tabloda başlık 1. satır, veri 2. satırdan başlar; hesaplanan hücrede "form
 
 /* ============================================================ Arayüz ============================================================ */
 if (typeof document !== 'undefined' && typeof store !== 'undefined' && document.getElementById('studyoPanel')) (() => {
-  const ST = window.STUDYO; const SEK = window.SEKTOR; const FIN = window.FINANS; const DEN = window.DENETIM; const GR = window.GRAFIK; const XY = window.XLSXYAZ;
+  const ST = window.STUDYO; const SEK = window.SEKTOR; const DEN = window.DENETIM; const GR = window.GRAFIK; const XY = window.XLSXYAZ;
   const panel = $('studyoPanel'); const btn = $('studyoBtn'); const sonuc = $('studyoSonuc'); const durumEl = $('studyoDurum'); const sektorSec = $('studyoSektor');
   const el = (t, c, m) => { const e = document.createElement(t); if (c) e.className = c; if (m !== undefined) e.textContent = m; return e; };
   const dugme = (m, c, f) => { const b = el('button', c, m); b.type = 'button'; b.addEventListener('click', (e) => isBildir(b, f(e))); return b; }; // işin gerçek sonucu düğmede kalır (app.js isBildir)
@@ -155,7 +155,7 @@ if (typeof document !== 'undefined' && typeof store !== 'undefined' && document.
 
   /* ---------- Görsel ---------- */
   function gorselAyarla(g) {
-    gorsel = g; const o = $('studyoOnizleme'); o.textContent = ''; window.faturaGorselDegisti?.(!!g);
+    gorsel = g; const o = $('studyoOnizleme'); o.textContent = '';
     if (!g) { o.style.display = 'none'; return; }
     const i = el('img'); i.alt = 'Analiz edilecek görsel'; i.src = `data:${g.mime};base64,${g.data}`; o.appendChild(i);
     o.appendChild(dugme('Görseli kaldır', 'warn', () => gorselAyarla(null))); o.style.display = 'flex';
@@ -193,10 +193,10 @@ if (typeof document !== 'undefined' && typeof store !== 'undefined' && document.
     if (!res.ok) return { ok: false, status: res.status, hata: await readApiError(res) };
     return { ok: true, status: res.status, json: await res.json() };
   }
-  async function analiz(ek = null) {
+  async function analiz() {
     if (calisan) { showToast('Analiz sürüyor; önce durdur.', 'info'); return false; }
     if (!store.get('gmKey', '')) return showToast('Önce Ayarlar (⚙) kısmından Gemini API anahtarını gir.', 'err');
-    const soru = ek ? ek.metin : $('studyoSoru').value.trim(); const g = ek ? null : gorsel;
+    const soru = $('studyoSoru').value.trim(); const g = gorsel;
     if (!soru && !g) { showToast('Ekrandan bir alan kırp, görsel ekle ya da soruyu yaz.', 'info'); return false; }
     const ctrl = new AbortController(); let sure = false; const t = setTimeout(() => { sure = true; ctrl.abort(); }, 180000);
     const signal = AbortSignal.any([ctrl.signal, profileLife.signal]);
@@ -274,44 +274,7 @@ if (typeof document !== 'undefined' && typeof store !== 'undefined' && document.
     k.scrollIntoView({ block: 'nearest' });
   }
 
-  /* ---------- Araçlar çekmecesi ---------- */
-  function form(alanlar, kutu) {
-    kutu.textContent = ''; const g = {};
-    alanlar.forEach((a) => {
-      const l = el('label', a.tur === 'uzun' ? 'genis' : ''); l.appendChild(el('span', '', a.ad)); let i;
-      if (a.tur === 'sec') { i = el('select'); a.secenek.forEach(([v, m]) => { const o = el('option', '', m); o.value = v; i.appendChild(o); }); } else { i = el('input'); i.type = a.tur === 'tarih' ? 'date' : 'text'; if (a.tur === 'sayi') i.inputMode = 'decimal'; }
-      i.value = a.v; if (a.k === 'yil' && a.tur === 'sec') { const bu = new Date(Date.now() + 3 * 3600000).toISOString().slice(0, 4); const y = a.secenek.map(([v]) => v).filter((v) => v <= bu).pop(); if (y) i.value = y; } // yıl, tutarları işlenmiş son yılla açılır ama içinde bulunulan yılı geçmez (Türkiye saati)
-      g[a.k] = i; l.appendChild(i); kutu.appendChild(l);
-    });
-    return () => Object.fromEntries(Object.entries(g).map(([k, i]) => [k, i.value]));
-  }
-  let sablonOku = () => ({}); let yevOku = () => ({});
-  const sabSec = $('studyoSablon'); FIN.SABLONLAR.forEach((s) => { const o = el('option', '', s.ad); o.value = s.id; sabSec.appendChild(o); });
-  const sabYenile = () => { sablonOku = form(FIN.SABLONLAR.find((s) => s.id === sabSec.value).alanlar, $('studyoSablonForm')); };
-  sabSec.addEventListener('change', sabYenile); sabYenile();
-  const basinca = (id, f) => $(id).addEventListener('click', (e) => isBildir(e.currentTarget, f()));
-  basinca('studyoHesapla', () => {
-    let r; const ham = sablonOku(); try { r = FIN.calistir(sabSec.value, ham); } catch (e) { return showToast(e.message, 'err'); }
-    const k = kart(r.ad); ozetCiz(k, r.ozet); const g = r.grafik && GR.ciz(r.grafik); if (g) k.appendChild(g);
-    const sayfalar = [...r.tablolar]; r.tablolar.forEach((t) => k.appendChild(tabloCiz(t))); if (r.fis && r.fis.length) sayfalar.push(...yevmiyeCiz(k, r.fis));
-    r.notlar.forEach((n) => k.appendChild(el('div', 'hint', n))); indirmeler(k, r.ad, sayfalar);
-    const s = FIN.SABLONLAR.find((x) => x.id === r.id);
-    k.querySelector('.st-dugme').appendChild(dugme('Python ile doğrula', '', () => analiz({ metin: `Şu hesabı Python ile bağımsız olarak yeniden yap ve uygulamanın sonucuyla karşılaştır; fark varsa nedenini yaz.\nHesap: ${r.ad}\nGirdiler: ${s.alanlar.map((a) => `${a.ad} = ${ham[a.k]}`).join('; ')}\nUygulamanın sonucu: ${r.ozet.map((o) => `${o.ad} = ${goster(o.v, o.t)}`).join('; ')}\nYöntem notları: ${r.notlar.join(' ')}` })));
-    k.scrollIntoView({ block: 'nearest' });
-  });
-
-  const ySek = $('studyoYevSektor'); const ySen = $('studyoSenaryo');
-  SEK.SEKTORLER.forEach((s) => { const o = el('option', '', s.ad); o.value = s.id; ySek.appendChild(o); });
-  const senYenile = () => { const n = SEK.bul(ySek.value).senaryolar.find((x) => x.id === ySen.value); yevOku = form(n.alanlar.map(([k, ad, v]) => ({ k, ad, v: v.toLocaleString('tr-TR'), tur: 'sayi' })), $('studyoYevForm')); };
-  const sekYenile = () => { ySen.textContent = ''; SEK.bul(ySek.value).senaryolar.forEach((n) => { const o = el('option', '', n.ad); o.value = n.id; ySen.appendChild(o); }); senYenile(); };
-  ySek.addEventListener('change', sekYenile); ySen.addEventListener('change', senYenile); sekYenile();
-  sektorSec.addEventListener('change', () => { if (sektorSec.value) { ySek.value = sektorSec.value; sekYenile(); } });
-  basinca('studyoYevUret', () => {
-    let r; try { r = SEK.uret(ySek.value, ySen.value, Object.fromEntries(Object.entries(yevOku()).map(([k, v]) => [k, FIN.sayi(v)]))); } catch (e) { return showToast(e.message, 'err'); }
-    const k = kart(`${r.sektor} — ${r.senaryo}`); if (r.uyari) rozet(k, false, r.uyari);
-    const s = yevmiyeCiz(k, r.satirlar); k.appendChild(el('div', 'hint', 'Örnek kayıttır; oranları ve istisna şartlarını işlem tarihindeki mevzuata göre doğrula.')); indirmeler(k, r.senaryo, s); k.scrollIntoView({ block: 'nearest' });
-  });
-
+  /* ---------- Excel/CSV denetimi ---------- */
   $('studyoDosyaBtn').addEventListener('click', () => { $('studyoDosya').value = ''; $('studyoDosya').click(); });
   const denetle = async (f) => {
     if (!f) return false; const b = $('studyoDosyaBtn'); b.disabled = true;
@@ -330,6 +293,6 @@ if (typeof document !== 'undefined' && typeof store !== 'undefined' && document.
   };
   $('studyoDosya').addEventListener('change', (e) => isBildir(e.target, denetle(e.target.files[0])));
 
-  // Fatura kayıt akışı (renderer/fatura_akis.js) aynı kart, tablo, indirme ve istek yolunu kullanır
-  window.STUDYO_ARAC = { ac: anaAc, el, dugme, kart, rozet, tabloCiz, goster, indir, gonder, hataMetni, modeller: () => ST.modelZinciri(primaryModel(), fallbackModel()), gorsel: () => gorsel, gorselSec: () => $('studyoGorselBtn').click(), mesgul: () => !!calisan };
+  // Fiş kartı (fatura_akis.js), masraf ve alt sekmeler aynı kart, tablo, indirme ve istek yolunu kullanır
+  window.STUDYO_ARAC = { ac: anaAc, el, dugme, kart, rozet, tabloCiz, goster, indir, gonder, hataMetni, modeller: () => ST.modelZinciri(primaryModel(), fallbackModel()) };
 })();

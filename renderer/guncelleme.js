@@ -29,7 +29,7 @@ if (typeof document !== 'undefined' && typeof bridge !== 'undefined' && !bridge.
   ['click', 'input', 'change', 'drop', 'paste'].forEach((o) => document.addEventListener(o, (e) => { const h = e.target; if (h && h.closest && h.closest(PANELLER) && !h.closest(KAPAT)) kullanildi = true; }, true));
   // Panele dokunmadan başlayan iş: süren "Mevzuatı Kontrol Et" ve önerileri, kısayol ya da sesle okutulan belge, kırpılan görsel, süren STAR taslağı, siteden çekme ve sektör profili, akan cevap, cevap kartında yarım düzeltme,
   // şirket adı yokken yazılan şirket bilgisi (kaydedilecek yeri yoktur: "Kaydet ve Kapat" da kurtarmaz, bu yüzden onayı engellemez), yalnız ekranda duran rapor kartı (özet, 2. Tur, Sorularım, teşekkür e-postası: soru-cevap kartları gibi geçmişe yazılmaz)
-  const acikIs = () => kullanildi || mzRunning || mzSuggestions.length > 0 || liveRequestPending() || Object.keys(sectorBusy).length > 0 || (!profileTargetName() && !!$('companyInfoText').value.trim()) || ['faturaBtn', 'starDraftBtn', 'fetchJdBtn', 'fetchCompanyBtn'].some((id) => $(id).disabled) || !!answerBox.querySelector('.edit-box, .qa-card.screen') || ['studyoSonuc', 'studyoOnizleme'].some((id) => $(id).childNodes.length > 0);
+  const acikIs = () => kullanildi || mzRunning || mzSuggestions.length > 0 || liveRequestPending() || Object.keys(sectorBusy).length > 0 || (!profileTargetName() && !!$('companyInfoText').value.trim()) || ['starDraftBtn', 'fetchJdBtn', 'fetchCompanyBtn'].some((id) => $(id).disabled) || !!answerBox.querySelector('.edit-box, .qa-card.screen') || ['studyoSonuc', 'studyoOnizleme'].some((id) => $(id).childNodes.length > 0);
 
   /* ---------- Geçerli tablo: uygulamayla gelen tutarlar ya da üzerine onaylananlar ---------- */
   function tabloCiz() {

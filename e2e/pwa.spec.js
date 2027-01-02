@@ -52,7 +52,6 @@ test.afterEach(async ({ tel }) => { expect(tel.hatalar, 'beklenmeyen konsol, say
 
 /* ---------- Yardımcılar ---------- */
 const gunIso = (fark = 0) => new Date(Date.now() + 3 * 3600000 + fark * 86400000).toISOString().slice(0, 10); // Türkiye saatiyle gün
-const trTarih = (iso) => iso.split('-').reverse().join('.');
 const dugme = (kutu, ad) => kutu.getByRole('button', { name: ad, exact: true });
 const kutucuk = (kutu, ad) => kutu.locator('.st-ozet > div').filter({ hasText: new RegExp(`^${ad}`) }).locator('b'); // özet kutusundaki değer
 const alanDoldur = async (kutu, etiket, deger) => { const i = kutu.locator('label', { hasText: etiket }).locator('input, textarea').first(); await i.fill(deger); await i.press('Tab'); };
@@ -74,7 +73,7 @@ const indirilen = async (tel, uzanti) => { let ad = ''; await expect.poll(async 
 const kitapAc = async (dosya) => { const w = new ExcelJS.Workbook(); await w.xlsx.readFile(dosya); return w; };
 const MIZAN = ['Hesap Kodu;Hesap Adı;Borç;Alacak', '100;Kasa;50000;0', '102;Bankalar;350000;0', '120;Alıcılar;400000;0', '153;Ticari Mallar;300000;0', '191;İndirilecek KDV;20000;0', '253;Tesis Makine ve Cihazlar;600000;0', '257;Birikmiş Amortismanlar;0;120000', '300;Banka Kredileri;0;200000', '320;Satıcılar;0;250000', '360;Ödenecek Vergi ve Fonlar;0;30000', '400;Banka Kredileri;0;150000',
   '500;Sermaye;0;500000', '570;Geçmiş Yıllar Kârları;0;100000', '600;Yurtiçi Satışlar;0;2000000', '610;Satıştan İadeler;50000;0', '621;Satılan Ticari Mallar Maliyeti;1200000;0', '632;Genel Yönetim Giderleri;150000;0', '642;Faiz Gelirleri;0;10000', '660;Kısa Vadeli Borçlanma Giderleri;40000;0', '770;Genel Yönetim Giderleri;200000;0'].join('\n'); // borç = alacak = 3.360.000
-const ALT_SEKMELER = { prova: ['basvuru', 'teklif', 'kart'], studyo: ['hesaplayici', 'nakit', 'yaslandirma', 'asistan'], beyan: ['mutabakat', 'sozlesme', 'mizanfark', 'malitablo'], masraf: ['xml', 'banka'], mevzuat: ['takvim', 'kapanis', 'mukellef', 'ajanda'] };
+const ALT_SEKMELER = { prova: ['kart'], studyo: ['hesaplayici'], beyan: ['mutabakat', 'mizanfark', 'malitablo'], masraf: ['xml', 'banka'], mevzuat: ['takvim', 'kapanis', 'mukellef', 'ajanda'] };
 
 /* ---------- Kabuk ---------- */
 test('Telefon kabuğu: PWA telefon ölçüsünde açılır; service worker kabuğun tamamını önbelleğe alır; bütün paneller ve alt sekmeler yana taşmadan açılır', async ({ tel: { pencere, cdp, derleme } }) => {
@@ -122,9 +121,9 @@ test('Telefonda Komut Ara: başlıktaki düğmeyle her panelden açılır ve ekr
   });
   await test.step('Arama ve Enter; son kullanılan telefonda saklanır; satıra dokunmak da çalıştırır', async () => {
     await girdi.fill('opaklık'); await expect(kutu, 'pencere opaklığı telefonda yok').not.toContainText('Opaklığı');
-    await girdi.fill('nakit akisi'); await expect(satir.first()).toContainText('Nakit akışını göster'); await pencere.keyboard.press('Enter'); await expect(kutu).toBeHidden(); await expect(pencere.locator('#bolum_nakit')).toBeVisible(); await expect(bildirim).toContainText('Nakit Akışı açıldı');
-    await expect.poll(() => depo(pencere, 'paletSon')).toEqual(['Nakit akışını göster']);
-    // Panel açıkken ☰ menüsü yoktur: palet yine başlıktan açılır (Stüdyo → Nakit Akışı içinden Mevzuat → Ajanda'ya)
+    await girdi.fill('hesaplayici'); await expect(satir.first()).toContainText('Hesaplayıcıyı aç'); await pencere.keyboard.press('Enter'); await expect(kutu).toBeHidden(); await expect(pencere.locator('#bolum_hesaplayici')).toBeVisible(); await expect(bildirim).toContainText('Hesaplayıcı açıldı');
+    await expect.poll(() => depo(pencere, 'paletSon')).toEqual(['Hesaplayıcıyı aç']);
+    // Panel açıkken ☰ menüsü yoktur: palet yine başlıktan açılır (Stüdyo → Hesaplayıcı içinden Mevzuat → Ajanda'ya)
     await expect(pencere.locator('#menuBtn')).toBeHidden(); await paletAc(pencere); await expect(satir.first()).toContainText('son kullanılan'); await girdi.fill('ajanda'); await satir.first().click(); await expect(kutu).toBeHidden(); await expect(pencere.locator('#bolum_ajanda')).toBeVisible();
   });
   await test.step('Silen komut onay kartı açar; vazgeçince hiçbir şey silinmez, "onayla" yazınca silinir', async () => {
@@ -138,24 +137,26 @@ test('Telefonda Komut Ara: başlıktaki düğmeyle her panelden açılır ve ekr
 /* ---------- Ajanda ve Kartlar ---------- */
 test('Telefonda Ajanda ve Kartlar: takvim dosyası telefona iner ve geçerlidir; kart ilerlemesi ve kendi kartı sayfa yenilenince yerinde', async ({ tel }) => {
   const { pencere } = tel; const bildirim = pencere.locator('#toastBar'); const duz = (t) => t.replace(/-/g, '');
-  await test.step('Ajanda: görüşme listede; .ics İndirilenler’e iner, tam gün olay ve hatırlatma taşır', async () => {
+  await test.step('Ajanda: vergi son günleri listede, eski sürümden kalan başvuru kaydı görünmez; .ics İndirilenler’e iner, tam gün olay ve hatırlatma taşır', async () => {
     await pencere.evaluate((t) => { store.set('basvurular', [{ id: 'b1', sirket: 'Setur', pozisyon: 'Muhasebe Uzmanı', asama: 'teknik', tarih: t, ts: 1 }]); }, gunIso(3)); // eslint-disable-line no-undef
-    await komut(pencere, 'ajandayı aç'); const a = pencere.locator('#bolum_ajanda'); await expect(a).toBeVisible(); await expect(a.locator('.aj-kalem', { hasText: 'Teknik görüşme: Setur' })).toContainText('Muhasebe Uzmanı'); expect(await tasma(pencere)).toBeLessThanOrEqual(0);
+    await komut(pencere, 'ajandayı aç'); const a = pencere.locator('#bolum_ajanda'); await expect(a).toBeVisible(); await expect(a.locator('.aj-kalem .aj-vergi').first()).toBeVisible(); await expect(a).not.toContainText('Setur'); expect(await tasma(pencere)).toBeLessThanOrEqual(0);
     await dugme(a, 'Takvim Dosyası (.ics)').click(); await expect(bildirim).toContainText('İndirilenler’e kaydedildi: CopilotPRO Ajanda'); const ham = fs.readFileSync(await indirilen(tel, '.ics'), 'utf8');
     expect(ham.startsWith('BEGIN:VCALENDAR\r\nVERSION:2.0\r\n') && ham.endsWith('END:VCALENDAR\r\n')).toBe(true); const m = ham.replace(/\r\n /g, '');
-    expect(m).toContain(`UID:b:b1@copilotpro.local\r\n`); expect(m).toContain(`DTSTART;VALUE=DATE:${duz(gunIso(3))}\r\nDTEND;VALUE=DATE:${duz(gunIso(4))}\r\nSUMMARY:Teknik görüşme: Setur\r\n`); expect(m).toContain('TRIGGER:-PT15H');
+    const ilk = await pencere.evaluate(() => { const an = Date.now(); const b = TAKVIM.bugun(an); return TAKVIM.tumu(an, { mukellef: 'kurum', berat: 'ay' }, {}).filter((k) => k.kalan >= 0 && k.son >= b && k.son <= TAKVIM.ek(b, 60)).map((k) => k.son).sort()[0]; }); // eslint-disable-line no-undef
+    expect(ilk, 'takvim motoru önümüzdeki 60 günde son gün veriyor').toMatch(/^\d{4}-\d\d-\d\d$/); expect(m).toContain(`DTSTART;VALUE=DATE:${duz(ilk)}\r\n`); expect(m).not.toContain('Setur'); expect(m).toContain('TRIGGER:-PT15H');
+    await a.locator('label', { hasText: 'Ufuk' }).locator('select').selectOption('90'); await expect.poll(async () => ((await depo(pencere, 'ajandaAyar')) || {}).gun).toBe(90);
   });
   await test.step('Kartlar: puan telefonun deposuna yazılır; kendi kartı eklenir', async () => {
     await komut(pencere, 'terim kartlarını aç'); const k = pencere.locator('#bolum_kart'); await expect(k).toBeVisible(); await expect(kutucuk(k, 'Bugün sorulacak')).toHaveText('10'); expect(await tasma(pencere)).toBeLessThanOrEqual(0);
     await dugme(k, 'Arka Yüzü Göster').click(); await expect(k.locator('.kt-arka')).toBeVisible(); await dugme(k, 'Bildim').click(); await expect(kutucuk(k, 'Bugün sorulacak')).toHaveText('9');
     const ilerleme = await depo(pencere, 'kartIlerleme'); expect(Object.keys(ilerleme)).toHaveLength(1); expect(Object.values(ilerleme)[0]).toMatchObject({ k: 1, son: gunIso(1), n: 1 });
-    await dugme(k, 'Kart Ekle').click(); await alanDoldur(k, 'Ön yüz', 'Şerefiye nedir?'); await alanDoldur(k, 'Arka yüz', 'Satın alma bedelinin net varlıkların gerçeğe uygun değerini aşan kısmı.'); await dugme(k, 'Kartı Kaydet').click(); await expect(bildirim).toContainText('Kart kaydedildi');
-    expect((await depo(pencere, 'kartlar')).map((x) => x.on)).toEqual(['Şerefiye nedir?']);
+    await dugme(k, 'Kart Ekle').click(); await alanDoldur(k, 'Ön yüz', 'Şerefiye nedir?'); await alanDoldur(k, 'Arka yüz', 'Satın alma bedelinin net varlıkların gerçeğe uygun değerini aşan kısmı.'); await dugme(k, 'Kartı Kaydet').click();
+    await expect.poll(async () => ((await depo(pencere, 'kartlar')) || []).map((x) => x.on), { message: 'kart telefonun deposunda' }).toEqual(['Şerefiye nedir?']); // bildirim beklenmez: açılıştan 2,5 sn sonraki tarihe bağlı mevzuat hatırlatması üstüne yazabilir
   });
   await test.step('Sayfa yenilenince (uygulama yeniden açılınca) kayıtlar yerinde', async () => {
     await pencere.reload(); await expect(pencere.locator('#menuBtn')).toBeVisible(); await komut(pencere, 'terim kartlarını aç'); const k = pencere.locator('#bolum_kart'); await expect(k).toBeVisible();
     await expect(k.locator('.kt-on'), 'son seçilen deste: kendi kartlarım').toHaveText('Şerefiye nedir?'); await k.locator('label', { hasText: 'Deste' }).locator('select').selectOption('terim'); await expect(kutucuk(k, 'Bugün sorulacak')).toHaveText('9'); await expect(kutucuk(k, 'Bugün çalışılan')).toHaveText('1');
-    await komut(pencere, 'ajandayı aç'); await expect(pencere.locator('#bolum_ajanda')).toContainText('Teknik görüşme: Setur');
+    await komut(pencere, 'ajandayı aç'); await expect(pencere.locator('#bolum_ajanda').locator('label', { hasText: 'Ufuk' }).locator('select'), 'seçilen ufuk telefonda saklanır').toHaveValue('90');
   });
   await test.step('Zayıf konular destesi: telefondaki prova kayıtlarından kendiliğinden kurulur; uzun arka yüz kutusunda kayar, sayfa taşmaz; ilerleme yenilemeden sonra yerinde', async () => {
     const GUN = 86400000; await pencere.evaluate((G) => { const t = Date.now(); store.set('provaHistory', [['kdv1', 50, 3], ['kdv1', 60, 2], ['kur', 75, 2], ['kur', 80, 1], ['tfrs16', 95, 1]].map(([id, score, g]) => ({ id, score, pass: score >= 70, ts: t - g * G }))); }, GUN); // eslint-disable-line no-undef
@@ -167,40 +168,6 @@ test('Telefonda Ajanda ve Kartlar: takvim dosyası telefona iner ve geçerlidir;
     await dugme(k, 'Bildim').click(); await expect(k.locator('.kt-on')).toHaveText('Dövizli hesaplarda kur değerlemesini nasıl yaparsın?'); const z = async () => Object.entries(await depo(pencere, 'kartIlerleme')).filter(([x]) => x.startsWith('z:')).map(([, e]) => [e.k, e.n]); expect(await z()).toEqual([[1, 1]]);
     expect(JSON.stringify(await pencere.evaluate(() => ({ ...localStorage }))), 'referans telefonun deposuna yazılmaz').not.toMatch(/ZORUNLU TDHP|Devreden KDV \(B\)/);
     await pencere.reload(); await expect(pencere.locator('#menuBtn')).toBeVisible(); await komut(pencere, 'terim kartlarını aç'); await expect(k.locator('#kartDesteSec')).toHaveValue('zayif'); await expect(k.locator('.kt-on'), 'bilinen kart bugün yeniden sorulmaz').toHaveText('Dövizli hesaplarda kur değerlemesini nasıl yaparsın?'); expect(await z()).toEqual([[1, 1]]);
-  });
-});
-
-/* ---------- Yaşlandırma ---------- */
-test('Telefonda Yaşlandırma: .csv ve .xlsx tarayıcıda okunur; Excel raporu tarayıcıda üretilip iner; vade farkı ve nakit planına aktarım telefonun deposuna yazılır', async ({ tel }) => {
-  const { pencere } = tel; const y = pencere.locator('#bolum_yaslandirma'); const bildirim = pencere.locator('#toastBar'); const g = (n) => trTarih(gunIso(n));
-  const ekstre = ['Cari Adı;Tarih;Vade Tarihi;Belge No;Borç;Alacak', `Kaya Tekstil;${g(-90)};${g(-59)};A1;100.000,00;`, `Kaya Tekstil;${g(-44)};${g(-14)};A2;50.000,00;`, `Kaya Tekstil;${g(-40)};;;;60.000,00`, `Demir Büfe;${g(-20)};${g(10)};B1;30.000,00;`, `Demir Büfe;${g(-5)};;b-1;;10.000,00`].join('\n');
-  await test.step('.csv: dilimler, öncelik ve vade farkı; tablo ekrana sığar ya da kendi içinde kayar', async () => {
-    await komut(pencere, 'yaşlandırma raporunu aç'); await expect(y).toBeVisible(); await dosyaSec(pencere, y.getByRole('button', { name: 'Cari Ekstre / Açık Fatura Listesi Seç' }), 'cari.csv', ekstre); await expect(bildirim).toContainText('cari.csv: 5 satır okundu');
-    await expect(kutucuk(y, 'Toplam açık')).toHaveText('110.000,00'); await expect(kutucuk(y, 'Vadesi gelmemiş')).toHaveText('20.000,00'); await expect(y.locator('.ys-oncelik')).toHaveText([/^1\. Kaya Tekstil: 90\.000,00 TL gecikmiş · en eski 59 gün/]); expect(await tasma(pencere), 'geniş tablo sayfayı yana kaydırmaz').toBeLessThanOrEqual(0);
-    await alanDoldur(y, 'Yıllık faiz oranı', '36'); await expect(kutucuk(y, 'Vade farkı toplamı')).toHaveText('3.060,00'); expect((await depo(pencere, 'yaslandirmaAyar')).faiz).toBe(36);
-  });
-  await test.step('Tahsilat hatırlatması: metin ekrana sığar; ton dokunarak seçilir, imza telefonda saklanır; kopyalanan metin önizlemeyle aynıdır', async () => {
-    const metin = y.locator('.ys-metin'); await expect(metin).toContainText('Konu: Ödeme hatırlatması: vadesi geçen 2 belge, 90.000,00 TL'); await expect(metin).toContainText(`• A1 — belge tarihi ${g(-90)}, vade ${g(-59)}, kalan 40.000,00 TL (59 gün gecikme)`); await expect(metin).not.toContainText('vade farkı');
-    expect(await tasma(pencere), 'uzun satırlar kutuya sığar').toBeLessThanOrEqual(0); expect(await metin.evaluate((e) => e.scrollWidth <= e.clientWidth + 1), 'metin kendi kutusunda yana taşmaz').toBe(true);
-    await y.locator('#ysHatirlatmaTon').selectOption('son'); await expect(metin).toContainText('Bu yazı son hatırlatmamızdır.'); await alanDoldur(y, 'Gönderen (imza)', 'Ahmet Yılmaz'); await expect.poll(async () => (await depo(pencere, 'yaslandirmaAyar')).gonderen).toBe('Ahmet Yılmaz'); await expect(metin).toContainText('Saygılarımızla,');
-    await dugme(y, 'Hatırlatma Metnini Kopyala').click(); await expect(bildirim).toContainText('Kaya Tekstil: hatırlatma metni panoya kopyalandı'); const duz = (x) => x.replace(/\r\n/g, '\n');
-    expect(await kopyalanan(tel), 'kopyalanan metin önizlemeyle aynı').toBe(duz(await metin.textContent())); expect(duz(await metin.textContent())).toMatch(/^Konu: Son hatırlatma: [\s\S]*\nSaygılarımızla,\nAhmet Yılmaz$/);
-    expect(JSON.stringify(await depo(pencere, 'yaslandirmaAyar')), 'cari telefonun deposuna yazılmaz').not.toMatch(/Kaya/);
-  });
-  await test.step('Excel: tarayıcıdaki Excel bileşeniyle üretilir, formülleriyle iner', async () => {
-    await dugme(y, 'Yaşlandırma Raporu (.xlsx)').click(); await expect(bildirim).toContainText('İndirilenler’e kaydedildi: CopilotPRO Yaşlandırma Alacak'); const w = await kitapAc(await indirilen(tel, '.xlsx'));
-    expect(w.worksheets.map((s) => s.name)).toEqual(['Yaşlandırma', 'Açık Belgeler', 'Vade Farkı', 'Özet']); const s = w.worksheets[0]; expect([1, 2, 3, 4].map((c) => s.getRow(2).getCell(c).value)).toEqual(['Kaya Tekstil', 0, 50000, 40000]); expect(s.getRow(2).getCell(8).value.formula).toBe('SUM(B2:G2)');
-  });
-  await test.step('Nakit Planına Aktar: kalem telefonun deposunda, Nakit Akışı’nda görünür', async () => {
-    await dugme(y, 'Nakit Planına Aktar').click(); await expect(bildirim).toContainText('1 haftalık kalem Nakit Akışı planına yazıldı: 20.000,00 TL beklenen tahsilat');
-    expect(((await depo(pencere, 'nakitPlan')).genel.kalemler).map((x) => [x.id.slice(0, 10), x.yon, x.tutar, x.tarih])).toEqual([['ys-alacak-', 'giris', 20000, gunIso(10)]]);
-    await komut(pencere, 'nakit akışını göster'); await expect(pencere.locator('#bolum_nakit')).toContainText('Yaşlandırma: vadesi gelen alacaklar (1 belge)');
-  });
-  await test.step('.xlsx: kapak sayfası atlanır, Excel tarih hücreleri tarayıcıda okunur', async () => {
-    const tarih = (n) => new Date(`${gunIso(n)}T00:00:00Z`); const kitap = new ExcelJS.Workbook(); kitap.addWorksheet('Kapak').addRows([['Cari Hesap Ekstresi'], ['Tarih', 'Hazırlayan'], [tarih(0), 'Muhasebe']]);
-    kitap.addWorksheet('Açık Faturalar').addRows([['Müşteri', 'Fatura Tarihi', 'Vade', 'Fatura No', 'Kalan Tutar'], ['Kaya Tekstil', tarih(-90), tarih(-59), 'A1', 40000], ['Demir Büfe', tarih(-20), tarih(10), 'B1', 20000.5]]);
-    await komut(pencere, 'yaşlandırma raporunu aç'); await dosyaSec(pencere, y.getByRole('button', { name: 'Cari Ekstre / Açık Fatura Listesi Seç' }), 'acik.xlsx', Buffer.from(await kitap.xlsx.writeBuffer())); await expect(bildirim).toContainText('acik.xlsx: 2 satır okundu');
-    await expect(kutucuk(y, 'Toplam açık')).toHaveText('60.000,50'); await expect(kutucuk(y, 'Vadesi gelmemiş')).toHaveText('20.000,50');
   });
 });
 
@@ -250,36 +217,26 @@ test('Telefonda mali tablolar, iki dönem ve yeniden sınıflandırma: seçenek 
 });
 
 /* ---------- Çevrimdışı ---------- */
-test('Telefonda 2027: had tablosu aynı tek kaynaktan; Teklif tarifesi işlenmiş güncel yılla açılır ve 2027 bordrosuyla hesaplar, elle seçilen yıl telefonda saklanır; Stüdyo bordrosu 2027 asgari ücretini verir', async ({ tel }) => {
+test('Telefonda 2027: had tablosu aynı tek kaynaktan; Hesaplayıcı bordrosu güncel yılın tarifesiyle hesaplar, aynı motor 2027 asgari ücretini verir', async ({ tel }) => {
   const { pencere } = tel; const FIN = require('../renderer/finans.js'); const aktif = FIN.aktifYil(gunIso());
   await test.step('Had tablosu: PWA paketindeki tek kaynak 2027 tutarlarını taşır', async () => {
     const t = await pencere.evaluate(() => { const M = window.TR_MUHASEBE_2026; const d = (k, g) => M.hadDegeri(k, g); return [M.HAD_KONTROL, d('ucret.brut', '2027-01-01'), d('ucret.net', '2027-01-01'), d('sgk.tavan', '2027-01-01'), d('gv.tarifeUcret', '2027-01-01')[3][0], d('vuk.fatura', '2027-01-05'), d('binek.kira', '2027-01-05'), d('vuk.earsiv', '2027-06-01'), d('vuk.earsiv', '2028-01-01'), d('vuk.fatura', '2026-12-31'), d('damga.ust', '2027-01-05'), d('damga.beyanKdv', '2027-01-05'), M.hadDurumu(2027).bekliyor.length]; });
     expect(t).toEqual(['2027-01-01', 42966, 36521.1, 386694, 1900000, 15000, 58000, 5000, 0, 12000, 37218933, 1011.1, 6]);
   });
-  await test.step('Teklif: 2026\'da yazılmış eski ayar yılı 2026\'da tutmaz; 2027\'de 120.000 brütün Ocak neti 91.593,48; tablo yana taşmaz', async () => {
-    await pencere.evaluate(() => { store.set('teklifler', [{ id: 't1', ad: 'Kaya Tekstil', tur: 'brut', maas: 120000, ts: 1 }, { id: 't2', ad: 'Setur', tur: 'net', maas: 95000, ts: 2 }]); store.set('teklifAyar', { yil: 2026, hedef: 95000 }); }); // eslint-disable-line no-undef
-    await pencere.locator('#provaBtn').click(); await pencere.locator('#alt_teklif').click(); const k = pencere.locator('#bolum_teklif'); await expect(k).toBeVisible(); const yil = k.locator('label', { hasText: 'Yıl' }).locator('select');
-    if (gunIso() >= '2027-01-01') expect(aktif, '2027 tarifesi işlendi').toBeGreaterThanOrEqual(2027); await expect(yil).toHaveValue(String(aktif)); await expect(k.locator('label', { hasText: 'Hedef aylık net' }).locator('input')).toHaveValue('95.000');
-    await yil.selectOption('2027'); await expect(k).toContainText('2027 · Ocak–Aralık (12 ay)'); await expect(k).not.toContainText('Hesaplanamayan teklif'); const satirlar = k.locator('.st-tablo').first().locator('tbody tr'); await expect(satirlar).toHaveCount(2);
-    await expect(satirlar.first()).toContainText('Setur (net)'); await expect(satirlar.nth(1)).toContainText('91.593,48'); await expect(satirlar.nth(1)).toContainText('1.009.154,39'); await expect(satirlar.nth(1)).toContainText('-130.845,61'); expect(await tasma(pencere)).toBeLessThanOrEqual(0);
-    await expect.poll(async () => { const a = await depo(pencere, 'teklifAyar'); return a ? [a.yil, a.yilElle] : null; }, { message: 'seçilen yıl telefonun deposunda; açılış yılıysa elle seçim işareti yok' }).toEqual([2027, aktif !== 2027]);
-    await yil.selectOption('2026'); await expect(k).toContainText('2026 · Ocak–Aralık (12 ay)'); await expect(satirlar.nth(1)).toContainText('980.980,03'); await expect.poll(async () => { const a = await depo(pencere, 'teklifAyar'); return [a.yil, a.yilElle]; }, { message: 'açılış yılından farklı yıl elle seçim olarak saklanır' }).toEqual([2026, aktif !== 2026]);
-    await pencere.reload(); await expect(pencere.locator('#menuBtn')).toBeVisible(); await pencere.locator('#provaBtn').click(); await pencere.locator('#alt_teklif').click(); await expect(pencere.locator('#bolum_teklif').locator('label', { hasText: 'Yıl' }).locator('select'), 'elle seçilen yıl yenilemeden sonra korunur').toHaveValue('2026');
-  });
-  await test.step('Stüdyo: bordro şablonu güncel yılla açılır; 2027 asgari ücreti 42.966,00 → 36.521,10', async () => {
-    await pencere.locator('#studyoBtn').click(); await pencere.locator('#alt_studyo').click(); const s = pencere.locator('#studyoPanel'); await s.locator('summary', { hasText: 'Finans şablonları' }).click(); await s.locator('#studyoSablon').selectOption('bordro');
-    const f = s.locator('#studyoSablonForm'); const yil = f.locator('label', { hasText: 'Yıl' }).locator('select'); await expect(yil).toHaveValue(String(aktif)); await yil.selectOption('2027'); await f.locator('label', { hasText: 'Aylık brüt' }).locator('input').fill('42.966'); await s.locator('#studyoHesapla').click();
-    const sonuc = s.locator('#studyoSonuc'); await expect(sonuc).toContainText('Ocak net36.521,10'); await expect(sonuc).toContainText('SGK tavanı 386.694 TL'); expect(await tasma(pencere)).toBeLessThanOrEqual(0);
+  await test.step('Hesaplayıcı: 60.000 brütün Ocak neti güncel yılın tarifesiyle; motor 2027 asgari ücretini 42.966,00 → 36.521,10 verir; sonuç yana taşmaz', async () => {
+    if (gunIso() >= '2027-01-01') expect(aktif, '2027 tarifesi işlendi').toBeGreaterThanOrEqual(2027); await pencere.locator('#studyoBtn').click(); await pencere.locator('#alt_hesaplayici').click(); const h = pencere.locator('#bolum_hesaplayici'); await expect(h).toBeVisible(); const f = h.locator('details', { hasText: 'Brüt ↔ net maaş' }); await expect(f).toContainText(`${aktif} ücret tarifesi`);
+    await f.locator('label', { hasText: 'Aylık tutar' }).locator('input').fill('60.000'); await f.locator('select').nth(1).selectOption('1'); await dugme(f, 'Hesapla').click(); await expect(h.locator('.hh-sonuc')).toContainText(`Ocak ${aktif} neti ${{ 2026: '47.356,63', 2027: '48.698,88' }[aktif]} TL`); expect(await tasma(pencere)).toBeLessThanOrEqual(0);
+    expect(await pencere.evaluate(() => { const r = window.FINANS.calistir('bordro', { yil: '2027', brut: '42.966' }); return [r.ozet[0].v, /SGK tavanı 386\.694 TL/.test(r.notlar[0])]; })).toEqual([36521.1, true]);
   });
 });
 test('Çevrimdışı: sunucu kapanınca uygulama önbellekten açılır; kayıtlar yerinde, tembel modül ve Excel bileşeni ağ olmadan çalışır', async ({ tel }) => {
   const { app, pencere, adres } = tel; const bildirim = pencere.locator('#toastBar'); const sunucu = () => new Promise((r) => { require('http').get(adres, (y) => { y.resume(); r('açık'); }).on('error', () => r('kapalı')); });
-  await pencere.evaluate((t) => { store.set('basvurular', [{ id: 'b1', sirket: 'Setur', pozisyon: 'Muhasebe Uzmanı', asama: 'teknik', tarih: t, ts: 1 }]); }, gunIso(3)); // eslint-disable-line no-undef
+  await pencere.evaluate(() => { store.set('kartlar', [{ id: 'k1', on: 'Şerefiye nedir?', arka: 'Ödenen bedelin alınan net varlıkları aşan kısmı.', ts: 1 }]); store.set('kartAyar', { deste: 'kendi', yon: 'tr-en', kategori: '' }); }); // eslint-disable-line no-undef
   await expect.poll(() => pencere.evaluate(() => navigator.serviceWorker.ready.then((r) => !!r.active && r.active.state === 'activated' && !!navigator.serviceWorker.controller)), { message: 'service worker hazır' }).toBe(true);
   expect(await sunucu()).toBe('açık'); expect(await app.evaluate(() => globalThis.pwa.kapat()), 'sunucu kapandı').toBe(true); expect(await sunucu(), 'ağ gerçekten yok').toBe('kapalı');
   await test.step('Yeniden açılış: kabuk önbellekten, kayıt depodan', async () => {
     await pencere.reload(); await expect(pencere.locator('html')).toHaveClass(/\bpwa\b/); await expect(pencere.locator('#menuBtn')).toBeVisible(); expect(await pencere.evaluate(() => !!navigator.serviceWorker.controller)).toBe(true);
-    await komut(pencere, 'ajandayı aç'); await expect(pencere.locator('#bolum_ajanda')).toContainText('Teknik görüşme: Setur');
+    await komut(pencere, 'terim kartlarını aç'); await expect(pencere.locator('#bolum_kart .kt-on')).toHaveText('Şerefiye nedir?');
   });
   await test.step('Tembel modül ve Excel bileşeni önbellekten gelir: mali tablo çıkar, Excel iner', async () => {
     await komut(pencere, 'mali tabloları aç'); const t = pencere.locator('#bolum_malitablo'); await expect(t).toBeVisible(); await dosyaSec(pencere, t.getByRole('button', { name: 'Mali Tablo İçin Mizan Seç' }), 'aralik.csv', MIZAN); await expect(kutucuk(t, 'Denklik')).toHaveText('Aktif = Pasif');
@@ -306,19 +263,17 @@ test('Telefonda mikrofon düğmesi: defterdeki güvenli komut cihazda çalışı
   });
 });
 
-test('Telefonda sesle alt sekme işleri: yazılan ve mikrofondan söylenen söz aynı işi yapar; "… yükle" dokunulacak düğmeyi işaretler; özet kopyalanır, tutar nakit planına aktarılır, dosya kapanır; kendi kartını silmek onay ister', async ({ tel }) => {
-  const { pencere } = tel; const bildirim = pencere.locator('#toastBar'); const mik = pencere.locator('#pwaVoiceCmdBtn'); const g = (n) => trTarih(gunIso(n));
+test('Telefonda sesle alt sekme işleri: yazılan ve mikrofondan söylenen söz aynı işi yapar; "… yükle" dokunulacak düğmeyi işaretler; özet kopyalanır, dosya kapanır; kendi kartını silmek onay ister', async ({ tel }) => {
+  const { pencere } = tel; const bildirim = pencere.locator('#toastBar'); const mik = pencere.locator('#pwaVoiceCmdBtn');
   // Mikrofon: düğmeye basılır, söz tanıyıcının sonucu olarak verilir. Dosya seçici bekleyen komut bitmeden döner; beklenmez
   const soyle = async (soz) => { await mik.click(); await expect(mik).toHaveAttribute('aria-pressed', 'true'); await pencere.evaluate((m) => { const r = window.__ses.at(-1); r.onresult({ results: [[{ transcript: m }]] }); r.onend(); }, soz); };
   const istekler = []; pencere.on('request', (r) => { if (/generativelanguage/.test(r.url()) && r.method() === 'POST') istekler.push(r.url()); });
 
-  await test.step('Yaşlandırma: "cari ekstre yükle" sekmeyi açar ve düğmeyi işaretler; dokununca seçici açılır; kopyala, aktar ve kapat mikrofondan çalışır, sekme yerinde kalır', async () => {
-    const y = pencere.locator('#bolum_yaslandirma'); const b = pencere.locator('#yaslandirmaDosyaBtn'); await komut(pencere, 'yaşlandırma özetini kopyala'); await expect(y).toBeVisible(); await expect(bildirim).toContainText('Kopyalanacak özet yok: önce dosyayı yükle');
-    pencere.evaluate((m) => { window.sesliKomutYaz(m); }, 'cari ekstre yükle'); await expect(bildirim).toContainText('Dosya seçici dokunuş ister: işaretli düğmeye dokun'); await expect(b).toHaveClass(/sesli-isaret/); await expect(b).toBeInViewport();
-    await dosyaSec(pencere, b, 'cari.csv', ['Cari Adı;Tarih;Vade Tarihi;Belge No;Borç;Alacak', `Kaya Tekstil;${g(-70)};${g(-40)};A1;100.000,00;`, `Demir Büfe;${g(-10)};${g(20)};B2;30.000;`].join('\n')); await expect(bildirim).toContainText('cari.csv: 2 satır okundu');
-    await soyle('yaşlandırma özetini kopyala'); await expect(bildirim).toContainText('Yaşlandırma özeti panoya kopyalandı'); expect(await kopyalanan(tel), 'özet kopyalandı').toMatch(/^Alacaklar \(müşteri\) yaşlandırma/);
-    await soyle('nakit planına aktar'); await expect(bildirim).toContainText('30.000,00 TL beklenen tahsilat'); await expect.poll(async () => ((await depo(pencere, 'nakitPlan')) || { genel: { kalemler: [] } }).genel.kalemler.map((x) => [x.yon, x.tutar])).toEqual([['giris', 30000]]); await expect(y, '"nakit planı" sözü Nakit sekmesine götürmez').toBeVisible();
-    await soyle('dosyayı kapat'); await expect(bildirim).toContainText('Yüklü dosya kapatıldı'); await expect(y, '"kapat" sözü ana ekrana döndürmez').toBeVisible(); await expect(y).toContainText('Henüz dosya yok'); expect(istekler, 'hiçbiri modele gitmez').toEqual([]);
+  await test.step('Mali tablolar: "mali tablo için mizan yükle" sekmeyi açar ve düğmeyi işaretler; dokununca seçici açılır; kopyala ve kapat mikrofondan çalışır, sekme yerinde kalır', async () => {
+    const t = pencere.locator('#bolum_malitablo'); const b = pencere.locator('#maliTabloDosyaBtn'); await komut(pencere, 'mali tablo özetini kopyala'); await expect(t).toBeVisible(); await expect(bildirim).toContainText('Kopyalanacak özet yok: önce dosyayı yükle');
+    pencere.evaluate((m) => { window.sesliKomutYaz(m); }, 'mali tablo için mizan yükle'); await expect(bildirim).toContainText('Dosya seçici dokunuş ister: işaretli düğmeye dokun'); await expect(b).toHaveClass(/sesli-isaret/); await expect(b).toBeInViewport();
+    await dosyaSec(pencere, b, 'aralik.csv', MIZAN); await expect(bildirim).toContainText('aralik.csv okundu'); await soyle('mali tablo özetini kopyala'); await expect(bildirim).toContainText('Mali tablo özeti panoya kopyalandı'); expect(await kopyalanan(tel), 'özet kopyalandı').toMatch(/^Mali tablo özeti — aralik\.csv/);
+    await soyle('dosyayı kapat'); await expect(bildirim).toContainText('Yüklü dosya kapatıldı'); await expect(t, '"kapat" sözü ana ekrana döndürmez').toBeVisible(); await expect(t).toContainText('Henüz mizan yok'); expect(istekler, 'hiçbiri modele gitmez').toEqual([]);
   });
   await test.step('Öbür seçiciler: her söz kendi sekmesini açar, düğmesini işaretler; sayfa yana taşmaz', async () => {
     for (const [soz, bolum, id] of [['önceki dönem mizanını yükle', 'mizanfark', 'mizanOncekiDosyaBtn'], ['cari dönem mizanını yükle', 'mizanfark', 'mizanCariDosyaBtn'], ['mali tablo için mizan yükle', 'malitablo', 'maliTabloDosyaBtn'], ['banka ekstresi yükle', 'banka', 'bankaEkstreDosyaBtn'], ['toplu xml yükle', 'xml', 'topluXmlDosyaBtn'], ['bizim muavini yükle', 'mutabakat', 'mutabakatBizDosyaBtn'], ['karşı taraf ekstresini yükle', 'mutabakat', 'mutabakatKarsiDosyaBtn']]) {

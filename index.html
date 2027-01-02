@@ -349,9 +349,9 @@
     #studyoOnizleme { display: none; flex-direction: column; gap: 6px; align-items: flex-start; }
     #studyoOnizleme img, .st-gorsel img { max-width: 100%; max-height: 260px; background: #fff; border: 1px solid var(--cizgi-2); border-radius: 6px; }
     #studyoDurum:empty, #masrafDurum:empty, #beyanDurum:empty { display: none; } .by-hata { color: var(--hata) !important; }
-    #studyoSonuc, #beyanSonuc { display: flex; flex-direction: column; gap: 9px; } :is(#studyoSonuc, #beyanSonuc, #xmlListe):empty { display: none; }
+    #studyoSonuc, #beyanSonuc { display: flex; flex-direction: column; gap: 9px; } :is(#studyoSonuc, #beyanSonuc):empty { display: none; }
     /* Panelin yükleme düğmesi: vurgunun hafif tonu; dolu vurgu, karttaki asıl karar düğmesine kalır */
-    #faturaBtn, #masrafYukleBtn { flex: 1 1 auto; min-height: 30px; font-size: 12.5px; font-weight: 600; color: var(--vurgu-acik); background: var(--vurgu-zemin); border-color: var(--vurgu-cizgi); } :is(#faturaBtn, #masrafYukleBtn):hover { color: #fff; background: var(--vurgu); border-color: transparent; }
+    #masrafYukleBtn { flex: 1 1 auto; min-height: 30px; font-size: 12.5px; font-weight: 600; color: var(--vurgu-acik); background: var(--vurgu-zemin); border-color: var(--vurgu-cizgi); } #masrafYukleBtn:hover { color: #fff; background: var(--vurgu); border-color: transparent; }
     .st-form { display: grid; grid-template-columns: repeat(auto-fit, minmax(150px, 1fr)); gap: 0 8px; margin: 2px 0 0; } :is(.st-kart, .ms-form, #beyanPanel, #donemAraclar div) > .st-form { margin-bottom: -6px; }
     .st-form label { display: grid; grid-row: span 4; grid-template-rows: subgrid; row-gap: 0; min-width: 0; padding-bottom: 8px; font-size: 11px; color: var(--yazi-2); } .st-form label > :is(select, input, textarea, small, button) { margin-top: 3px; } /* etiket, kutu ve ipucu yan yana alanlarda aynı hizada */ .st-form label.genis { grid-column: 1 / -1; }
     .st-form select, .st-form input { width: 100%; min-height: 28px; font-size: 12px; } .st-form label small { font-size: 10.5px; line-height: 1.35; color: var(--yazi-3); }
@@ -380,8 +380,6 @@
     .fis-oku { padding: 9px 11px; font-size: calc(var(--ans-font) + 1.5px); line-height: 1.5; background: var(--y2); border-radius: 7px; user-select: text; }
     .fis-hata { padding: 8px 11px; font-size: 12px; line-height: 1.5; color: #ffd6d9; background: var(--hata-zemin); border-left: 2px solid var(--hata); border-radius: 3px 7px 7px 3px; user-select: text; } .fis-hata b { color: var(--hata); font-weight: 600; } .fis-hata ul { margin: 3px 0 0; padding-left: 17px; }
     .fis-dayanak { font-size: 11.5px; line-height: 1.5; color: var(--yazi-2); user-select: text; }
-    .xml-tablo td { vertical-align: middle; } .xml-tablo td:last-child { white-space: nowrap; } .xml-tablo td button { min-height: 22px; margin-right: 4px; } .xml-tablo td:nth-child(3) { min-width: 130px; }
-    .xml-tablo tr.xml-red td:first-child { color: var(--hata); font-weight: 600; } .xml-tablo tr.xml-bekle td:first-child { color: var(--uyari); font-weight: 600; }
     .grafik-baslik { font-size: 12px; font-weight: 600; } .grafik svg { display: block; } .grafik [tabindex]:focus { outline: none; stroke: var(--yazi); stroke-width: 1.5; }
     .grafik-gosterge { display: flex; flex-wrap: wrap; gap: 4px; margin: 5px 0; } .grafik-gosterge button { display: inline-flex; align-items: center; gap: 5px; color: var(--yazi-2); background: transparent; } .grafik-gosterge i { width: 10px; height: 10px; border-radius: 2px; } .grafik-gosterge button[aria-pressed="false"] { opacity: 0.45; }
     .grafik-ipucu { min-height: 16px; font-size: 11.5px; color: var(--yazi-2); font-variant-numeric: tabular-nums; }
@@ -442,16 +440,14 @@
     #provaPanel .alt-bolum textarea { min-height: 60px; } .st-form textarea { width: 100%; resize: vertical; }
     .birak { display: flex; flex-direction: column; align-items: flex-start; gap: 6px; padding: 12px; border: 1px dashed var(--cizgi-2); border-radius: 10px; } .birak.ustunde { background: var(--vurgu-zemin); border-color: var(--vurgu-cizgi); } .cm-dosya { display: grid; grid-template-columns: repeat(auto-fit, minmax(200px, 1fr)); gap: 9px; }
     .tk-liste { display: grid; grid-template-columns: repeat(auto-fill, minmax(min(100%, 300px), 1fr)); gap: 7px; } .tk-kalem { display: flex; flex-direction: column; gap: 4px; min-width: 0; padding: 9px 11px; overflow-wrap: anywhere; background: var(--y1); border: 1px solid var(--cizgi); border-radius: 8px; } .tk-kalem.tk-acil { background: var(--hata-zemin); border-color: var(--hata-cizgi); } .tk-kalem.tk-bekle { border-color: var(--uyari-cizgi); }
-    /* Teklif, mükellef panosu, nakit akışı, asistan */
-    .pz-cumle { display: flex; flex-direction: column; gap: 5px; padding: 8px 11px; font-size: 12.5px; line-height: 1.5; background: var(--kuyu); border-radius: 8px; user-select: text; } .pz-ik, .pz-aday { padding: 6px 10px; font-size: 12.5px; line-height: 1.5; border-radius: 8px; user-select: text; } .pz-ik { background: var(--y2); } .pz-aday { background: var(--vurgu-zemin); } .tk-liste-tek { display: flex; flex-direction: column; gap: 5px; } .pz-cevap { min-height: 54px; }
+    /* Mükellef panosu */
     .mk-kalem { display: grid; grid-template-columns: minmax(0, 1fr) auto auto auto; gap: 8px; align-items: center; padding: 4px 0; border-top: 1px solid var(--cizgi); font-size: 12px; } .mk-ad { min-width: 0; overflow-wrap: anywhere; } .mk-kalan { color: var(--yazi-3); font-variant-numeric: tabular-nums; } .mk-gec .mk-kalan { color: var(--hata); font-weight: 600; } .mk-acil .mk-kalan { color: var(--uyari); font-weight: 600; }
     button.ms-durum { min-height: 22px; border: 0; cursor: pointer; } .ms-durum.mk-hazir { color: var(--uyari); background: var(--uyari-zemin); } .ms-durum.mk-verildi { color: var(--onay); background: var(--onay-zemin); } .ms-durum.mk-odendi { color: var(--vurgu-acik); background: var(--vurgu-zemin); }
-    .nk-giris { color: var(--onay); } .nk-cikis { color: var(--yazi-2); } .as-soru input { min-height: 30px; } .as-ozet { font-size: 14px; font-weight: 600; line-height: 1.45; user-select: text; }
     .tk-ust { display: flex; justify-content: space-between; align-items: baseline; gap: 10px; } .tk-kalan { flex: 0 0 auto; font-variant-numeric: tabular-nums; } .tk-acil .tk-kalan { color: var(--hata); } .tk-tarih { font-variant-numeric: tabular-nums; }
     .kl-donem { justify-content: space-between; } .kl-tam { color: var(--onay); } .kl-liste { display: flex; flex-direction: column; } .kl-madde { padding: 5px 0; border-bottom: 1px solid var(--cizgi); } .kl-madde .chk { white-space: normal; } .kl-bitti { color: var(--yazi-3); text-decoration: line-through; }
     .hh-sonuc { font-size: 15px; font-weight: 600; font-variant-numeric: tabular-nums; } .erp-satir { margin-top: 7px; padding-top: 7px; border-top: 1px solid var(--cizgi); } .erp-satir select { flex: 0 1 auto; min-width: 0; }
     .bf-aciklama, .bv-not { min-width: 0; overflow-wrap: anywhere; } .bv-not { color: var(--yazi-2); } .bf-kod { width: 108px; } .bf-kural { display: grid; grid-template-columns: minmax(0, 2fr) minmax(0, 1fr) minmax(0, 1fr) auto; gap: 4px; padding: 6px 0; border-bottom: 1px solid var(--cizgi); } .bf-kelime { grid-column: 1 / -1; }
-    .sz-kesinti { padding: 6px 0; border-top: 1px solid var(--cizgi); } .sz-var > b { color: var(--uyari); } .sz-liste { margin: 0; padding-left: 17px; line-height: 1.5; } .sn-bolum { display: grid; grid-template-columns: repeat(auto-fit, minmax(190px, 1fr)); gap: 5px 12px; } #senkronKutu .chk { white-space: normal; } #senkronKutu .row { flex-wrap: wrap; }
+    .sn-bolum { display: grid; grid-template-columns: repeat(auto-fit, minmax(190px, 1fr)); gap: 5px 12px; } #senkronKutu .chk { white-space: normal; } #senkronKutu .row { flex-wrap: wrap; }
 
     /* Komut paleti (renderer/palet.js): başlığın altında açılır; yalnız düğmesi, Ctrl+K ya da sesli komutla. Göz Teması şeridinde görünmez */
     #paletKutu { position: absolute; z-index: 90; top: 44px; left: 8px; right: 8px; display: flex; flex-direction: column; gap: 6px; max-height: min(72%, 440px); padding: 9px; background: var(--y2); border: 1px solid var(--vurgu-cizgi); border-radius: 10px; box-shadow: 0 14px 40px rgba(0, 0, 0, 0.65); }
@@ -464,13 +460,10 @@
     .kt-on { font-size: 17px; font-weight: 600; line-height: 1.4; overflow-wrap: anywhere; user-select: text; } .kt-arka { padding: 9px 11px; font-size: 15px; line-height: 1.45; color: var(--vurgu-acik); background: var(--vurgu-zemin); border-radius: 8px; overflow-wrap: anywhere; white-space: pre-wrap; user-select: text; }
     .kt-arka.uzun { font-size: 13px; line-height: 1.55; max-height: 340px; overflow: auto; } /* zayıf konular destesi: arka yüz Prova'nın referans metnidir (uzun) */
     .kt-puan button { flex: 1 1 auto; } .kt-satir { display: flex; justify-content: space-between; align-items: center; gap: 8px; padding: 5px 0; border-top: 1px solid var(--cizgi); font-size: 12px; } .kt-ad { min-width: 0; overflow-wrap: anywhere; }
-    .ys-oncelik, .ys-fark { font-size: 12px; line-height: 1.5; overflow-wrap: anywhere; user-select: text; }
-    /* Tahsilat hatırlatma metninin önizlemesi (renderer/yaslandirma.js): seçilip kopyalanabilir, satırlar kutuya sığar */
-    .ys-metin { margin: 8px 0; padding: 10px 12px; max-height: 320px; overflow: auto; white-space: pre-wrap; overflow-wrap: anywhere; font: inherit; font-size: 12px; line-height: 1.55; color: #d7dbe5; background: rgba(255, 255, 255, 0.04); border: 1px solid rgba(255, 255, 255, 0.1); border-radius: 8px; user-select: text; }
     /* Ajanda (renderer/ajanda.js): gün gün zaman çizgisi */
     .aj-liste { display: flex; flex-direction: column; gap: 6px; } .aj-gun { display: flex; flex-direction: column; gap: 3px; padding: 8px 11px; background: var(--y1); border: 1px solid var(--cizgi); border-radius: 8px; } .aj-gun.aj-acil { border-color: var(--uyari-cizgi); }
     .aj-bas { display: flex; justify-content: space-between; align-items: baseline; gap: 10px; font-variant-numeric: tabular-nums; } .aj-acil .tk-kalan { color: var(--uyari); } .aj-kalem { display: flex; flex-wrap: wrap; align-items: baseline; gap: 3px 7px; min-width: 0; font-size: 12px; overflow-wrap: anywhere; }
-    .aj-tur { flex: 0 0 auto; padding: 0 7px; font-size: 10.5px; font-weight: 600; line-height: 1.6; border-radius: 9px; } .aj-vergi { color: var(--vurgu-acik); background: var(--vurgu-zemin); } .aj-basvuru { color: var(--onay); background: var(--onay-zemin); } .aj-nakit { color: var(--hata); background: var(--hata-zemin); }
+    .aj-tur { flex: 0 0 auto; padding: 0 7px; font-size: 10.5px; font-weight: 600; line-height: 1.6; border-radius: 9px; } .aj-vergi { color: var(--vurgu-acik); background: var(--vurgu-zemin); }
 
     /* ---------- Genişlik ---------- */
     @media (max-width: 559px) { /* altı mod, dar pencerede (varsayılan 460 px dahil) kırpılmasın diye ikinci satıra iner */
@@ -491,8 +484,8 @@
       #beyanSonuc, #studyoSonuc { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 480px), 1fr)); align-items: start; } #beyanCikti { margin-inline: -16px; padding-inline: 16px; } #beyanCikti button { flex: 0 1 220px; }
       #masrafIcerik[data-sekme="pano"] { display: grid; grid-template-columns: minmax(0, 3fr) minmax(0, 2fr); align-items: start; } #masrafIcerik[data-sekme="pano"] > :is(.st-ozet, .hint, .bos) { grid-column: 1 / -1; } #masrafIcerik:not(:has(> .ms-kart)) > :is(.ms-tablo, .st-kart, .bos, details) { width: 100%; max-width: 980px; }
       #settings > * { width: 100%; max-width: 860px; margin-inline: auto; } #settings > .ayar-alt { justify-content: center; width: auto; max-width: none; margin-inline: -16px; } .ayar-alt .esnek { flex: 0 1 280px; } .grafik svg { max-width: 760px; }
-      .by-donem { grid-template-columns: repeat(5, minmax(0, 1fr)); } .by-donem label:nth-child(n) { grid-column: span 1; } :is(#beyanPanel > .by-donem, #provaPanel > *, #studyoPanel > :not(#studyoSonuc, #xmlListe)) { width: 100%; max-width: 980px; }
-      #faturaBtn, #masrafYukleBtn { flex: 0 1 320px; } .ms-sekme { width: fit-content; } .ms-sekme button { padding-inline: 16px; }
+      .by-donem { grid-template-columns: repeat(5, minmax(0, 1fr)); } .by-donem label:nth-child(n) { grid-column: span 1; } :is(#beyanPanel > .by-donem, #provaPanel > *, #studyoPanel > :not(#studyoSonuc)) { width: 100%; max-width: 980px; }
+      #masrafYukleBtn { flex: 0 1 320px; } .ms-sekme { width: fit-content; } .ms-sekme button { padding-inline: 16px; }
     }
     @media (prefers-reduced-motion: reduce) { * { transition: none !important; } }
     #beyanYazdir { display: none; }
@@ -514,7 +507,7 @@
       <div class="mod-secici" role="group" aria-label="Çalışma modu">
         <button id="canliBtn" type="button" aria-pressed="true" title="Canlı mülakat görünümü">Canlı</button>
         <button id="provaBtn" title="Prova modu: soru sorar, cevabını ölçütlerle puanlar">Prova</button>
-        <button id="studyoBtn" title="Ekran &amp; Finans Stüdyosu: ekran çözümü, finans şablonları, yevmiye, Excel denetimi">Stüdyo</button>
+        <button id="studyoBtn" title="Ekran &amp; Finans Stüdyosu: ekran çözümü, hızlı hesaplayıcı, Excel denetimi">Stüdyo</button>
         <button id="beyanBtn" title="Beyanname &amp; Mizan Motoru: mizandan KDV, MUHSGK, geçici, kurumlar taslağı">Beyan</button>
         <button id="masrafBtn" title="Personel Masraf, Seyahat &amp; Avans: fiş yükle, vergi ve şirket politikası denetimi, yevmiye, avans kapanışı, harcama panosu">Masraf</button>
         <button id="mevzuatBtn" title="Resmî Mevzuat Takibi: Resmî Gazete, GİB, e-Belge ve HMB kritik duyuruları ve haftalık özet">Mevzuat<span id="mevzuatRozet" class="mv-rozet" hidden></span></button>
@@ -583,7 +576,7 @@
       <span id="opaklikDeger" aria-hidden="true">%94</span>
     </div>
     <div id="paletKutu" role="dialog" aria-label="Komut paleti" hidden>
-      <input id="paletGirdi" type="text" role="combobox" aria-expanded="true" aria-controls="paletListe" aria-autocomplete="list" autocomplete="off" spellcheck="false" maxlength="160" placeholder="Komut ara ya da yaz: nakit akışı, hızı yavaşa al, 65 bin brütün neti...">
+      <input id="paletGirdi" type="text" role="combobox" aria-expanded="true" aria-controls="paletListe" aria-autocomplete="list" autocomplete="off" spellcheck="false" maxlength="160" placeholder="Komut ara ya da yaz: vergi takvimi, hızı yavaşa al, 65 bin brütün neti...">
       <div id="paletListe" role="listbox" aria-label="Komutlar"></div>
       <div id="paletIpucu" class="hint"></div>
     </div>
@@ -716,16 +709,6 @@
         <button id="studyoKapat" class="mini" title="Kapat (Esc)">✕</button>
       </div>
       <div class="row">
-        <button id="faturaBtn" title="Aktif ekranı yakalar (uygulama görüntüye girmez), belgeyi okur, rakamları yeniden hesaplar ve denk yevmiye fişi çıkarır. Sesle: Ctrl+Shift+R, &quot;ekrandaki faturayı işle&quot;">Ekrandaki Faturayı / Belgeyi Kaydet</button>
-        <button id="faturaDur" class="warn" style="display:none;">Durdur</button>
-      </div>
-      <div class="row">
-        <button id="xmlBtn" title="UBL-TR 1.2 e-Fatura, e-Arşiv ve e-SMM dosyaları bu cihazda okunur; yapay zekâya ya da internete gönderilmez. Birden çok dosya seçilebilir">e-Fatura / e-Arşiv XML Yükle</button>
-        <select id="xmlYon" title="Belgenin yönü. Firmanın VKN’si yazılıysa ya da yüklenen bütün belgelerde aynı firma varsa kendiliğinden bulunur"><option value="">Yön: belgeden bul</option><option value="alis">Gelen (alış)</option><option value="satis">Giden (satış)</option></select>
-        <input id="xmlFirma" type="text" inputmode="numeric" maxlength="14" autocomplete="off" placeholder="Firmanın VKN’si (isteğe bağlı)" title="Yalnız alış/satış yönünü bulmak için kullanılır, kaydedilmez" style="flex:1; min-width:150px;">
-        <input id="xmlDosya" type="file" accept=".xml,text/xml,application/xml" multiple style="display:none;">
-      </div>
-      <div class="row">
         <button id="studyoKirp" title="Ekrandan alan sürükleyerek seç (Ctrl+Shift+S)">Alan Kırp</button>
         <button id="studyoGorselBtn" title="PNG/JPEG seç ya da Ctrl+V ile yapıştır">Görsel Seç</button>
         <button id="studyoTam" title="Eski yöntem: tüm ekran, kısa ve hızlı cevap (hesap Python ile doğrulanmaz)">Hızlı Tam Ekran</button>
@@ -741,24 +724,11 @@
       </div>
       <div id="studyoDurum" class="hint" aria-live="polite"></div>
       <details>
-        <summary>Finans şablonları</summary>
-        <select id="studyoSablon" title="Şablon" style="width:100%;"></select>
-        <div id="studyoSablonForm" class="st-form"></div>
-        <button id="studyoHesapla">Hesapla</button>
-      </details>
-      <details>
-        <summary>Sektörel yevmiye</summary>
-        <div class="st-form"><label>Sektör<select id="studyoYevSektor"></select></label><label>İşlem<select id="studyoSenaryo"></select></label></div>
-        <div id="studyoYevForm" class="st-form"></div>
-        <button id="studyoYevUret">Kaydı Oluştur</button>
-      </details>
-      <details>
         <summary>Excel/CSV denetle (mizan, muavin, ekstre)</summary>
         <div class="hint" style="margin:5px 0;">Borç = Alacak, mükerrer, ters bakiye ve eksik alan kontrolü. Dosya bu cihazdan çıkmaz.</div>
         <button id="studyoDosyaBtn">Dosya Seç (.xlsx / .csv)</button>
         <input id="studyoDosya" type="file" accept=".xlsx,.csv,.txt,.tsv" style="display:none;">
       </details>
-      <div id="xmlListe"></div>
       <div id="studyoSonuc"></div>
     </div>
 
@@ -955,7 +925,7 @@
           <summary>Sesli komut örnekleri</summary>
           <div class="hint" style="line-height:1.6;">
             <div>Copilot PRO: "göz temasını aç", "hızı yavaşa al ve yazıyı büyüt", "mizan yükle", "Kaya Tekstil şirketini kaydet ve kapat" (tamamı: Sesli Komut Listesi)</div>
-            <div>Belge: "ekrandaki faturayı işle", "yevmiye fişini çıkar ve Excel'e aktar"</div>
+            <div>Belge: "XML yükle", "görseli çöz", "fişi kopyala"</div>
             <div>Masraf: "masraf fişi modunu aç", "masraf fişi yükle", "seyahat dosyası aç", "masraf panosunu göster"</div>
             <div><b>Bilgisayar komutları "Windows" diye başlar.</b> Ön ek yoksa hiçbiri çalışmaz.</div>
             <div>Site ve arama: "Windows, Twitter aç", "Windows, YouTube'da KDV tevkifatı ara", "Windows, GİB aç", "Windows, TCMB kurlarını aç"</div>
@@ -972,7 +942,6 @@
       <div class="ayar-bas">Prova ve hız</div>
       <div class="row" style="flex-wrap:wrap; gap:12px;">
         <label class="chk" title="Prova panelinde mülakatçı rolünde soru sorar, cevabını değerlendirir ve ona göre zorlaşır. Her soru ve değerlendirme bir Gemini isteği gönderir; kapalıyken hiçbir istek gitmez"><input id="simChk" type="checkbox"> Mülakatçı simülasyonu</label>
-        <label class="chk" title="Prova → Teklif sekmesinde model İK rolünde maaş pazarlığı yapar ve her cevabına koçluk notu yazar. Her tur bir Gemini isteği gönderir; kapalıyken hiçbir istek gitmez. Teklif karşılaştırma ve pazarlık planı bu ayardan bağımsızdır: cihazda, ücretsiz hesaplanır"><input id="pazarlikChk" type="checkbox"> Pazarlık provası</label>
         <label class="chk" title="Masraf → Telefondan Al ile gelen belge, sen düğmeye basmadan masraf fişi olarak okunur. Her belge bir Gemini okumasıdır; kapalıyken gelen belge yalnız gelen kutusunda bekler. Dinleme sürerken okunmaz"><input id="kopruOtoChk" type="checkbox"> Telefondan gelen fişi kendiliğinden oku</label>
       </div>
       <div class="row" style="justify-content: space-between; align-items: center;">
@@ -1125,21 +1094,15 @@
   <script src="renderer/vergi_takvimi.js"></script>
   <script src="renderer/kapanis_liste.js"></script>
   <template class="tembel" data-grup="beyan masraf"><script src="renderer/cari_mutabakat.js"></script></template>
-  <template class="tembel" data-grup="beyan"><script src="renderer/sozlesme.js"></script></template>
   <template class="tembel" data-grup="beyan"><script src="renderer/mizan_fark.js"></script></template>
   <template class="tembel" data-grup="beyan"><script src="renderer/mali_tablo.js"></script></template>
   <script src="renderer/hizli_hesap.js"></script>
   <template class="tembel" data-grup="masraf"><script src="renderer/ubl_toplu.js"></script></template>
   <template class="tembel" data-grup="masraf"><script src="renderer/banka_fis.js"></script></template>
   <script src="renderer/tembel.js"></script>
-  <script src="renderer/basvuru.js"></script>
-  <script src="renderer/teklif.js"></script>
   <script src="renderer/kart.js"></script>
   <script src="renderer/mukellef.js"></script>
-  <script src="renderer/nakit.js"></script>
-  <script src="renderer/yaslandirma.js"></script>
   <script src="renderer/ajanda.js"></script>
-  <script src="renderer/asistan.js"></script>
   <script src="renderer/telefon_belge.js"></script>
   <script src="renderer/senkron.js"></script>
   <script src="renderer/arayuz.js"></script>

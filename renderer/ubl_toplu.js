@@ -1,6 +1,6 @@
 /* ============================================================
  * Copilot PRO — e-Fatura / e-Arşiv XML toplu okuyucu (Masraf → e-Fatura XML)
- * Okuma ubl.js, doğrulama ve fiş fatura.js'tedir; mükerrer kilidi ve belge listesi Stüdyo ile ortaktır. Burada toplu özet, birleşik fiş ve aktarım vardır.
+ * Okuma ubl.js, doğrulama ve fiş fatura.js'tedir; mükerrer kilidi, belge kaydı ve fiş kartı fatura_akis.js'tedir. Burada toplu özet, birleşik fiş ve aktarım vardır.
  * Bir belgenin fişi kilitliyse (tür belli değil, tutar tutmuyor) o belge birleşik fişe girmez ve nedeni listede yazar.
  * ============================================================ */
 (function (root, factory) {

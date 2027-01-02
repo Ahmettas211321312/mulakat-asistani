@@ -1,11 +1,10 @@
 'use strict';
-// Terim ve soru kartları (renderer/kart.js): sözlük, desteler, aralıklı tekrar, şema, yedek, senkron, silme izi, ekran ve sesli komut. Ağ yoktur.
+// Terim kartları (renderer/kart.js): sözlük, desteler, aralıklı tekrar, şema, yedek, senkron, silme izi, ekran ve sesli komut. Ağ yoktur.
 const { test } = require('node:test'); const assert = require('node:assert/strict'); const fs = require('node:fs'); const path = require('node:path');
 const K = require('../renderer/kart.js'); const KON = require('../renderer/konusma.js'); const V = require('../renderer/veri.js'); const Y = require('../renderer/yedek.js'); const L = require('../renderer/silme.js'); const S = require('../renderer/senkron.js'); const KOMUT = require('../renderer/sesli_komut.js');
 const { sayfaAc, src } = require('./sahte_sayfa'); const kok = path.join(__dirname, '..'); const an = Date.parse('2026-12-29T09:00:00+03:00'); const BUGUN = '2026-12-29';
 const bekle = async (h, ms = 1500) => { for (let t = 0; t < ms; t += 25) { await h.tik(); h.ilerlet(25); } return h.toast(); };
 const alan = (k, ad) => k.querySelectorAll('label').find((l) => l.textContent.startsWith(ad)).querySelector('input, select, textarea'); const sec = (h, e, v) => { e.value = v; e.ates('change'); h.ilerlet(5); };
-const BV = [{ id: 'p1', sirket: 'Kaya Tekstil', pozisyon: 'Muhasebe Uzmanı', asama: 'teknik', tarih: '2027-01-05', sorular: '1. KDV iadesi sürecini anlatır mısınız?\n- Ay sonu kapanışında neler yaparsınız?\nkısa\n\n• Bize kendinizden bahseder misiniz?', ts: 1 }, { id: 'p2', sirket: 'Demir A.Ş.', asama: 'ik', tarih: '', sorular: '2) KDV İADESİ sürecini anlatır mısınız\nNeden bizimle çalışmak istiyorsunuz?', ts: 1 }];
 
 /* ================= 1) Sözlük ve desteler ================= */
 test('Sözlük: kimlikler tekil ve kalıcı biçimde, her terimin iki dili ve kategorisi var; oran, had ve tarih içermez; okunuş tek kaynaktan gelir', () => {
@@ -21,14 +20,11 @@ test('Yüzler ve yazılı cevap denetimi: yön değişir; ayraç içi ikinci sö
   assert.deepEqual([a.on, a.arka, a.oku, a.kaynak], ['Peşin tahsil edilen (ertelenmiş) gelir', 'Deferred income (unearned revenue)', 'Deferred income', 'Muhasebe']); assert.deepEqual([b.on, b.arka, b.oku], ['Deferred income (unearned revenue)', 'Peşin tahsil edilen (ertelenmiş) gelir', 'Deferred income'], 'sesli okunan hep İngilizce terimdir');
   for (const y of ['deferred income', 'Deferred Income', ' UNEARNED revenue ', 'Deferred income (unearned revenue)', 'deferred-income']) assert.equal(K.kontrol(y, a.arka), true, y); for (const y of ['deferred', 'income deferred', 'accrued income']) assert.equal(K.kontrol(y, a.arka), false, y);
   assert.equal(K.kontrol('', a.arka), null); assert.equal(K.kontrol('   ', a.arka), null); assert.equal(K.kontrol('pesin tahsil edilen gelir', 'Peşin tahsil edilen gelir'), true, 'Türkçe harf farkı'); assert.equal(K.kontrol('accounts receivable', 'Trade receivables (accounts receivable)'), true);
-  const soru = K.yuzler({ deste: 'soru', on: 'Soru?', arka: 'İpucu', kaynak: 'Kaya' }); assert.deepEqual([soru.on, soru.arka, soru.kaynak, soru.okunus], ['Soru?', 'İpucu', 'Kaya', []]);
+  const z = K.yuzler({ deste: 'zayif', on: 'Soru?', arka: 'İpucu', kaynak: 'KDV-1' }); assert.deepEqual([z.on, z.arka, z.kaynak, z.okunus], ['Soru?', 'İpucu', 'KDV-1', []]);
 });
-test('Sorulan sorular destesi: başvuru panosundaki her satır bir karttır; madde imi atılır, aynı soru bir kez alınır, anahtar metinden türer ve kalıcıdır', () => {
-  const l = K.sorular(BV); assert.deepEqual(l.map((x) => x.on), ['KDV iadesi sürecini anlatır mısınız?', 'Ay sonu kapanışında neler yaparsınız?', 'Bize kendinizden bahseder misiniz?', 'Neden bizimle çalışmak istiyorsunuz?']);
-  assert.equal(l[0].kaynak, 'Kaya Tekstil · Muhasebe Uzmanı · 05.01.2027'); assert.equal(l[3].kaynak, 'Demir A.Ş.'); assert.ok(l.every((x) => /^s:[0-9a-f]{8}$/.test(x.anahtar) && x.deste === 'soru' && /Durum → Görev → Eylem → Sonuç/.test(x.arka)));
-  assert.equal(new Set(l.map((x) => x.anahtar)).size, 4); assert.equal(K.sorular([{ sorular: 'kdv iadesi sürecini anlatır mısınız' }])[0].anahtar, l[0].anahtar, 'yazım farkı anahtarı değiştirmez'); assert.notEqual(K.sorular([{ sorular: 'KDV iadesi sürecini kısaca anlatır mısınız?' }])[0].anahtar, l[0].anahtar);
-  assert.deepEqual(K.sorular(null), []); assert.deepEqual(K.sorular([{ sorular: '' }, null, { sorular: 42 }]), []); assert.equal(K.ozet('abc'), K.ozet('abc')); assert.match(K.ozet('ş'), /^[0-9a-f]{8}$/);
-  assert.equal(K.deste('soru', { basvurular: BV }).length, 4); assert.equal(K.deste('terim', {}, { kategori: 'bordro' }).length, K.terimler('bordro').length); assert.equal(K.deste('terim', {}, { kategori: 'uydurma' }).length, K.SOZLUK.length); assert.deepEqual(K.deste('kendi', {}), []);
+test('Desteler: kategori süzer, bilinmeyen kategori bütün sözlüktür; soru anahtarı metinden türer ve kalıcıdır', () => {
+  assert.deepEqual(Object.keys(K.DESTE), ['terim', 'kendi', 'zayif']); assert.equal(K.deste('terim', {}, { kategori: 'bordro' }).length, K.terimler('bordro').length); assert.equal(K.deste('terim', {}, { kategori: 'uydurma' }).length, K.SOZLUK.length); assert.deepEqual(K.deste('kendi', {}), []);
+  assert.equal(K.ozet('abc'), K.ozet('abc')); assert.notEqual(K.ozet('abc'), K.ozet('abd')); assert.match(K.ozet('ş'), /^[0-9a-f]{8}$/);
 });
 test('Kendi kartları: iki yüz zorunlu, aynı ön yüz iki kez eklenmez, en çok 300 kart; kimliksiz ve bozuk kayıt desteye girmez', () => {
   assert.throws(() => K.kartTemiz({ on: '', arka: 'x' }), /ön yüzünü/); assert.throws(() => K.kartTemiz({ on: 'x', arka: '  ' }), /arka yüzünü/); assert.throws(() => K.kartKaydet([], { on: 'a', arka: 'b' }, 1), /kimliği/); assert.throws(() => K.kartKaydet([], { id: '__proto__', on: 'a', arka: 'b' }, 1), /kimliği/);
@@ -109,15 +105,15 @@ test('Kart ekranı: arka yüz açılmadan puan verilmez; yazılan cevap denetlen
     sec(h, alan(k, 'Kategori'), ''); const sifir = k.querySelectorAll('button').find((b) => b.textContent === 'İlerlemeyi Sıfırla'); sifir.click(); assert.equal(sifir.textContent, 'Emin?'); sifir.click(); assert.match(h.toast(), /başa alındı/); assert.ok(Object.values(h.db.kartIlerleme).every((e) => e.k === 1 && e.n === 0 && e.son === '2026-12-27')); assert.equal(Object.keys(h.db.kartIlerleme).length, 10);
   }
 });
-test('Sorulan sorular ve kendi kartları: başvurulardan gelen soru karttır; kart eklenir, düzenlenir, iki tıkla silinir; silinen kartın ilerlemesi ve izi de gider', async () => {
+test('Kendi kartları ekranı: kart eklenir, düzenlenir, iki tıkla silinir; silinen kartın ilerlemesi ve izi de gider; kaldırılan deste tercihi terimlerle açılır', async () => {
   for (const mobil of [false, true]) {
-    const h = sayfaAc({ mobil, seed: { basvurular: BV } }); assert.ok(h.run("MODUL.ac('prova','kart')")); const k = h.el('bolum_kart'); sec(h, alan(k, 'Deste'), 'soru'); assert.equal(h.db.kartAyar.deste, 'soru'); assert.match(k.textContent, /Görüşmelerde sorulan sorular \(4\)/);
-    assert.ok(K.sorular(BV).some((x) => x.on === k.querySelector('.kt-on').textContent)); assert.equal(alan(k, 'Deste').value, 'soru'); assert.equal(k.querySelectorAll('label').some((l) => l.textContent.startsWith('Cevabını yaz')), false, 'soruda yazılı cevap kutusu yok'); h.dugme(k, 'Arka Yüzü Göster').click(); assert.match(k.querySelector('.kt-arka').textContent, /Durum → Görev → Eylem → Sonuç/); h.dugme(k, 'Bildim').click(); assert.match(Object.keys(h.db.kartIlerleme)[0], /^s:[0-9a-f]{8}$/);
+    // Eski sürümden kalan tercih ve ilerleme: kaldırılmış deste terimlerle açılır, ilerleme kaydı silinmez
+    const h = sayfaAc({ mobil, seed: { kartAyar: { deste: 'soru' }, kartIlerleme: { 's:0a1b2c3d': { k: 2, son: '2027-01-02', n: 3, ts: 5 } } } }); assert.ok(h.run("MODUL.ac('prova','kart')")); const k = h.el('bolum_kart'); assert.equal(alan(k, 'Deste').value, 'terim'); assert.ok(K.terimler().some((x) => x.tr === k.querySelector('.kt-on').textContent));
     sec(h, alan(k, 'Deste'), 'kendi'); assert.match(k.textContent, /Henüz kendi kartın yok/); h.dugme(k, 'Kart Ekle').click(); h.dugme(k, 'Kartı Kaydet').click(); assert.match(h.toast(), /ön yüzünü/); alan(k, 'Ön yüz').value = 'Amortisman yöntemleri?'; alan(k, 'Arka yüz').value = 'Normal ve azalan bakiyeler'; h.dugme(k, 'Kartı Kaydet').click();
     assert.match(h.toast(), /Kart kaydedildi/); assert.equal(h.db.kartlar.length, 1); const id = h.db.kartlar[0].id; assert.match(id, /^c[a-z0-9]+$/); assert.equal(k.querySelector('.kt-on').textContent, 'Amortisman yöntemleri?'); h.dugme(k, 'Arka Yüzü Göster').click(); assert.equal(k.querySelector('.kt-arka').textContent, 'Normal ve azalan bakiyeler'); h.dugme(k, 'Bildim').click(); assert.equal(h.db.kartIlerleme[`k:${id}`].k, 1);
     h.dugme(k, 'Kart Ekle').click(); alan(k, 'Ön yüz').value = 'amortisman yöntemleri'; alan(k, 'Arka yüz').value = 'x'; h.dugme(k, 'Kartı Kaydet').click(); assert.match(h.toast(), /zaten var/); h.dugme(k, 'Formu Kapat').click();
     h.dugme(k, 'Kartı Düzenle').click(); alan(k, 'Arka yüz').value = 'Normal, azalan bakiyeler, kıst'; h.dugme(k, 'Kartı Kaydet').click(); assert.equal(h.db.kartlar[0].arka, 'Normal, azalan bakiyeler, kıst'); assert.equal(h.db.kartlar.length, 1);
-    h.dugme(k, 'Kartı Düzenle').click(); const sil = k.querySelectorAll('button').find((b) => b.textContent === 'Kartı Sil'); sil.click(); sil.click(); assert.deepEqual(h.db.kartlar, []); assert.ok(!h.db.kartIlerleme[`k:${id}`], 'silinen kartın ilerlemesi de gider'); assert.ok(h.db.silinenler[`c:${id}`], 'silme izi yazıldı'); assert.equal(Object.keys(h.db.kartIlerleme).length, 1, 'öbür destelerin ilerlemesi durur');
+    h.dugme(k, 'Kartı Düzenle').click(); const sil = k.querySelectorAll('button').find((b) => b.textContent === 'Kartı Sil'); sil.click(); sil.click(); assert.deepEqual(h.db.kartlar, []); assert.ok(!h.db.kartIlerleme[`k:${id}`], 'silinen kartın ilerlemesi de gider'); assert.ok(h.db.silinenler[`c:${id}`], 'silme izi yazıldı'); assert.deepEqual(Object.keys(h.db.kartIlerleme), ['s:0a1b2c3d'], 'öbür destelerin ilerlemesi durur');
   }
 });
 test('Sesle: "terim kartlarını aç", "arka yüzü göster", "bildim / bilemedim"; arka yüz görülmeden puan verilmez; sesli okuma İngilizce terimi okur, dinlerken okumaz', async () => {
@@ -204,7 +200,7 @@ test('Zayıf konular destesi: prova haritasında "zayıf" ve "gelişiyor" konula
 test('Zayıf konular ekranı: deste provalardan kendiliğinden kurulur; arka yüz Prova’daki referansla aynıdır ve depoya yazılmaz; konu hazır olunca soru desteden çıkar; prova yoksa ne yapılacağı söylenir (bilgisayar ve telefon)', async () => {
   for (const mobil of [false, true]) {
     const h = sayfaAc({ mobil, seed: { provaHistory: GECMIS.map((x) => ({ ...x, ts: Date.UTC(2026, 11, 27, 9) - (an - x.ts) })) } }); assert.ok(h.run("MODUL.ac('prova','kart')")); const k = h.el('bolum_kart'); const d = () => h.el('kartDesteSec');
-    assert.deepEqual(d().querySelectorAll('option').map((o) => o.value), ['terim', 'soru', 'kendi', 'zayif']); assert.equal(d().querySelectorAll('option')[3].textContent, 'Zayıf konular (prova) (2)'); assert.equal(d().value, 'terim', 'varsayılan deste değişmez');
+    assert.deepEqual(d().querySelectorAll('option').map((o) => o.value), ['terim', 'kendi', 'zayif']); assert.equal(d().querySelectorAll('option')[2].textContent, 'Zayıf konular (prova) (2)'); assert.equal(d().value, 'terim', 'varsayılan deste değişmez');
     sec(h, d(), 'zayif'); assert.equal(h.db.kartAyar.deste, 'zayif'); assert.match(k.textContent, /Bu deste Prova’daki zayıf nokta haritasından kendiliğinden kurulur/); assert.match(k.textContent, /Bugün sorulacak2/); assert.match(k.textContent, /Yeni2/);
     const soru = (id) => h.run(`provaPool().find((g) => g.id === ${JSON.stringify(id)}).q`); const ref = (id) => h.run(`provaReference(provaPool().find((g) => g.id === ${JSON.stringify(id)}))`);
     assert.equal(k.querySelector('.kt-on').textContent, soru('kdv1'), 'en zayıf konu başta'); assert.match(k.querySelector('.kt-ust').textContent, /^KDV-1 · zayıf · son provalar 55Yeni$/); assert.equal(k.querySelector('.kt-arka'), null); assert.ok(!k.querySelectorAll('label').some((l) => l.textContent.startsWith('Cevabını yaz')), 'yazılı cevap kutusu yalnız terimlerde');
@@ -213,31 +209,31 @@ test('Zayıf konular ekranı: deste provalardan kendiliğinden kurulur; arka yü
     assert.ok(!/ZORUNLU|TDHP|VUK md/.test(JSON.stringify(h.db)), 'referans metni depoya yazılmaz; yalnız ilerleme'); assert.equal(h.giden('llm-start').length, 0, 'model çağrısı yok');
     // Konu provada düzelince (son üç ortalama 85+) sorusu desteden çıkar; ilerleme kaydı yerinde kalır
     h.run(`store.set('provaHistory', [...provaHistory(), { id: 'kdv1', score: 98, ts: Date.now() - 2000 }, { id: 'kdv1', score: 99, ts: Date.now() - 1000 }, { id: 'kdv1', score: 100, ts: Date.now() }])`); h.run("MODUL.ac('prova','kart')");
-    assert.equal(d().querySelectorAll('option')[3].textContent, 'Zayıf konular (prova) (1)'); assert.equal(k.querySelector('.kt-on').textContent, soru('kur')); assert.ok(!k.textContent.includes(soru('kdv1'))); assert.ok(h.db.kartIlerleme[anahtar]);
+    assert.equal(d().querySelectorAll('option')[2].textContent, 'Zayıf konular (prova) (1)'); assert.equal(k.querySelector('.kt-on').textContent, soru('kur')); assert.ok(!k.textContent.includes(soru('kdv1'))); assert.ok(h.db.kartIlerleme[anahtar]);
     // Sıfırlama bu destede de çalışır; prova kaydı yoksa deste boştur ve ne yapılacağı söylenir
     h.dugme(k, 'Arka Yüzü Göster').click(); h.dugme(k, 'Bildim').click(); assert.match(k.textContent, /Bugünlük bu destede sorulacak kart kalmadı/); assert.equal(h.run('KART_ISLEM.durum().islenen'), 1);
-    const b = sayfaAc({ mobil }); b.run("MODUL.ac('prova','kart')"); assert.equal(b.el('kartDesteSec').querySelectorAll('option')[3].textContent, 'Zayıf konular (prova) (0)'); sec(b, b.el('kartDesteSec'), 'zayif');
+    const b = sayfaAc({ mobil }); b.run("MODUL.ac('prova','kart')"); assert.equal(b.el('kartDesteSec').querySelectorAll('option')[2].textContent, 'Zayıf konular (prova) (0)'); sec(b, b.el('kartDesteSec'), 'zayif');
     assert.equal(b.el('bolum_kart').querySelector('.bos').textContent, 'Prova’da zayıf ya da gelişmekte olan konu yok. Prova’da soru çözdükçe, son provalarının ortalaması 85 puanın altında kalan konuların soruları burada kart olur.'); assert.equal(P.HAZIR, 85, 'eşik prova ölçümünün kendi sabitidir');
   }
 });
-test('Sesle deste: "zayıf konu kartlarını aç", "sorulan soru kartlarını aç", "kendi kartlarımı aç", "terim destesini aç" sekmeyi açar ve desteyi seçer (bilgisayar ve telefon)', async () => {
+test('Sesle deste: "zayıf konu kartlarını aç", "kendi kartlarımı aç", "terim destesini aç" sekmeyi açar ve desteyi seçer (bilgisayar ve telefon)', async () => {
   for (const mobil of [false, true]) {
     const h = sayfaAc({ mobil, seed: { provaHistory: GECMIS.map((x) => ({ ...x, ts: Date.UTC(2026, 11, 27, 9) - (an - x.ts) })) } }); const soyle = async (m) => { h.run(`window.sesliKomutYaz(${JSON.stringify(m)})`); return bekle(h, 2000); };
     assert.match(await soyle('zayıf konu kartlarını aç'), /Zayıf konular \(prova\): bugün 2 kart\./); assert.ok(h.acik('provaPanel')); assert.equal(h.el('provaPanel').dataset.alt, 'kart'); assert.equal(h.db.kartAyar.deste, 'zayif'); assert.equal(h.el('kartDesteSec').value, 'zayif'); assert.match(h.el('bolum_kart').querySelector('.kt-ust').textContent, /^KDV-1 · zayıf/);
     assert.match(await soyle('arka yüzü göster'), /Arka yüz açıldı/); assert.match(h.el('bolum_kart').querySelector('.kt-arka').textContent, /^Cevapta geçmesi beklenenler: 191 · 391/); assert.match(await soyle('bildim'), /Bildim: sıradaki kart/); assert.ok(h.db.kartIlerleme[`z:${K.ozet('kdv1')}`]);
-    assert.match(await soyle('kendi kartlarımı aç'), /Kendi kartlarım: bugün 0 kart\./); assert.equal(h.db.kartAyar.deste, 'kendi'); assert.match(await soyle('sorulan soru kartlarını aç'), /Görüşmelerde sorulan sorular: bugün 0 kart\./); assert.match(await soyle('terim destesini aç'), /Terimler \(TR ↔ EN\): bugün 10 kart\./); assert.equal(h.el('kartDesteSec').value, 'terim');
-    assert.equal(h.run("KART_ISLEM.deste('olmayan')"), false); assert.equal(h.db.kartAyar.deste, 'terim');
+    assert.match(await soyle('kendi kartlarımı aç'), /Kendi kartlarım: bugün 0 kart\./); assert.equal(h.db.kartAyar.deste, 'kendi'); assert.match(await soyle('terim destesini aç'), /Terimler \(TR ↔ EN\): bugün 10 kart\./); assert.equal(h.el('kartDesteSec').value, 'terim');
+    assert.equal(h.run("KART_ISLEM.deste('soru')"), false); assert.equal(h.db.kartAyar.deste, 'terim');
   }
-  for (const [soz, deste] of [['Zayıf konu kartlarını aç', 'zayif'], ['zayıf kartları göster', 'zayif'], ['Sorulan soru kartlarını aç', 'soru'], ['Kendi kartlarımı aç', 'kendi'], ['Terim destesini aç', 'terim'], ['open weak cards', 'zayif']]) { const r = KOMUT.coz(soz); assert.deepEqual([r.adimlar[0].id, r.adimlar[0].p], ['kart.deste', { deste }], soz); }
+  for (const [soz, deste] of [['Zayıf konu kartlarını aç', 'zayif'], ['zayıf kartları göster', 'zayif'], ['Kendi kartlarımı aç', 'kendi'], ['Terim destesini aç', 'terim'], ['open weak cards', 'zayif']]) { const r = KOMUT.coz(soz); assert.deepEqual([r.adimlar[0].id, r.adimlar[0].p], ['kart.deste', { deste }], soz); }
   for (const [soz, id] of [['terim kartlarını aç', 'modul'], ['kendi kartımı sil', 'kart.sil'], ['kendi kartımı düzenle', 'kart.form'], ['sonraki soru', 'prova.sonraki']]) assert.equal(KOMUT.coz(soz).adimlar[0].id, id, `${soz}: eski komut değişmedi`);
   const kayit = KOMUT.KAYIT.find((x) => x.id === 'kart.deste'); assert.deepEqual([kayit.risk, kayit.requiresConfirmation, kayit.platform], ['guvenli', false, ['electron', 'pwa']]);
 });
 
 /* ================= 5) Kırmızı çizgiler ================= */
-test('Kırmızı çizgiler: innerHTML / eval / ağ ve model çağrısı yok; sayfada bir kez, Teklif’ten sonra; canlı hat kartları bilmez; PWA kabuğu ve test zinciri doğru', () => {
+test('Kırmızı çizgiler: innerHTML / eval / ağ ve model çağrısı yok; sayfada bir kez; canlı hat kartları bilmez; PWA kabuğu ve test zinciri doğru', () => {
   const k = src('renderer/kart.js'); assert.doesNotMatch(k, /innerHTML|outerHTML|insertAdjacentHTML|document\.write|\beval\(|new Function|setAttribute\('on|\bfetch\(|XMLHttpRequest|WebSocket/); assert.doesNotMatch(k, /geminiRequest|geminiGenerate|triggerNow|generateAnswer|buildRecentContext|restartSockets|ipcFetch|gmKey|bridge\.invoke/, 'kartlar yereldir');
   assert.doesNotMatch(k, /Math\.random/, 'sıra rastgele değildir: aynı gün aynı sıra'); assert.doesNotMatch(src('renderer/app.js'), /KART\b|kartIlerleme|kart\.js/, 'canlı cevap hattı kartları kullanmaz');
-  const s = src('index.html'); const sira = (ad) => s.indexOf(`<script src="renderer/${ad}.js">`); assert.equal(s.split('src="renderer/kart.js"').length, 2); assert.ok(sira('konusma') < sira('kart') && sira('vergi_takvimi') < sira('kart') && sira('basvuru') < sira('teklif') && sira('teklif') < sira('kart') && sira('kart') < sira('sesli_niyet'), 'Prova: Başvurular → Teklif → Kartlar');
+  const s = src('index.html'); const sira = (ad) => s.indexOf(`<script src="renderer/${ad}.js">`); assert.equal(s.split('src="renderer/kart.js"').length, 2); assert.ok(sira('konusma') < sira('kart') && sira('vergi_takvimi') < sira('kart') && sira('kart') < sira('sesli_niyet'));
   const p = JSON.parse(fs.readFileSync(path.join(kok, 'package.json'), 'utf8')); assert.match(p.scripts.posttest, /node test\/kart\.test\.js/); assert.match(p.scripts.posttest, /node test\/sesli_komut\.test\.js$/);
   const derle = require('../scripts/build-pwa.js'); assert.ok(derle.scriptList(s).includes('renderer/kart.js')); assert.match(src('pwa/mobil.js').slice(src('pwa/mobil.js').indexOf('const MODUL_SOZ')), /\['kart', \//);
 });

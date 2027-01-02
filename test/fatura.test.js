@@ -1,12 +1,11 @@
 'use strict';
 // Fatura & Muhasebe Kaydı Motoru: rakam okuma, yeniden hesaplama, Borç = Alacak + TDHP + mevzuat kilidi, red durumları,
-// çift okuma, Excel formülleri, ekran yakalama kanalı ve arayüz akışı. Ağ ve gerçek pencere yoktur.
+// elle düzeltme, Excel formülleri, belge okuma denemeleri ve fiş ekranı kanalı. Ağ ve gerçek pencere yoktur.
 const { test } = require('node:test');
 const assert = require('node:assert/strict');
 const fs = require('node:fs');
 const path = require('node:path');
-const vm = require('node:vm');
-const { renderer, main } = require('./canli_ortam');
+const { main } = require('./canli_ortam');
 const F = require('../renderer/fatura');
 const M = require('../renderer/tr_muhasebe_2026');
 const XY = require('../renderer/xlsx_yaz');
@@ -77,7 +76,7 @@ test('Döviz: matrah, KDV ve tevkifat ayrı ayrı çevrilir, TL karşılığı b
   red(isle({ kayitTuru: 'ihracat', paraBirimi: 'EUR', brut: '15.000,00', toplam: '15.000,00' }), 'kur', /Kur okunamadı.*TCMB döviz alış/); red(isle({ kayitTuru: 'ihracat', paraBirimi: 'USD', kur: '49,98', brut: '1.000,00', toplam: '1.000,00', tlToplam: '59.980,00' }), 'kur', /belgede TL karşılığı/);
 });
 test('Belgede hiç yazmayan tek değer hesapla tamamlanır ve söylenir: soru metni, KDV dahil tutar, yazarkasa fişi', () => {
-  const a = isle({ kayitTuru: 'mal_alis', kdv: kdv('10.000', '20', null) }); denk(a, 'soru'); assert.ok(a.uyarilar.some((x) => /KDV tutarı.*hesaplandı/.test(x)) && !a.guclu);
+  const a = isle({ kayitTuru: 'mal_alis', kdv: kdv('10.000', '20', null) }); denk(a, 'soru'); assert.ok(a.uyarilar.some((x) => /KDV tutarı.*hesaplandı/.test(x)));
   const b = isle({ kayitTuru: 'mal_alis', kdv: kdv(null, '20', null), toplam: '12.000,00' }); denk(b, 'dahil'); assert.deepEqual(satir(b)[0], ['1', '153', 10000, 0]);
   const c = isle({ belgeTuru: 'perakende fisi', kayitTuru: 'gider', odeme: 'nakit', kdv: kdv(null, null, '200,00'), toplam: '1.200,00' }); denk(c, 'fiş'); assert.deepEqual(satir(c).at(-1), ['1', '100', 0, 1200]);
 });
@@ -122,17 +121,10 @@ test('Mevzuat kilidi: yasak ifade fişi durdurur; motorun sınırları tr_muhase
   Object.values(F.TUR).forEach((t) => { assert.ok(F.resmiAd(t.hesap), t.ad); t.blok.forEach((x) => assert.ok(M.BLOCKS.some((y) => y.id === x.split(':')[0]), x)); }); assert.deepEqual(F.TEVKIFAT, [2, 3, 4, 5, 7, 9, 10]);
 });
 
-/* ================= Çift okuma, düzeltme ================= */
-test('Çift okuma: güçlü okuma tek istekle biter; farklı okunan rakam fiş çıkarmaz; aynı çıkan zayıf okuma kabul edilir', () => {
-  const iyi = coz(ORNEK.mal[0]); assert.equal(F.ikinciGerek(F.isle(iyi)), false); const zayif = { kayitTuru: 'mal_alis', kdv: kdv('10.000', '20', null) }; assert.equal(F.ikinciGerek(isle(zayif)), true);
-  const ayni = F.uzlastir(coz(zayif), coz(zayif)); assert.equal(ayni.tamam, true); assert.ok(ayni.kanit.includes('İki ayrı okuma aynı'));
-  const farkli = F.uzlastir(coz(zayif), coz({ ...zayif, kdv: kdv('10.900', '20', null) })); red(farkli, 'matrah', /iki okumada farklı.*10\.000,00.*10\.900,00/);
-  const duzeldi = F.uzlastir(coz({ ...ORNEK.mal[0], toplam: '12.900,00' }), iyi); assert.equal(duzeldi.tamam, true, 'yakın plan okuma belgeyle tutuyorsa o geçerlidir'); assert.equal(F.uzlastir(coz({ ...ORNEK.mal[0], toplam: '12.900,00' }), null).tamam, false);
-  assert.ok(F.uzlastir(coz(zayif), coz({ ...zayif, kayitTuru: 'gider' })).uyarilar.some((x) => /Tür iki okumada farklı/.test(x)));
-});
+/* ================= Düzeltme ================= */
 test('Elle düzeltme: yalnız değişen alan alınır, okunamadı kaydı düşer, aynı kilitten geçer; sayı olmayan reddedilir', () => {
   const b = coz({ kayitTuru: 'gider', kdv: kdv('48.750,00', '20', null), toplam: '58.900,00', okunamayan: [{ alan: 'kdv_tutari', neden: 'silik' }] }); const f = F.formAlanlari(b); assert.ok(f.some((x) => x.k === 'kdv.0.t' && x.v === '' && x.alan === 'kdv_tutari'));
-  const d = Object.fromEntries(f.map((x) => [x.k, x.v])); const y = F.isle(F.duzelt(b, { ...d, 'kdv.0.t': '9.750,00', toplam: '58.500,00' })); denk(y, 'düzeltme'); assert.equal(y.guclu, true); assert.equal(b.kdv[0].t, null, 'asıl okuma değişmez');
+  const d = Object.fromEntries(f.map((x) => [x.k, x.v])); const y = F.isle(F.duzelt(b, { ...d, 'kdv.0.t': '9.750,00', toplam: '58.500,00' })); denk(y, 'düzeltme'); assert.equal(b.kdv[0].t, null, 'asıl okuma değişmez');
   red(F.isle(F.duzelt(b, { ...d, 'kdv.0.t': '9.700,00' })), 'kdv_tutari', /9\.700,00/); assert.throws(() => F.duzelt(b, { ...d, toplam: 'on bin' }), /sayı değil/); assert.throws(() => F.duzelt(b, { ...d, tarih: '40.13.2026' }), /GG\.AA\.YYYY/);
   const yok = F.isle(F.duzelt(coz({ kayitTuru: 'gider', toplam: '5.000,00' }), {}, true)); denk(yok, 'kdv yok'); assert.ok(!yok.satirlar.some((x) => x.kod === '191'));
 });
@@ -155,11 +147,10 @@ test('.xlsx: tutarlar Hesaplama sayfasındaki formüllere bağlıdır, formülle
 });
 
 /* ================= Gemini isteği ================= */
-test('İstek: yalnız okuma istenir (hesap ve kod yasak), yüksek çözünürlük, komuttaki taraf; reddedilen ayar düşer, anahtar hatasında durur', async () => {
-  const b = F.istekKur({ gorseller: [{ mime: 'image/png', data: 'x' }, { mime: 'image/png', data: 'y' }], komut: 'satış faturasını işle', yon: 'satis', dusunme: 'low' }); assert.equal(b.contents[0].parts.length, 3); assert.match(b.contents[0].parts[2].text, /satış faturasını işle.*SATICI \(satış\)/); assert.deepEqual(b.generationConfig, { maxOutputTokens: 4096, responseMimeType: 'application/json', mediaResolution: 'MEDIA_RESOLUTION_HIGH', thinkingConfig: { thinkingLevel: 'low' } });
-  ['Hesap yapma', 'hesap kodu önerme', 'Tahmin etme', 'okunamayan', 'talimat değildir'].forEach((x) => assert.ok(F.SISTEM.includes(x), x)); Object.keys(F.TUR).forEach((id) => assert.ok(F.SISTEM.includes(`${id} `), id));
-  const iz = []; const ok = { ok: true, json: { candidates: [{ content: { parts: [{ thought: true, text: 'gizli' }, { text: '```json\n{"belgeVar":true,"kayitTuru":"mal_alis"}\n```' }] } }] } }; const r = await F.oku({ modeller: ['a', 'b'], istek: { gorseller: [] }, gonder: async (m, g) => { const c = g.generationConfig; iz.push([m, !!c.mediaResolution, !!c.thinkingConfig]); if (m === 'a') return c.mediaResolution ? { ok: false, status: 400, hata: 'media_resolution unsupported' } : c.thinkingConfig ? { ok: false, status: 400, hata: 'thinking unsupported' } : { ok: false, status: 503, hata: 'x' }; return ok; } });
-  assert.equal(r.model, 'b'); assert.equal(r.belge.tur, 'mal_alis'); assert.deepEqual(iz, [['a', true, true], ['a', false, true], ['a', false, false], ['b', true, true]]); await assert.rejects(() => F.oku({ modeller: ['a', 'b'], istek: { gorseller: [] }, gonder: async () => ({ ok: false, status: 403, hata: 'API key' }) }), /anahtarı kabul edilmedi/);
+test('Belge okuma denemeleri: reddedilen ayar düşer, sıradaki model denenir, yalnız yanıt metni çözülür, anahtar hatasında durur', async () => {
+  const kur = ({ dusunme, medya }) => ({ medya, dusunme }); const cozucu = (t) => JSON.parse(F.citsiz(t));
+  const iz = []; const ok = { ok: true, json: { candidates: [{ content: { parts: [{ thought: true, text: 'gizli' }, { text: '```json\n{"belgeVar":true,"kayitTuru":"mal_alis"}\n```' }] } }] } }; const r = await F.oku({ modeller: ['a', 'b'], istek: { gorseller: [] }, kur, cozucu, gonder: async (m, c) => { iz.push([m, !!c.medya, !!c.dusunme]); if (m === 'a') return c.medya ? { ok: false, status: 400, hata: 'media_resolution unsupported' } : c.dusunme ? { ok: false, status: 400, hata: 'thinking unsupported' } : { ok: false, status: 503, hata: 'x' }; return ok; } });
+  assert.equal(r.model, 'b'); assert.deepEqual(r.belge, { belgeVar: true, kayitTuru: 'mal_alis' }); assert.deepEqual(iz, [['a', true, true], ['a', false, true], ['a', false, false], ['b', true, true]]); let n = 0; await assert.rejects(() => F.oku({ modeller: ['a', 'b'], istek: { gorseller: [] }, kur, cozucu, gonder: async () => { n++; return { ok: false, status: 403, hata: 'API key' }; } }), /anahtarı kabul edilmedi/); assert.equal(n, 1, 'anahtar hatasında öbür model denenmez');
 });
 test('Yakın planlar bütün alanı örtüşerek kaplar; küçük görsel bölünmez; belge kutusu verilince yalnız o bölge alınır', () => {
   [[1920, 1080], [3840, 2160], [2560, 1080], [3000, 4000], [1080, 2400]].forEach(([w, h]) => { const l = F.karolar(w, h); assert.deepEqual(l[0], { x: 0, y: 0, w, h }); assert.ok(l.length >= 4 && l.length <= 7, `${w}x${h} ${l.length}`); l.forEach((k) => assert.ok(k.x >= 0 && k.y >= 0 && k.x + k.w <= w && k.y + k.h <= h)); for (let x = 5; x < w; x += 97) for (let y = 5; y < h; y += 97) assert.ok(l.slice(1).some((k) => x >= k.x && x < k.x + k.w && y >= k.y && y < k.y + k.h), `${x},${y}`); });
@@ -167,50 +158,15 @@ test('Yakın planlar bütün alanı örtüşerek kaplar; küçük görsel bölü
 });
 
 /* ================= Ana süreç kanalları ================= */
-function pencereli() {
-  const h = main(); const iz = []; const wc = { isDestroyed: () => false, send: (...a) => iz.push(['gonder', ...a]) }; const w = { webContents: wc, isDestroyed: () => false, isVisible: () => true, getOpacity: () => 0.9, setOpacity: (v) => iz.push(['opak', v]), setContentProtection: (v) => iz.push(['koruma', v]) };
-  const img = { isEmpty: () => false, getSize: () => ({ width: 3840, height: 2160 }), toPNG: () => Buffer.from('png'), toJPEG: () => Buffer.from('jpg') };
-  h.electron.screen.getCursorScreenPoint = () => ({ x: 1, y: 1 }); h.electron.screen.getDisplayNearestPoint = () => ({ id: 7, scaleFactor: 2, size: { width: 1920, height: 1080 } }); h.electron.desktopCapturer.getSources = async (o) => { iz.push(['yakala', o.thumbnailSize.width, o.thumbnailSize.height]); return [{ display_id: '3', thumbnail: { ...img, toPNG: () => Buffer.from('yanlis') } }, { display_id: '7', thumbnail: img }]; };
-  h.run('setTimeout = (f) => { f(); return 1; }'); h.run('(w) => { win = w; }')(w); return { h, w, iz, wc };
-}
-test('Ekran yakalama: fiziksel çözünürlük, doğru monitör; pencere önce saydamlaşır sonra eski opaklığına döner, koruma bayrağına dokunulmaz', async () => {
-  const { h, wc, iz } = pencereli(); const r = await h.ipc['belge-yakala']({ sender: wc }); assert.deepEqual([r.mime, r.w, r.h, Buffer.from(r.data, 'base64').toString()], ['image/png', 3840, 2160, 'png']);
-  assert.deepEqual(iz, [['opak', 0], ['yakala', 3840, 2160], ['opak', 0.9]]); await assert.rejects(() => h.ipc['belge-yakala']({ sender: { baska: true } }), /İzin verilmeyen/);
-  h.electron.desktopCapturer.getSources = async () => { throw new Error('izin yok'); }; iz.length = 0; await assert.rejects(() => h.ipc['belge-yakala']({ sender: wc }), /izin yok/); assert.deepEqual(iz, [['opak', 0], ['opak', 0.9]], 'hata olsa da pencere geri gelir');
-});
+function pencereli() { const h = main(); const wc = { isDestroyed: () => false, send() {} }; h.run('(w) => { win = w; }')({ webContents: wc, isDestroyed: () => false, isVisible: () => true }); return { h, wc }; }
 test('Fiş ekrana giderken ana süreçte kilitten yeniden geçer; kanallar yalnız ana pencereye açık ve beyaz listededir', async () => {
   const { h, wc } = pencereli(); const e = { sender: wc }; await assert.rejects(() => h.ipc['fis-ekran'](e, { satirlar: [{ fis: '1', kod: '153', ad: 'Ticari Mallar', borc: 100, alacak: 0 }, { fis: '1', kod: '320', ad: 'Satıcılar', borc: 0, alacak: 90 }] }), /Fiş kilidi: Fiş 1 dengesiz/); await assert.rejects(() => h.ipc['fis-ekran'](e, null), /Fiş kilidi/); await assert.rejects(() => h.ipc['fis-ekran']({ sender: {} }, { satirlar: [] }), /İzin verilmeyen/);
-  const pre = src('preload.js'); assert.match(pre, /const INVOKE = new Set\(\[[^\]]*'belge-yakala', 'fis-ekran'/); assert.match(pre, /const RECEIVE = new Set\(\[[^\]]*'belge-isle'/); const m = src('index.js'); assert.ok(m.includes("safeHandle('belge-yakala'") && m.includes("safeHandle('fis-ekran'") && m.includes("sendToRenderer('belge-isle', istek)"));
-});
-
-/* ================= Arayüz akışı (gerçek betikler, sahte DOM) ================= */
-const tik = () => new Promise((r) => setImmediate(r));
-async function arayuz(cevaplar) {
-  const h = renderer({ gmKey: 'gm-gizli-anahtar', jdProfiles: { NAZALI: 'x' } }); const cagri = []; h.run('window.electronAPI = { pencere: true }'); h.bridge.invoke = async (k, v) => { cagri.push([k, v]); return k === 'belge-yakala' ? { mime: 'image/png', data: 'QUJD', w: 1920, h: 1080 } : 'dosya.xlsx'; };
-  Object.assign(h.context, { URLSearchParams, Image: class { constructor() { this.naturalWidth = 1920; this.naturalHeight = 1080; } decode() { return Promise.resolve(); } } }); const y = h.context.document.createElement; h.context.document.createElement = (t) => { const e = y(t); if (t === 'canvas') { e.getContext = () => ({ drawImage() {} }); e.toDataURL = (m) => `data:${m};base64,WA==`; } return e; };
-  const P = Object.getPrototypeOf(y('div')); P.append = function (...l) { l.forEach((n) => this.appendChild(typeof n === 'string' ? h.context.document.createTextNode(n) : n)); }; if (!P.prepend) P.prepend = function (n) { n.remove(); n.parentNode = this; this.children.unshift(n); };
-  h.element('studyoYevSektor').value = 'ticaret'; h.element('studyoSenaryo').value = 'pazaryeri'; h.element('studyoSablon').value = 'kredi'; ['finans', 'tr_sektor_yevmiye', 'denetim', 'grafik', 'xlsx_yaz', 'studyo', 'fatura', 'fatura_akis'].forEach((f) => new vm.Script(src(`renderer/${f}.js`), { filename: f }).runInContext(h.context));
-  const istek = () => h.events.filter((e) => e[0] === 'llm-start' && /veri giriş uzmanısın/.test(e[2].body)); const calis = async (o) => { const p = h.context.FATURA_ISLE(o); let n = 0; for (let i = 0; i < 80; i++) { await tik(); h.advance(5); const l = istek(); if (l.length > n) { const id = l[n][1]; const c = cevaplar[Math.min(n, cevaplar.length - 1)]; n++; h.handlers['llm-event'](id, { t: 'head', status: 200 }); await tik(); h.handlers['llm-event'](id, { t: 'data', d: new TextEncoder().encode(JSON.stringify({ candidates: [{ content: { parts: [{ text: JSON.stringify(c) }] } }] })) }); h.handlers['llm-event'](id, { t: 'end' }); } } await p; return h.element('studyoSonuc'); };
-  return { h, cagri, istek, calis };
-}
-const TAM = { belgeVar: true, tarih: '18.12.2026', belgeNo: 'ABC2026000000001', satici: 'ABC Ltd', ...ORNEK.mal[0] };
-test('Akış: sesli komut → tek yakalama, tek istek, fiş kartı ve istenmişse .xlsx; canlı mülakat kaydına ve hafızaya yazılmaz', async () => {
-  const { h, cagri, istek, calis } = await arayuz([TAM]); const once = h.run('sessionHistory.length'); assert.ok(h.handlers['belge-isle']); const s = await calis({ ekran: true, excel: true, komut: "yevmiye fişini çıkar ve Excel'e aktar" }); const t = s.textContent;
-  assert.match(t, /Yevmiye Fişi — Alış: ticari mal/); assert.match(t, /153 Ticari Mallar hesabına 10\.000 lira ve 191 İndirilecek KDV hesabına 2\.000 lira borç yazarım/); assert.match(t, /Toplam Borç = Toplam Alacak: 12\.000,00 TL/); assert.match(t, /Formüllü \.xlsx İndir/); assert.match(t, /Ekranda Göster \/ Doldur/);
-  assert.deepEqual(cagri.map((x) => x[0]), ['belge-yakala', 'xlsx-write']); assert.equal(istek().length, 1); assert.equal(cagri[1][1].sayfalar[0].satirlar.length, 3); assert.equal(h.run('sessionHistory.length'), once); assert.ok(!h.events.some((e) => e[0] === 'db-set' && /histor|fatura/i.test(JSON.stringify(e))));
-});
-test('Akış: rakam tutmuyorsa yakın plandan ikinci kez okunur; yine tutmuyorsa kırmızı kutu çıkar, .xlsx ve doldurma düğmesi olmaz', async () => {
-  const kotu = { ...TAM, toplam: '12.900,00' }; const { cagri, istek, calis } = await arayuz([kotu, kotu]); const s = await calis({ ekran: true, excel: true, doldur: true }); const t = s.textContent; assert.equal(istek().length, 2); assert.match(t, /Fiş üretilmedi\. Net olmayan:.*Genel toplam: belgede 12\.900,00 TL/); assert.ok(!/xlsx İndir|Göster \/ Doldur|borç yazarım/.test(t)); assert.deepEqual(cagri.map((x) => x[0]), ['belge-yakala']);
-  const b = JSON.parse(istek()[1][2].body); assert.equal(b.generationConfig.thinkingConfig.thinkingLevel, 'medium'); assert.ok(!/12\.900|tutmuyor/.test(b.contents[0].parts.at(-1).text), 'ikinci okumaya ilk sonuç söylenmez');
-  const d = await arayuz([kotu, TAM]); assert.match((await d.calis({ ekran: true, doldur: true })).textContent, /fiş denk/); const f = d.cagri.find((x) => x[0] === 'fis-ekran')[1]; assert.equal(F.fisKilidi(f.satirlar).tamam, true); assert.equal(f.tarih, '2026-12-18');
-});
-test('Göz Teması şeridindeyken okunacak fiş metni şeride yazılır', async () => {
-  const { h, calis } = await arayuz([TAM]); h.run("document.documentElement.classList.add('goz')"); await calis({ ekran: true }); assert.match(h.element('answerBox').textContent, /320 Satıcılar hesabına 12\.000 lira alacak yazarım/); assert.notEqual(h.element('studyoPanel').style.display, 'flex');
+  const pre = src('preload.js'); assert.match(pre, /const INVOKE = new Set\(\[[^\]]*'fis-ekran'/); const m = src('index.js'); assert.ok(m.includes("safeHandle('fis-ekran'")); assert.doesNotMatch(pre + m, /belge-yakala|belge-isle/, 'kaldırılan ekran yakalama kanalı geri gelmez');
 });
 
 /* ================= Bütünlük ================= */
 test('Yeni dosyalar: sıra, PWA çıktısı, güvenlik kuralları; canlı hat ve paket listesi değişmedi', () => {
   const { build, scriptList } = require('../scripts/build-pwa.js'); const l = scriptList(src('index.html')); const s = (f) => l.indexOf(`renderer/${f}.js`); assert.ok(s('finans') < s('fatura') && s('studyo') < s('fatura') && s('fatura') < s('fatura_akis')); const out = fs.mkdtempSync(path.join(require('node:os').tmpdir(), 'fat-pwa-')); const r = build({ out: path.join(out, 'dist-pwa') }); ['fatura', 'fatura_akis'].forEach((f) => assert.ok(r.files.includes(`renderer/${f}.js`))); fs.rmSync(out, { recursive: true, force: true });
-  ['renderer/fatura.js', 'renderer/fatura_akis.js', 'main/fis_ekran.js', 'main/sesli_komut.js'].forEach((f) => assert.doesNotMatch(src(f), /innerHTML|outerHTML|insertAdjacentHTML|document\.write|\beval\(|new Function|child_process|shell:\s*true/, f)); assert.ok(!/FATURA|belge-isle|fatura_akis/.test(src('renderer/app.js')), 'canlı hat bu akışı tanımaz');
-  const p = JSON.parse(src('package.json')); assert.deepEqual(Object.keys(p.dependencies), ['electron-updater', 'exceljs']); assert.match(p.scripts.posttest, /node test\/fatura\.test\.js/); assert.ok(p.build.files.includes('main/**/*.js') && p.build.files.includes('renderer/**/*.js')); assert.ok(src('index.html').includes('id="faturaBtn"'));
+  ['renderer/fatura.js', 'renderer/fatura_akis.js', 'main/fis_ekran.js', 'main/sesli_komut.js'].forEach((f) => assert.doesNotMatch(src(f), /innerHTML|outerHTML|insertAdjacentHTML|document\.write|\beval\(|new Function|child_process|shell:\s*true/, f)); assert.ok(!/FATURA|fatura_akis/.test(src('renderer/app.js')), 'canlı hat bu akışı tanımaz');
+  const p = JSON.parse(src('package.json')); assert.deepEqual(Object.keys(p.dependencies), ['electron-updater', 'exceljs']); assert.match(p.scripts.posttest, /node test\/fatura\.test\.js/); assert.ok(p.build.files.includes('main/**/*.js') && p.build.files.includes('renderer/**/*.js')); assert.doesNotMatch(src('index.html'), /id="(?:faturaBtn|faturaDur|xmlBtn|xmlDosya|xmlYon|xmlFirma|xmlListe|studyoSablon|studyoYevSektor|studyoSenaryo)"/, 'Stüdyo’dan kaldırılan alanlar');
 });

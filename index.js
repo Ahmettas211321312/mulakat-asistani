@@ -756,28 +756,6 @@ safeHandle('crop-screen', async (e) => {
   return png.length <= 14 * 1024 * 1024 ? { mime: 'image/png', data: png.toString('base64') } : { mime: 'image/jpeg', data: img.toJPEG(95).toString('base64') };
 });
 
-// "Ekrandaki Faturayı / Belgeyi Kaydet": farenin bulunduğu ekran, fiziksel çözünürlükte. Uygulamanın kendi pencereleri görüntüye girmez.
-safeHandle('belge-yakala', async (e) => {
-  if (!winAlive() || e.sender !== win.webContents) throw new Error('İzin verilmeyen pencere.');
-  if (rehber) rehber.kapat();
-  const display = screen.getDisplayNearestPoint(screen.getCursorScreenPoint());
-  const k = display.scaleFactor || 1;
-  const { width, height } = display.size;
-  const gorunur = win.isVisible();
-  const opaklik = win.getOpacity();
-  let sources;
-  try {
-    if (gorunur) { win.setOpacity(0); await sleep(150); } // pencere kapanmaz, koruma bayrağı değişmez; yalnız görüntü alınırken saydamlaşır
-    sources = await desktopCapturer.getSources({ types: ['screen'], thumbnailSize: { width: Math.round(width * k), height: Math.round(height * k) } });
-  } finally { if (gorunur && winAlive()) win.setOpacity(opaklik); }
-  const src = sources.find((s) => String(s.display_id) === String(display.id)) || (sources.length === 1 ? sources[0] : null);
-  if (!src && sources.length > 1) throw new Error('Farenin bulunduğu monitör eşleştirilemedi; fareyi belgenin olduğu ekrana götürüp yeniden dene.');
-  if (!src || !src.thumbnail || src.thumbnail.isEmpty()) throw new Error('Ekran görüntüsü alınamadı (ekran kaydı izni gerekli olabilir).');
-  const boy = src.thumbnail.getSize();
-  const png = src.thumbnail.toPNG();
-  return { w: boy.width, h: boy.height, ...(png.length <= 14 * 1024 * 1024 ? { mime: 'image/png', data: png.toString('base64') } : { mime: 'image/jpeg', data: src.thumbnail.toJPEG(95).toString('base64') }) };
-});
-
 const xlsxYaz = require('./renderer/xlsx_yaz.js');
 function excelJs() { // ilk kullanımda yüklenir: açılış süresi etkilenmez
   try { return require('exceljs'); } catch { throw new Error('exceljs kurulu değil: proje klasöründe "npm install" çalıştır.'); }
@@ -823,7 +801,6 @@ function rehberKur() {
       korumali: () => isContentProtected,
       serit: () => (gozOnce && winAlive() && ekranda() ? win.getBounds() : null),
       anaPencere: anaPencereGizle,
-      belge: (istek) => { if (istek.doldur) fisIzni = Date.now(); if (winAlive() && !ekranda()) showWindowInactive(); sendToRenderer('belge-isle', istek); }, // "ekrandaki faturayı işle" sesli komutu
       uygulama: (soz, ek) => sendToRenderer('sesli-komut', soz, ek), // Copilot PRO'nun kendi düğmelerine ait söz (renderer/sesli_komut.js)
       degisti: rehberMesgulYaz,
       dilKurali: () => { try { return require('./renderer/tr_muhasebe_2026.js').PROMPT_RULES.lang.tr.short; } catch { return ''; } }
@@ -899,11 +876,11 @@ safeHandle('kopru-sil', anaPencereden((id) => (belgeKopru ? belgeKopru.sil(kopru
 
 // Sesli komutların pencere işleri: yalnız ana pencere, yalnız bu sabit liste. Dönen değer işin gerçek sonucudur (false: yapılamadı).
 // Dosya seçici kullanıcı hareketi ister; düğme adı da sabit listededir
-const SESLI_DOSYA = new Set(['xmlBtn', 'studyoGorselBtn', 'studyoDosyaBtn', 'beyanDosyaBtn', 'yedekImportBtn', 'masrafYukleBtn']);
+const SESLI_DOSYA = new Set(['studyoGorselBtn', 'studyoDosyaBtn', 'beyanDosyaBtn', 'yedekImportBtn', 'masrafYukleBtn']);
 // Alt sekmelerin dosya seçicileri: düğmeyi modül çizer (renderer/modul_arayuz.js dosyaAlani, kimlik). Liste sabittir; sayfadan gelen ad buna bakılmadan basılmaz
-const SESLI_ALT_DOSYA = new Set(['yaslandirmaDosyaBtn', 'mizanOncekiDosyaBtn', 'mizanCariDosyaBtn', 'maliTabloDosyaBtn', 'maliOncekiDosyaBtn', 'bankaEkstreDosyaBtn', 'topluXmlDosyaBtn', 'mutabakatBizDosyaBtn', 'mutabakatKarsiDosyaBtn']);
+const SESLI_ALT_DOSYA = new Set(['mizanOncekiDosyaBtn', 'mizanCariDosyaBtn', 'maliTabloDosyaBtn', 'maliOncekiDosyaBtn', 'bankaEkstreDosyaBtn', 'topluXmlDosyaBtn', 'mutabakatBizDosyaBtn', 'mutabakatKarsiDosyaBtn']);
 let fisIzni = 0; // "Windows, fişi doldur" denince verilen tek kullanımlık izin
-const FIS_IZNI_MS = 300000; // fatura okunup fiş çıkana kadar yeter
+const FIS_IZNI_MS = 300000; // XML okunup fiş çıkana kadar yeter
 const SESLI_ISLEM = {
   gizle: () => { win.hide(); return !win.isVisible(); },
   goster: () => { if (!ekranda()) showWindowInactive(); return win.isVisible(); },

@@ -242,27 +242,4 @@ function coz(komut) {
   const p = pencereyeGec(komut); return p ? [p] : null;
 }
 
-/* ---------- "Ekrandaki faturayı işle" ailesi: belge kayıt akışını ana pencerede başlatır ---------- */
-const BELGE = '(?:e )?(?:fatura|arsiv|makbuz|serbest meslek makbuz|gider pusula|smm|fis|belge|irsaliye|dekont)';
-const HEDEF = '(?:excel|xlsx|logo|orka|luca|sap|program)[a-z]*(?: (?:e|a|ye|ya|dosyasi|dosyasina|tablosu|tablosuna|olarak|programina|ekranina))*';
-const YAP = '(?:yap|cikar|olustur|hazirla|at|yaz|goster|soyle|ver|gir|duzenle|kes)'; const KAYDET = 'kayde[td]';
-const BELGE_RE = [
-  new RegExp(` ${BELGE}[a-z]* (?:(?:icin|ait|ilgili|gore) )?(?:muhasebe |yevmiye |defter )?(?:kaydini|kaydi|fisini|fisi|maddesini|kayitlarini|yevmiyesini) (?:hemen )?${YAP}`),
-  new RegExp(` (?:muhasebe|yevmiye)(?: defteri)? (?:kaydini|kaydi|fisini|fisi|maddesini|maddesi|kayitlarini) (?:hemen )?${YAP}`),
-  new RegExp(` (?:ekrandaki|onumdeki|acik|su|bu|sunu|gorseldeki) (?:[a-z]+ )?${BELGE}[a-z]* (?:isle|muhasebelestir|deftere (?:isle|${KAYDET})|${KAYDET}|kayda al)`),
-  new RegExp(` ${BELGE}[a-z]* (?:muhasebelestir|deftere (?:isle|${KAYDET})|isle)`),
-  new RegExp(` (?:fatura|makbuz)[a-z]* ${KAYDET}`),
-  new RegExp(` (?:fatura|makbuz|(?:muhasebe|yevmiye) (?:kayd|fis|madde))[a-z]* ${HEDEF} (?:aktar|at|gir|isle|yaz|${KAYDET}|indir|donustur|dok|ver|cikar|hazirla)`) // "bu faturayı Excel'e aktar", "faturayı Logo'ya işle"
-];
-function belgeKomutu(komut) {
-  const { n } = soz(komut); const m = ` ${n} `;
-  if (/ (?:nasil|nedir|neden|nicin|hangi|nerede|ne zaman|ne demek|isaretle|sil|gonder|ode|onayla|iptal) /.test(m)) return null; // soru ya da işaretleme: ekrana bakılır
-  if (/ (?:kaydet|isle|aktar|yap|cikar|yaz|gir|at|goster|olustur|muhasebelestir)m[ae](?:yin|yiniz)? $/.test(m)) return null; // "faturayı kaydetme"
-  if (/ (?:bu|su) (?:belge|fis)[a-z]* kayde[td][a-z]* /.test(m) || !BELGE_RE.some((re) => re.test(m))) return null; // "bu belgeyi kaydet" açık programda dosya kaydetmek olabilir
-  // "satıcı/tedarikçi faturası" bize gelen faturadır (alış); "satıcı olarak" ise satış tarafıdır
-  const yon = / (?:satici|satis) (?:olarak|taraf[a-z]*|acisindan|gozunden) /.test(m) ? 'satis' : / (?:alis|aldigimiz|gelen|tedarikci|satici|alici|gider)[a-z]* /.test(m) ? 'alis' : / (?:satis|sattigimiz|kestigimiz|giden|duzenledigimiz|musteri)[a-z]* /.test(m) ? 'satis' : '';
-  const doldur = / (?:doldur|doldurur|ekrana (?:yaz|gir)|excel (?:e|de|a) (?:yaz|gir|isle)|excele (?:yaz|gir|isle)|programa (?:yaz|gir|isle)|(?:logo|orka|luca|sap)[a-z]*(?: (?:ya|ye|a|e))? (?:yaz|gir|isle|kaydet|aktar|at)) /.test(m);
-  return { yon, doldur, excel: !doldur && / (?:excel|xlsx)[a-z]* (?:(?:e|a|ye|ya|olarak|dosyasi|dosyasina|tablosu) )*(?:aktar|at|indir|cikar|kaydet|ver|don|donustur|al)/.test(m) };
-}
-
-module.exports = { SITE, PROGRAM_SITESI, katla, coz, arama, siteAc, siteBul, anilanAlanlar, belgeKomutu };
+module.exports = { SITE, PROGRAM_SITESI, katla, coz, arama, siteAc, siteBul, anilanAlanlar };

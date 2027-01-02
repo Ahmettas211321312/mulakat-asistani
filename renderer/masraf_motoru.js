@@ -257,7 +257,7 @@
         sari(`Kısmi kısıtlama, ${k.ad}: %${100 - o}'i ${P(e.mat - mk)} gider, %${o}'u ${P(mk)} KKEG${e.kdv ? `; KDV'nin ${P(vk)} kısmı indirilmez` : ''}. Araç binek değilse kategoriyi "${KATEGORI.ticari_arac.ad}" yap.`, 'GVK md. 40/5, KDVK md. 30/d');
       } else if (k.kural === 'kira') {
         const h = gecerliGun ? M.hadBul('binek.kira', b.tarih) : null; const gun = b.gun; if (!h) continue; if (h.durum !== 'kesin') { engel(`${h.yil} binek kira tavanı uygulamaya henüz işlenmedi (${h.kaynak}); KKEG ayrılamadı.`); continue; }
-        if (!Number.isInteger(gun) || gun < 1) { engel('Araç kiralama gün sayısını gir: günlük tavan bununla hesaplanır.'); continue; } if (gun > 31) { engel('Bir aydan uzun kiralamayı Stüdyo\'daki fatura kaydıyla işle (aylık tavan).'); continue; }
+        if (!Number.isInteger(gun) || gun < 1) { engel('Araç kiralama gün sayısını gir: günlük tavan bununla hesaplanır.'); continue; } if (gun > 31) { engel('Bir aydan uzun kiralamanın faturasını e-Fatura XML bölümünden işle (aylık tavan).'); continue; }
         const ag = ayGunu(b.tarih);
         if (gun > ag) { engel('Kiralama gün sayısı belge ayındaki günleri aşıyor. Ayları ayrı dönemler halinde işle.'); continue; }
         const tavan = Math.round((kr(h.deger) * gun) / ag); const asan = Math.max(0, e.mat - tavan); const vk = kdvYaz(e, (v) => (e.mat ? Math.round((v * asan) / e.mat) : 0)); koy(gider, k.alt, e.mat - asan);

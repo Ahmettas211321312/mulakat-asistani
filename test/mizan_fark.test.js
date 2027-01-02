@@ -84,7 +84,7 @@ test('Sesle ve tembel yükleme: "mizan farkını aç" Beyan grubunu yükleyip se
   assert.match(await soyle(h, 'excel indir'), /İndirilecek hazır tablo ya da fiş yok/); await sec(h, 'bolum_mizanfark', 0, dosya('kasim.csv', csv(ONCE))); await sec(h, 'bolum_mizanfark', 1, dosya('aralik.csv', csv(SIMDI)));
   assert.match(await soyle(h, 'excel indir'), /kaydedildi: Mizan Farkı\.xlsx/); assert.match(h.cagri.filter((c) => c[0] === 'xlsx-write').at(-1)[1].ad, /^Mizan Farkı/);
   for (const soz of ['Mizan farkını aç', 'mizan karşılaştırmasına geç', 'mizan kıyasını göster', 'open trial balance comparison']) assert.deepEqual(KOMUT.coz(soz).adimlar[0].p, { modul: 'mizanfark' }, soz); assert.equal(KOMUT.coz('mizan yükle').adimlar[0].id, 'dosya', 'mizan dosyası komutu değişmedi'); assert.equal(KOMUT.coz('mizan sağlığını aç').adimlar[0].id, 'bolum');
-  const t = src('renderer/tembel.js'); assert.match(t, /const ALT = \{ mutabakat: 'beyan', sozlesme: 'beyan', mizanfark: 'beyan', malitablo: 'beyan', xml: 'masraf', banka: 'masraf', telefon: 'masraf' \};/); assert.match(src('pwa/mobil.js').slice(src('pwa/mobil.js').indexOf('const MODUL_SOZ')), /\['mizanfark', \//);
+  const t = src('renderer/tembel.js'); assert.match(t, /const ALT = \{ mutabakat: 'beyan', mizanfark: 'beyan', malitablo: 'beyan', xml: 'masraf', banka: 'masraf', telefon: 'masraf' \};/); assert.match(src('pwa/mobil.js').slice(src('pwa/mobil.js').indexOf('const MODUL_SOZ')), /\['mizanfark', \//);
 });
 
 /* ================= 4) Kırmızı çizgiler ================= */

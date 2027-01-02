@@ -1,6 +1,6 @@
 /* ============================================================
- * Copilot PRO — Finans şablonları (yalnızca Ekran & Finans Stüdyosu; canlı mülakat hattı kullanmaz)
- * Saf işlevler: girdi → özet + tablo + grafik. Her tablo hücresi { v: değer, f: Excel formülü } taşıyabilir;
+ * Copilot PRO — Ortak sayı, tarih ve yuvarlama işlevleri ile üç hesap şablonu: bordro ve kıdem (Stüdyo → Hesaplayıcı), oranlar (Beyan → Mali
+ * Tablolar). Canlı mülakat hattı kullanmaz. Saf işlevler: girdi → özet + tablo + grafik. Her tablo hücresi { v: değer, f: Excel formülü } taşıyabilir;
  * indirilen .xlsx dosyasında sabit sayı yerine bu formüller yazılır ve Excel yeniden hesaplar.
  * Yıla bağlı tutarlar tek kaynaktan gelir: tr_muhasebe_2026.js → HADLER (tarihli ve kesinleşme durumlu). yilOran(yıl) o yılın KESİNLEŞMİŞ
  * tutarlarını verir; tabloya işlenmemiş tutar null'dır ve ona bağlı şablon hesap yapmaz (önceki yıl ya da tahmin kullanılmaz).
@@ -26,7 +26,7 @@
     return {
       yil, gvUcret: tarife && tarife.map(([alt, oran]) => [alt, oran / 100]), damga,
       asgariBrut: brut, asgariMatrah: d('ucret.net'), asgariDamga: brut === null ? null : r2(brut * damga), // asgari ücretin matrahı (brüt − %15) netine eşittir: vergisi istisna
-      sgkTavan: d('sgk.tavan'), binekVergisiz: d('binek.amortisman'), binekVergili: d('binek.amortismanVergili') // GVK md. 40/7
+      sgkTavan: d('sgk.tavan')
     };
   }
   // Bordro o yıl için hesaplanabilir mi? Tarife, asgari ücret ve SGK tavanı ayrı ayrı onaylanabilir: biri eksikse yıl hazır değildir
@@ -101,164 +101,7 @@
   }
   const oz = (ad, v, t = 'tl') => ({ ad, v, t });
 
-  /* ---------- 1) Kredi / anüite ---------- */
-  function kredi(p) {
-    poz(p, 'anapara', 'Anapara'); poz(p, 'faiz', 'Aylık faiz', true); poz(p, 'vade', 'Vade'); poz(p, 'kkdf', 'KKDF', true); poz(p, 'bsmv', 'BSMV', true);
-    const n = Math.round(p.vade);
-    gerek(n <= 480, 'Vade en çok 480 ay olabilir.');
-    const f = p.faiz / 100; const kk = p.kkdf / 100; const bs = p.bsmv / 100;
-    const i = f * (1 + kk + bs);
-    const taksit = r2(i ? p.anapara * i / (1 - Math.pow(1 + i, -n)) : p.anapara / n);
-    const g = girdiler([
-      ['Anapara', p.anapara, 'tl', 'A'], ['Aylık akdi faiz', f, 'yuzde', 'F'], ['Vade (ay)', n, 'tam', 'N'], ['KKDF oranı', kk, 'yuzde', 'K'], ['BSMV oranı', bs, 'yuzde', 'B']
-    ]);
-    const R = g.ref;
-    const top = R.B.replace(/\d+$/, '');
-    g.sayfa.satirlar.push(['Vergili aylık oran', c(i, `${R.F}*(1+${R.K}+${R.B})`, 'yuzde4')]);
-    g.sayfa.satirlar.push(['Aylık taksit', c(taksit, `ROUND(IF(${top}7=0,${R.A}/${R.N},-PMT(${top}7,${R.N},${R.A})),2)`, 'tl')]);
-    const T = `${top}8`;
-    let kalan = p.anapara; let tf = 0; let tv = 0; let to = 0;
-    const satirlar = [];
-    for (let k = 1; k <= n; k++) {
-      const s = k + 1;
-      const once = k === 1 ? R.A : `F${s - 1}`;
-      const faiz = r2(kalan * f); const vergi = r2(faiz * (kk + bs));
-      const ana = k === n ? r2(kalan) : r2(taksit - faiz - vergi);
-      const od = r2(ana + faiz + vergi);
-      kalan = r2(kalan - ana); tf += faiz; tv += vergi; to += od;
-      satirlar.push([k, c(od, `ROUND(C${s}+D${s}+E${s},2)`), c(faiz, `ROUND(${once}*${R.F},2)`), c(vergi, `ROUND(C${s}*(${R.K}+${R.B}),2)`),
-        c(ana, k === n ? once : `ROUND(${T}-C${s}-D${s},2)`), c(kalan, `ROUND(${once}-E${s},2)`)]);
-    }
-    return {
-      ozet: [oz('Aylık taksit', taksit), oz('Toplam faiz', r2(tf)), oz('KKDF + BSMV', r2(tv)), oz('Toplam geri ödeme', r2(to)), oz('Yıllık maliyet (bileşik)', Math.pow(1 + i, 12) - 1, 'yuzde')],
-      tablolar: [g.sayfa, { ad: 'İtfa Tablosu', sutunlar: [col('Taksit No', 'tam'), col('Taksit'), col('Faiz'), col('KKDF+BSMV'), col('Anapara'), col('Kalan Anapara')], satirlar, toplam: [1, 2, 3, 4] }],
-      grafik: { tur: 'cizgi', baslik: 'Kalan anapara (TL)', etiketler: satirlar.map((x) => String(x[0])), seriler: [{ ad: 'Kalan anapara', degerler: satirlar.map((x) => x[5].v) }] },
-      notlar: ['Kuruş farkı son taksitte kapatılır.', 'Tüketici kredisinde KKDF ve BSMV vardır, konut kredisinde ikisi de yoktur, ticari kredide yalnızca BSMV vardır; oranları sözleşmeden gir.', 'Kayıt: faiz 780 (B), anapara 300/400 (B) / 102 (A).']
-    };
-  }
-
-  /* ---------- 2) Amortisman ---------- */
-  function amortisman(p) {
-    poz(p, 'bedel', 'Bedel'); poz(p, 'omur', 'Faydalı ömür'); poz(p, 'ay', 'Alım ayı');
-    const n = Math.round(p.omur); const ay = Math.round(p.ay);
-    gerek(n <= 50 && ay <= 12, 'Faydalı ömür en çok 50 yıl, alım ayı 1-12 olmalı.');
-    const binek = p.binek === 'vergisiz' || p.binek === 'vergili';
-    const yil = Number(p.yil) || ORAN.yil; const Y = yilOran(yil); const tavan = p.binek === 'vergisiz' ? Y.binekVergisiz : p.binek === 'vergili' ? Y.binekVergili : p.bedel;
-    gerek(tavan !== null, `${yil} binek araç amortisman sınırı ${hadYok(p.binek === 'vergili' ? 'binek.amortismanVergili' : 'binek.amortisman', yil)}. KKEG hesaplanmadı; önceki yılın sınırı ya da tahmin kullanılmadı.`);
-    const azalan = p.yontem === 'azalan';
-    const oran = azalan ? Math.min(0.5, 2 / n) : 1 / n;
-    const kist = binek ? (12 - ay + 1) / 12 : 1;
-    const kabul = Math.min(1, tavan / p.bedel);
-    const g = girdiler([
-      ['İktisap bedeli', p.bedel, 'tl', 'B'], ['Faydalı ömür (yıl)', n, 'tam', 'N'],
-      ['Amortisman oranı', c(oran, azalan ? 'MIN(0.5,2/$B$3)' : '1/$B$3', 'yuzde'), null, 'O'],
-      ['İlk yıl kıst oranı (yalnız binek)', c(kist, binek ? `(12-${ay}+1)/12` : null, 'yuzde'), null, 'K'],
-      ['Amortismana esas tavan', tavan, 'tl', 'T'],
-      ['Gider kabul oranı', c(kabul, 'MIN(1,$B$6/$B$2)', 'yuzde'), null, 'G']
-    ]);
-    const R = g.ref;
-    let ndv = p.bedel; let bir = 0;
-    const satirlar = [];
-    for (let k = 1; k <= n; k++) {
-      const s = k + 1;
-      const bas = ndv;
-      let a = k === n ? bas : r2((azalan ? bas : p.bedel) * oran);
-      if (k === 1 && k !== n) a = r2(a * kist);
-      a = Math.min(a, bas);
-      ndv = r2(bas - a); bir = r2(bir + a);
-      const gider = r2(a * kabul);
-      const temel = `ROUND(${azalan ? `B${s}` : R.B}*${R.O},2)`;
-      satirlar.push([k, c(bas, k === 1 ? R.B : `E${s - 1}`), c(a, k === n ? `B${s}` : k === 1 ? `ROUND(${temel}*${R.K},2)` : `MIN(${temel},B${s})`), c(bir, `SUM(C$2:C${s})`), c(ndv, `ROUND(B${s}-C${s},2)`), c(gider, `ROUND(C${s}*${R.G},2)`), c(r2(a - gider), `C${s}-F${s}`)]);
-    }
-    const kkeg = r2(satirlar.reduce((t, x) => t + x[6].v, 0));
-    return {
-      ozet: [oz('Amortisman oranı', oran, 'yuzde'), oz('1. yıl amortismanı', satirlar[0][2].v), oz('Toplam gider kabul', r2(p.bedel - kkeg)), oz('Toplam KKEG', kkeg)],
-      tablolar: [g.sayfa, { ad: 'Amortisman Tablosu', sutunlar: [col('Yıl', 'tam'), col('Dönem Başı Net Değer'), col('Amortisman'), col('Birikmiş'), col('Dönem Sonu Net Değer'), col('Gider'), col('KKEG')], satirlar, toplam: [2, 5, 6] }],
-      grafik: { tur: 'sutun', baslik: 'Yıllara göre amortisman (TL)', etiketler: satirlar.map((x) => `${x[0]}. yıl`), seriler: [{ ad: 'Amortisman', degerler: satirlar.map((x) => x[2].v) }] },
-      notlar: [
-        azalan ? 'Azalan bakiyeler (VUK mük. 315): normal oranın 2 katı, en çok %50; kalan değer son yılda itfa edilir.' : 'Normal amortisman (VUK md. 315): eşit paylı.',
-        binek ? `Binek otoda kıst uygulanır (VUK md. 320); ilk yıl ayrılmayan kısım son yılda itfa edilir. ${yil} tavanı ${binekYazi(tavan)} (GVK md. 40/7), aşan kısım KKEG.` : 'Binek dışında kıst yoktur; yılın hangi ayında alınırsa alınsın tam yıl ayrılır (VUK). TFRS\'de kullanıma hazır olduğu tarihten başlar.',
-        'Kayıt: 730/760/770 (B) / 257 veya 268 (A).'
-      ]
-    };
-  }
-  const binekYazi = (x) => `${x.toLocaleString('tr-TR')} TL`;
-
-  /* ---------- 3) NBD / İVO ---------- */
-  function nbd(oran, akis) { return akis.reduce((t, x, i) => t + x / Math.pow(1 + oran, i), 0); }
-  function ivo(akis) {
-    if (!(akis.some((x) => x > 0) && akis.some((x) => x < 0))) return null;
-    let a = -0.99; let fa = nbd(a, akis);
-    for (let b = -0.98; b <= 10; b += 0.01) {
-      const fb = nbd(b, akis);
-      if (fa === 0) return a;
-      if (fa * fb < 0) {
-        let lo = b - 0.01; let hi = b; let fl = nbd(lo, akis);
-        for (let k = 0; k < 200; k++) { const m = (lo + hi) / 2; const fm = nbd(m, akis); if (fl * fm <= 0) hi = m; else { lo = m; fl = fm; } }
-        return (lo + hi) / 2;
-      }
-      a = b; fa = fb;
-    }
-    return null;
-  }
-  function yatirim(p) {
-    const akis = String(p.akislar || '').split(/[\n;]+/).map((x) => x.trim()).filter(Boolean).map(sayi);
-    gerek(akis.length >= 2 && akis.every(Number.isFinite), 'Nakit akışlarını dönem sırasıyla, noktalı virgülle ayırarak yaz (ilk değer yatırım, eksi). Örn: -100.000; 40.000; 50.000');
-    gerek(akis.length <= 200, 'En çok 200 dönem.');
-    gerek(Number.isFinite(p.oran) && p.oran > -100, 'İskonto oranı geçersiz.');
-    const o = p.oran / 100; const son = akis.length + 1;
-    const N = nbd(o, akis); const I = ivo(akis);
-    const isaret = akis.filter((x) => x).reduce((t, x, i, d) => t + (i && Math.sign(x) !== Math.sign(d[i - 1]) ? 1 : 0), 0);
-    const g = girdiler([['Dönemsel iskonto oranı', o, 'yuzde', 'O']]);
-    let kum = 0; let geri = null;
-    const satirlar = akis.map((x, i) => {
-      const s = i + 2; const bd = x / Math.pow(1 + o, i); const once = kum; kum += bd;
-      if (geri === null && i && once < 0 && kum >= 0) geri = i - 1 + (-once / bd);
-      return [i, x, c(1 / Math.pow(1 + o, i), `1/(1+${g.ref.O})^A${s}`, 'katsayi'), c(bd, `B${s}*C${s}`), c(kum, `SUM(D$2:D${s})`)];
-    });
-    const A = `'Nakit Akışı'!$B$`;
-    g.sayfa.satirlar.push(['Net bugünkü değer (NBD)', c(N, `${A}2+NPV($B$2,${A}3:$B$${son})`, 'tl')]);
-    g.sayfa.satirlar.push(['İç verim oranı (İVO)', I === null ? 'Hesaplanamaz' : c(I, `IRR(${A}2:$B$${son},${Math.round(I * 100) / 100})`, 'yuzde')]);
-    g.sayfa.satirlar.push(['Karar', c(N >= 0 ? 'KABUL' : 'RET', 'IF(B3>=0,"KABUL","RET")', 'metin')]);
-    const notlar = ['İlk değer 0. dönemdir (bugün), iskonto edilmez.', 'NBD ≥ 0 ise yatırım iskonto oranından fazla kazandırır.'];
-    if (isaret > 1) notlar.push('Nakit akışı birden çok kez işaret değiştiriyor: birden fazla İVO olabilir, kararı NBD ile ver.');
-    return {
-      ozet: [oz('NBD', N), oz('İVO', I === null ? 'Hesaplanamaz' : I, I === null ? 'metin' : 'yuzde'), oz('İskontolu geri ödeme (dönem)', geri === null ? 'Yok' : geri, geri === null ? 'metin' : 'sayi'), oz('Karar', N >= 0 ? 'KABUL' : 'RET', 'metin')],
-      tablolar: [g.sayfa, { ad: 'Nakit Akışı', sutunlar: [col('Dönem', 'tam'), col('Nakit Akışı'), col('İskonto Katsayısı', 'katsayi'), col('Bugünkü Değer'), col('Kümülatif')], satirlar, toplam: [1, 3] }],
-      grafik: { tur: 'sutun', baslik: 'Nakit akışı ve bugünkü değeri (TL)', etiketler: akis.map((_, i) => String(i)), seriler: [{ ad: 'Nakit akışı', degerler: akis }, { ad: 'Bugünkü değer', degerler: satirlar.map((x) => x[3].v) }] },
-      notlar
-    };
-  }
-
-  /* ---------- 4) Başabaş ---------- */
-  function basabas(p) {
-    poz(p, 'sabit', 'Sabit gider'); poz(p, 'fiyat', 'Birim satış fiyatı'); poz(p, 'degisken', 'Birim değişken gider', true); poz(p, 'hedef', 'Hedef kâr', true); poz(p, 'adet', 'Beklenen satış adedi', true);
-    const kp = p.fiyat - p.degisken;
-    gerek(kp > 0, 'Birim değişken gider satış fiyatından yüksek: katkı payı negatif, başabaş noktası yok.');
-    const q = p.sabit / kp; const qh = (p.sabit + p.hedef) / kp;
-    const g = girdiler([
-      ['Sabit gider', p.sabit, 'tl', 'S'], ['Birim satış fiyatı', p.fiyat, 'tl', 'F'], ['Birim değişken gider', p.degisken, 'tl', 'D'], ['Hedef kâr', p.hedef, 'tl', 'H'], ['Beklenen satış adedi', p.adet, 'sayi', 'Q'],
-      ['Birim katkı payı', c(kp, '$B$3-$B$4', 'tl')], ['Katkı oranı', c(kp / p.fiyat, '$B$7/$B$3', 'yuzde')],
-      ['Başabaş adedi', c(q, '$B$2/$B$7', 'sayi')], ['Başabaş cirosu', c(q * p.fiyat, '$B$9*$B$3', 'tl')],
-      ['Hedef kâr için adet', c(qh, '($B$2+$B$5)/$B$7', 'sayi')],
-      ['Beklenen kâr', c(p.adet * kp - p.sabit, '$B$6*$B$7-$B$2', 'tl')],
-      ['Güvenlik marjı', p.adet ? c((p.adet - q) / p.adet, 'IF($B$6=0,0,($B$6-$B$9)/$B$6)', 'yuzde') : '-']
-    ]);
-    const max = Math.max(q, qh, p.adet) * 1.3;
-    const satirlar = [];
-    for (let k = 0; k <= 8; k++) {
-      const a = Math.round(max * k / 8); const s = k + 2;
-      satirlar.push([a, c(a * p.fiyat, `A${s}*${g.ref.F}`), c(p.sabit + a * p.degisken, `${g.ref.S}+A${s}*${g.ref.D}`), c(a * kp - p.sabit, `B${s}-C${s}`)]);
-    }
-    return {
-      ozet: [oz('Birim katkı payı', kp), oz('Başabaş adedi (yukarı yuvarlanmış)', Math.ceil(q - 1e-9), 'tam'), oz('Başabaş cirosu', q * p.fiyat), oz('Hedef kâr için adet', Math.ceil(qh - 1e-9), 'tam'), oz('Beklenen kâr', p.adet * kp - p.sabit)],
-      tablolar: [g.sayfa, { ad: 'Başabaş', sutunlar: [col('Adet', 'tam'), col('Satış'), col('Toplam Gider'), col('Kâr/Zarar')], satirlar }],
-      grafik: { tur: 'cizgi', baslik: 'Satış ve toplam gider (TL)', etiketler: satirlar.map((x) => x[0].toLocaleString('tr-TR')), seriler: [{ ad: 'Satış', degerler: satirlar.map((x) => x[1].v) }, { ad: 'Toplam gider', degerler: satirlar.map((x) => x[2].v) }] },
-      notlar: ['Tutarlar KDV hariç girilmeli.', 'İki çizginin kesiştiği yer başabaş noktasıdır.']
-    };
-  }
-
-  /* ---------- 5) Kıdem / ihbar / fazla mesai ---------- */
+  /* ---------- 1) Kıdem / ihbar / fazla mesai ---------- */
   function kidemTavani(d) { const s = iso(d); const x = ORAN.kidemTavan.find((t) => s >= t[0] && s <= t[1]); return x ? x[2] : null; }
   function kidem(p) {
     const gir = tarih(p.giris); const cik = tarih(p.cikis);
@@ -300,7 +143,7 @@
     };
   }
 
-  /* ---------- 6) Brütten nete bordro ---------- */
+  /* ---------- 2) Brütten nete bordro ---------- */
   function bordro(p) {
     poz(p, 'brut', 'Aylık brüt ücret');
     const yil = Number(p.yil) || ORAN.yil; const Y = yilOran(yil); const T = Y.gvUcret;
@@ -336,67 +179,7 @@
     };
   }
 
-  /* ---------- 7) TFRS 16 ---------- */
-  function tfrs16(p) {
-    poz(p, 'odeme', 'Aylık kira'); poz(p, 'ay', 'Süre'); poz(p, 'faiz', 'Yıllık borçlanma oranı', true); poz(p, 'maliyet', 'Başlangıç doğrudan maliyeti', true);
-    const n = Math.round(p.ay); gerek(n <= 600, 'Süre en çok 600 ay.');
-    const pesin = p.zaman === 'basi'; const yf = p.faiz / 100; const i = Math.pow(1 + yf, 1 / 12) - 1;
-    const yuk = i ? p.odeme * (1 - Math.pow(1 + i, -n)) / i * (pesin ? 1 + i : 1) : p.odeme * n;
-    const kh = yuk + p.maliyet;
-    const g = girdiler([
-      ['Aylık kira (KDV hariç)', p.odeme, 'tl', 'O'], ['Süre (ay)', n, 'tam', 'N'], ['Yıllık alternatif borçlanma oranı', yf, 'yuzde', 'Y'], ['Ödeme dönem başında mı (1/0)', pesin ? 1 : 0, 'tam', 'P'], ['Başlangıç doğrudan maliyeti', p.maliyet, 'tl', 'M'],
-      ['Aylık bileşik oran', c(i, '(1+$B$4)^(1/12)-1', 'yuzde4'), null, 'I'],
-      ['Kira yükümlülüğü (başlangıç)', c(yuk, 'IF($B$7=0,$B$2*$B$3,-PV($B$7,$B$3,$B$2,0,$B$5))', 'tl'), null, 'L'],
-      ['Kullanım hakkı varlığı', c(kh, '$B$8+$B$6', 'tl'), null, 'K']
-    ]);
-    const R = g.ref; let bas = yuk; let tf = 0; const am = kh / n;
-    const satirlar = [];
-    for (let k = 1; k <= n; k++) {
-      const s = k + 1; const fz = (bas - (pesin ? p.odeme : 0)) * i; let son = bas + fz - p.odeme; if (Math.abs(son) < 0.005) son = 0; tf += fz;
-      satirlar.push([k, c(bas, k === 1 ? R.L : `E${s - 1}`), c(fz, `(B${s}-${R.P}*${R.O})*${R.I}`), c(p.odeme, R.O), c(son, k === n ? `ROUND(B${s}+C${s}-D${s},2)` : `B${s}+C${s}-D${s}`), c(am, `${R.K}/${R.N}`), c(kh - am * k, `${R.K}-SUM(F$2:F${s})`)]);
-      bas = son;
-    }
-    return {
-      ozet: [oz('Kira yükümlülüğü', r2(yuk)), oz('Kullanım hakkı varlığı', r2(kh)), oz('Toplam faiz gideri', r2(tf)), oz('Aylık amortisman', r2(am)), oz('İlk yıl P&L etkisi', r2(satirlar.slice(0, 12).reduce((t, x) => t + x[2].v + x[5].v, 0)))],
-      tablolar: [g.sayfa, { ad: 'TFRS 16', sutunlar: [col('Ay', 'tam'), col('Dönem Başı Yükümlülük'), col('Faiz'), col('Ödeme'), col('Dönem Sonu Yükümlülük'), col('Amortisman'), col('Kullanım Hakkı Net Değer')], satirlar, toplam: [2, 3, 5] }],
-      grafik: { tur: 'cizgi', baslik: 'Yükümlülük ve kullanım hakkı varlığı (TL)', etiketler: satirlar.map((x) => String(x[0])), seriler: [{ ad: 'Kira yükümlülüğü', degerler: satirlar.map((x) => x[4].v) }, { ad: 'Kullanım hakkı varlığı', degerler: satirlar.map((x) => x[6].v) }] },
-      notlar: ['12 aydan kısa ve düşük değerli kiralamalarda istisna seçilebilir: kira doğrudan gider yazılır.', 'VUK\'ta (finansal kiralama değilse) kira dönemsel giderdir; fark ertelenmiş vergi doğurur (TMS 12).', 'Endekse bağlı artışta yükümlülük yeniden ölçülür; artışları yeni kira olarak girip yeniden hesapla.']
-    };
-  }
-
-  /* ---------- 8) Kur değerleme ve reeskont ---------- */
-  const fisSatir = (ba, kod, ad, tutar, not = '') => ({ fis: '1', kod, ad, borc: ba === 'B' ? r2(tutar) : 0, alacak: ba === 'A' ? r2(tutar) : 0, not });
-  function kur(p) {
-    poz(p, 'doviz', 'Döviz tutarı'); poz(p, 'kayitli', 'Kayıtlı kur'); poz(p, 'deger', 'Değerleme kuru');
-    const borc = p.yon === 'borc'; const fark = r2(p.doviz * p.deger) - r2(p.doviz * p.kayitli); const t = r2(Math.abs(fark));
-    const kar = borc ? fark < 0 : fark > 0;
-    const [hk, ha] = borc ? ['320', 'Satıcılar (döviz)'] : ['120', 'Alıcılar (döviz)'];
-    const g = girdiler([
-      ['Döviz tutarı', p.doviz, 'sayi'], ['Kayıtlı kur', p.kayitli, 'katsayi'], ['Değerleme kuru', p.deger, 'katsayi'], ['Yön', borc ? 'Borç' : 'Alacak', 'metin'],
-      ['Kayıtlı TL', c(r2(p.doviz * p.kayitli), 'ROUND($B$2*$B$3,2)', 'tl')], ['Değerlenmiş TL', c(r2(p.doviz * p.deger), 'ROUND($B$2*$B$4,2)', 'tl')],
-      ['Kur kârı (+) / zararı (−)', c(kar ? t : -t, 'IF($B$5="Borç",$B$6-$B$7,$B$7-$B$6)', 'tl')]
-    ]);
-    const fis = !t ? [] : kar ? [fisSatir('B', hk, ha, t), fisSatir('A', '646', 'Kambiyo Kârları', t, 'VUK md. 280, TMS 21')] : [fisSatir('B', '656', 'Kambiyo Zararları', t, 'VUK md. 280, TMS 21'), fisSatir('A', hk, ha, t)];
-    return {
-      ozet: [oz('Kayıtlı TL', r2(p.doviz * p.kayitli)), oz('Değerlenmiş TL', r2(p.doviz * p.deger)), oz(kar ? 'Kambiyo kârı' : 'Kambiyo zararı', t)],
-      tablolar: [g.sayfa], fis,
-      grafik: { tur: 'sutun', baslik: 'Kayıtlı ve değerlenmiş tutar (TL)', etiketler: ['Kayıtlı', 'Değerlenmiş'], seriler: [{ ad: 'TL karşılığı', degerler: [r2(p.doviz * p.kayitli), r2(p.doviz * p.deger)] }] },
-      notlar: ['VUK\'ta döviz alacak ve borçlarda TCMB döviz alış, efektifte efektif alış kuru esastır; TFRS\'de kapanış kuru kullanılır.', 'Avanslar (159/340) TFRS\'de parasal olmayan kalemdir, değerlenmez (TFRS Yorum 22).']
-    };
-  }
-  function reeskont(p) {
-    poz(p, 'nominal', 'Senet tutarı'); poz(p, 'faiz', 'Reeskont faiz oranı'); poz(p, 'gun', 'Vadeye kalan gün');
-    const borc = p.yon === 'borc'; const t = r2(p.nominal - p.nominal * 36000 / (36000 + p.faiz * p.gun));
-    const g = girdiler([['Senet nominal tutarı', p.nominal, 'tl'], ['Yıllık faiz oranı', p.faiz / 100, 'yuzde'], ['Vadeye kalan gün', p.gun, 'tam'], ['Reeskont (iç iskonto)', c(t, 'ROUND($B$2-$B$2*360/(360+$B$3*$B$4),2)', 'tl')], ['Tasarruf değeri', c(r2(p.nominal - t), '$B$2-$B$5', 'tl')]]);
-    return {
-      ozet: [oz('Reeskont tutarı', t), oz('Tasarruf değeri', r2(p.nominal - t))],
-      tablolar: [g.sayfa],
-      fis: borc ? [fisSatir('B', '322', 'Borç Senetleri Reeskontu (-)', t), fisSatir('A', '647', 'Reeskont Faiz Gelirleri', t, 'VUK md. 285')] : [fisSatir('B', '657', 'Reeskont Faiz Giderleri', t, 'VUK md. 281'), fisSatir('A', '122', 'Alacak Senetleri Reeskontu (-)', t)],
-      notlar: ['İç iskonto: F = A × n × t / (36.000 + n × t). Oran olarak değerleme günündeki TCMB avans/reeskont oranını gir; uygulama oran varsaymaz.', 'Alacak senetlerine reeskont yapan, borç senetlerine de yapmak zorundadır (VUK md. 285). İzleyen dönem başında ters kayıtla kapatılır.']
-    };
-  }
-
-  /* ---------- 9) Oranlar / DuPont ---------- */
+  /* ---------- 3) Oranlar / DuPont ---------- */
   function oranlar(p) {
     [['donen', 'Dönen varlıklar'], ['stok', 'Stoklar'], ['hazir', 'Hazır değerler'], ['kvyk', 'KVYK'], ['aktif', 'Toplam aktif'], ['ozkaynak', 'Özkaynak'], ['satis', 'Net satışlar'], ['smm', 'SMM'], ['alacak', 'Ticari alacaklar'], ['fgider', 'Finansman gideri']].forEach(([k, ad]) => poz(p, k, ad, true));
     ['fvok', 'netkar'].forEach((k) => gerek(Number.isFinite(p[k]), 'FVÖK ve net kâr sayı olmalı.'));
@@ -424,19 +207,10 @@
 
   const S = (k, ad, v, tur = 'sayi') => ({ k, ad, v, tur });
   const sec = (k, ad, v, secenek) => ({ k, ad, v, tur: 'sec', secenek });
-  const yillar = (uygun) => Array.from({ length: 15 }, (_, i) => 2026 + i).filter(uygun).map((y) => [String(y), String(y)]); // tutarları onaylanan yeni yıl listeye kendiliğinden girer
-  const YIL = yillar(yilHazir); const BINEK_YIL = yillar((y) => yilHazir(y) || ['binek.amortisman', 'binek.amortismanVergili'].some((k) => MUH.hadDegeri(k, `${y}-01-01`))); // amortisman ücret tutarlarını kullanmaz
-  const BSMV = String(MUH.hadDegeri('bsmv', new Date(Date.now() + 3 * 3600000).toISOString().slice(0, 10)) ?? 5).replace('.', ','); // Türkiye günü
+  const YIL = Array.from({ length: 15 }, (_, i) => 2026 + i).filter(yilHazir).map((y) => [String(y), String(y)]); // tutarları onaylanan yeni yıl listeye kendiliğinden girer
   const SABLONLAR = [
-    { id: 'kredi', ad: 'Kredi / Anüite itfa', hesapla: kredi, alanlar: [S('anapara', 'Anapara (TL)', '1.000.000'), S('faiz', 'Aylık faiz (%)', '3,5'), S('vade', 'Vade (ay)', '12'), S('kkdf', 'KKDF (%)', '0'), S('bsmv', 'BSMV (%)', BSMV)] },
-    { id: 'amortisman', ad: 'Amortisman', hesapla: amortisman, alanlar: [S('bedel', 'İktisap bedeli (TL)', '500.000'), S('omur', 'Faydalı ömür (yıl)', '5'), sec('yontem', 'Yöntem', 'normal', [['normal', 'Normal'], ['azalan', 'Azalan bakiyeler']]), S('ay', 'Alım ayı (1-12)', '1'), sec('binek', 'Binek oto', 'hayir', [['hayir', 'Hayır'], ['vergisiz', 'Evet, ÖTV+KDV gider yazıldı'], ['vergili', 'Evet, ÖTV+KDV maliyette']]), sec('yil', 'Alım yılı (binek sınırı)', '2026', BINEK_YIL)] },
-    { id: 'yatirim', ad: 'NBD / İVO', hesapla: yatirim, alanlar: [S('oran', 'Dönemsel iskonto oranı (%)', '30'), { k: 'akislar', ad: 'Nakit akışları (; ile ayır)', v: '-1.000.000; 450.000; 600.000; 750.000', tur: 'uzun' }] },
-    { id: 'basabas', ad: 'Başabaş / Katkı payı', hesapla: basabas, alanlar: [S('sabit', 'Sabit gider (TL)', '600.000'), S('fiyat', 'Birim fiyat (TL)', '250'), S('degisken', 'Birim değişken gider (TL)', '130'), S('hedef', 'Hedef kâr (TL)', '120.000'), S('adet', 'Beklenen adet', '7.000')] },
     { id: 'kidem', ad: 'Kıdem / İhbar / Fazla mesai', hesapla: kidem, alanlar: [S('giris', 'İşe giriş', '2021-03-15', 'tarih'), S('cikis', 'Son çalışma günü', '2026-11-30', 'tarih'), S('giydirilmis', 'Giydirilmiş brüt (TL)', '65.000'), S('ciplak', 'Çıplak brüt (TL)', '55.000'), S('kumulatif', 'Kümülatif GV matrahı (TL)', '0'), S('mesai', 'Fazla mesai (saat)', '0'), S('tavan', 'Kıdem tavanı (boş: 2026 otomatik)', '')] },
     { id: 'bordro', ad: 'Brütten nete bordro', hesapla: bordro, alanlar: [sec('yil', 'Yıl', '2026', YIL), S('brut', 'Aylık brüt (TL)', '60.000'), sec('tesvik', 'İşveren teşviki', 'genel', [['yok', 'Yok'], ['genel', '2 puan'], ['imalat', 'İmalat 5 puan']])] },
-    { id: 'tfrs16', ad: 'TFRS 16 kiralama', hesapla: tfrs16, alanlar: [S('odeme', 'Aylık kira (TL)', '50.000'), S('ay', 'Süre (ay)', '36'), S('faiz', 'Yıllık borçlanma oranı (%)', '40'), sec('zaman', 'Ödeme zamanı', 'sonu', [['sonu', 'Ay sonu'], ['basi', 'Ay başı']]), S('maliyet', 'Başlangıç maliyeti (TL)', '0')] },
-    { id: 'kur', ad: 'Kur değerleme', hesapla: kur, alanlar: [S('doviz', 'Döviz tutarı', '10.000'), S('kayitli', 'Kayıtlı kur', '40,00'), S('deger', 'Değerleme kuru', '42,50'), sec('yon', 'Yön', 'alacak', [['alacak', 'Alacak'], ['borc', 'Borç']])] },
-    { id: 'reeskont', ad: 'Reeskont', hesapla: reeskont, alanlar: [S('nominal', 'Senet tutarı (TL)', '100.000'), S('faiz', 'TCMB oranı (%)', ''), S('gun', 'Vadeye kalan gün', '90'), sec('yon', 'Senet', 'alacak', [['alacak', 'Alacak senedi'], ['borc', 'Borç senedi']])] },
     { id: 'oranlar', ad: 'Finansal oran / DuPont', hesapla: oranlar, alanlar: [S('donen', 'Dönen varlıklar', '4.000.000'), S('stok', 'Stoklar', '1.200.000'), S('hazir', 'Hazır değerler', '600.000'), S('kvyk', 'KVYK', '2.500.000'), S('aktif', 'Toplam aktif', '8.000.000'), S('ozkaynak', 'Özkaynak', '3.500.000'), S('satis', 'Net satışlar', '12.000.000'), S('smm', 'SMM', '8.400.000'), S('alacak', 'Ticari alacaklar', '1.800.000'), S('fgider', 'Finansman gideri', '500.000'), S('fvok', 'FVÖK', '1.900.000'), S('netkar', 'Net kâr', '1.050.000')] }
   ];
 
@@ -450,5 +224,5 @@
     return { id, ad: s.ad, ...r };
   }
 
-  return { ORAN, yilOran, aktifYil, SABLONLAR, calistir, sayi, hataHucre, r2, tarih, iso, ayEkle, gunFark, gelirVergisi, nbd, ivo };
+  return { ORAN, yilOran, aktifYil, SABLONLAR, calistir, sayi, hataHucre, r2, tarih, iso, gunFark, gelirVergisi };
 }));

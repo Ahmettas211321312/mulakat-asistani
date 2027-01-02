@@ -72,10 +72,11 @@
         ...(object(d.kapanis) && Array.isArray(d.kapanis.fisler) ? { kapanis: { fisler: d.kapanis.fisler.filter(i => typeof i === 'string' && /^[\w-]{1,40}$/.test(i)).slice(0, M.fis), iz: met(d.kapanis.iz, 120) } } : {}) }))
     };
   }
-  /* Takvim uzatmaları, kapanış listesi, başvuru panosu, banka kuralları ve kayıtlı kur: yalnız bilinen alanlar, sınırıyla */
+  /* Takvim uzatmaları, kapanış listesi, banka kuralları ve kayıtlı kur: yalnız bilinen alanlar, sınırıyla. Başvuru, teklif ve nakit planı kayıtlarının
+   * ekranı kaldırıldı; eski kayıt silinmesin ve yedekten geri gelsin diye şemaları burada durur */
   const harita = (x, n, f) => Object.fromEntries(Object.entries(object(x) ? x : {}).filter(([k]) => validKey(k) && k.length <= 60).slice(0, n).map(([k, y]) => [k, f(y)]).filter(([, y]) => y !== null));
   const BASVURU_ASAMA = ['basvuru', 'ik', 'teknik', 'teklif', 'ret'];
-  const MUK_YUK = ['kdv1', 'kdv2', 'muhsgk', 'gecici', 'yillik']; const MUK_DURUM = ['bekliyor', 'hazir', 'verildi', 'odendi']; const NAKIT_VERGI = ['kdv1', 'kdv2', 'muhsgk', 'gecici', 'yillik']; // mukellef.js YUK / DURUM, nakit.js VERGI ile aynı
+  const MUK_YUK = ['kdv1', 'kdv2', 'muhsgk', 'gecici', 'yillik']; const MUK_DURUM = ['bekliyor', 'hazir', 'verildi', 'odendi']; const NAKIT_VERGI = ['kdv1', 'kdv2', 'muhsgk', 'gecici', 'yillik']; // mukellef.js YUK / DURUM ile aynı
   const aralik = (v, alt, ust, yoksa) => (Number.isInteger(v) && v >= alt && v <= ust ? v : yoksa); const arti = (v, ust) => { const n = say(v, ust); return n > 0 ? n : 0; };
   const adet = v => (Number.isInteger(v) && v >= 0 && v <= 1e6 ? v : 0);
   const kovalar = a => (Array.isArray(a) ? a.slice(0, 60).map(adet) : []);
@@ -89,14 +90,14 @@
     // Gecikme eğilimi (renderer/gecikme.js): gün → 100 ms'lik kovalarda cevap sayıları. Yalnız sayı; en yeni 60 gün
     gecikmeGunluk: x => Object.fromEntries(Object.entries(object(x) ? x : {}).filter(([k, y]) => gun(k) && object(y)).sort((a, b) => (a[0] < b[0] ? 1 : -1)).slice(0, 60)
       .map(([k, y]) => [k, { n: adet(y.n), hata: adet(y.hata), spec: adet(y.spec), ilk: kovalar(y.ilk), stt: kovalar(y.stt), model: kovalar(y.model) }])),
-    // Teklif karşılaştırma (renderer/teklif.js), mükellef panosu (renderer/mukellef.js) ve nakit planı (renderer/nakit.js): yalnız bilinen alanlar, sınırıyla
+    // Eski teklif karşılaştırma kayıtları, mükellef panosu (renderer/mukellef.js) ve eski nakit planı: yalnız bilinen alanlar, sınırıyla
     teklifler: x => (Array.isArray(x) ? x : []).filter(o => object(o) && kimlikli(o) && validKey(met(o.ad, 60)) && say(o.maas, 1e8) > 0).slice(0, 12).map(o => ({ id: o.id, ad: met(o.ad, 60), tur: sec(o.tur, ['brut', 'net'], 'brut'), maas: o.maas, maasSayisi: aralik(o.maasSayisi, 12, 16, 12), prim: arti(o.prim, 1e9), primAy: aralik(o.primAy, 1, 12, 3), imza: arti(o.imza, 1e9), yanAylik: arti(o.yanAylik, 1e7), yanYillik: arti(o.yanYillik, 1e8), uzaktan: aralik(o.uzaktan, 0, 5, 0), not: met(o.not, 300), ts: say(o.ts, 1e14) || 0 })),
     teklifAyar: x => (object(x) ? { yil: aralik(x.yil, 2026, 2040, 2026), yilElle: x.yilElle === true, bas: aralik(x.bas, 1, 12, 1), devir: arti(x.devir, 1e9), mevcut: arti(x.mevcut, 1e8), hedef: arti(x.hedef, 1e8), alt: arti(x.alt, 1e8), tesvik: sec(x.tesvik, ['yok', 'genel', 'imalat'], 'genel') } : {}),
     mukellefler: x => (Array.isArray(x) ? x : []).filter(o => object(o) && kimlikli(o) && validKey(met(o.ad, 80))).slice(0, 200).map(o => ({ id: o.id, ad: met(o.ad, 80), tur: sec(o.tur, ['kurum', 'sahis'], 'kurum'), berat: sec(o.berat, ['ay', 'uc', 'yok'], 'ay'), yuk: (Array.isArray(o.yuk) ? o.yuk : []).filter((k, i, l) => MUK_YUK.includes(k) && l.indexOf(k) === i), vkn: vkn(o.vkn), bas: gun(o.bas), not: met(o.not, 300), ts: say(o.ts, 1e14) || 0 })),
     mukellefDurum: x => Object.fromEntries(Object.entries(object(x) ? x : {}).filter(([k, y]) => /^[\w-]{1,40}\|[\w:-]{3,24}$/.test(k) && validKey(k.slice(0, k.indexOf('|'))) && object(y) && MUK_DURUM.includes(y.d)).sort((a, b) => (say(b[1].ts, 1e14) || 0) - (say(a[1].ts, 1e14) || 0)).slice(0, 6000).map(([k, y]) => [k, { d: y.d, ts: say(y.ts, 1e14) || 0 }])),
     nakitPlan: x => harita(x, 201, p => (object(p) ? { acilis: say(p.acilis) || 0, kalemler: parca(p.kalemler, 300, k => ({ id: kimlikli(k) ? k.id : '', ad: met(k.ad, 60), yon: sec(k.yon, ['giris', 'cikis'], 'cikis'), tutar: say(k.tutar) > 0 ? k.tutar : 0, tarih: gun(k.tarih), tekrar: sec(k.tekrar, ['yok', 'hafta', 'ay'], 'yok'), bitis: gun(k.bitis), ts: say(k.ts, 1e14) || 0 })).filter(k => k.id && k.ad && k.tutar && k.tarih),
       vergi: Object.fromEntries(NAKIT_VERGI.map(k => [k, object(p.vergi) ? arti(p.vergi[k], 1e11) : 0]).filter(([, v]) => v > 0)), gecikme: aralik(p.gecikme, 0, 120, 0), kesinti: aralik(p.kesinti, 0, 100, 0), ts: say(p.ts, 1e14) || 0 } : null)),
-    // Terim ve soru kartları (renderer/kart.js): kullanıcının kendi kartları ve aralıklı tekrar ilerlemesi (kutu 1–5, sıradaki gün). Kart anahtarı: t terim · s sorulan soru · k kendi kartı
+    // Terim ve soru kartları (renderer/kart.js): kullanıcının kendi kartları ve aralıklı tekrar ilerlemesi (kutu 1–5, sıradaki gün). Kart anahtarı: t terim · k kendi kartı · s eski sorulan soru kartı
     kartlar: x => (Array.isArray(x) ? x : []).filter(o => object(o) && kimlikli(o) && met(o.on, 300).trim() && met(o.arka, 600).trim()).slice(0, 300).map(o => ({ id: o.id, on: met(o.on, 300), arka: met(o.arka, 600), ts: say(o.ts, 1e14) || 0 })),
     kartIlerleme: x => Object.fromEntries(Object.entries(object(x) ? x : {}).filter(([k, y]) => /^(?:t|s|k|z):[\w-]{1,40}$/.test(k) && validKey(k.slice(2)) && object(y) && Number.isInteger(y.k) && y.k >= 1 && y.k <= 5 && gun(y.son)).sort((a, b) => (say(b[1].ts, 1e14) || 0) - (say(a[1].ts, 1e14) || 0)).slice(0, 2000).map(([k, y]) => [k, { k: y.k, son: y.son, n: adet(y.n), ts: say(y.ts, 1e14) || 0, ...(gun(y.ilk) ? { ilk: y.ilk } : {}) }])),
     hizliKur: x => (object(x) && gun(x.tarih) ? { tarih: x.tarih, an: say(x.an, 1e14) || 0, kur: harita(x.kur, 10, k => (object(k) && say(k.alis, 1e5) > 0 && say(k.satis, 1e5) > 0 ? { alis: k.alis, satis: k.satis } : null)) } : {})

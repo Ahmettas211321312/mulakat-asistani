@@ -12,10 +12,10 @@ const SEND = new Set([
   'pencere-kucult', 'pencere-buyut',
   'uyandirma-ses', 'uyandirma-dur', 'uyandirma-tetik', 'ekran2-durum'
 ]);
-const INVOKE = new Set(['db-health', 'db-flush', 'db-path', 'capture-screen', 'export-log', 'export-backup', 'crop-screen', 'xlsx-write', 'xlsx-read', 'studio-save', 'belge-yakala', 'fis-ekran', 'rapor-pdf', 'app-info', 'web-fetch', 'update-status', 'update-check', 'update-install', 'mevzuat-denetle', 'mevzuat-denetim-durdur', 'mevzuat-uygula', 'mevzuat-sifirla', 'uyandirma-durum', 'uyandirma-basla', 'sesli-islem', 'baglanti-ac', 'bildirim-izin', 'bildirim-gonder', 'tcmb-kur', 'gist-istek', 'senkron-kaydet', 'ekran2-ac', 'ekran2-kapat', 'ekran2-bilgi', 'kopru-ac', 'kopru-kapat', 'kopru-bilgi', 'kopru-al', 'kopru-sil']);
+const INVOKE = new Set(['db-health', 'db-flush', 'db-path', 'capture-screen', 'export-log', 'export-backup', 'crop-screen', 'xlsx-write', 'xlsx-read', 'studio-save', 'fis-ekran', 'rapor-pdf', 'app-info', 'web-fetch', 'update-status', 'update-check', 'update-install', 'mevzuat-denetle', 'mevzuat-denetim-durdur', 'mevzuat-uygula', 'mevzuat-sifirla', 'uyandirma-durum', 'uyandirma-basla', 'sesli-islem', 'baglanti-ac', 'bildirim-izin', 'bildirim-gonder', 'tcmb-kur', 'gist-istek', 'senkron-kaydet', 'ekran2-ac', 'ekran2-kapat', 'ekran2-bilgi', 'kopru-ac', 'kopru-kapat', 'kopru-bilgi', 'kopru-al', 'kopru-sil']);
 const RECEIVE = new Set([
   'shortcut-conflict', 'cam-mode-changed', 'click-through-changed', 'trigger-screen-solve', 'trigger-ask',
-  'trigger-cancel', 'trigger-refine', 'scroll-answers', 'llm-event', 'window-shown', 'update-status', 'goz-modu-changed', 'pencere-buyuk-changed', 'belge-isle', 'uyandirma-olay', 'sesli-komut', 'mevzuat-ac', 'mevzuat-denetim-durum', 'ekran2-olay', 'kopru-olay'
+  'trigger-cancel', 'trigger-refine', 'scroll-answers', 'llm-event', 'window-shown', 'update-status', 'goz-modu-changed', 'pencere-buyuk-changed', 'uyandirma-olay', 'sesli-komut', 'mevzuat-ac', 'mevzuat-denetim-durum', 'ekran2-olay', 'kopru-olay'
 ]);
 
 // Electron'a özel pencere özellikleri arayüzde bununla ayrılır (PWA'da window.electronAPI yoktur). İşlev ya da kanal taşımaz.

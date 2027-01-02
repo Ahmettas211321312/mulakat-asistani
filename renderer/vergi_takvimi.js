@@ -45,7 +45,7 @@
   }
   // Uzatma için aday: süresi son 10 günde dolmuş kalemler de alınır (sirküler çoğu kez son gün ya da ertesinde çıkar)
   const adaylar = (an, o, uzatma) => { const b = bugun(an); return donemler(b, o || {}).map((k) => tamamla(k, uzatma, b)).filter((k) => k.kalan >= -10); };
-  // Bütün dönemler (geçmiş 9 ay, gelecek 5 ay), süzülmeden: mükellef panosu ve nakit projeksiyonu kendi penceresini seçer
+  // Bütün dönemler (geçmiş 9 ay, gelecek 5 ay), süzülmeden: mükellef panosu kendi penceresini seçer
   const tumu = (an, o, uzatma) => { const b = bugun(an); return donemler(b, o || {}).map((k) => tamamla(k, uzatma, b)); };
   const kalanMetin = (k) => (k.kalan === 0 ? 'Bugün son gün' : k.kalan === 1 ? 'Yarın son gün' : `${k.kalan} gün kaldı`);
 
