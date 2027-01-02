@@ -150,7 +150,9 @@ test('Geçersiz belge tarihi had seçmez; tutar yıldan yıla devretmez: işlene
   assert.equal(M.hadDegeri('binek.kira', '2027-01-01'), 58000);
   assert.equal(M.hadDegeri('binek.kira', '2028-01-01'), null, '2027 tutarı 2028\'e devretmez');
   assert.equal(M.hadDegeri('damga.ust', '2026-12-31'), 29115961.1);
-  assert.equal(M.hadDegeri('damga.ust', '2027-01-01'), null, 'tutarı işlenmeyen had önceki yıldan devretmez');
+  assert.equal(M.hadDegeri('damga.ust', '2027-01-01'), 37218933);
+  assert.equal(M.hadDegeri('vuk.usulsuzluk', '2026-12-31'), 17000);
+  assert.equal(M.hadDegeri('vuk.usulsuzluk', '2027-01-01'), null, 'tutarı işlenmeyen had önceki yıldan devretmez');
 });
 test('Builder ve yerel modül derleyicisi güncel API ile çalışır', () => {
   const req = createRequire(require.resolve('app-builder-lib'));

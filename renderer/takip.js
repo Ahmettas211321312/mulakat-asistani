@@ -105,6 +105,7 @@
     'vergi_uygulama:gecikme': ['Gecikme zammı', 'Gecikme zammı oranı kaç?', 'Vergi ziyaı cezası, pişmanlık ve uzlaşma nasıl işler?', 'Düzeltme beyannamesi nasıl verilir?'],
     'vergi_uygulama:hadler': ['Yıllık hadler', '2027 fatura düzenleme sınırı ne kadar?', 'Yeniden değerleme oranı nedir?', 'e-Fatura ile e-Arşiv arasındaki fark nedir?'],
     'vergi_uygulama:damga_sozlesme': ['Sözleşme damga vergisi', 'Sözleşmede damga vergisi oranı nedir?', 'Damga vergisi ne zaman beyan edilir?', 'Kira stopajı nasıl kaydedilir?'],
+    'vergi_uygulama:damga_maktu': ['Beyanname damga vergisi ve üst sınır', '2027 beyanname damga vergisi tutarları ve üst sınırı ne kadar?', 'Sözleşmede damga vergisi oranı nedir?', 'Damga vergisi ne zaman beyan edilir?', 'Rutin beyannameleri nasıl hazırlar ve kontrol edersin?'],
     'vergi_uygulama:yatirim_tesvik': ['Yatırım teşviki', 'Yatırım teşvik belgesi nasıl kullanılır?', 'Asgari kurumlar vergisi nedir?', 'Üretim kazancında 2027 kurumlar vergisi oranı nedir?'],
     'vergi_uygulama:dijital_reklam': ['Yurt dışı reklam ödemeleri', 'Google reklam ödemesinde stopaj var mı?', 'KDV-2 ne zaman ödenir ve indirilir?', 'Yurt dışından alınan yazılım lisansında KDV nasıl beyan edilir?'],
     'kayit_detay:rutin_beyan': ['Rutin beyannameler', 'Rutin beyannameleri nasıl hazırlar ve kontrol edersin?', 'Geçici vergi nasıl hesaplanır?', 'Düzeltme beyannamesi nasıl verilir?'],

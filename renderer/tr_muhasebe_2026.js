@@ -21,7 +21,7 @@
 }(typeof self !== 'undefined' ? self : this, function (onayliYukle) {
   'use strict';
 
-  const VERSION = '2027.01-v20';
+  const VERSION = '2027.01-v21';
   const VERIFIED_AT = '2027-01-01';   // içeriğin son doğrulandığı gün
 
   /*
@@ -47,6 +47,13 @@
    */
   // Enerji bağlamı: "Neden enerji sektöründe çalışmak istiyorsunuz?" gibi kişisel sorular teknik bloğa düşmez
   const ENERJI_CTX = { test: (n) => / (enerji\w*|yenilenebilir|ruzgar\w*|gunes (enerji\w*|santral\w*|panel\w*)|res|ges|santral\w*|turbin\w*|elektrik (uret\w*|sat\w*|piyasa\w*|sirket\w*)|epias\w*|epdk\w*|yekdem\w*|teias\w*|wind|solar|renewable|energy|power plant) /.test(n) && !/ (calismak iste\w*|calisma istek\w*|neden (biz\w*|enerji\w*|bu|yenilenebilir)|basvur\w*|motivasyon\w*|ilginizi|ilgini|why|interested|kendiniz\w*|kariyer\w*) /.test(n) };
+
+  // Damga TUTARI sorusu: beyanname, bildirge, bilanço, gelir tablosu ve kâğıt başına üst sınır. Ücret ve kıdem damgası ile "zaman damgası" buraya düşmez;
+  // sözleşme, kira ve oran sorusu yalnız üst sınır sorulunca düşer (oranları damga_sozlesme maddesindedir)
+  const DAMGA_TUTAR = { test: (n) => / (?<!zaman )(damga|stamp (tax|duty))/.test(n) && !/ (?<!asgari )(ucret|maas|bordro|kidem|ihbar|salar|wage|payroll|severance|when|deadline)/.test(n)
+    && (/ (maktu|azami|tavan|en fazla|ust (sinir|limit)|ceiling|cap |maximum|upper limit)/.test(n)
+      || (!/ (damga (vergisi\w* )?oran|binde|sozlesme|kontrat|kira|taahhut|ihracat|rate|contract|agreement|lease|rent|export)/.test(n)
+        && (/ (ne kadar|kac (tl|lira|$)|tutar|how much|amount)/.test(n) || (/ 2027 /.test(n) && / (art(ti|is)|degis|belli|aciklan|guncel|zam |zamlan|sinir|nedir|neler)/.test(n))))) };
 
   const BLOCKS = [
     {
@@ -982,11 +989,11 @@
           text: 'Gecikme zammı (6183 sayılı Kanun md. 51): 27.11.2026\'dan itibaren aylık %3,2\'dir (12028 sayılı CK, önceden %3,7); gecikme faizi ve pişmanlık zammı da bu orana bağlıdır. Tecil faizi yıllık %29\'dur (önceden %39). Eski borçta oran değişmeden önceki aylara eski oran uygulanır. Ödenen gecikme zammı KKEG\'dir: 689 (B) / 102 (A), nazımda 950/951. Oranlar yıl içinde değişebilir; ödeme günü GİB\'den teyit edilir.',
           keys: [['gecikme zammi', 12], ['gecikme faizi', 12], ['tecil faizi', 12], ['pismanlik zammi', 9]] },
         { group: 'detay', id: 'hadler',
-          // 2027 haddi sorulunca (tarife, damga, ceza, harç…) asıl konunun yanına bu madde de gelir: işlenen tutarlar burada yazar, işlenmeyenler için "tahminle kesin had gibi söylenmez"
-          // kuralı. Tutarı kendi bloğunda yazanlar (asgari ücret, SGK, e-Arşiv, binek) ve anahtarı zaten bu maddede olanlar hariç
-          when: (n) => (/ 2027 /.test(n) && / (sinir|siniri\w*|sinirlar\w*|haddi\w*|hadler\w*|tavan\w*|dilim\w*|tarife\w*|harci|harclar\w*|usulsuzluk) /.test(n) && !/ (sgk|prim|asgari ucret|kidem|e arsiv|binek|fatura|demirbas|dogrudan gider|gelir vergisi dilim|gelir vergisi tarife|maas|beklenti|butce|hedef|kariyer)/.test(n) ? 5 : 0),
+          // 2027 haddi sorulunca (tarife, ceza, harç…) asıl konunun yanına bu madde de gelir: işlenen tutarlar burada yazar, işlenmeyenler için "tahminle kesin had gibi söylenmez"
+          // kuralı. Tutarı kendi maddesinde yazanlar (asgari ücret, SGK, e-Arşiv, binek, damga) ve anahtarı zaten bu maddede olanlar hariç; damgayla birlikte harç ya da ceza da sorulursa gelir
+          when: (n) => (/ 2027 /.test(n) && / (sinir|siniri\w*|sinirlar\w*|haddi\w*|hadler\w*|tavan\w*|dilim\w*|tarife\w*|harc|harci|harclar\w*|usulsuzluk) /.test(n) && !/ (sgk|prim|asgari ucret|kidem|e arsiv|binek|fatura|demirbas|dogrudan gider|gelir vergisi dilim|gelir vergisi tarife|maas|beklenti|butce|hedef|kariyer)/.test(n) && (!/ damga/.test(n) || / (harc|harci|harclar\w*|usulsuzluk) /.test(n)) ? 5 : 0),
           strip: '2027: fatura ve doğrudan gider sınırı 15.000 TL (2026: 12.000) · GV ilk dilim 240.000 · YDO %27,83',
-          text: 'Yıllık hadler: fatura düzenleme (VUK md. 232) ve doğrudan gider yazma (VUK md. 313) sınırı 12.000 TL\'den 2027\'de 15.000 TL\'ye çıktı; şüpheli alacakta küçük alacak sınırı 31.000 TL, bilanço esası hadleri alış 3.100.000, satış 4.400.000, hizmet 1.500.000 TL\'dir (602 sıra no.lu VUK Tebliği). 2027 gelir vergisi dilimleri 240.000, 500.000, 1.270.000 (ücrette 1.900.000) ve 6.700.000 TL; günlük yemek istisnası 380 TL, ulaşım 200 TL, vergiye uyumlu mükellef indirimi üst sınırı 15.000.000 TL\'dir (337 seri no.lu GVK Tebliği). Hadler yeniden değerleme oranıyla (2026: %27,83) artar. Burada yazmayan 2027 tutarı (damga üst sınırı, özel usulsüzlük cezası, harç) tahminle kesin had gibi söylenmez; tebliğden teyit edilir.',
+          text: 'Yıllık hadler: fatura düzenleme (VUK md. 232) ve doğrudan gider yazma (VUK md. 313) sınırı 12.000 TL\'den 2027\'de 15.000 TL\'ye çıktı; şüpheli alacakta küçük alacak sınırı 31.000 TL, bilanço esası hadleri alış 3.100.000, satış 4.400.000, hizmet 1.500.000 TL\'dir (602 sıra no.lu VUK Tebliği). 2027 gelir vergisi dilimleri 240.000, 500.000, 1.270.000 (ücrette 1.900.000) ve 6.700.000 TL; günlük yemek istisnası 380 TL, ulaşım 200 TL, vergiye uyumlu mükellef indirimi üst sınırı 15.000.000 TL\'dir (337 seri no.lu GVK Tebliği). Hadler yeniden değerleme oranıyla (2026: %27,83) artar. Burada yazmayan 2027 tutarı (özel usulsüzlük cezası, harç) tahminle kesin had gibi söylenmez; tebliğden teyit edilir.',
           keys: [['vuk had', 10], ['yillik had', 10], ['fatura duzenleme sinir', 14], ['fatura duzenleme had', 14], ['fatura kesme sinir', 14], ['dogrudan gider', 8], ['demirbas sinir', 10], ['demirbas had', 10], ['yemek istisna', 12], ['yemek bedeli istisna', 12], ['ulasim istisna', 12], ['yol istisna', 12], ['bilanco esasi had', 12], ['defter tutma had', 12], ['gelir vergisi dilim', 6], ['gelir vergisi tarife', 6], ['uyumlu mukellef indirimi ust', 12]] },
         { group: 'detay', id: 'inceleme',
           strip: 'Defter ibrazı en az 15 gün · Tam inceleme 1 yıl, sınırlı 6 ay · Zamanaşımı 5 yıl (VUK 114) · TTK saklama 10 yıl',
@@ -1039,6 +1046,12 @@
           mustCodes: ['360'],
           text: 'Sözleşme damga vergisi (488 sayılı Kanun, 1 sayılı tablo): belirli para içeren sözleşme ve taahhütnamede binde 9,48, kira sözleşmesinde süreye göre toplam kira üzerinden binde 1,89, ücrette binde 7,59\'dur. Birden fazla nüsha düzenlense de tek nüsha vergilenir, imza atan taraflar müteselsilen sorumludur. Sürekli mükellef 770 (B) / 360 (A) kaydedip izleyen ayın 26\'sında beyan edip öder; imza öncesi istisna ve üst sınır kontrol edilir.',
           keys: [['damga vergisi oran', 14], ['sozlesmede damga', 14], ['sozlesme damga', 14], ['sozlesmenin damga', 14], ['sozlesmeden damga', 14], ['kontrat damga', 12], ['nusha', 8]] },
+        { group: 'detay', id: 'damga_maktu',
+          // Damga tutarı sorulunca ve konusu söylenmeyen "2027 hadleri" sorusunda gelir. Tutarlar had tablosundaki damga.* kalemleridir (test karşılaştırır)
+          when: (n) => (DAMGA_TUTAR.test(n) ? 16 : / 2027 (?:(?:yil\w*|de|da|icin|hangi|yeni|guncel|gecerli|resmi|tum|butun|vergi|mali|sinir\w*|ve) )*hadler\w* /.test(n) ? 5 : 0),
+          strip: '2027 damga: KDV ve geçici vergi 1.011,10 · MUHSGK 1.201,20 · GV 1.520,50 · KV 2.052,60 · Üst sınır 37.218.933 TL',
+          text: 'Maktu damga vergisi, 2027 (72 seri no.lu Damga Vergisi Kanunu Genel Tebliği, RG 31.12.2026): KDV (1 ve 2 No.lu) ve geçici vergi beyannamesi 1.011,10 TL, muhtasar ve prim hizmet beyannamesi (MUHSGK) 1.201,20 TL, yıllık gelir vergisi beyannamesi 1.520,50 TL, kurumlar vergisi beyannamesi 2.052,60 TL, SGK aylık prim ve hizmet belgesi 752,60 TL, bilanço 787,80 TL, gelir tablosu 376,00 TL. Kâğıt başına damga vergisi üst sınırı 37.218.933,00 TL\'dir.',
+          keys: [['maktu damga', 14]] },
         { group: 'detay', id: 'yatirim_tesvik',
           strip: 'KVK 32/A: belgeli yatırımda katkı tutarına kadar indirimli KV · KDV (13/d) ve gümrük istisnası · Tasdik zorunlu',
           text: 'Yatırım teşviki (KVK md. 32/A): yatırım teşvik belgeli yatırımda, devletin vazgeçtiği vergi hak kazanılan yatırıma katkı tutarına ulaşıncaya kadar kurumlar vergisi indirimli oranla uygulanır; katkı oranı ve vergi indirimi belgeden okunur. Belge kapsamındaki makine teslimi KDV\'den (KDVK md. 13/d) ve ithalinde gümrük vergisinden istisnadır. Harcamalar 258\'de belge bazında izlenir, tamamlama vizesi yapılır; indirimli vergi YMM tasdikine tabidir ve asgari kurumlar vergisi etkisi ayrıca hesaplanır.',
@@ -1764,6 +1777,11 @@
         drop('diger_hesap_vergiler', 'kredi');
       }
       if (hit('vergi_uygulama', 'damga_sozlesme')) drop('diger_hesap_vergiler', 'damga');
+      // "Kurumlar vergisi beyannamesinin damga vergisi kaç TL?" tutar sorusudur: beyannamenin kendi bloğu yalnız günü, hesabı ya da ayrı konu olarak ("kurumlar vergisi ve damga vergisi") sorulursa eklenir
+      if (DAMGA_TUTAR.test(n) && !/ (ne zaman|hangi gun|son gun|vade|nasil|(ve|ile|and) (damga|stamp)|(damga vergisi|stamp (tax|duty)) (ve|ile|and) |how (do|to|is|are)|calculat)/.test(n)) {
+        ranked = ranked.filter((x) => !['kdv1', 'kdv2_tevkifat', 'gecici_vergi', 'kurumlar_vergisi', 'gelir_vergisi', 'bordro_muhsgk'].includes(x.id));
+        drop('diger_hesap_vergiler', 'damga'); drop('kayit_detay', 'rutin_beyan'); drop('kayit_detay', 'mizan_temel');
+      }
       if (hit('vergi_uygulama', 'yatirim_tesvik')) drop('kurumlar_vergisi');
       // VUK finansal kiralama kaydı yalnız standart adı geçmiyorsa eklenir (TFRS 16 sorusu tek bloğunda kalır)
       if (/ (tfrs|ufrs|ifrs|tms|ias) /.test(n)) drop('kayit_detay', 'finansal_kiralama');
@@ -2303,8 +2321,8 @@
    *   - Kullanıcının onayladığı güncellemeler (mevzuat-override.json) açılışta bu tablonun üzerine birleşir: aşağıda TABLO.
    */
   // 01.01.2027 kontrolü: 2027 gelir vergisi tarifesi, yemek/ulaşım istisnası, vergiye uyumlu mükellef indirimi ve binek araç sınırları (337 S.No. GVK GT),
-  // VUK hadleri (602 S.No. VUK GT) ve e-Arşiv sınırı (603 S.No. VUK GT) RG 31.12.2026/33477 5. Mükerrer'den işlendi.
-  // Rakamı buraya girilmeyen 2027 tutarları (özel usulsüzlük cezası, damga üst sınırı, harç tarifesi, KDV iade alt sınırı, değerli konut ve veraset
+  // VUK hadleri (602 S.No. VUK GT), e-Arşiv sınırı (603 S.No. VUK GT), maktu damga vergileri ve damga üst sınırı (72 Seri No.lu DVK GT) RG 31.12.2026/33477 5. Mükerrer'den işlendi.
+  // Rakamı buraya girilmeyen 2027 tutarları (özel usulsüzlük cezası, harç tarifesi, KDV iade alt sınırı, değerli konut ve veraset
   // tarifeleri, asgari ücret desteği) 'bekliyor' kalır: yeniden değerleme oranıyla tahmin yazılmaz, resmî rakam girilince 'kesin' olur
   const HAD_KONTROL = '2027-01-01'; // tablonun Resmî Gazete ile son karşılaştırıldığı gün
   const dondur = (x) => { if (x && typeof x === 'object' && !Object.isFrozen(x)) { Object.values(x).forEach(dondur); Object.freeze(x); } return x; };
@@ -2372,7 +2390,14 @@
     'damga.sozlesme': had('Damga vergisi, sözleşme', 'binde', surekli(9.48, '488 s.K. (1) sayılı tablo I/A-1')),
     'damga.kira': had('Damga vergisi, kira sözleşmesi', 'binde', surekli(1.89, '488 s.K. (1) sayılı tablo I/A-2')),
     'damga.ucret': had('Damga vergisi, ücret', 'binde', surekli(7.59, '488 s.K. (1) sayılı tablo IV/1-b')),
-    'damga.ust': had('Kâğıt başına damga vergisi üst sınırı', 'TL', y26(29115961.10, '488 s.K. md. 14 (71 Seri No.lu DVK GT)'), bekle27('Damga Vergisi Kanunu Genel Tebliği')),
+    'damga.ust': had('Kâğıt başına damga vergisi üst sınırı', 'TL', y26(29115961.10, '488 s.K. md. 14 (71 Seri No.lu DVK GT)'), y27(37218933, '488 s.K. md. 14 (72 Seri No.lu DVK GT, RG 31.12.2026/33477 5. Mük.)')),
+    'damga.beyanKdv': had('Damga vergisi, KDV (1 ve 2 No.lu) ve geçici vergi beyannamesi', 'TL', y27(1011.10, '488 s.K. (1) sayılı tablo IV/2-bc, be (72 Seri No.lu DVK GT, RG 31.12.2026/33477 5. Mük.)')),
+    'damga.beyanMuhsgk': had('Damga vergisi, muhtasar ve prim hizmet beyannamesi', 'TL', y27(1201.20, '488 s.K. (1) sayılı tablo IV/2-f (72 Seri No.lu DVK GT, RG 31.12.2026/33477 5. Mük.)')),
+    'damga.beyanGelir': had('Damga vergisi, yıllık gelir vergisi beyannamesi', 'TL', y27(1520.50, '488 s.K. (1) sayılı tablo IV/2-ba (72 Seri No.lu DVK GT, RG 31.12.2026/33477 5. Mük.)')),
+    'damga.beyanKurumlar': had('Damga vergisi, kurumlar vergisi beyannamesi', 'TL', y27(2052.60, '488 s.K. (1) sayılı tablo IV/2-bb (72 Seri No.lu DVK GT, RG 31.12.2026/33477 5. Mük.)')),
+    'damga.sgkBelge': had('Damga vergisi, SGK aylık prim ve hizmet belgesi', 'TL', y27(752.60, '488 s.K. (1) sayılı tablo IV/2-e (72 Seri No.lu DVK GT, RG 31.12.2026/33477 5. Mük.)')),
+    'damga.bilanco': had('Damga vergisi, bilanço', 'TL', y27(787.80, '488 s.K. (1) sayılı tablo III/2-ba (72 Seri No.lu DVK GT, RG 31.12.2026/33477 5. Mük.)')),
+    'damga.gelirTablosu': had('Damga vergisi, gelir tablosu', 'TL', y27(376, '488 s.K. (1) sayılı tablo III/2-bb (72 Seri No.lu DVK GT, RG 31.12.2026/33477 5. Mük.)')),
     'konaklama': had('Konaklama vergisi', '%', kesin(1, '6802 md. 34 (12059 s. CK)', '2026-01-01', '2027-12-31')),
     'dhv': had('Dijital hizmet vergisi', '%', y26(5, '7194 md. 5 (10767 s. CK, RG 25.12.2025/33118)'), kesin(2.5, '7194 md. 5 (10767 s. CK, RG 25.12.2025/33118)', '2027-01-01')),
     'turizm': had('Turizm payı', 'binde', surekli({ konaklama: 7.5, yeme: 7.5, deniz: 7.5, acente: 0.75 }, '7183 s.K. md. 6')),
